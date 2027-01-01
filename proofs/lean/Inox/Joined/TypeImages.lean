@@ -11,7 +11,7 @@ import all Inox.Semantics
 # Types with their type parameters replaced
 
 `imgT τ T` is the type `T`, without refinements, with the types of `τ` for its type parameters. It has an equality only
-where `T` does and so do the types that `T` has in the places of its type parameters (`eqTy_img`), and replacing type
+where `T` does and so do the types that `T` has in the places of its type parameters (`eqTy_imgT`), and replacing type
 parameters twice is replacing them once (`imgT_comp`).
 -/
 
@@ -69,7 +69,7 @@ end
 end
 
 /-- `eqTy_of_tsubst` of `imgT`. -/
-theorem eqTy_img {ss : List ADTSort} {E : List Id} {τ : List (Id × Ty)} {T : Ty} (h : eqTy ss E false (imgT τ T) = true) :
+theorem eqTy_imgT {ss : List ADTSort} {E : List Id} {τ : List (Id × Ty)} {T : Ty} (h : eqTy ss E false (imgT τ T) = true) :
     eqTy ss E false (erase T) = true ∧ ∀ x ∈ tyParsIn (erase T), eqTy ss E false (imgT τ (.TypeParameter x)) = true :=
   eqTy_of_tsubst (erase T) (erase_erase T) h
 

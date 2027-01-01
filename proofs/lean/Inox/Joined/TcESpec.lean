@@ -2,6 +2,8 @@
 module
 
 public import Inox.Joined.TcESubst
+public import Inox.DeclaredErase
+public import Inox.Joined.TcvEquiv
 public import Inox.InstSubst
 import all Inox.Semantics
 import all Inox.Joined.LamTR
@@ -46,13 +48,13 @@ open Inox.Semantics
 
 /-! ## Substitutions that compose on the type parameters that a type mentions -/
 
-theorem mem_erase_all {t : Ty} : ∀ {ts : List Ty}, t ∈ erase_all ts → ∃ u ∈ ts, t = erase u
+theorem mem_erase_all_sp {t : Ty} : ∀ {ts : List Ty}, t ∈ erase_all ts → ∃ u ∈ ts, t = erase u
   | [], h => by simp [erase_all] at h
   | u :: ts, h => by
     simp only [erase_all, List.mem_cons] at h
     rcases h with rfl | h
     · exact ⟨u, List.mem_cons_self, rfl⟩
-    · obtain ⟨v, hv, rfl⟩ := mem_erase_all h
+    · obtain ⟨v, hv, rfl⟩ := mem_erase_all_sp h
       exact ⟨v, List.mem_cons_of_mem _ hv, rfl⟩
 
 theorem mem_erase_params {t : Ty} : ∀ {ps : List Param}, t ∈ erase_params ps →
@@ -119,7 +121,7 @@ theorem comp_on : ∀ n : Nat, ∀ t : Ty, sizeOf t < n → Inox.TypeSubst.dsubs
         (∀ u ∈ ts, Inox.TypeSubst.dsubst (Inox.TypeSubst.outS X) u = u) →
         ∀ t ∈ erase_all ts, erase (Inox.Local.tsubst ρ t) = img τ (erase (Inox.Local.tsubst ρ0 t)) := by
       intro ts hs hf t ht
-      obtain ⟨u, hu, rfl⟩ := mem_erase_all ht
+      obtain ⟨u, hu, rfl⟩ := mem_erase_all_sp ht
       exact ih u (by have := List.sizeOf_lt_of_mem hu; omega) (hf u hu)
     have hP : ∀ ps : List Param, sizeOf ps < n + 1 →
         Inox.TypeSubst.psubst (Inox.TypeSubst.outS X) ps = ps →
@@ -427,7 +429,7 @@ variable {P : Program}
 with an equality where it has one in `Γ0` (as the types that the type check binds are, which have
 no refinements). -/
 def CtxI (P : Program) (τ : List (Id × Ty)) (Γ0 Γ : List (Id × Ty)) : Prop :=
-  ∀ x U0, ibVarTy Γ0 x = some U0 → ∃ U, ibVarTy Γ x = some U ∧ erase U = img τ U0 ∧
+  (∀ x, ibVarTy Γ0 x = none → ibVarTy Γ x = none) ∧ ∀ x U0, ibVarTy Γ0 x = some U0 → ∃ U, ibVarTy Γ x = some U ∧ erase U = img τ U0 ∧
     (eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false U0 = true →
       eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false U = true)
 
@@ -438,17 +440,35 @@ structure TauOk (P : Program) (τ : List (Id × Ty)) : Prop where
   eqF : ∀ x, eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false (img τ (.TypeParameter x)) = true
   eqT : ∀ x, eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (img τ (.TypeParameter x)) = true
   comp : ∀ x, compTy (compSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true
+  decl : ∀ x U, τ.lookup x = some U → declared_type (pSs P) U = true
+
+theorem ibVarTy_lookup (x : Id) : ∀ Γ : List (Id × Ty), ibVarTy Γ x = Γ.lookup x
+  | [] => rfl
+  | (y, T) :: Γ => by
+    simp only [ibVarTy, List.lookup_cons, ibVarTy_lookup x Γ]
+    by_cases h : x = y
+    · simp [h]
+    · simp [h, beq_eq_false_iff_ne.2 h]
+
+/-- The image of a declared type is declared, where `τ` gives declared types. -/
+theorem declared_img {ss : List ADTSort} {τ : List (Id × Ty)} (h : ∀ x U, τ.lookup x = some U → declared_type ss U = true) {T : Ty}
+    (hT : declared_type ss T = true) : declared_type ss (img τ T) = true := by
+  have := Inox.Semantics.declared_subst (ss := ss) (s := pCtx τ) (fun x u hu => h x u (by
+    rw [ctx_type_eq, ctxL_pCtx, ibVarTy_lookup] at hu; exact hu)) (erase T) (declared_erase _ T hT)
+  rw [subst_type_eq, ctxL_pCtx] at this
+  exact declared_erase _ _ (by simpa only [esubst, erase_erase] using this)
 
 theorem CtxI.cons {τ : List (Id × Ty)} (hT : TauOk P τ) {Γ0 Γ : List (Id × Ty)} (h : CtxI P τ Γ0 Γ)
     (y : Id) (A : Ty) : CtxI P τ ((y, A) :: Γ0) ((y, img τ A) :: Γ) := by
-  intro x U0 h0
-  simp only [ibVarTy] at h0 ⊢
-  by_cases hx : x = y
+  refine ⟨fun x h0 => ?_, fun x U0 h0 => ?_⟩ <;> simp only [ibVarTy] at h0 ⊢ <;> by_cases hx : x = y
+  · simp [hx] at h0
+  · simp only [hx, ite_false] at h0 ⊢
+    exact h.1 x h0
   · simp only [hx, ite_true, Option.some.injEq] at h0 ⊢
     subst h0
     exact ⟨_, rfl, erase_img τ _, eqTy_img hT.eqF _⟩
   · simp only [hx, ite_false] at h0 ⊢
-    exact h x U0 h0
+    exact h.2 x U0 h0
 
 theorem CtxI.zip_append {τ : List (Id × Ty)} (hT : TauOk P τ) {Γ0 Γ : List (Id × Ty)} (h : CtxI P τ Γ0 Γ) :
     ∀ (ids : List Id) (As : List Ty), CtxI P τ (ids.zip As ++ Γ0) (ids.zip (As.map (img τ)) ++ Γ)
@@ -487,12 +507,12 @@ function that the typing at `σ0` finds has one at the images of its type argume
 the images of its types; and the assumptions that the typing at `σ0` finds in related contexts,
 the typing at `σ` finds. -/
 structure InstR (P : Program) (τ : List (Id × Ty)) (GT0 GT : List (Callee × List Ty × List Ty × Ty))
-    (σ0 σ : List (Id × Ty)) : Prop where
+    (σ0 σ : List (Id × Ty)) (X : Id → Bool) : Prop where
   fn : ∀ {g K0 Ts0 U0}, findInst GT0 g K0 = some (Ts0, U0) → ∃ Ts U,
     findInst GT g (K0.map (img τ)) = some (Ts, U) ∧ erase_all Ts = Ts0.map (img τ) ∧ erase U = img τ U0
   unint : ∀ {f K0 Ts0 U0}, findInterp GT0 f K0 = some (Ts0, U0) → ∃ Ts U,
     findInterp GT f (K0.map (img τ)) = some (Ts, U) ∧ erase_all Ts = Ts0.map (img τ) ∧ erase U = img τ U0
-  asm : ∀ {Γ0 Γ p}, CtxI P τ Γ0 Γ → assumedAt GT0 σ0 Γ0 p = true → assumedAt GT σ Γ p = true
+  asm : ∀ {Γ0 Γ p}, Inox.TypeSubst.esubst (Inox.TypeSubst.outS X) p = p → CtxI P τ Γ0 Γ → assumedAt GT0 σ0 Γ0 p = true → assumedAt GT σ Γ p = true
 
 theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
     lookup_ctor cs c = .Ok k → k ∈ cs
@@ -540,7 +560,7 @@ theorem ctorTys_img (hF : FieldsFit P τ) {s c : Id} {tps Fs0 : List Ty}
     · cases h
   · cases h
 
-theorem invOk_img (hI : InstR P τ GT0 GT σ0 σ) {s : Id} {K0 : List Ty}
+theorem invOk_img (hI : InstR P τ GT0 GT σ0 σ X) {s : Id} {K0 : List Ty}
     (h : invOk (pSs P) GT0 s K0 = true) : invOk (pSs P) GT s (K0.map (img τ)) = true := by
   unfold invOk at h ⊢
   split at h
@@ -560,7 +580,7 @@ theorem invOk_img (hI : InstR P τ GT0 GT σ0 σ) {s : Id} {K0 : List Ty}
     · cases h
   · cases h
 
-theorem eqOk_img (hI : InstR P τ GT0 GT σ0 σ) {s : Id} {K0 Fs0 Fs : List Ty}
+theorem eqOk_img (hI : InstR P τ GT0 GT σ0 σ X) {s : Id} {K0 Fs0 Fs : List Ty}
     (hFs : erase_all Fs = (erase_all Fs0).map (img τ))
     (h : eqOk (pSs P) GT0 s K0 Fs0 = true) : eqOk (pSs P) GT s (K0.map (img τ)) Fs = true := by
   unfold eqOk at h ⊢
@@ -630,7 +650,7 @@ theorem eqVars_img {Γ0 Γ : List (Id × Ty)} (hC : CtxI P τ Γ0 Γ) {p : Expr}
   have hz0 := h z hz
   split at hz0
   · rename_i U0 hu0
-    obtain ⟨U, hu, -, hq⟩ := hC z U0 hu0
+    obtain ⟨U, hu, -, hq⟩ := hC.2 z U0 hu0
     simp only [hu]; exact hq hz0
   · cases hz0
 
@@ -642,7 +662,7 @@ theorem ctxVars_img {Γ0 Γ : List (Id × Ty)} (hC : CtxI P τ Γ0 Γ) {p : Expr
   have hz0 := h z hz
   rw [Option.isSome_iff_exists] at hz0
   obtain ⟨U0, hu0⟩ := hz0
-  obtain ⟨U, hu, -⟩ := hC z U0 hu0
+  obtain ⟨U, hu, -⟩ := hC.2 z U0 hu0
   rw [hu]; rfl
 
 /-- The type of a field at the images of the type arguments. -/
@@ -756,7 +776,7 @@ mutual
   doesn't bind (`FieldsFit`);
 - `τ` gives types with an equality (`TauOk`);
 - the expression has no `MapMerge`, or `τ` gives first-order types (`mmE`, `hfo`). -/
-theorem tcE_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem tcE_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true) :
@@ -766,7 +786,7 @@ theorem tcE_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Tau
   | .Variable x, Γ0, Γ, T0, hX, hm, hC, h0 => by
     simp only [tcE] at h0 ⊢
     obtain ⟨U0, hu0, rfl⟩ := Option.map_eq_some_iff.1 h0
-    obtain ⟨U, hu, he, -⟩ := hC x U0 hu0
+    obtain ⟨U, hu, he, -⟩ := hC.2 x U0 hu0
     rw [hu, Option.map_some, he, img_erase]
   | .Let y v b, Γ0, Γ, T0, hX, hm, hC, h0 => by
     simp only [tcE] at h0 ⊢
@@ -776,8 +796,20 @@ theorem tcE_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Tau
   | .Lambda ps b, Γ0, Γ, T0, hX, hm, hC, h0 => by
     simp only [tcE] at h0 ⊢
     prep
+    split at h0
+    swap
+    · cases h0
+    rename_i hd
     obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 h0
-    rw [comp_map hR (psubst_types (by assumption)),
+    rw [ite_eq_left (by
+      rw [Bool.and_eq_true] at hd ⊢
+      refine ⟨ctxVars_img hC hd.1, declared_freeTc_self.2 fun x T hx hf => ?_⟩
+      obtain ⟨T1, h1⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 hd.1 x (fvE_sound _ hf))
+      obtain ⟨T2, h2, h3, -⟩ := hC.2 x T1 h1
+      rw [hx] at h2; cases h2
+      rw [h3]
+      rw [← img_erase]
+      exact declared_img hT.decl (declared_freeTc_self.1 hd.2 x T1 h1 hf)), comp_map hR (psubst_types (by assumption)),
       tcE_spec hI hF hT hR hfo b _ _ B0 (by assumption) (by assumption) (hC.zip_append hT _ _) hb0,
       Option.map_some, img_fun]
   | .UninterpretedCall f tps args, Γ0, Γ, T0, hX, hm, hC, h0 => by
@@ -935,7 +967,7 @@ theorem tcE_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Tau
       rw [ite_eq_left]
       · exact tcE_spec hI hF hT hR hfo b Γ0 Γ T0 (by assumption) (by assumption) hC h0
       · simp only [Bool.or_eq_true] at hcond ⊢
-        exact hcond.imp (eqVars_img hC) (hI.asm hC)
+        exact hcond.imp (eqVars_img hC) (hI.asm (by assumption) hC)
     · cases h0
   | .Assume a0 a1, Γ0, Γ, T0, hX, hm, hC, h0 => by
     simp only [tcE] at h0 ⊢
@@ -1469,7 +1501,7 @@ theorem tcE_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Tau
     prep
     rprop
 /-- `tcE_spec` of each expression. -/
-theorem tcL_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem tcL_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true) :
@@ -1488,7 +1520,7 @@ theorem tcL_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Tau
     rlist es
     simp only [Option.some.injEq] at h0 ⊢; subst h0; rfl
 /-- `tcE_spec` of the pairs of a bag or a map. -/
-theorem tcP_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem tcP_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true) :
@@ -1540,7 +1572,7 @@ theorem paramCtx_img
 
 mutual
 /-- **`tcE_spec` of propositions**: a proposition that type checks at `σ0` does at `σ`. -/
-theorem propTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem propTc_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
@@ -1605,7 +1637,7 @@ theorem propTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : 
 termination_by (sizeOf p, 0)
 
 /-- `propTc_spec` of operands of propositions. -/
-theorem operTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem operTc_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
@@ -1623,7 +1655,7 @@ theorem operTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : 
 termination_by (sizeOf e, 1)
 
 /-- `operTc_spec` of each expression. -/
-theorem opersTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem opersTc_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
@@ -1640,7 +1672,7 @@ theorem opersTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT :
 termination_by (sizeOf es, 2)
 
 /-- `propTc_spec` of the predicates of a type. -/
-theorem tyTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem tyTc_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
@@ -1696,7 +1728,7 @@ theorem tyTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Ta
 termination_by (sizeOf T, 0)
 
 /-- `tyTc_spec` of each type. -/
-theorem tysTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem tysTc_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
@@ -1713,7 +1745,7 @@ theorem tysTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : T
 termination_by (sizeOf Ts, 0)
 
 /-- `tyTc_spec` of the types of parameters, each in the context of those before it. -/
-theorem paramsTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+theorem paramsTc_spec (hI : InstR P τ GT0 GT σ0 σ X) (hF : FieldsFit P τ) (hT : TauOk P τ)
     (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
       img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
     (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
@@ -1942,8 +1974,9 @@ theorem eqSorts_false_comp (cs : List Constructor) (ss : List ADTSort) :
 
 /-- **`TauOk` from types with an equality alone.** -/
 theorem TauOk.of_eqTy {P : Program} {τ : List (Id × Ty)}
-    (h : ∀ x, eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false (img τ (.TypeParameter x)) = true) :
-    TauOk P τ where
+    (h : ∀ x, eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false (img τ (.TypeParameter x)) = true)
+    (hd : ∀ x U, τ.lookup x = some U → declared_type (pSs P) U = true) : TauOk P τ where
+  decl := hd
   eqF := h
   eqT x := eqTy_mono (eqSorts_false_sub _ _) (fun h => by cases h) _ (h x)
   comp x := compTy_of_eqTy (eqSorts_false_comp _ _) _ (h x)

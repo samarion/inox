@@ -3,6 +3,7 @@ module
 
 public import Inox.DeclaredErase
 public import Inox.Joined.AsmGeneric
+public import Inox.Joined.TcESpec
 public import Inox.Joined.ScopedTyping
 public import Inox.Joined.TypeImages
 import all Inox.Semantics
@@ -46,9 +47,13 @@ def Imgs (τ : List (Id × Ty)) (G GT : List (Callee × List Ty × List Ty × Ty
 def AsmImgs (τ : List (Id × Ty)) (G GT : List (Callee × List Ty × List Ty × Ty)) (X : List Id) (s0 s : List (Id × Ty)) : Prop :=
   ∀ Γ0 Γ p, OnlyTps X p → CtxSubst τ Γ0 Γ → assumedAt G s0 Γ0 p = true → assumedAt GT s Γ p = true
 
-/-- **Type checks survive the replacement of type parameters by the types of `τ`.** -/
+/-- The types of the context have no refinements. -/
+def Erased (Γ : List (Id × Ty)) : Prop := ∀ x U, ibVarTy Γ x = some U → erase U = U
+
+/-- **Type checks survive the replacement of type parameters by the types of `τ`**, of expressions that merge no maps. -/
 def Specs (P : Program) (τ : List (Id × Ty)) : Prop :=
-  ∀ G GT X s0 s, RelOn X τ s0 s → Imgs τ G GT → AsmImgs τ G GT X s0 s → ∀ Γ0 Γ e, OnlyTps X e → CtxSubst τ Γ0 Γ →
+  ∀ G GT X s0 s, RelOn X τ s0 s → Imgs τ G GT → AsmImgs τ G GT X s0 s → ∀ Γ0 Γ e, OnlyTps X e → mmE false e = true →
+    CtxSubst τ Γ0 Γ → Erased Γ →
     (∀ T0, tcE (pCs P) (pSs P) G s0 Γ0 e = some T0 → tcE (pCs P) (pSs P) GT s Γ e = some (imgT τ T0)) ∧
     (propTc (pCs P) (pSs P) G s0 Γ0 e = true → propTc (pCs P) (pSs P) GT s Γ e = true)
 
@@ -64,6 +69,34 @@ theorem imgTs_erase (τ : List (Id × Ty)) : ∀ Ts : List Ty, (erase_all Ts).ma
   | [] => rfl
   | T :: Ts => by simp only [List.map_cons, erase_all, imgT_erase, imgTs_erase τ Ts]
 
+theorem erased_img (τ Γ : List (Id × Ty)) : Erased (ctxImg τ Γ) := fun x U h => by
+  have : ∀ Γ : List (Id × Ty), ibVarTy (ctxImg τ Γ) x = some U → erase U = U := fun Γ => by
+    induction Γ with
+    | nil => intro h; cases h
+    | cons p Γ ih =>
+      intro h
+      simp only [ctxImg, List.map_cons, ibVarTy] at h
+      split at h
+      · cases h; exact erase_imgT _ _
+      · exact ih h
+  exact this Γ h
+
+theorem erased_zip_img (ids : List Id) (Ts : List Ty) : Erased (ids.zip (Ts.map (imgT τ))) := fun x U h => by
+  have e : ids.zip (Ts.map (imgT τ)) = ctxImg τ (ids.zip Ts) := by
+    rw [← List.map_id ids, List.zip_map, List.map_id]; rfl
+  rw [e] at h
+  exact erased_img τ _ x U h
+
+theorem erased_params {σ Γ : List (Id × Ty)} (h : Erased Γ) (ps : List Param) : Erased (paramCtx σ ps ++ Γ) := fun x U hx => by
+  rw [ibVarTy_append] at hx
+  cases hz : ibVarTy (paramCtx σ ps) x with
+  | none => rw [hz] at hx; exact h x U hx
+  | some V =>
+    rw [hz] at hx; cases hx
+    have hz' := congrArg (Option.map erase) hz
+    rw [← ibVarTy_map_erase, paramCtx, zip_map_erase, erase_all_erase_all, ← paramCtx, hz] at hz'
+    exact (Option.some.inj hz').symm
+
 /-- A type without type parameters is its own image. -/
 theorem imgT_closed {τ : List (Id × Ty)} {T : Ty} (h : tyParsIn (erase T) = []) : imgT τ T = erase T := by
   have := tsubst_comp (s := fun _ => none) (s0 := fun _ => none) (f := fun y => τ.lookup y) (erase T) (erase_erase T)
@@ -71,14 +104,6 @@ theorem imgT_closed {τ : List (Id × Ty)} {T : Ty} (h : tyParsIn (erase T) = []
   have hn : ∀ T, Inox.Local.tsubst (fun _ => none) T = T := Inox.Local.tsubst_noS
   rw [hn, erase_erase] at this
   exact this.symm
-
-theorem ibVarTy_lookup (x : Id) : ∀ Γ : List (Id × Ty), ibVarTy Γ x = Γ.lookup x
-  | [] => rfl
-  | (y, T) :: Γ => by
-    simp only [ibVarTy, List.lookup_cons, ibVarTy_lookup x Γ]
-    by_cases h : x = y
-    · simp [h]
-    · simp [h, beq_eq_false_iff_ne.2 h]
 
 theorem ibVarTy_ctxImg (τ : List (Id × Ty)) (x : Id) : ∀ Γ : List (Id × Ty),
     ibVarTy (ctxImg τ Γ) x = (ibVarTy Γ x).map (imgT τ)
@@ -107,6 +132,41 @@ theorem ctxSubst_zip_img {τ : List (Id × Ty)} : ∀ (ids : List Id) (Ts : List
     simp only [List.map_cons, List.zip_cons_cons]
     exact (ctxSubst_zip_img ids Ts).cons (erase_imgT _ _)
 
+/-- **Type checks survive the replacement of type parameters of functions by declared types with an equality.** -/
+theorem specs_of {P : Program} {τ : List (Id × Ty)} (hcl : closedTC P = true)
+    (h : ∀ x T, τ.lookup x = some T → (boundTps P).contains x = true ∧ erase T = T ∧
+      eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false T = true ∧ declared_type (pSs P) T = true) : Specs P τ := by
+  have hT : TauOk P τ := .of_eqTy (fun x => by
+    simp only [img, esubst_tp]
+    cases hx : τ.lookup x with
+    | none => rfl
+    | some T => obtain ⟨-, h1, h2, -⟩ := h x T hx; simpa [h1] using h2) fun x U hx => (h x U hx).2.2.2
+  have hF : FieldsFit P τ := fieldsFit_of_closed (fun x hx => by
+    obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 hx; exact (h x T hT).1) hcl
+  intro G GT X s0 s hr hI hA Γ0 Γ e ho hm hC hE
+  have hC' : CtxI P τ Γ0 Γ := ⟨fun x hx => by have := hC x; rw [hx] at this; simpa using this, fun x U0 hx => by
+    have := hC x
+    rw [hx] at this
+    obtain ⟨U, hU, hu⟩ := Option.map_eq_some_iff.1 this
+    refine ⟨U, hU, hu, fun h => ?_⟩
+    rw [← hE x U hU, hu]
+    exact eqTy_img hT.eqF _ h⟩
+  have hK : ∀ {c K0 Ts0 U0}, notAsm c = true → findK G c K0 = some (Ts0, U0) → ∃ Ts U,
+      findK GT c (K0.map (img τ)) = some (Ts, U) ∧ erase_all Ts = Ts0.map (img τ) ∧ erase U = img τ U0 := fun {c K0 Ts0 U0} hc hf => by
+    obtain ⟨q, -, -, hk, -⟩ := findK_spec hf
+    subst hk
+    obtain ⟨Ts, U, h1, h2, h3⟩ := hI c q.2.1 Ts0 U0 hc hf
+    rw [erase_imgTs] at h1
+    exact ⟨Ts, U, by rw [show (erase_all q.2.1).map (img τ) = q.2.1.map (imgT τ) from imgTs_erase τ _]; exact h1, h2, h3⟩
+  have hR : InstR P τ G GT s0 s fun x => X.contains x := ⟨fun h => hK rfl h, fun h => hK rfl h, fun {Δ0 Δ p} hp hD => hA Δ0 Δ p hp fun x => by
+    cases hx : ibVarTy Δ0 x with
+    | none => rw [hD.1 x hx]; rfl
+    | some U0 => obtain ⟨U, h1, h2, -⟩ := hD.2 x U0 hx; rw [h1]; exact congrArg some h2⟩
+  have hr' : ∀ x, X.contains x = true → erase (esubst (fun y => s.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => s0.lookup y) (.TypeParameter x))) := fun x hx => hr x (List.contains_iff_mem.1 hx)
+  exact ⟨fun T0 h => tcE_spec hR hF hT hr' (fun h => by cases h) e Γ0 Γ T0 ho hm hC' h,
+    fun h => propTc_spec hR hF hT hr' (fun h => by cases h) e ho hm hC' h⟩
+
 section
 variable (P : Program) (D : List Id) (τ σ : List (Id × Ty)) (G : List (Callee × List Ty × List Ty × Ty))
 
@@ -134,11 +194,11 @@ structure TabOk : Prop where
   ok : GTOk P G
   fn : ∀ q ∈ G, ∀ g, q.1 = .DefinedFun g → ∀ nm tparams ids pts r body,
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
-    OnlyTps tparams body ∧ (∀ T ∈ pts, ∀ x ∈ tyParsIn (erase T), x ∈ tparams) ∧ ∀ x ∈ tyParsIn (erase r), x ∈ tparams
+    (OnlyTps tparams body ∧ mmE false body = true) ∧ (∀ T ∈ pts, ∀ x ∈ tyParsIn (erase T), x ∈ tparams) ∧ ∀ x ∈ tyParsIn (erase r), x ∈ tparams
   it : ∀ q ∈ G, ∀ f, q.1 = .UninterpretedFun f → (∀ T ∈ q.2.1, tyParsIn (erase T) = []) ∧
     (∀ T ∈ q.2.2.1, tyParsIn (erase T) = []) ∧ tyParsIn (erase q.2.2.2) = [] ∧ ∀ f' us ps pts r body,
-      lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) → OnlyTps [] body
-  asm : ∀ q ∈ G, ∀ p s1 Γ1, q.1 = .Assumption p s1 Γ1 → eqVarsE (pCs P) (pSs P) Γ1 p = false ∧
+      lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) → OnlyTps [] body ∧ mmE false body = true
+  asm : ∀ q ∈ G, ∀ p s1 Γ1, q.1 = .Assumption p s1 Γ1 → mmE false p = true ∧ eqVarsE (pCs P) (pSs P) Γ1 p = false ∧
     fnsAssume (progFuns P) p = true ∧ propTc (pCs P) (pSs P) G s1 Γ1 p = true
 end
 
@@ -312,7 +372,7 @@ theorem imgs_gtImg (hT : TabOk P G) : Imgs τ G (gtImg P D τ σ G) := by
   · rw [← hc] at hn; cases hn
 
 /-- The variables of a proposition that evaluation may tell apart have such types in the image, as well. -/
-theorem eqVars_img {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id × Ty)} {p : Expr}
+theorem eqVars_imgT {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id × Ty)} {p : Expr}
     (h : eqVars cs ss (Γ.map fun q => (q.1, erase q.2)) p = false) : eqVars cs ss (ctxImg τ Γ) p = false := by
   rw [Bool.eq_false_iff] at h ⊢
   intro hi
@@ -339,7 +399,7 @@ theorem eqVars_img {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id ×
         exact erase_imgT _ _
       dsimp only at hi
       rw [← hT', e] at hi
-      exact (eqTy_img hi).1
+      exact (eqTy_imgT hi).1
 
 /-- **The image of a table is consistent with the program.** -/
 theorem gtOk_img (hS : Specs P τ) (hT : TabOk P G) (hr : RelOn D τ [] σ)
@@ -379,8 +439,8 @@ theorem gtOk_img (hS : Specs P τ) (hT : TabOk P G) (hr : RelOn D τ [] σ)
             exact congrArg _ (ih fun T h' => h T (.tail _ h'))
         exact this pts hp
       · rw [erase_imgT, ← imgT_erase, h2, ← imgT_comp hrel hrr]
-      · have := (hS G _ tparams _ _ hrel hI (asmImgs_pairs hpm) (ids.zip q.2.2.1) (ids.zip (q.2.2.1.map (imgT τ))) body hob
-          (ctxSubst_zip_img ids q.2.2.1)).1 _ ht
+      · have := (hS G _ tparams _ _ hrel hI (asmImgs_pairs hpm) (ids.zip q.2.2.1) (ids.zip (q.2.2.1.map (imgT τ))) body hob.1 hob.2
+          (ctxSubst_zip_img ids q.2.2.1) (erased_zip_img ids q.2.2.1)).1 _ ht
         rw [this, erase_imgT, imgT_erase]
     | UninterpretedFun f =>
       obtain ⟨h0, f', us, ps, pts, r, body, hl, hlen, ⟨h1, h2⟩, ht⟩ := hT.ok.unint hq hk
@@ -397,12 +457,12 @@ theorem gtOk_img (hS : Specs P τ) (hT : TabOk P G) (hr : RelOn D τ [] σ)
       · rw [erase_imgTs, hcl _ c2, h1]
       · rw [erase_imgT, imgT_closed c3, h2]
       · have := (hS G _ [] [] [] (fun _ h => by cases h) hI (asmImgs_pairs hpm) (ps.zip q.2.2.1) (ps.zip (q.2.2.1.map (imgT τ)))
-          body (hob _ _ _ _ _ _ hl) (ctxSubst_zip_img ps q.2.2.1)).1 _ ht
+          body (hob _ _ _ _ _ _ hl).1 (hob _ _ _ _ _ _ hl).2 (ctxSubst_zip_img ps q.2.2.1) (erased_zip_img ps q.2.2.1)).1 _ ht
         rw [this, erase_imgT, imgT_erase]
-  · obtain ⟨hv, hf, ht⟩ := hT.asm _ hq p s1 Γ1 rfl
+  · obtain ⟨hm, hv, hf, ht⟩ := hT.asm _ hq p s1 Γ1 rfl
     have hsub : SubstAgree s1 r.2.1 := fun T => (substSame_all hs T).symm
-    refine ⟨⟨rfl, rfl, rfl⟩, .base (eqVars_img hv) hf ?_⟩
-    refine (hS G _ r.1 s1 r.2.2 (fun x hx => ?_) hI (fun Γ0 Γ q hq' hC h => ?_) Γ1 _ p hp (ctxSubst_img τ Γ1)).2 ht
+    refine ⟨⟨rfl, rfl, rfl⟩, .base (eqVars_imgT hv) hf ?_⟩
+    refine (hS G _ r.1 s1 r.2.2 (fun x hx => ?_) hI (fun Γ0 Γ q hq' hC h => ?_) Γ1 _ p hp hm (ctxSubst_img τ Γ1) (erased_img τ Γ1)).2 ht
     · rw [relOn_pairs hT.ok hr hrm x hx, substSame_all hs]
     · exact asmImgs_pairs (X := r.1) (s0 := r.2.1) (s := r.2.2) hrm Γ0 Γ q hq' hC
         (assumedAt_mono (instAgree_refl G) hsub (ctxAgree_refl Γ0) h)
@@ -502,28 +562,29 @@ theorem ctxSubst_params (hr : RelOn X τ s0 s) {Γ0 Γ : List (Id × Ty)} (hC : 
 
 /-- **Propositions whose operands type check keep such operands with types in the places of their type parameters.** -/
 theorem opT_img {G GT : List (Callee × List Ty × List Ty × Ty)} (hS : Specs P τ) (hr : RelOn X τ s0 s) (hI : Imgs τ G GT)
-    (hA : AsmImgs τ G GT X s0 s) : ∀ (n : Nat) (e : Expr), sizeOf e < n → OnlyTps X e → ∀ {Γ0 Γ : List (Id × Ty)},
-      CtxSubst τ Γ0 Γ → opT P G s0 Γ0 e = true → opT P GT s Γ e = true
+    (hA : AsmImgs τ G GT X s0 s) : ∀ (n : Nat) (e : Expr), sizeOf e < n → OnlyTps X e → mmE false e = true →
+      ∀ {Γ0 Γ : List (Id × Ty)}, CtxSubst τ Γ0 Γ → Erased Γ → opT P G s0 Γ0 e = true → opT P GT s Γ e = true
   | 0, _, h => by omega
   | n + 1, e, hs => by
-    intro ho Γ0 Γ hC h
-    have ih : ∀ a : Expr, sizeOf a < n → OnlyTps X a → ∀ {Γ0 Γ : List (Id × Ty)}, CtxSubst τ Γ0 Γ →
+    intro ho hm Γ0 Γ hC hE h
+    have ih : ∀ a : Expr, sizeOf a < n → OnlyTps X a → mmE false a = true → ∀ {Γ0 Γ : List (Id × Ty)}, CtxSubst τ Γ0 Γ → Erased Γ →
         operT P G s0 (fun _ _ => true) Γ0 a = true → operT P GT s (fun _ _ => true) Γ a = true :=
-      fun a ha ho _ _ hC h => opT_img hS hr hI hA n a ha ho hC h
-    have ihL : ∀ es : List Expr, sizeOf es < n → Inox.TypeSubst.esubsts (outX X) es = es →
+      fun a ha ho hm _ _ hC hE h => opT_img hS hr hI hA n a ha ho hm hC hE h
+    have ihL : ∀ es : List Expr, sizeOf es < n → Inox.TypeSubst.esubsts (outX X) es = es → mmL false es = true →
         opersT P G s0 (fun _ _ => true) Γ0 es = true → opersT P GT s (fun _ _ => true) Γ es = true := by
       intro es
       induction es with
-      | nil => exact fun _ _ _ => rfl
+      | nil => exact fun _ _ _ _ => rfl
       | cons a es iha =>
-        intro hs ho h
+        intro hs ho hm h
+        simp only [mmL, Bool.and_eq_true] at hm
         simp only [Inox.TypeSubst.esubsts, List.cons.injEq] at ho
         simp only [opersT, Bool.and_eq_true] at h ⊢
         simp only [List.cons.sizeOf_spec] at hs
-        exact ⟨ih a (by omega) ho.1 hC h.1, iha (by omega) ho.2 h.2⟩
+        exact ⟨ih a (by omega) ho.1 hm.1 hC hE h.1, iha (by omega) ho.2 hm.2 h.2⟩
     have hb : isTy .BooleanType (tcE (pCs P) (pSs P) G s0 Γ0 e) = true →
         isTy .BooleanType (tcE (pCs P) (pSs P) GT s Γ e) = true := fun h => by
-      rw [(hS G GT X s0 s hr hI hA Γ0 Γ e ho hC).1 _ (isTy_some h)]
+      rw [(hS G GT X s0 s hr hI hA Γ0 Γ e ho hm hC hE).1 _ (isTy_some h)]
       simp [imgT, esubst, erase, Inox.Local.tsubst, isTy, ebeq]
     unfold opT at h ⊢
     have ho' := ho
@@ -532,17 +593,23 @@ theorem opT_img {G GT : List (Callee × List Ty × List Ty × Ty)} (hS : Specs P
       first
         | exact hb h
         | (simp only [Inox.TypeSubst.esubst, Expr.PropAnd.injEq, Expr.PropOr.injEq] at ho'
-           simp at hs; exact ihL _ (by omega) ho' h)
+           simp only [mmE, Bool.and_eq_true] at hm
+           simp at hs; exact ihL _ (by omega) ho' hm h)
         | (simp only [Inox.TypeSubst.esubst, Expr.PropNot.injEq] at ho'
-           simp at hs; exact ih _ (by omega) ho' hC h)
+           simp only [mmE, Bool.and_eq_true] at hm
+           simp at hs; exact ih _ (by omega) ho' hm hC hE h)
         | (simp only [Inox.TypeSubst.esubst, Expr.PropImplies.injEq, Expr.PropEquals.injEq] at ho'
-           simp at hs; exact ⟨ih _ (by omega) ho'.1 hC h.1, ih _ (by omega) ho'.2 hC h.2⟩)
+           simp only [mmE, Bool.and_eq_true] at hm
+           simp at hs; exact ⟨ih _ (by omega) ho'.1 hm.1 hC hE h.1, ih _ (by omega) ho'.2 hm.2 hC hE h.2⟩)
         | (simp only [Inox.TypeSubst.esubst, Expr.PropIf.injEq] at ho'
+           simp only [mmE, Bool.and_eq_true] at hm
            simp at hs
-           exact ⟨⟨ih _ (by omega) ho'.1 hC h.1.1, ih _ (by omega) ho'.2.1 hC h.1.2⟩, ih _ (by omega) ho'.2.2 hC h.2⟩)
+           exact ⟨⟨ih _ (by omega) ho'.1 hm.1.1 hC hE h.1.1, ih _ (by omega) ho'.2.1 hm.1.2 hC hE h.1.2⟩,
+             ih _ (by omega) ho'.2.2 hm.2 hC hE h.2⟩)
         | (simp only [Inox.TypeSubst.esubst, Expr.Forall.injEq] at ho'
+           simp only [mmE, Bool.and_eq_true] at hm
            simp at hs
-           exact ih _ (by omega) ho'.2 (ctxSubst_params hr hC ho'.1) h)
+           exact ih _ (by omega) ho'.2 hm.2 (ctxSubst_params hr hC ho'.1) (erased_params hE _) h)
 end
 
 /-! ## Assumptions that are checked once -/
@@ -581,16 +648,15 @@ theorem ibVarTy_fvCtx {Γ : List (Id × Ty)} {p : Expr} {x : Id} {T : Ty} (h : i
 /-- **The assumption `p` of the context `Δ0` type checks with its type parameters for themselves**, with a table of instances
 over them, and it names no other type parameters than the types of its free variables. -/
 def SpecOk (P : Program) (Δ0 : List (Id × Ty)) (p : Expr) : Prop :=
-  ∃ G, TabOk P G ∧ opT P G [] (fvCtx Δ0 p) p = true ∧ OnlyTps (varTps Δ0 p) p
+  ∃ G, TabOk P G ∧ opT P G [] (fvCtx Δ0 p) p = true ∧ OnlyTps (varTps Δ0 p) p ∧
+    mmE false p = true ∧ ∀ x ∈ varTps Δ0 p, (boundTps P).contains x = true
 
 /-- **An assumption that type checks once does so wherever it is about values that evaluation tells apart**, as type checks
 survive the replacement of type parameters by types with an equality. -/
-theorem foSpec_of_specOk {Δ0 : List (Id × Ty)} {p : Expr} (h : SpecOk P Δ0 p)
-    (hS : ∀ τ : List (Id × Ty), (∀ x T, τ.lookup x = some T → x ∈ varTps Δ0 p ∧
-      eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false T = true ∧ declared_type (pSs P) T = true) → Specs P τ) :
+theorem foSpec_of_specOk (hcl : closedTC P = true) {Δ0 : List (Id × Ty)} {p : Expr} (h : SpecOk P Δ0 p) :
     FoSpec P Δ0 p := by
   intro σ Δ hd hC he
-  obtain ⟨G, hT, hp, ho⟩ := h
+  obtain ⟨G, hT, hp, ho, hm, hb⟩ := h
   let D := varTps Δ0 p
   let τ : List (Id × Ty) := D.map fun x => (x, imgT σ (.TypeParameter x))
   have hl : ∀ x, τ.lookup x = if x ∈ D then some (imgT σ (.TypeParameter x)) else none := fun x => by
@@ -631,12 +697,17 @@ theorem foSpec_of_specOk {Δ0 : List (Id × Ty)} {p : Expr} (h : SpecOk P Δ0 p)
       | none => rw [h0] at hxz; cases hxz
       | some T0 =>
         rw [h0] at hxz he
-        exact (eqTy_img (τ := σ) he).2 x hxz
+        exact (eqTy_imgT (τ := σ) he).2 x hxz
     · cases hx
-  have hSp := hS τ hT'
+  have hSp := specs_of hcl fun x T hx => by
+    obtain ⟨h1, h2, h3⟩ := hT' x T hx
+    rw [hl, ite_eq_left h1] at hx
+    cases hx
+    exact ⟨hb x h1, erase_imgT _ _, h2, h3⟩
   have hI := imgs_gtImg (D := D) (τ := τ) (σ := σ) hT
   refine ⟨gtImg P D τ σ G, gtOk_img hSp hT hr fun x T hx => (hT' x T hx).2.2, ?_⟩
-  have h1 := opT_img hSp hr hI (asmImgs_pairs (List.mem_cons_self ..)) _ p (Nat.lt_succ_self _) ho (ctxSubst_img τ (fvCtx Δ0 p)) hp
+  have h1 := opT_img hSp hr hI (asmImgs_pairs (List.mem_cons_self ..)) _ p (Nat.lt_succ_self _) ho hm
+    (ctxSubst_img τ (fvCtx Δ0 p)) (erased_img τ (fvCtx Δ0 p)) hp
   refine opT_mono_of (instAgree_refl _) (substAgree_refl _) _ p (Nat.lt_succ_self _) (fun x T hx => ?_) h1
   rw [ibVarTy_ctxImg] at hx
   obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.1 hx
