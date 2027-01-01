@@ -94,7 +94,11 @@ the ways of `qArms`:
 - it is what a proposition is lowered to (`plowOk`), or follows from the truth of a quantifier
   (`truthDefOk`);
 - it is a literal of the solver, whose meaning the certificate gives (`litOk`);
-- it is one of these under assumptions of typings (`typedAsmsOk`, `strippedOk`, `droppedOk`).
+- it is one of these under assumptions of typings (`typedAsmsOk`, `strippedOk`, `droppedOk`);
+- it holds whatever the values of the variables of the query are (`tautOk` of
+  [`Tautologies.lean`](../Inox/Bridge/Tautologies.lean)), as what is left of the definition of a value that a
+  lambda captures, `if (l is cons) l.hd == l.hd else true`: it has a value wherever its variables have values of
+  their types, and its conclusions are `true` or compare an expression with itself.
 
 `lowerCheck` is the check with the first way only. The bodies of functions are checked by the relation:
 each equation of the query is the lowering of the function that it names, at an instance.

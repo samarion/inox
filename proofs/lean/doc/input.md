@@ -1554,6 +1554,14 @@ differ.
   [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)).
   The type of a let whose value is a conditional or a call with functions as results is that of the bodies of the calls,
   over variables for the values of their arguments (`letTyped` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
+- The lambdas may capture the variable of an existential quantifier, as `n` in `∃ n. k(x => x + n) != k(x => n + x)`.
+  The query has a constant for it, so the input gets `n` as one of its variables, and what the quantifier says of it
+  as the constraint (`InputRead.opened` of [`NamedExists.lean`](../Inox/Joined/NamedExists.lean), `existsWhy` of
+  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or is the conclusion of an
+  implication (`posNegs`), the variable has any value where the quantifier doesn't hold, so its type must have one. The body
+  may get stuck at that value, so under `PartialFunctions` the quantifier must be the last of the disjuncts. The lets of the
+  body get variables as well, as above. An input is refused when the query also instantiates the quantifier at that constant
+  and the lambdas of the instance capture it.
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of
@@ -1744,7 +1752,9 @@ differ.
   is known at the call ([`LinBound.lean`](../Inox/Joined/LinBound.lean), `nonneg`): the comparisons of the conditions
   and the bindings of integer variables (`letK`), and the facts of remainders (`0 <= a % b < |b|`, so that Euclid's
   `gcd(b, a % b)` decreases `|b|`), of quotients by numerals (`a / 2` is within one of half of `a`), and of absolute
-  values, which are at least one where `b != 0` is known. Terms of the same atom cancel, so that `dv(a - b, b)` where
+  values, which are at least one where `b != 0` is known. An integer that isn't another one is at least one away
+  from it on the side that the other facts give, so that `if (n == 0) 0 else if (n > 0) f(n - 1) else f(n + 1)`
+  decreases `|n|`. Terms of the same atom cancel, so that `dv(a - b, b)` where
   `b > 0` decreases `a`.
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of

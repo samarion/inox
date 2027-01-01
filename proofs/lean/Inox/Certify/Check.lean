@@ -10,6 +10,7 @@ public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
 public import Inox.Joined.NegInput
+public import Inox.Joined.NamedExists
 public import Inox.Joined.PerLinkCheck
 public import Inox.Joined.ExtInput
 public import Inox.BagInput.Check
@@ -571,8 +572,8 @@ def varConsts (certificate : Logos.Sexp) (checked : Checked) : List Term :=
     | _ => none
 
 /-- The arm of the input `R` where variables stand for the lets that lambdas of its constraints capture, if it
-has some, and of the query with the definitions of their constants (`chooseLets`, `no_solution_nameLets`). -/
-def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+has some, and of the query with the definitions of their constants (`chooseLets`, `no_solution_nameLets`). `n` is the number of variables of `linkedWhy`. -/
+def letsWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   match letsOf R with
   | [] => none
@@ -582,17 +583,35 @@ def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     let ls := ds.lets.map (·.d)
     if ls.isEmpty then none else
     if nameLetsCheck R ls then
-      linkedWhy R.vars.length certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams
+      linkedWhy n certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams
     else none
 
+/-- The arm of the input `R` with the variables of the quantifiers that its constraints negate (`InputRead.opened`), where
+these have lambdas, and of its lets too (`letsWhy`): each variable is named as the one of the query that witnesses it in the link `L` of `R`, or
+in that of the extended input. -/
+def existsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (L : Link) :
+    Option String :=
+  let R' := R.opened
+  let new := R'.vars.drop R.vars.length
+  if (!ByResults.on || R.total != ByResults.anyLoose) && !new.isEmpty &&
+      R'.query.any fun q => !(Inox.Joined.lamsIn 1000 q).isEmpty then
+    -- the constants of the variables that only lambdas capture are ones of the query as well
+    let cs := varConsts certificate checked
+    let ω := (Link.choose certificate checked R' (withVars r cs)).ω
+    let own := new.filterMap fun p => (L.ω.find? (·.1 == p.1)).or (ω.find? (·.1 == p.1))
+    let r' := withVars r (cs ++ constsNamed r (own.map (·.2)))
+    linkedWhy R.vars.length certificate checked r' R' own <|> letsWhy R.vars.length certificate checked r' R'
+  else none
+
 /-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
-lets, and then each with its lambdas named by variables. The first and the last read the link of the input, which
-is computed once. -/
+lets, then each with its lambdas named by variables, and then each with variables for its existential quantifiers. All but the
+second read the link of the input, which is computed once. -/
 def armsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (Rs : List InputRead) :
     Option String :=
   let Ls := Rs.map fun R => (R, Thunk.mk fun _ => Link.choose certificate checked R r)
   (Ls.findSome? fun (R, L) => linkedWhy R.vars.length certificate checked r R (first := some L)) <|>
-    Rs.findSome? (letsWhy certificate checked r) <|> Ls.findSome? fun (R, L) => namedWhy certificate checked r R L.get
+    Rs.findSome? (fun R => letsWhy R.vars.length certificate checked r R) <|> (Ls.findSome? fun (R, L) => namedWhy certificate checked r R L.get) <|>
+    Ls.findSome? fun (R, L) => existsWhy certificate checked r R L.get
 
 /-- Whether `t` says of terms that they are themselves, up to nested conjunctions and disjunctions (`flatOps`): an equality
 of a term, or a conjunction of such, as of the fields of a value. -/
