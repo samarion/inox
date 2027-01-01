@@ -158,6 +158,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (∀ g, L0.answers g = false → G g = none) := by
   intro vs hWI hSolIn
   have hq0 := linkCheck_noQuots hlink
+  have hgiOk0 := linkCheck_giOk hlink
   obtain ⟨hvsT, bs, hbs, hsol⟩ := id hSolIn
   have hvsO := hvsT
   have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -374,7 +375,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                           have hun : L.uk.find? (·.2.2 == g') = none :=
                             List.find?_eq_none.mpr fun q' hq' he =>
                               (Link.own_false hgfn).2.2 q' hq' (by simpa using he)
-                          simp [hl, hq, hc, hcf, ht, htD, typingGraph, gfGraph, hgn, nfGraph, hnn, ukGraph, hun] at h
+                          simp [hl, hq, hc, hcf, ht, htD, typingGraph, gfGraph, hgn, nfGraph, hnn, ukGraph, hun, giGraph] at h
                         | some t =>
                           exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_,
                             List.mem_append_right _ (List.mem_map.mpr
@@ -450,8 +451,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       exact h e he hpe.symm
   have hgfs : ∀ s ∈ freeSigs r, (s.app = true ∨ s.fail = true) → L.own s.name = false :=
     fun s hs hsa => hownF _ (fun p hp hpe => by
-      obtain ⟨⟨_, _, _, _, hsig⟩, -⟩ := gfCheck_spec (hgfnd.2 p hp)
-      obtain ⟨h1, h2, -⟩ := hsig s hs hpe.symm
+      obtain ⟨h1, h2⟩ : s.app = false ∧ s.fail = false := by
+        rcases (gfCheck_spec (hgfnd.2 p hp)).1 with ⟨_, _, _, -, hsig⟩ | ⟨-, _, _, _, -, -, hsig, -⟩
+        · exact ⟨(hsig s hs hpe.symm).1, (hsig s hs hpe.symm).2.1⟩
+        · exact ⟨(hsig s hs hpe.symm).1, (hsig s hs hpe.symm).2.1⟩
       rcases hsa with h | h
       · rw [h] at h1; cases h1
       · rw [h] at h2; cases h2) (fun p hp hpe => by
@@ -556,9 +559,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (codesT O R.program cd) (linkCT O cd R L0) := by
     have h := answersTruth_link (cd := cd) hO hTW hψ hψr hgtc hwac hnq
     rcases hLL with rfl | rfl <;> exact h
-  have hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 := by
-    have h := gfsTruth_link (cd := cd) (C := codesT O R.program cd) (D := dataOf r) hO (r := r)
-      (L := L) hgfnd
+  have hgiOk : giOk R r L = true := by
+    rcases hLL with rfl | rfl
+    · exact (giOk_accepted _ hgiOk0).1
+    · exact (giOk_accepted _ hgiOk0).2
+  have hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0
+      (codesT O R.program cd) (CodeTy O R L0) (linkCT O cd R L0) := by
+    have h := gfsTruth_link' (cd := cd) hO hTW hCC hψ hgtc hC.ctorInj hgfnd hgiOk
     rcases hLL with rfl | rfl <;> exact h
   have hArgsT : ArgsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
       (linkCT O cd R L0) := by
@@ -794,7 +801,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         htyp, htdc, hgnd, hgk, hSwF, hBI, hD, hIH0, hIH, hRH, hTr, hF, hFb, hC, hAB, hEqS, hKp, hU,
         hlc, hlcc, hlfc, hGsome, hAnsL, hAnsN, htysA, htys, hgfnd, hnfnd, huknd, hownF, hgfφ, hgfe,
         hgfs, hGf, hGn, hGe, hApp, hAppS, hAppsT, hAnsT, hGfsT, hArgsT, hCodesT, hConstsT, hCgW,
-        htf, htfe, hinvs, hGtyp, hTFt, hUp, hQty, hUc, hSrcL, hInl0, hInl⟩
+        htf, htfe, hinvs, hGtyp, hTFt, hUp, hQty, hUc, hSrcL, hInl0, hInl, hgiOk⟩
     obtain ⟨bs', hK1⟩ := linkModel_keyA hK0
     have hKR := linkModel_keyB hK1
     obtain ⟨-, hg, hDH, hpd, hbs', hl', hfkT, hvC, hEnv, hEnvO, hUnI, hUnG, hUnGS, hDc0, hUn, hUnT, hUnTy, hGF, hGFs0, hAppSem, hGFs, hTI, hlrc, hLams, hLift, hLamG, hLam', hLam, hLamC, hSb, hfacts', hFin, hRCw, hAW0adt, hAW0sub, hAWsub, hnd', hAW0, hAWadt, hwkN, hgkF, hAWnd, hAWty, hAW0has, hAWnone, hgnd', hAWgsub, hAWgnd, hAWgty, hAWgnone, hwg, hgwN, hAWw, hlen, hvs', hg2, hRef, hPS, hMerge, hSrc, hBase, hIL, hILA, hRCA, hILF, hvsT', hbodies, hSafe, hsrc', hfo, hDisp, hFailS, hW⟩ := hKR.toLinkModelCtx1

@@ -128,10 +128,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
       unintEvalAt Gs O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O R.program fuel f tps tenv vs = .Ok v →
-      Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O R.program (L.sig R) C Cd CT)
     (hLamC : ValuesOk CT (L.sig R) C Cd Gs G O R.program)
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
@@ -256,10 +253,7 @@ theorem invLow_sound {G Gs : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {R : Inpu
       unintEvalAt Gs O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O R.program fuel f tps tenv vs = .Ok v →
-      Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O R.program (L.sig R) C Cd CT)
     (hLamC : ValuesOk CT (L.sig R) C Cd Gs G O R.program)
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
