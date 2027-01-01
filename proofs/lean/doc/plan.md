@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 16:18 (Zurich).
+Last update: January 1, 2027, 16:34 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 16:34.** Joined the twenty-first batch: instances of quantifiers at variables of the query of any type whose typing
+  reads no variable, such as sets, maps, reals and strings (`instances-any-type`). The quantifier steps for bags and exact sums move to a later
+  batch: their certificates are refused for another reason (`varsWhy`). Still to join before the one build: marks on all lets, and functions on bags.
 - **January 1, 2027, 16:09.** Joined the twenty-first batch: quantifiers in the branches of conditionals, and those whose body at the
   counterexample is evaluated with other expressions (`function-value-witnesses-tenth`); quantifiers over quotients that functions state
   (`nested-quantifier-instances`); the sites under negated literals reach the check (`template-calls-reach`); and quantifiers over functions whose
