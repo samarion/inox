@@ -4065,6 +4065,22 @@ theorem spec_letBound {p re : SmtTerm} (hre : NoCall o re) (hbre : Bare o re) :
       spec_bindT (spec_guardedT _ (noCall_eq hO hlt.1 hre)) fun _ _ =>
         spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hlt
 
+/-- What `letBound` binds a variable to, whose value has its calls at sites under `p`, is `re` or a fresh symbol
+(`LetBd`), and the clause that defines it has its calls at sites. -/
+theorem spec_letBoundA {p re : SmtTerm} {pre : List PathRow → Prop} (hmono : Mono pre)
+    (hpre : ∀ P, pre P → CallsA o start e₀ P p re) :
+    Spec o start e₀ (letBound o p re) pre (fun _ b => LetBd o re b ∧ ∃ s T, b = .UConst s T) := by
+  unfold letBound
+  split
+  · next s T => exact spec_pure fun _ _ => ⟨.inl ⟨rfl, s, T, rfl⟩, s, T, rfl⟩
+  · refine spec_bindQ (spec_fresh o "lt" (o.sortOf re)) (fun lt hlt => ?_) hmono
+    obtain ⟨k, rfl⟩ := hlt
+    refine spec_bindQ (Q := fun _ => True) (spec_guarded _ _ _ fun P hP => fun fi hfi =>
+        (hO.callIn_eq hfi).elim (fun h' => (noCall_fresh hO k _ _ _ h').elim) (hpre P hP fi)) (fun _ _ => ?_) hmono
+    refine spec_bindQ (Q := fun _ => True) (spec_meaning _ _) (fun _ _ => ?_) hmono
+    obtain ⟨s, T, h⟩ := hO.freshLeaf k "lt" (o.sortOf re)
+    exact spec_pure fun _ _ => ⟨.inr ⟨k, rfl⟩, s, T, h⟩
+
 set_option linter.unusedTactic false in
 /-- **What the generator makes of a term without calls has none**, and the clauses that it adds mention
 none, where the values of its lets are `Bare`; and what it makes of a `Bare` term is `Bare`. -/
@@ -4526,6 +4542,14 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
 
 end
 
+/-- The marked values `ms` of the variables of a let that `recLets` has still to bind, each tame with the fuel that
+it needs, at a place of `e₀` that evaluation reaches under `L`, and its body `b`, with the marked values of the
+variables before replaced (`recLets`), likewise. -/
+def LetsHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
+  (∀ m ∈ ms, ∃ x v, letVarOf m = some (x, v) ∧ TameS o false v ∧ 3 * termSize v + ms.length + 1 < n ∧
+    Ctx o e₀ L true v ∧ NoShadow x b) ∧
+  TameS o false b ∧ 3 * termSize b + ms.length + 1 < n ∧ Ctx o e₀ L true b
+
 section
 variable {o : Ops} {start e₀ : SmtTerm} (hO : Hyp o)
 include hO
@@ -4549,6 +4573,15 @@ theorem noCall_orHyp_zero {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)
   · omega
 
 set_option linter.unusedTactic false in
+/-- `LetsHyp` for the rest of the variables, in the body with the marked value of the first replaced by what
+`letBound` binds it to. -/
+theorem LetsHyp.step {n : Nat} {L : List (SmtTerm × Bool)} {m b v re bd : SmtTerm} {ms : List SmtTerm}
+    {x : native_String} (hh : LetsHyp o e₀ (n + 1) L (m :: ms) b) (hm : letVarOf m = some (x, v))
+    (hre : Out o v re) (hbd : LetBd o re bd) (hU : ∃ s T, bd = .UConst s T) :
+    LetsHyp o e₀ n L ms (Gen.replaceT m bd 1000 b) := sorry
+
+set_option linter.unusedTactic false in
+set_option maxHeartbeats 1000000 in
 /-- **Each call that the generator emits is at a site of its path**: what `rec` makes of a source without
 calls, or of a tame one with the fuel that it needs, at a place of `e₀` that evaluation reaches under the
 literals `L` of the path `p`, has its calls at sites under `p`, and the clauses that it adds keep theirs at
@@ -4564,10 +4597,12 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
     (∀ p fs ps pol L, 2 ≤ ps.length → PartsOr o e₀ n L ps →
       Spec o start e₀ (recOr o n p fs ps pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
     (∀ r p fs gs pol L, NoCall o r → OrHyp o e₀ n L gs →
-      Spec o start e₀ (orChain o n r p fs (gs.map orC) pol) (fun P => PathLits o start P p L) (fun _ _ => True))
+      Spec o start e₀ (orChain o n r p fs (gs.map orC) pol) (fun P => PathLits o start P p L) (fun _ _ => True)) ∧
+    (∀ p fs ms b pol L, LetsHyp o e₀ n L ms b →
+      Spec o start e₀ (recLets o n p fs ms b pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r))
   | 0 => by
     refine ⟨fun p fs e pol L top h => ?_, fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_,
-      fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_⟩
+      fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_, fun p fs ms b pol L hh => ?_⟩
     · rcases h with h | h
       · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO hR 0).1 p fs e pol h.1 h.2) fun _ _ => trivial)
           fun _ _ h => calls_of_noCall h.1
@@ -4580,10 +4615,11 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
     · rw [orChain]
       exact spec_bind mono_pathLits (spec_guarded _ _ _ fun _ _ => calls_of_noCall
         (noCall_eq hO hr (noCall_orOf hO (noCall_orHyp_zero hO hA)))) fun _ => spec_pure fun _ _ => trivial
+    · have := hh.2.2.1; omega
   | n + 1 => by
-    obtain ⟨hrec, hand, hachain, hor, hochain⟩ := spec_rec hR n
+    obtain ⟨hrec, hand, hachain, hor, hochain, hlets⟩ := spec_rec hR n
     refine ⟨fun p fs e pol L top h => ?_, fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_,
-      fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_⟩
+      fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_, fun p fs ms b pol L hh => ?_⟩
     · rcases h with hnc | ⟨ht, hfuel, hctx, htop⟩
       · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO hR (n + 1)).1 p fs e pol hnc.1 hnc.2)
           fun _ _ => trivial) fun _ _ h => calls_of_noCall h.1
@@ -4859,6 +4895,21 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
         exact spec_bind (by mono) (spec_pre (hochain r b _ (g' :: rest) pol _ hr hA') fun P hp =>
           PathLits.step hp.1.1.1 hp.1.2 (Origin.orG ⟨n, p, fs, none, hp.1.1.2.2⟩)) fun _ =>
           spec_pure fun _ _ => trivial
+    · cases ms with
+      | nil =>
+        obtain ⟨-, hb, hfb, hcb⟩ := hh
+        rw [recLets]
+        exact hrec p fs b pol L true (.inr ⟨hb, by simp at hfb; omega, hcb, fun h => by cases h⟩)
+      | cons m ms =>
+        obtain ⟨x, v, hm, hv, hfv, hcv, -⟩ := hh.1 m (by simp)
+        rw [recLets]
+        simp only [hm]
+        refine spec_bind mono_pathLits (spec_run (hrec p fs v none L true
+          (.inr ⟨hv, by simp at hfv; omega, hcv, fun h => by cases h⟩))) fun re => ?_
+        refine spec_bindQ (spec_letBoundA hO (by mono) fun P hp => hp.2.1) (fun bd hbd => ?_) (by mono)
+        intro st hs hp
+        obtain ⟨st₀, hst₀⟩ := hp.2.2
+        exact (hlets p fs ms _ pol L (LetsHyp.step hO hh hm ⟨n, p, fs, none, st₀, hst₀⟩ hbd.1 hbd.2)) st hs hp.1
 
 end
 
