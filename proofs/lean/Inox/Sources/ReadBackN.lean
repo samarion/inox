@@ -2,6 +2,7 @@
 module
 
 public import Inox.Sources.ReadBack
+public import Inox.Sources.InferCongr
 import all Inox.Semantics
 
 @[expose] public section
@@ -73,27 +74,6 @@ theorem trM_forall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : L
     trM D S Γ (.Forall ps q) = .not (exs (ptys D (paramPairs ps)) (.not (substSmt
       (boundSubst (ptys D (paramPairs ps))) (trM D S (paramPairs ps ++ Γ) q)))) := by
   simp only [trM]
-
-/-! ## Lookups under reordered distinct variables -/
-
-theorem lookup_perm {L1 L2 : List (Id × Ty)} (hp : L1.Perm L2) (hn : (L1.map Prod.fst).Nodup)
-    (Γ : List (Id × Ty)) (y : Id) : (L1 ++ Γ).lookup y = (L2 ++ Γ).lookup y := by
-  induction hp with
-  | nil => rfl
-  | cons a _ ih =>
-    simp only [List.cons_append, List.lookup]
-    split
-    · rfl
-    · exact ih (List.nodup_cons.mp hn).2
-  | swap a b L =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hn
-    simp only [List.cons_append, List.lookup]
-    cases ha : y == a.1 <;> cases hb : y == b.1 <;> simp only [ha, hb]
-    exfalso
-    simp only [beq_iff_eq] at ha hb
-    exact hn.1.1 (hb.symm.trans ha)
-  | trans h12 _ ih1 ih2 =>
-    exact (ih1 hn).trans (ih2 ((h12.map Prod.fst).nodup_iff.mp hn))
 
 /-! ## The chains of quantifiers -/
 
@@ -262,11 +242,8 @@ theorem formulaCheck_nodup {Γ : List (Id × Ty)} {ps : List Param} {q : Expr}
 
 /-- **The round trip of the chains of quantifiers.** The term that Inox prints of a chain of
 quantifiers reads back as a quantifier that `formulaCheck` accepts, where it accepts the
-quantifier over all the parameters of the chain, and where `infer` is the same under variables of
-the same types (`hcong`). -/
+quantifier over all the parameters of the chain. -/
 theorem forallReadsN {Γ : List (Id × Ty)} (hR : ReadsBack tl al D S Γ)
-    (hcong : ∀ (Γ1 Γ2 : List (Id × Ty)) (e : Expr), (∀ y, Γ1.lookup y = Γ2.lookup y) →
-      infer D S Γ1 e = infer D S Γ2 e)
     {ps : List Param} {q : Expr} (hq : PrintableQN tl al D S Γ [] ps q)
     (hf : formulaCheck D S Γ (.Forall (flatP ps q) (flatB q)) = true) :
     ∃ ps' q', back tl al (trM D S Γ (.Forall ps q)) = .Forall ps' q' ∧
@@ -276,7 +253,7 @@ theorem forallReadsN {Γ : List (Id × Ty)} (hR : ReadsBack tl al D S Γ)
   refine ⟨_, q', h1, ?_⟩
   have hb := (formulaCheck_forall hf).2.2
   have hl := lookup_perm (flatCtx_perm ps q) (formulaCheck_nodup hf) Γ
-  rw [formulaCheck_body ((hcong _ _ q' hl).trans (h2.trans hb.symm))]
+  rw [formulaCheck_body ((infer_congr_lookup hl q').trans (h2.trans hb.symm))]
   exact hf
 
 end
