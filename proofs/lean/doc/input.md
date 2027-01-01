@@ -1623,6 +1623,11 @@ differ.
   constraint has, so the link looks for it below the quantifiers that fail (`belowTruths` of
   [`Names.lean`](../Inox/Joined/Names.lean)). Where the body has lambdas, the steps also state that the literal of the
   inner quantifier is its truth (`belowStatements` of [`Checker.lean`](../Inox/Checker.lean)).
+  The instance may have quantifiers itself, as in `∃ n. ∀ m. ∃ p. φ`, which get counterexamples in turn
+  (`InputRead.failedAll`): one variable for each quantifier, as the query has one constant.
+  Where functions are total, the solver splits a quantifier over a conjunction into the quantifiers over its conjuncts, each with a
+  counterexample of its own. The input is then read with these in its place, which have the same truth (`parts_truth` of
+  [`SplitForalls.lean`](../Inox/Joined/SplitForalls.lean)).
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of

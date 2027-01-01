@@ -353,7 +353,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     -- a set of elements, as a literal and as additions to the empty set
     | .SetAdd s a, .FiniteSet es' _ => all ((flat (.SetAdd s a)).getD []).reverse es'
     | .FiniteSet es _, .SetAdd s' a' => all es ((flat (.SetAdd s' a')).getD []).reverse
-    | .PropNot a, .Not a' => pairsI I n a a'
+    | .PropNot a, .Not a' | .PropNot a, .PropNot a' => pairsI I n a a'
     | .PropNot a, .Implies (.BooleanLiteral true) a' => pairsI I n (.PropNot a) a'
     | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
@@ -971,10 +971,24 @@ def propQs : Nat → Expr → List Expr
     | .PropIf c a b => propQs n c ++ propQs n a ++ propQs n b
     | _ => []
 
+/-- The parameters of the quantifiers of `e`, with their types, `n` deep. -/
+def qParams : Nat → Expr → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => (ps.map fun | .Param x T => (x, T)) ++ qParams n b
+    | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
+    | .PropNot a => qParams n a
+    | .PropEquals a b => qParams n a ++ qParams n b
+    | .PropIf c a b => qParams n c ++ qParams n a ++ qParams n b
+    | .PropAnd es | .PropOr es => es.flatMap (qParams n)
+    | e => match operands e with
+      | some (_, es) => es.flatMap (qParams n)
+      | none => []
+
 /-- The variables of the query that stand for the truth of quantifiers and that no constraint is matched with (`truths`): those of the
 quantifiers below another one that fails, as in `∃ n. ∀ m. φ`, where the query has an instance in their place. Each is matched with the
 first of the quantifiers `cands` that none before it is, where the names `N` and those that `pr` finds agree, with the parameters of
-the query's quantifier as those of this one. -/
+the query's quantifier, and of those in its body, as those of this one. -/
 def belowTruths (pr : Expr → Expr → Names) (N : Names) (truths : List (Id × Expr)) (cands Qt : List Expr) :
     List (Id × Expr × List (Id × Id)) :=
   Qt.foldl (init := []) fun acc q => match q with
@@ -986,7 +1000,9 @@ def belowTruths (pr : Expr → Expr → Names) (N : Names) (truths : List (Id ×
           let N' := pr (.Forall qs b') (.Forall ps b)
           (!N'.isEmpty || !N'.lfs.isEmpty) && N'.vars.all fun (x, z) => (N.vars.lookup x).all (· == z)
         | _ => false with
-      | some e@(.Forall qs _) => acc ++ [(y, e, (param_ids ps).zip (param_ids qs))]
+      | some e@(.Forall qs _) =>
+        let (xs, zs) := (qParams 1000 (.Forall ps b), qParams 1000 e)
+        acc ++ [(y, e, if xs.length == zs.length then (xs.map (·.1)).zip (zs.map (·.1)) else (param_ids ps).zip (param_ids qs))]
       | _ => acc
     | _ => acc
 
@@ -1048,20 +1064,6 @@ def tupPairs : Nat → Ty → Ty → List (Ty × Id)
   | _ + 1, .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
   | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => tupPairs n T T'
   | _, _, _ => []
-
-/-- The parameters of the quantifiers of `e`, with their types, `n` deep. -/
-def qParams : Nat → Expr → List (Id × Ty)
-  | 0, _ => []
-  | n + 1, e => match e with
-    | .Forall ps b => (ps.map fun | .Param x T => (x, T)) ++ qParams n b
-    | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
-    | .PropNot a => qParams n a
-    | .PropEquals a b => qParams n a ++ qParams n b
-    | .PropIf c a b => qParams n c ++ qParams n a ++ qParams n b
-    | .PropAnd es | .PropOr es => es.flatMap (qParams n)
-    | e => match operands e with
-      | some (_, es) => es.flatMap (qParams n)
-      | none => []
 
 /-- A type argument of a sort of the input that is matched with a sort of Logos: a type without
 dependent types, where the type parameters may be those of the input, which resolve to themselves

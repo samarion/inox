@@ -754,7 +754,15 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     · cases h
     have at_ (op : Bool) := existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (input := input) (L := L) (caps := caps)
       (failed_shape R op) fun hI hK hR vs hs => by rw [← failed_interps]; exact inputSolution_failed hO hEC hRsp (hTW _).toTypingWF hR op hs
-    exact (isSome_orElse h).elim (at_ false) (at_ true)
+    rcases isSome_orElse h with h | h
+    · exact at_ false h
+    rcases isSome_orElse h with h | h
+    · exact at_ true h
+    split at h
+    · cases h
+    exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedAll_shape 10 R)
+      (fun hI hK hR vs hs => by
+        rw [← failedAll_interps]; exact inputSolution_failedAll hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}

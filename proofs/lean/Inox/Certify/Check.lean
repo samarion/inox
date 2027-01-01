@@ -940,12 +940,15 @@ def existsAt [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   else none
 
 /-- The arms of the input `R` with the variables of the quantifiers that its constraints negate (`InputRead.opened`), and with those for
-where the bodies of its other quantifiers fail (`InputRead.failed`) if it has any, also in the place of these. -/
+where the bodies of its other quantifiers fail (`InputRead.failed`) if it has any, also in the place of these, and then for those of
+the quantifiers in these bodies (`InputRead.failedAll`). -/
 def existsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (L : Link)
     (caps : Option Bool := none) : Option String :=
   existsAt certificate checked r R L R.opened caps <|>
     if R.failed.vars.length == R.opened.vars.length then none else
-      existsAt certificate checked r R L R.failed caps <|> existsAt certificate checked r R L (R.failed true) caps
+      existsAt certificate checked r R L R.failed caps <|> existsAt certificate checked r R L (R.failed true) caps <|>
+        if (R.failedAll 10).vars.length == (R.failed true).vars.length then none else
+          existsAt certificate checked r R L (R.failedAll 10) caps
 
 /-- Whether a lambda of the input `R` captures a variable of a quantifier that its constraints negate: the query has a constant for
 the variable, so that only the arm that names it (`existsWhy`) is likely to link the lambda. -/

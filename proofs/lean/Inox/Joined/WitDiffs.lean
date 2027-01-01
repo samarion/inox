@@ -57,7 +57,11 @@ def freeArgs (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × 
     | _ => none
   if asms.isEmpty && es.isEmpty then [] else
   let defined := if es.isEmpty then [] else definedIds r
-  tys.filter fun (w, _) => (asms.any (occurs_free w ·) || es.any (occurs_free w ·) && !defined.contains w) && !L.ω.any (fun p => p.2 == w && p.1 != w) && match L.pre w with
+  -- the parameters of the quantifiers of the input: the link may also have names that only the query has
+  let bodies := R.funs.map fun | .FunDef _ _ _ _ _ b => b
+  let params := ((R.final ++ R.query ++ bodies).flatMap (qParams 1000)).map (·.1)
+  tys.filter fun (w, _) => (asms.any (occurs_free w ·) || es.any (occurs_free w ·) && !defined.contains w) &&
+    !L.ω.any (fun p => p.2 == w && p.1 != w && params.contains p.1) && match L.pre w with
     | none => (L.sideOf w).isNone
     -- a constant that the link names as itself is no variable of the input yet
     | some x => x == w && !R.vars.any (·.1 == w)
