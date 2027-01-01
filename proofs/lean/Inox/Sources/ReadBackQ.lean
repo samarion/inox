@@ -308,6 +308,10 @@ inductive QPrintable (tl : List native_String) (al : BackHints) (D : List Data) 
   | forallT {ps : List Param} {q b : Expr} : PrintableQ tl al D S Γ ps q →
       formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
       QPrintable tl al D S Γ (.PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b)
+  | forallP {ps : List Param} {q b : Expr} : paramPairs ps ≠ [] →
+      trackB D S Γ (back tl al (trM D S Γ (.Forall ps q))) = false →
+      Printable tl al D S Γ [] b → infer D S Γ b = some .bool →
+      QPrintable tl al D S Γ (.PropAssume (.Forall ps q) b)
   | ite {c a b : Expr} : Printable tl al D S Γ [] c → infer D S Γ c = some .bool →
       QPrintable tl al D S Γ a → QPrintable tl al D S Γ b → QPrintable tl al D S Γ (.IfExpr c a b)
   | and {es : List Expr} : (∀ e ∈ es, QPrintable tl al D S Γ e) → QPrintable tl al D S Γ (.And es)
@@ -349,6 +353,18 @@ theorem trs_map_congr {es : List Expr} {f : Expr → Expr} (h : ∀ e ∈ es, tr
     trs D S Γ (es.map f) = trs D S Γ es := by
   rw [trs_eq, trs_eq, List.map_map]
   exact List.map_congr_left h
+
+/-- The term of a quantifier reads back as a quantifier. -/
+theorem back_forall_shape {ps : List Param} {q : Expr} (hne : paramPairs ps ≠ []) :
+    ∃ ps' q', back tl al (trM D S Γ (.Forall ps q)) = .Forall ps' q' := by
+  simp only [back, trM]
+  cases h : ptys D (paramPairs ps) with
+  | nil => simp [ptys] at h; exact absurd h hne
+  | cons p rest =>
+    obtain ⟨s, T⟩ := p
+    simp only [exs]
+    rw [backG_not_exists]
+    exact ⟨_, _, rfl⟩
 
 /-- **The round trip of the expressions of the query.** An expression of `QTy` that Inox prints
 reads back from its term as an expression of `QTy` that translates to the same term, the
@@ -394,6 +410,23 @@ theorem qReads (hR : ReadsBack tl al D S Γ) {e : Expr} (h : QPrintable tl al D 
       · simp [infer] at hp'
       · obtain ⟨p', hp'', h'⟩ := cb p hp hp'
         exact ⟨p', Or.inr hp'', h'⟩
+  | @forallP ps q b hne htr hp hi =>
+    obtain ⟨ps', q', hread⟩ := back_forall_shape (tl := tl) (al := al) (D := D) (S := S) (Γ := Γ)
+      (q := q) hne
+    have r := readsAs0 hR hp hi
+    have cb := (heldReads hR _ _ (Nat.lt_succ_self _) hp _ hi).2
+    rw [hread] at htr
+    rw [read_propAssume hread]
+    have i : infer D S Γ (.PropAssume (.Forall ps' q') (back tl al (trM D S Γ b))) = some .bool := by
+      simp only [infer, htr, Bool.not_false, Bool.true_or, ↓reduceIte]; exact r.1
+    refine ⟨by rw [inferQ_of_infer i]; rfl, by simp only [tr, r.2.1],
+      by simp only [BackHints.propE, r.2.2.1], rfl, ?_⟩
+    intro p hp hp'
+    simp only [condsE, List.mem_cons] at hp ⊢
+    rcases hp with rfl | hp
+    · simp [infer] at hp'
+    · obtain ⟨p', hp'', h'⟩ := cb p hp hp'
+      exact ⟨p', Or.inr hp'', h'⟩
   | @forallN ps q b hq hf _ ih =>
     obtain ⟨ps', q', hread, hf'⟩ := forallReadsN hR hq hf
     obtain ⟨ib, tb, pb, -, cb⟩ := ih
