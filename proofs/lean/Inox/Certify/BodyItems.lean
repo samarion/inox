@@ -77,6 +77,35 @@ def bodyItems (Us : List BuiltSig) (k : ClassShape) (ts : List SmtTerm)
             else []
       else []
 
+/-- The function `g` of the query gives the representation that the result of a call of the function `f`, of the quotient `q`,
+is built from. -/
+structure RepFn where
+  f : Id
+  g : Id
+  q : ClassSig
+
+/-- The items for the terms `ts` that select the representation of a call of a function `g` of `Rs`: the call of `f` is its
+class, where one of `J` with arguments of the same normal form has a value. -/
+def repFnItems (Rs : List RepFn) (q : ClassSig) (k : ClassShape) (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  ts.flatMap fun a => match appOf a with
+    | none => []
+    | some (_, c) => if decide (a = k.sel c) then
+        Rs.flatMap fun e => match S.find? (·.name == e.f), S.find? (·.name == e.g) with
+          | some sf, some sg => if e.q.c == q.c && e.q.d == q.d && e.q.g == q.g && decide (smtHead c = ClassShape.head D sg) then
+              let n := norm c
+              (J.filter fun p => decide (__smtx_typeof p.1 = .Bool) && decide (smtHead p.2 = ClassShape.head D sf) &&
+                decide (norm (spine (ClassShape.head D sg) (smtArgs p.2)) = n)).map fun p => (guardTests p.1, p.2, a)
+            else []
+          | _, _ => []
+      else []
+
+/-- The calls of the functions `g` of `Rs` at the arguments of the calls of `f` in `J`. -/
+def repFnCalls (Rs : List RepFn) : List (SmtTerm × SmtTerm) :=
+  Rs.flatMap fun e => match S.find? (·.name == e.f), S.find? (·.name == e.g) with
+    | some sf, some sg => (J.filter fun p => decide (smtHead p.2 = ClassShape.head D sf)).map fun p =>
+        (p.1, spine (ClassShape.head D sg) (smtArgs p.2))
+    | _, _ => []
+
 end Check
 
 theorem eval_decided (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (c : SmtTerm) :
@@ -229,6 +258,127 @@ theorem bodyItems_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   simp only [ClassShape.sel, __smtx_model_eval]
   rw [hcw, ← hbody, ← hleaf]
   rfl
+
+/-- **The function `e.g` gives the representation that the results of `e.f` are built from**: where a call of `e.f` has a
+value, that of `e.g` at the same arguments has a construction whose class is this value. -/
+def RepFnOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : RepFn) : Prop :=
+  ∀ sf ∈ S, sf.name = e.f → ∀ sg ∈ S, sg.name = e.g → sf.app = false ∧ sf.prop = false ∧ sg.prop = false ∧
+    sg.params.map Prod.snd = sf.params.map Prod.snd ∧
+    ∀ vs n v, List.Forall₂ (HasV D) vs (sf.params.map Prod.snd) → fcall G O P n sf.name [] [] vs = .Ok v →
+      ∃ m x, fcall G O P m sg.name [] [] vs = .Ok (.ADTV e.q.c [] [x]) ∧
+        HasV D (.ADTV e.q.c [] [x]) (.ADTType e.q.d []) ∧ ClassOf G O P D e.q (.ADTV e.q.c [] [x]) v ∧
+        HasV D v (.ADTType e.q.d []) ∧ ClassOf G O P D e.q v v
+
+/-- The arguments of a call with a value, of a function of `RepFnOk`, with the value of the call of the other one. -/
+theorem repFn_run [G.Reads] (hS : SigOk D S) {M : SmtModel}
+    (hC : ∀ m, CallsOk G O P D S m M) {e : RepFn} (he : RepFnOk G O P D S e) {sf sg : Sig}
+    (hsf : S.find? (·.name == e.f) = some sf) (hsg : S.find? (·.name == e.g) = some sg) {c : SmtTerm}
+    (hc : smtHead c = ClassShape.head D sf) (hJ : Called G O P D S M c) :
+    ∃ v x, __smtx_model_eval M c = trV D v ∧
+      __smtx_model_eval M (spine (ClassShape.head D sg) (smtArgs c)) = trV D (.ADTV e.q.c [] [x]) ∧
+      HasV D (.ADTV e.q.c [] [x]) (.ADTType e.q.d []) ∧ ClassOf G O P D e.q (.ADTV e.q.c [] [x]) v ∧
+      HasV D v (.ADTType e.q.d []) ∧ ClassOf G O P D e.q v v ∧
+      Called G O P D S M (spine (ClassShape.head D sg) (smtArgs c)) := by
+  obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hr⟩ := hJ
+  have hfm := List.mem_of_find?_eq_some hsf
+  have hgm := List.mem_of_find?_eq_some hsg
+  have hfn : sf.name = e.f := by simpa using List.find?_some hsf
+  have hgn : sg.name = e.g := by simpa using List.find?_some hsg
+  simp only [smtHead_spine, smtHead, ClassShape.head] at hc
+  obtain rfl : s' = sf := sig_eq_of_name hS.nodup hs' hfm (nm_inj (uconst_inj hc))
+  obtain ⟨happ, hfp, hgp, hps, h⟩ := he s' hfm hfn sg hgm hgn
+  have hcall : fcall G O P n s'.name [] [] vs = .Ok v := by
+    rcases hr with ⟨-, h⟩ | ⟨h, -⟩
+    · exact h
+    · rw [happ] at h; cases h
+  obtain ⟨m, x, h1, h2, h3, h4, h5⟩ := h vs n v hvs hcall
+  have hvs' : List.Forall₂ (HasV D) vs (sg.params.map Prod.snd) := hps ▸ hvs
+  simp only [smtArgs_spine, smtArgs, List.nil_append, ClassShape.head]
+  refine ⟨v, x, ?_, ?_, h2, h3, h4, h5, sg, hgm, us, vs, rfl, hus, hvs', m, _, .inl ⟨hgp, h1⟩⟩
+  · rw [eval_spine M _ _ rfl, hus]
+    exact (hC n).1 s' hfm hfp [] vs v hvs hcall
+  · rw [eval_spine M _ _ rfl, hus]
+    exact (hC m).1 sg hgm hgp [] vs _ hvs' h1
+
+/-- A call with arguments of the same values has the same value. -/
+theorem called_map_eval {M : SmtModel} {f : SmtTerm → SmtTerm} (hf : ∀ t, __smtx_model_eval M (f t) = __smtx_model_eval M t)
+    {c : SmtTerm} (h : Called G O P D S M c) :
+    __smtx_model_eval M (spine (smtHead c) ((smtArgs c).map f)) = __smtx_model_eval M c := by
+  obtain ⟨s, -, us, -, rfl, -⟩ := h
+  rw [smtHead_spine, smtArgs_spine]
+  simp only [smtHead, smtArgs, List.nil_append]
+  rw [eval_spine M _ _ rfl, eval_spine M _ _ rfl, List.map_map]
+  congr 1
+  exact List.map_congr_left fun t _ => hf t
+
+/-- **The items `repFnItems` hold where their tests do.** -/
+theorem repFnItems_ok [G.Reads] (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel}
+    (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) {norm : SmtTerm → SmtTerm}
+    (hnorm : ∀ c, Called G O P D S M (norm c) ↔ Called G O P D S M c)
+    (hnormE : ∀ c, Called G O P D S M c → __smtx_model_eval M (norm c) = __smtx_model_eval M c)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {Rs : List RepFn} (hR : ∀ e ∈ Rs, RepFnOk G O P D S e) {q : ClassSig} {k : ClassShape}
+    (hk : classShape D S q = some k) {ts : List SmtTerm} :
+    ∀ i ∈ repFnItems D S norm J Rs q k ts, TestedOk G O P D q M i := by
+  obtain ⟨fx, hct, -, -, -, -, -, -, -, -, hD, -, -⟩ := classShape_spec hk
+  intro it hit
+  obtain ⟨a, -, hit⟩ := List.mem_flatMap.mp hit
+  split at hit
+  · cases hit
+  next _ c _ =>
+  split at hit
+  swap
+  · cases hit
+  next ha =>
+  obtain rfl := of_decide_eq_true ha
+  obtain ⟨e, he, hit⟩ := List.mem_flatMap.mp hit
+  split at hit
+  swap
+  · cases hit
+  next sf sg hsf hsg =>
+  split at hit
+  swap
+  · cases hit
+  next hq =>
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hq
+  obtain ⟨⟨⟨q1, q2⟩, q3⟩, -⟩ := hq
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hit
+  obtain ⟨hp, hpc⟩ := List.mem_filter.mp hp
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hpc
+  obtain ⟨⟨hb, hh⟩, hn⟩ := hpc
+  refine ⟨fun t ht => ?_, fun ht => ?_⟩
+  · dsimp only [guardTests] at ht
+    split at ht
+    · cases ht
+    · obtain rfl := List.mem_singleton.mp ht
+      exact eval_bool hty hw hb
+  have hgt : __smtx_model_eval M p.1 = .Boolean true := by
+    by_cases h1 : p.1 = .Boolean true
+    · rw [h1]; simp only [__smtx_model_eval]
+    · exact ht _ (by simp [guardTests, h1])
+  obtain ⟨v, x, h1, h2, h3, h4, h5, h6, h7⟩ := repFn_run hS hC (hR e he) hsf hsg hh (hJ p hp hgt)
+  have hc := (hnorm c).mp (hn ▸ (hnorm _).mpr h7)
+  have hce : __smtx_model_eval M c = trV D (.ADTV e.q.c [] [x]) := by
+    rw [← hnormE c hc, ← hn, hnormE _ h7, h2]
+  unfold ClassOf at h4 h6
+  rw [q1] at h3 h4 hce
+  rw [q2] at h3 h4 h5 h6
+  rw [q3] at h4 h6
+  exact ⟨x, v, h3, h4, h5, h6, h1, eval_sel1 (dataOk_of_check hD) hct hce⟩
+
+/-- The calls `repFnCalls` have values where those of `J` do. -/
+theorem inv_repFnCalls [G.Reads] (hS : SigOk D S) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {Rs : List RepFn} (hR : ∀ e ∈ Rs, RepFnOk G O P D S e) :
+    Inv G O P D S M (repFnCalls D S J Rs) := by
+  intro p hp hg
+  obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
+  split at hp
+  swap
+  · cases hp
+  next sf sg hsf hsg =>
+  obtain ⟨p0, h0, rfl⟩ := List.mem_map.mp hp
+  obtain ⟨h0, h1⟩ := List.mem_filter.mp h0
+  obtain ⟨_, _, -, -, -, -, -, -, h⟩ := repFn_run hS hC (hR e he) hsf hsg (of_decide_eq_true h1) (hJ p0 h0 hg)
+  exact h
 
 end Sound
 

@@ -103,15 +103,15 @@ def repItems (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm :
 (`bodyItems`). -/
 def allRepItems (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id) (q : ClassSig)
-    (k : ClassShape) (own : List ClassSig × List Id) (K : List GuardedItem) (Us : List BuiltSig) (ts : List SmtTerm) :
+    (k : ClassShape) (own : List ClassSig × List Id) (K : List GuardedItem) (Us : List BuiltSig) (Rs : List RepFn) (ts : List SmtTerm) :
     List (List SmtTerm × SmtTerm × SmtTerm) :=
   let I := repItems D S qs Γ F V ns norm J cs ps q k own K
-  I ts ++ bodyItems D S norm J Us k ts fun t => I [t]
+  I ts ++ (bodyItems D S norm J Us k ts fun t => I [t]) ++ repFnItems D S norm J Rs q k ts
 
 /-- The clauses of the entry `e` for the clauses `cl` of the steps. -/
 def extClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id)
-    (own : List ClassSig × List Id) (K : List GuardedItem) (Us : List BuiltSig) (cl : List SmtTerm) (e : ExtSig) : List SmtTerm :=
+    (own : List ClassSig × List Id) (K : List GuardedItem) (Us : List BuiltSig) (Rs : List RepFn) (cl : List SmtTerm) (e : ExtSig) : List SmtTerm :=
   match classShape D S e.q, S.find? (·.name == e.g) with
   | some k, some s =>
     if k.hasF && !k.sf.prop && !s.prop && tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [e.U, k.T]) &&
@@ -120,7 +120,7 @@ def extClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (no
         | none => []
         | some (p, a, b) =>
           if !decide (__smtx_typeof (k.eqv D a b) = .Bool) then [] else
-          let I := allRepItems D S qs Γ F V ns norm J cs ps e.q k own K Us [a, b]
+          let I := allRepItems D S qs Γ F V ns norm J cs ps e.q k own K Us Rs [a, b]
           (I.filter fun i => decide (i.2.2 = a)).flatMap fun i => (I.filter fun i => decide (i.2.2 = b)).map fun j =>
             impsOf (p :: (i.1 ++ j.1)) (k.eqv D a b)
     else []
@@ -136,7 +136,7 @@ def skolemClauses (r : TermSteps) : List SmtTerm :=
 
 /-- The clauses of the entries `es` for the counterexamples of the steps of `r`, where the calls that return values
 of the quotients `own.1` return own ones, but for those of the functions `own.2`. -/
-def extX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (own : List ClassSig × List Id) (Us : List BuiltSig) (es : List ExtSig) (J : List (SmtTerm × SmtTerm)) :
+def extX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (own : List ClassSig × List Id) (Us : List BuiltSig) (Rs : List RepFn) (es : List ExtSig) (J : List (SmtTerm × SmtTerm)) :
     List SmtTerm :=
   if es.isEmpty then [] else
     let cl := skolemClauses r
@@ -149,7 +149,7 @@ def extX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (own : List Clas
       let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
       let J := leastGuards J
       let K := callItems D (sigsR r) own.1 own.2 J 4 (baseItems D (sigsR r) own.1 Γ (stepSubterms r))
-      es.flatMap (extClausesOf D (sigsR r) qs Γ F V ns (normCall (Inox.Rules.pathsI r)) J (defCases r) ps own K Us cl)
+      es.flatMap (extClausesOf D (sigsR r) qs Γ F V ns (normCall (Inox.Rules.pathsI r)) J (defCases r) ps own K Us Rs cl)
     else []
 
 /-- The classes of the values that the bodies of the functions `Us` build at the calls of `J`, for the quotients of `ks`, under
@@ -200,7 +200,7 @@ def pairClauses (D : List Data) (k : ClassShape) (I : List (List SmtTerm × SmtT
 
 /-- The clauses of the representations of the quotients `qs` that the steps of `r` compare (`eqvArgs`), where the functions
 `Us` build them (`allRepItems`): these may have no term of their classes in the steps. -/
-def repPairsX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (own : List ClassSig × List Id) (Us : List BuiltSig)
+def repPairsX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (own : List ClassSig × List Id) (Us : List BuiltSig) (Rs : List RepFn)
     (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   if Us.isEmpty then [] else
     let D := dataOf r
@@ -216,7 +216,7 @@ def repPairsX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (own : List
       qs.flatMap fun q => match classShape D (sigsR r) q with
         | some k => if k.hasF then
             (eqvArgs D k T).flatMap fun (a, b) => (repForms p k J a).flatMap fun a => (repForms p k J b).flatMap fun b =>
-              pairClauses D k (allRepItems D (sigsR r) qs Γ F V ns (normCall p) J (defCases r) ps q k own K Us [a, b]) a b
+              pairClauses D k (allRepItems D (sigsR r) qs Γ F V ns (normCall p) J (defCases r) ps q k own K Us Rs [a, b]) a b
           else []
         | none => []
     else []
@@ -360,7 +360,7 @@ theorem inv_reachedClasses [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Lo
 
 /-- The items `allRepItems` hold where their tests do. -/
 theorem allRepItems_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig}
-    {own : List ClassSig × List Id} {Us : List BuiltSig} {ps : List Id}
+    {own : List ClassSig × List Id} {Us : List BuiltSig} {Rs : List RepFn} {ps : List Id}
     (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q) (hns : ∀ q ∈ ns, q ∈ qs ∧ NestOk G O P (dataOf r) qs q) {env : Env}
     (hvars : ∀ q ∈ qs, ∀ x, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧ ClassOf G O P (dataOf r) q v v)
@@ -370,6 +370,9 @@ theorem allRepItems_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSte
     (hown : own.1 ≠ [] → ownProgB (dataOf r) (sigsR r) own.1 own.2 n0 P = true ∧
       GraphOwn G O P (dataOf r) (sigsR r) own.1 own.2 ∧ ∀ q ∈ own.1, ∀ q' ∈ own.1, q'.c = q.c → q' = q)
     (hU : ∀ b ∈ Us, BuiltOk G O P (dataOf r) (sigsR r) b) (hCT : ∀ n, CallTy G O P (dataOf r) (sigsR r) n)
+    (hR : ∀ e ∈ Rs, RepFnOk G O P (dataOf r) (sigsR r) e)
+    (hnormE : ∀ c, Called G O P (dataOf r) (sigsR r) M c → __smtx_model_eval M (normCall (Inox.Rules.pathsI r) c) =
+      __smtx_model_eval M c)
     (hnorm : ∀ c, Called G O P (dataOf r) (sigsR r) M (normCall (Inox.Rules.pathsI r) c) ↔
       Called G O P (dataOf r) (sigsR r) M c)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J)
@@ -385,7 +388,7 @@ theorem allRepItems_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSte
     ∀ it ∈ allRepItems (dataOf r) (sigsR r) qs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) F V ns
       (normCall (Inox.Rules.pathsI r)) J (defCases r) ps q k own
       (callItems (dataOf r) (sigsR r) own.1 own.2 J 4 (baseItems (dataOf r) (sigsR r) own.1
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (stepSubterms r))) Us ts,
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (stepSubterms r))) Us Rs ts,
       TestedOk G O P (dataOf r) q M it := by
   have hrep : ∀ ts, ∀ it ∈ repItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps q k own _ ts,
       TestedOk G O P (dataOf r) q M it := fun ts it h => by
@@ -413,10 +416,12 @@ theorem allRepItems_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSte
         cases hv.symm.trans h1
         exact h2) (fun y hy T v w a b c => hparts _ hqe y hy T v w a b c) hw hC hV hk _ h
   intro it h
-  exact (List.mem_append.mp h).elim (hrep _ _) (bodyItems_ok hO hty hS hP hw hC hnorm hJ hU (fun t => hrep [t]) _)
+  rcases List.mem_append.mp h with h | h
+  · exact (List.mem_append.mp h).elim (hrep _ _) (bodyItems_ok hO hty hS hP hw hC hnorm hJ hU (fun t => hrep [t]) _)
+  · exact repFnItems_ok hty hS hw hC hnorm hnormE hJ hR hk _ h
 
 /-- **The clauses of the bags that agree at every element hold** in the intended models. -/
-theorem extX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {own : List ClassSig × List Id} {Us : List BuiltSig} {es : List ExtSig} {ps : List Id}
+theorem extX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {own : List ClassSig × List Id} {Us : List BuiltSig} {Rs : List RepFn} {es : List ExtSig} {ps : List Id}
     (hE : ∀ e ∈ es, ExtOk G O P (dataOf r) qs e)
     (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q) (hns : ∀ q ∈ ns, q ∈ qs ∧ NestOk G O P (dataOf r) qs q) {env : Env}
     (hvars : ∀ q ∈ qs, ∀ x, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some (.ADTType q.d []) →
@@ -427,6 +432,9 @@ theorem extX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} 
     (hown : own.1 ≠ [] → ownProgB (dataOf r) (sigsR r) own.1 own.2 n0 P = true ∧
       GraphOwn G O P (dataOf r) (sigsR r) own.1 own.2 ∧ ∀ q ∈ own.1, ∀ q' ∈ own.1, q'.c = q.c → q' = q)
     (hU : ∀ b ∈ Us, BuiltOk G O P (dataOf r) (sigsR r) b) (hCT : ∀ n, CallTy G O P (dataOf r) (sigsR r) n)
+    (hR : ∀ e ∈ Rs, RepFnOk G O P (dataOf r) (sigsR r) e)
+    (hnormE : ∀ c, Called G O P (dataOf r) (sigsR r) M c → __smtx_model_eval M (normCall (Inox.Rules.pathsI r) c) =
+      __smtx_model_eval M c)
     (hnorm : ∀ c, Called G O P (dataOf r) (sigsR r) M (normCall (Inox.Rules.pathsI r) c) ↔
       Called G O P (dataOf r) (sigsR r) M c)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M (leastGuards J))
@@ -436,7 +444,7 @@ theorem extX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} 
     (hparts : ∀ q ∈ qs, ∀ y ∈ ps, ∀ T v w, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some T →
       lookup_var (env_vars env) y = .Ok v → PartOf (dataOf r) v T w (.ADTType q.d []) → ClassOf G O P (dataOf r) q w w)
     (hsat : Satisfies M (extend r.base r.fresh)) :
-    ∀ c ∈ extX r ps qs ns own Us es J, __smtx_model_eval M c = .Boolean true := by
+    ∀ c ∈ extX r ps qs ns own Us Rs es J, __smtx_model_eval M c = .Boolean true := by
   intro c hc
   unfold extX at hc
   dsimp only at hc
@@ -476,10 +484,10 @@ theorem extX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} 
   dsimp only at hc
   obtain ⟨i, hi, hc⟩ := List.mem_flatMap.mp hc
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hc
-  have hit : ∀ {it t}, it ∈ (allRepItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k own _ Us [ta, tb]).filter
+  have hit : ∀ {it t}, it ∈ (allRepItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k own _ Us Rs [ta, tb]).filter
       (fun i => decide (i.2.2 = t)) → TestedOk G O P (dataOf r) e.q M it ∧ it.2.2 = t := fun h => by
     obtain ⟨h, he⟩ := List.mem_filter.mp h
-    exact ⟨allRepItems_ok hO hty hok hns hvars hw hC hV hS hP hsub hown hU hCT hnorm hJ hPO hΓ hparts hsat hnd hF hFV hVs
+    exact ⟨allRepItems_ok hO hty hok hns hvars hw hC hV hS hP hsub hown hU hCT hR hnormE hnorm hJ hPO hΓ hparts hsat hnd hF hFV hVs
       hqe hk _ _ h, of_decide_eq_true he⟩
   obtain ⟨⟨hib, hio⟩, rfl⟩ := hit hi
   obtain ⟨⟨hjb, hjo⟩, rfl⟩ := hit hj
@@ -531,7 +539,7 @@ theorem extX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} 
   exact h
 
 /-- **The clauses of the compared representations hold** in the intended models. -/
-theorem repPairsX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {own : List ClassSig × List Id} {Us : List BuiltSig} {ps : List Id}
+theorem repPairsX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {own : List ClassSig × List Id} {Us : List BuiltSig} {Rs : List RepFn} {ps : List Id}
     (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q) (hns : ∀ q ∈ ns, q ∈ qs ∧ NestOk G O P (dataOf r) qs q) {env : Env}
     (hvars : ∀ q ∈ qs, ∀ x, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧ ClassOf G O P (dataOf r) q v v)
@@ -542,6 +550,9 @@ theorem repPairsX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSt
     (hown : own.1 ≠ [] → ownProgB (dataOf r) (sigsR r) own.1 own.2 n0 P = true ∧
       GraphOwn G O P (dataOf r) (sigsR r) own.1 own.2 ∧ ∀ q ∈ own.1, ∀ q' ∈ own.1, q'.c = q.c → q' = q)
     (hU : ∀ b ∈ Us, BuiltOk G O P (dataOf r) (sigsR r) b) (hCT : ∀ n, CallTy G O P (dataOf r) (sigsR r) n)
+    (hR : ∀ e ∈ Rs, RepFnOk G O P (dataOf r) (sigsR r) e)
+    (hnormE : ∀ c, Called G O P (dataOf r) (sigsR r) M c → __smtx_model_eval M (normCall (Inox.Rules.pathsI r) c) =
+      __smtx_model_eval M c)
     (hnorm : ∀ c, Called G O P (dataOf r) (sigsR r) M (normCall (Inox.Rules.pathsI r) c) ↔
       Called G O P (dataOf r) (sigsR r) M c)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M (leastGuards J))
@@ -551,7 +562,7 @@ theorem repPairsX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSt
     (hparts : ∀ q ∈ qs, ∀ y ∈ ps, ∀ T v w, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some T →
       lookup_var (env_vars env) y = .Ok v → PartOf (dataOf r) v T w (.ADTType q.d []) → ClassOf G O P (dataOf r) q w w)
     (hsat : Satisfies M (extend r.base r.fresh)) :
-    ∀ c ∈ repPairsX r ps qs ns own Us J, __smtx_model_eval M c = .Boolean true := by
+    ∀ c ∈ repPairsX r ps qs ns own Us Rs J, __smtx_model_eval M c = .Boolean true := by
   intro c hc
   unfold repPairsX at hc
   dsimp only at hc
@@ -582,7 +593,7 @@ theorem repPairsX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSt
   obtain ⟨hj, hjb⟩ := List.mem_filter.mp hj
   obtain rfl := of_decide_eq_true hia
   obtain rfl := of_decide_eq_true hjb
-  have hit := fun ts => allRepItems_ok hO hty hok hns hvars hw hC hV hS hP hsub hown hU hCT hnorm hJ hPO hΓ hparts hsat hnd hF hFV hVs
+  have hit := fun ts => allRepItems_ok hO hty hok hns hvars hw hC hV hS hP hsub hown hU hCT hR hnormE hnorm hJ hPO hΓ hparts hsat hnd hF hFV hVs
     hq hk ts
   exact guardedClause_true hty hw (fun hg => pair_holds hk (hok q hq) hkf hC hPC
     ((hit _ i hi).2 fun t ht => hg t (List.mem_append_left _ ht)) ((hit _ j hj).2 fun t ht => hg t (List.mem_append_right _ ht)))

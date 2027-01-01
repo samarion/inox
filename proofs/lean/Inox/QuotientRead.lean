@@ -32,7 +32,8 @@ one, as the clause of the instance of the read says: `(=> b (= v r))`. The symbo
 
 The result of a call of a function is read as the representation that the call builds, by a function of
 its own that the table marks with `call-representation`. The body of that function is the one of the
-function, with the representations that it builds in the place of their classes.
+function, with the representations that it builds in the place of their classes. Where the body reads the
+representation of the result of another such call, that is the one that its own function gives.
 
 The proofs hold of any reading of the certificate, so that nothing relies on this one.
 -/
@@ -225,13 +226,30 @@ def QuotientSyms.built (Q : QuotientSyms) : Nat → Sexp → Sexp
   | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built n b]
   | _, e => Q.wrap true e
 
+mutual
+/-- `e` with the representations of the results of calls, for the functions `calls`, where it selects those of the results. -/
+def innerReps (sels : List String) (calls : List (String × String)) : Sexp → Sexp
+  | .expr [.atom s, .expr (.atom f :: as)] => match sels.contains s, calls.lookup f with
+    | true, some g => .expr [.atom s, .expr (.atom g :: innerRepsAll sels calls as)]
+    | _, _ => .expr [.atom s, .expr (.atom f :: innerRepsAll sels calls as)]
+  | .expr es => .expr (innerRepsAll sels calls es)
+  | e => e
+/-- `innerReps` of each expression. -/
+def innerRepsAll (sels : List String) (calls : List (String × String)) : List Sexp → List Sexp
+  | [] => []
+  | e :: es => innerReps sels calls e :: innerRepsAll sels calls es
+end
+
 /-- The equations of the functions of the representations of the results of calls, from those of the
-functions. The representation of a result of a function of `whole` is the result itself. -/
+functions, which read the representations of inner results as those functions give them. The representation of a
+result of a function of `whole` is the result itself. -/
 def QuotientSyms.callEquations (Q : QuotientSyms) (whole : List String) (sources : List Sexp) : List Sexp :=
   sources.filterMap fun
     | .expr [.atom "=", .expr (.atom f :: xs), body] => (Q.calls.lookup f).map fun g =>
       .expr [.atom "=", .expr (.atom g :: xs),
-        if whole.contains f then .expr (.atom f :: xs) else Q.built 1000 body]
+        if whole.contains f then .expr (.atom f :: xs) else
+          innerReps (Q.sorts.flatMap fun S => ((Q.datas.lookup S).getD []).flatMap fun c => c.2.map Prod.fst)
+            (Q.calls.filter fun p => !whole.contains p.1) (Q.built 1000 body)]
     | _ => none
 
 /-- The symbols of the script of the sorts of quotients. -/

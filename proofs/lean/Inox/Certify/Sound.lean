@@ -1044,7 +1044,7 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     (hDecl : ({ R with interps := is } : InputRead).unintsFoB = true →
       ({ R with interps := is } : InputRead).InterpsNoClo)
     (hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
-      ({ R with interps := is } : InputRead).QuotientsOk O (LamCheck.Holds K { R with interps := is }))
+      ({ R with interps := is } : InputRead).QuotientsOk O (LamCheck.Holds K { R with interps := is }) K.isSome)
     (hit : InputRead.InterpsTyped O { R with interps := is }) :
     ∀ vs, (Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v) →
@@ -1084,7 +1084,7 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [quotArm, ← quotCheck_interps (hK := hK), ← quotClasses_interps R is, ← nestClasses_interps R is,
-        ← quotBuilts_interps R is, ← bagSigs_interps R is, ← partVars_interps R is,
+        ← quotBuilts_interps R is, ← repFns_interps (R := R) (is := is) (pc := K.isSome), ← bagSigs_interps R is, ← partVars_interps R is,
           ← linkX_interps R is, ← linkVs_interps R is] at h
       exact no_input_solution_quotients (fun h => by cases h) rfl sound hO hEC hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
@@ -1106,7 +1106,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
       ({ R with interps := is } : InputRead).InterpsNoClo)
     (hIP : InterpsWf ({ R with interps := is } : InputRead).program)
     (hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
-      ({ R with interps := is } : InputRead).QuotientsOk O (LamCheck.Holds K { R with interps := is }))
+      ({ R with interps := is } : InputRead).QuotientsOk O (LamCheck.Holds K { R with interps := is }) K.isSome)
     (hit : InputRead.InterpsTyped O { R with interps := is }) :
     ∀ vs, (Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v) →
