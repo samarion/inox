@@ -295,7 +295,13 @@ instance, `KeptConds` and `KeptCalls`. Inox prints an instance as its template w
 one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
 `smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
 template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
-and the same for the recursive call with the arguments `(- 2 1)`: one view per instance. The other premise is that the view is the substitution of the parameters on the source terms.
+and the same for the recursive call with the arguments `(- 2 1)`: one view per instance. `enablesSemBP_of_printed`
+([`Coverage/GeneratorEnables.lean`](../Inox/Rules/Coverage/GeneratorEnables.lean)) lifts it to every `Enables`
+step of a target that means its calls, as the intended model check asks (`LoopCut.enablesMeant_iff`), from one
+premise on the certificate, `PrintedThroughViews`: each instance is printed from its template through its view
+(`PrintedInstance.Ok`), and each blocker and candidate of such a step clash or are those of a site of an instance
+printed before the step, activated by a call that the steps before activate; with `KeptConds` and `KeptCalls` of
+the bodies. The other premise is that the view is the substitution of the parameters on the source terms.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
 could take back to the source call: another place where the check may not find the call.
