@@ -313,7 +313,7 @@ theorem reachesW_of_site {start e₀ : SmtTerm} {P : List PathRow} (hO : Hyp o) 
     (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → Linked K w c extra)
     {g fi : SmtTerm} (hs : Site o start e₀ P g fi) (hg : Holds K (w g)) :
     ∃ s, o.call s = true ∧ reachesW w K (w (plainOf s)) true (plainOf e₀) = true ∧
-      ∃ as, as.length = (argsOf s).length ∧ fi = withArgsOf s as := by
+      ∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as := by
   obtain ⟨L, s, hL, hr, hc, has⟩ := hs.reach hO
   exact ⟨s, hc, reachesW_of_reach_dec w hK (fun x b hx => dec_of_pathLits hdef hlink hL hg (x, b) hx) hr, has⟩
 

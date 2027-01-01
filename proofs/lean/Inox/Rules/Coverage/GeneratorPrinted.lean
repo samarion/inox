@@ -26,13 +26,14 @@ namespace Inox.Rules.Coverage.Gen
 open Eo SmtEval Smtm Inox Inox.Fresh Inox.Extend
 
 /-- The view of an instance on the terms of the model: `w`, which sends each symbol that the model makes
-(`made`) to a constant of the certificate (`name`), each of those that the instance makes (`made'`) being
+(`made`) to a constant of the certificate (`name`), one for one, each of those that the instance makes (`made'`) being
 one of these, and whose names occur only where the model's do. -/
 structure View (made : native_String → Bool) where
   w : SmtTerm → SmtTerm
   name : native_String → native_String
   made' : native_String → Bool
   const : ∀ d T, made d = true → w (.UConst d T) = .UConst (name d) T
+  inj : ∀ d d', made d = true → made d' = true → name d = name d' → d = d'
   into : ∀ d, made d = true → made' (name d) = true
   onto : ∀ d', made' d' = true → ∃ d, made d = true ∧ name d = d'
   occurs : ∀ d t, made d = true → mentionsName (name d) (w t) = true → mentionsName d t = true

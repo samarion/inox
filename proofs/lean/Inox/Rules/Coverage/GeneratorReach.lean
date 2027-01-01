@@ -1272,7 +1272,7 @@ theorem PathLits.mono {o : Ops} {start : SmtTerm} {P P' : List PathRow} (hP : Su
 generator made, at a place of `e₀` that evaluation reaches under the literals of the path of `g`. -/
 def Site (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g fi : SmtTerm) : Prop :=
   ∃ L s, PathLits o start P g L ∧ Within L true e₀ s ∧ o.call s = true ∧
-    ∃ as, as.length = (argsOf s).length ∧ fi = withArgsOf s as
+    ∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as
 
 /-- Each call of `t` is one at a site under `g`. -/
 def Calls (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g t : SmtTerm) : Prop :=
@@ -1787,6 +1787,25 @@ theorem spec_mapM {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R :
     · exact hp.1.2
     · exact hp.2.2 r hr
 
+theorem spec_mapM2 {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R : List PathRow → SmtTerm → Prop}
+    {O : SmtTerm → SmtTerm → Prop} (hpre : Mono pre) (hR : ∀ r, Mono (fun P => R P r))
+    (hout : ∀ a st, O a ((f a) st).1) :
+    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ (f a) pre R) →
+      Spec o start e₀ (l.mapM f) pre (fun P rs => List.Forall₂ O l rs ∧ ∀ r ∈ rs, R P r)
+  | [], _ => spec_pure (by simp)
+  | a :: l, h => by
+    rw [List.mapM_cons]
+    refine spec_bind hpre (spec_run (h a (by simp))) fun b => ?_
+    refine spec_bind (Mono.and hpre (Mono.and (hR b) (mono_const _)))
+      (spec_pre (spec_mapM2 hpre hR hout fun a ha => h a (by simp [ha])) fun _ hp => hp.1) fun bs =>
+        spec_pure fun P hp => ?_
+    obtain ⟨⟨_, hb, st, hst⟩, hbs, hbs'⟩ := hp
+    refine ⟨.cons (hst ▸ hout a st) hbs, fun r hr => ?_⟩
+    simp only [List.mem_cons] at hr
+    rcases hr with rfl | hr
+    · exact hb
+    · exact hbs' r hr
+
 variable (hO : Hyp o)
 include hO
 
@@ -2199,20 +2218,20 @@ theorem orHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTer
 theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
     {L : List (SmtTerm × Bool)}
     (hr : ∀ a ∈ argsOf e, Spec o start e₀ (r a) (fun P => PathLits o start P p L) (fun P x => Calls o start e₀ P p x))
-    (hself : o.call e = true → Within L true e₀ e) :
+    (hout : ∀ a st, Out o a ((r a) st).1) (hself : o.call e = true → Within L true e₀ e) :
     Spec o start e₀ (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => Calls o start e₀ P p x) := by
   unfold recOp
   refine spec_bind (Q := fun P res => Calls o start e₀ P p res) mono_pathLits ?_ fun res => ?_
   · unfold mapArgsM
-    refine spec_bind mono_pathLits (spec_mapM mono_pathLits (fun _ => mono_calls) hr) fun as =>
+    refine spec_bind mono_pathLits (spec_mapM2 mono_pathLits (fun _ => mono_calls) hout hr) fun as =>
       spec_pure fun P hp => ?_
+    have hl : as.length = (argsOf e).length := hp.2.1.length_eq.symm
     intro fi hfi
     cases hfi with
     | here hc =>
-      have hl := hp.2.1
       rw [hO.callArgs e as hl] at hc
-      exact ⟨L, e, hp.1, hself hc, hc, as, hl, rfl⟩
-    | arg ha hs => rw [argsOf_withArgsOf e as hp.2.1] at ha; exact hp.2.2 _ ha _ hs
+      exact ⟨L, e, hp.1, hself hc, hc, as, hp.2.1, rfl⟩
+    | arg ha hs => rw [argsOf_withArgsOf e as hl] at ha; exact hp.2.2 _ ha _ hs
   · split
     · split
       · exact spec_pure fun _ h => h.2
@@ -2326,10 +2345,10 @@ theorem spec_rec : ∀ n : Nat,
       cases e
       all_goals try dsimp only
       all_goals first
-        | exact spec_recOp_calls hO (hargs rfl) hself
+        | exact spec_recOp_calls hO (hargs rfl) (fun a st => ⟨n, p, fs, none, st, rfl⟩) hself
         | skip
       case Apply f a =>
-        refine spec_recOp_calls hO (fun x hx => ?_) hself
+        refine spec_recOp_calls hO (fun x hx => ?_) (fun a st => ⟨n, p, fs, none, st, rfl⟩) hself
         simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl
         · exact hrec p fs _ none L false (.inr ⟨ht.arg (by simp [argsOf]), hsub _ (by simp [argsOf]),
@@ -2511,7 +2530,7 @@ end
 /-- A site is a call of the source that evaluation reaches (`Reach`) under the literals of the path. -/
 theorem Site.reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : List PathRow} {g fi : SmtTerm}
     (h : Site o start e₀ P g fi) : ∃ L s, PathLits o start P g L ∧ Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
-      ∃ as, as.length = (argsOf s).length ∧ fi = withArgsOf s as := by
+      ∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as := by
   obtain ⟨L, s, hL, hw, hc, has⟩ := h
   obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
   exact ⟨L, _, hL, hw.reach hf, hc, has⟩
@@ -2526,7 +2545,7 @@ theorem bodySites_reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
     ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
       ∃ L s, PathLits o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths q.1 L ∧
-        Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ ∃ as, as.length = (argsOf s).length ∧ q.2 = withArgsOf s as := by
+        Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ ∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ q.2 = withArgsOf s as := by
   have hspec := (spec_rec (start := start) (e₀ := e₀) hO (genFuel e₀)).1 start [] e₀ none [] true
     (he.imp id fun h => ⟨h, by unfold genFuel; omega, fun L' s _ hw => by simpa using hw, fun h => by cases h⟩)
   obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq⟩ .start
