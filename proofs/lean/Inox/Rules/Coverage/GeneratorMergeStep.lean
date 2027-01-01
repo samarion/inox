@@ -230,6 +230,12 @@ theorem unclosed_of_block' {v s' : St} {t : SmtTerm} (hv : ∀ d, L d → d ∈ 
     · exact .inl hn
     · exact .inr (by simp [Ctx.block, hn])
 
+theorem Ctx.idx_of_made {d : native_String} (h : X.made d = true) : ∃ n, X.idx d = some n := by
+  unfold Ctx.made at h
+  split at h
+  · next n e => exact ⟨n, e⟩
+  · cases h
+
 theorem defName_some {t : SmtTerm} {c : native_String} (h : defName t = some c) :
     ∃ T rhs, t = .eq (.UConst c T) rhs := by
   unfold defName at h
@@ -290,6 +296,96 @@ theorem okAt_pairBlock {o : Ops} (hG : Good2 o X) {r : SmtTerm → SmtTerm → G
   · rcases hmb' e he with h | h
     · exact .inl h
     · exact .inr (by rw [h]; exact free_unclosed_grows ((g3.weaken hk1).trans g4) hbm)
+
+/-! ## What a run of a block stores -/
+
+section run
+variable {o : Ops} (hG : Good2 o X) {s s' : St}
+include hG
+
+theorem run_meaning_idx (h : Run o (fun _ => False) (fun _ => False) s s') {m : SmtTerm × SmtTerm}
+    (hm : m ∈ s'.clauses.meanings.drop s.clauses.meanings.length) {d : native_String} (hd : nameOf m.1 = some d) :
+    ∃ n, X.idx d = some n ∧ s.next ≤ n := by
+  rcases h.meanings m hm with h' | ⟨n, pfx, T, -, hn, -, he⟩
+  · exact h'.elim
+  · obtain ⟨d', hd', hi⟩ := hG.fresh n pfx T
+    rw [he, hd'] at hd
+    cases hd
+    exact ⟨n, hi, hn⟩
+
+theorem run_newc (h : Run o (fun _ => False) (fun _ => False) s s') :
+    ∀ d ∈ s'.clauses.closed, d ∉ s.clauses.closed → ∃ n, X.idx d = some n ∧ s.next ≤ n := by
+  intro d hd hn
+  obtain ⟨m, hm, hmd⟩ := List.mem_filterMap.mp hd
+  obtain ⟨t, ht⟩ := h.meaningsPre
+  rw [← ht] at hm
+  rcases List.mem_append.mp hm with hm | hm
+  · exact absurd (List.mem_filterMap.mpr ⟨m, hm, hmd⟩) hn
+  · refine run_meaning_idx hG h ?_ hmd
+    rw [← ht, List.drop_left]; exact hm
+
+theorem run_re (h : Run o (fun _ => False) (fun _ => False) s s') :
+    ∀ m ∈ s'.clauses.meanings.drop s.clauses.meanings.length, ∀ d, nameOf m.1 = some d →
+      X.made d = true → ∀ n, X.idx d = some n → s.next ≤ n := by
+  intro m hm d hd _ n hn
+  obtain ⟨n', hi, hle⟩ := run_meaning_idx hG h hm hd
+  rw [hn] at hi; cases hi; exact hle
+
+theorem run_dn (h : Run o (fun _ => False) (fun _ => False) s s')
+    (hb : ∀ d ∈ s.clauses.closed, ∀ n, X.idx d = some n → X.free d = false → n < s.next) :
+    ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed := by
+  intro st hst hn hc
+  obtain ⟨x, hx, c, T, rhs, hxe, hmc, rfl⟩ := mem_defSteps hst
+  obtain ⟨t, ht⟩ := h.defsPre
+  rw [← ht] at hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact hn (List.mem_filterMap.mpr ⟨x, hx, by rw [hxe]; simp [hmc]⟩)
+  · have hx' : x ∈ s'.clauses.defs.drop s.clauses.defs.length := by rw [← ht, List.drop_left]; exact hx
+    rcases h.defs x hx' c T rhs hxe with h' | ⟨n, T', hn', -, he⟩
+    · exact h'
+    · obtain ⟨d', hd', hi⟩ := hG.fresh n "neg-inst" T'
+      rw [hd'] at he
+      cases he
+      have := hb _ hc n hi (Ctx.free_of_made hmc)
+      omega
+
+end run
+
+theorem forall₂_replaceCall {a v : SmtTerm} {R : SmtTerm × SmtTerm × Tag → SmtTerm × SmtTerm × Tag → Prop} :
+    ∀ (gs : List (SmtTerm × SmtTerm × Tag)),
+      (∀ x ∈ gs, R x (if hiddenTag x.2.2 then x else (x.1, replaceT a v 1000 x.2.1, x.2.2))) →
+      List.Forall₂ R gs (replaceCall a v gs)
+  | [], _ => .nil
+  | x :: gs, h => .cons (h x List.mem_cons_self) (forall₂_replaceCall gs fun y hy => h y (List.mem_cons_of_mem _ hy))
+
+theorem forall₂_append' {R : SmtTerm × SmtTerm × Tag → SmtTerm × SmtTerm × Tag → Prop} :
+    ∀ {l1 l2 l1' l2' : List (SmtTerm × SmtTerm × Tag)}, List.Forall₂ R l1 l1' → List.Forall₂ R l2 l2' →
+      List.Forall₂ R (l1 ++ l2) (l1' ++ l2')
+  | _, _, _, _, .nil, h => h
+  | _, _, _, _, .cons h1 hs, h => .cons h1 (forall₂_append' hs h)
+
+/-- **A clause of the branches with the call replaced** is a replaced clause, where the call is no equation
+and the left side of no equation of the branches, and doesn't occur in the steps of the symbols of `L`. -/
+theorem repl_replaceCall {L : native_String → Prop} {P TE : List (SmtTerm × SmtTerm × Tag)} {pn : List native_String}
+    {a : SmtTerm} {w : native_String} {U : SmtType} (ha : ∀ x y, a ≠ .eq x y)
+    {x : SmtTerm × SmtTerm × Tag} (hx : x ∈ TE)
+    (hq : eqOfCall (TE.filter (!hiddenTag ·.2.2)) a = false)
+    (hk : hiddenTag x.2.2 = false → ∀ c, defName x.2.1 = some c → L c → X.made c = true → clausesOf P c = [] →
+      c ∉ pn → (clausesOf TE c).head? = some x → occursT a 1000 x.2.1 = false) :
+    Repl X L P TE pn w x (if hiddenTag x.2.2 then x else (x.1, replaceT a (.UConst w U) 1000 x.2.1, x.2.2)) := by
+  cases hh : hiddenTag x.2.2
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have hlhs : ∀ l rhs, x.2.1 = .eq l rhs → l ≠ a := by
+      intro l rhs he hl
+      have hxg : x ∈ TE.filter (!hiddenTag ·.2.2) := List.mem_filter.mpr ⟨hx, by simp [hh]⟩
+      have := List.any_eq_false.mp hq x hxg
+      rw [he] at this
+      simp [hl] at this
+    refine ⟨rfl, rfl, defName_replaceT ha (fun _ _ e => by cases e) 1000 hlhs, fun d ho => occurs_replaceT ho,
+      fun c hd hL hm hPc hpn hf => ?_⟩
+    rw [replaceT_of_occursT (hk hh c hd hL hm hPc hpn hf)]
+  · simp only [↓reduceIte]
+    exact ⟨rfl, rfl, rfl, fun d ho => .inl ho, fun _ _ _ _ _ _ _ => rfl⟩
 
 /-! ## The invariant of the merge loop -/
 
@@ -352,5 +448,352 @@ theorem LoopInv.tail {kk : Nat} {s6 s10 s : St} {PT PE : SmtTerm → Prop} {Fz :
     heads := fun y' hy => h.heads y' (List.mem_cons_of_mem _ hy)
     blockers := fun y' hy => h.blockers y' (List.mem_cons_of_mem _ hy)
     shape := fun y' hy => h.shape y' (List.mem_cons_of_mem _ hy) }
+
+/-! ## A merged pair keeps the invariant -/
+
+/-- **A merged pair keeps the invariant of the merge loop.** -/
+theorem loopInv_pair {o : Ops} (hG : Good2 o X) {r : SmtTerm → SmtTerm → G SmtTerm}
+    (hr : ∀ X' : Ctx, Good2 o X' → RecOk X' r)
+    (hrk : ∀ q a, RK o (fun _ => False) (fun _ => False) 0 (r q a) (fun _ => True))
+    {kk : Nat} {s6 s10 s : St} {cond : SmtTerm} (h6 : Inv2 X s6) (hcond : Known X s6 cond) (hkk : kk ≤ s6.next)
+    {PT PE : SmtTerm → Prop} (hPT : ∀ t, PT t → ∃ d U, t = SmtTerm.UConst d U)
+    (hPE : ∀ t, PE t → ∃ d U, t = SmtTerm.UConst d U) (hdisj : ∀ t e, PT t → PE e → t ≠ e)
+    {Fz : native_String → Prop} {tc ec : SmtTerm} {tb eb : List SmtTerm}
+    {rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))} {mb : List (List SmtTerm × SmtTerm)}
+    {T E : List (SmtTerm × SmtTerm × Tag)}
+    (hI : LoopInv X kk s6 s10 PT PE Fz (((tc, tb), (ec, eb)) :: rest) mb T E s)
+    (hcone : coneOk ((T ++ E).filter (!hiddenTag ·.2.2)) s.clauses.paths s10.clauses.meanings
+      (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c]) ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) = true)
+    (hqt : eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) tc = false)
+    (hqe : eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) ec = false) :
+    ∃ Fz', LoopInv X kk s6 s10 PT PE Fz'
+      (rest.map fun ((a, ab), (c, cb)) =>
+        ((replaceT tc (G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s).1.1 1000 a, ab),
+          (replaceT ec (G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s).1.1 1000 c, cb)))
+      (G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s).1.2
+      (replaceCall tc (G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s).1.1 T)
+      (replaceCall ec (G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s).1.1 E)
+      (G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s).2 := by
+  -- the setting
+  have hP : s.clauses.guarded.take s6.clauses.guarded.length = s6.clauses.guarded := hI.take
+  have hk0 : s6.clauses.guarded.length ≤ s.clauses.guarded.length := by
+    have := congrArg List.length hP; rw [List.length_take] at this; omega
+  have hpair := hI.pairs _ List.mem_cons_self
+  have hshape := hI.shape _ List.mem_cons_self
+  have hkn := hI.known _ List.mem_cons_self
+  obtain ⟨C, hC1, -, hC3, hC4⟩ := coneOk_spec hcone
+  have hV := hI.inv
+  have hms : s10.clauses.meanings <+: s.clauses.meanings := hI.mono
+  -- the cone is frozen
+  have hblocks : ∀ d ∈ s.clauses.closed, X.hid d = false → ¬ Fz d →
+      d ∈ s10.clauses.meanings.filterMap fun m => nameOf m.1 := fun d hd hh hF =>
+    Classical.byContradiction fun hn => hF (hI.blocks d hd hn hh)
+  have hPfz : ∀ x ∈ s.clauses.guarded.take s6.clauses.guarded.length, ∀ c, defName x.2.1 = some c → X.made c = true →
+      c ∈ s.clauses.closed → X.hid c = false → Fz c := by
+    intro x hx c hd hm hc hh
+    rw [hP] at hx
+    by_cases h6c : c ∈ s6.clauses.closed
+    · exact hI.pre c h6c hh
+    · obtain ⟨T', rhs, he⟩ := defName_some hd
+      obtain ⟨n, hn⟩ := Ctx.idx_of_made hm
+      have h1 := h6.heads x hx c T' rhs he hm n hn
+      have h2 := hI.fresh c hc h6c n hn
+      omega
+  have hBlk : ∀ c, X.made c = true → c ∈ s.clauses.closed → X.hid c = false → ¬ Fz c → c ∉ s.clauses.pathNames →
+      clausesOf (s.clauses.guarded.drop s6.clauses.guarded.length) c ≠ [] → clausesOf (s.clauses.guarded.take s6.clauses.guarded.length) c ≠ [] ∨ HeadOf (T ++ E) c := by
+    intro c hm hc hh hF hpn hne
+    rw [hP]; exact hI.lhsBlk c hm hc hh hF hpn hne
+  have hFL := frozen_cone (C := C) hV hI.frozen hms hblocks hPfz hBlk hI.defsC hI.hidTE hC3
+  generalize hL : (fun d => Fz d ∨ (d ∈ C ∧ d ∈ s.clauses.closed ∧ X.hid d = false)) = L at hFL
+  have hFzL : ∀ d, Fz d → L d := fun d h => hL ▸ .inl h
+  have hLts : ∀ d, X.made d = true → (∃ t ∈ (spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb, Occurs d t) →
+      d ∈ s.clauses.closed → X.hid d = false → L d := by
+    intro d hm ht hc hh
+    by_cases hF : Fz d
+    · exact hFzL d hF
+    · rw [← hL]
+      exact .inr ⟨hC1 d (mem_definedBy_ms (hblocks d hc hh hF)) ht, hc, hh⟩
+  -- the block, in its context
+  have hsX : Inv2 (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)) s :=
+    Inv2.block hV hFL (fun x hx => Free.outside_mono hFzL (hI.builds x hx))
+      (fun x hx => Free.outside_mono hFzL (hI.reads x hx))
+      (fun x hx hh u hu hc => Free.outside_mono hFzL (hI.calls x hx hh u hu hc))
+      (fun x hx => Free.outside_mono hFzL (hI.guards x hx))
+  have hG' : Good2 o (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)) := hG.block
+  have hne : ∀ c T, orC (tb ++ eb).eraseDups ≠ .UConst c T :=
+    orC_pair_ne_uconst hPT hPE hdisj ⟨hpair.1, hpair.2.1⟩ ⟨hpair.2.2.1, hpair.2.2.2⟩
+  have hbl : Free (Unclosed (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)) s)
+      (orC (tb ++ eb).eraseDups) := by
+    refine free_orC (unclosed_leaf s) fun b hb => ?_
+    have hb' : b ∈ tb ++ eb := List.mem_eraseDups.mp hb
+    exact unclosed_to_block (hI.blockers _ List.mem_cons_self b hb') fun d hm ho hc hh =>
+      hLts d hm ⟨b, by simp only [List.mem_append] at hb' ⊢; tauto, ho⟩ hc hh
+  have hmb : ∀ e ∈ mb, Free (Unclosed (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)) s) e.2 :=
+    fun e he => unclosed_to_block (hI.mbs e he).1 fun d hm ho _ _ => hFzL d (of_outside (hI.mbs e he).2 hm ho)
+  have hcondV : Known X (virt s6.clauses.guarded.length (T ++ E) s) cond := hcond.grows hI.grows
+  have hargs : ∀ p ∈ (spineOf tc).2.zip (spineOf ec).2,
+      Known (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)) s (ifC cond p.1 p.2) := by
+    intro p hp
+    have ha := List.of_mem_zip hp
+    refine free_ifC (bad_leaf hG' s) (known_to_block hcondV fun d hm ho _ hh => hFzL d (hI.pre d (closed_of_free hcond.unclosed hm ho).1 hh))
+      (known_to_block (Known.sub (subT_spineOf_args ha.1) hkn.1) fun d hm ho hc hh =>
+        hLts d hm ⟨p.1, by simp [ha.1], ho⟩ hc hh)
+      (known_to_block (Known.sub (subT_spineOf_args ha.2) hkn.2) fun d hm ho hc hh =>
+        hLts d hm ⟨p.2, by simp [ha.2], ho⟩ hc hh)
+  have hhead : Known (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)) s (spineOf tc).1 :=
+    known_to_block (Known.sub (subT_spineOf_head tc) hkn.1) fun d hm ho _ _ =>
+      hFzL d (hI.heads _ List.mem_cons_self d hm (.inl ho))
+  obtain ⟨hs', hg', w, U, hf, hv, hkv, hw, hmb'⟩ := okAt_pairBlock hG' (hr _ hG') hsX hbl hne hmb hargs hhead
+  obtain ⟨hrun, -⟩ := rk_pairBlock (cond := cond) (tc := tc) (ec := ec) (mb := mb) (fun q a => (hrk q a).gen) hne s
+    (Nat.zero_le _)
+  generalize G.pairBlock o r cond mb tc ec (tb ++ eb).eraseDups s = pb at hs' hg' hf hv hkv hw hmb' hrun ⊢
+  obtain ⟨⟨v, mb'⟩, s'⟩ := pb
+  simp only at hs' hg' hf hv hkv hw hmb' hrun ⊢
+  have hve : v = .UConst w U := hf.eq
+  have hwi : X.idx w = some s.next := hf.idx
+  have hwm : X.made w = true := (block_made.mp hf.made).1
+  have hwn : w ∉ s.clauses.closed := hf.notClosed
+  have hwh : X.hid w = false := (block_hid_false hf.vis).1
+  have hm := hrun.meaningsPre
+  have hnewc := run_newc hG hrun
+  have hre := run_re hG hrun
+  have hdn := run_dn hG hrun fun d hd n hn hfr => hV.below d hd n hn hfr
+  have hLc : ∀ d, L d → d ∈ s.clauses.closed ∧ X.hid d = false := hFL.closed
+  have hpn' : ∀ {c}, c ∉ s'.clauses.pathNames → c ∉ s.clauses.pathNames := fun h h' => h (hg'.paths _ h')
+  -- the pending calls don't occur in the steps of the symbols of `L`
+  have hpendL : ∀ a ∈ tc :: ec :: rest.flatMap (fun ((a, _), (c, _)) => [a, c]), ∀ x ∈ T ++ E,
+      hiddenTag x.2.2 = false → ∀ c, defName x.2.1 = some c → L c → X.made c = true →
+      clausesOf (s.clauses.guarded.take s6.clauses.guarded.length) c = [] → c ∉ s'.clauses.pathNames →
+      (clausesOf (T ++ E) c).head? = some x → occursT a 1000 x.2.1 = false := by
+    intro a ha x hx hh c hd hLc' hm' hPc hpn hf'
+    rw [hP] at hPc
+    rw [← hL] at hLc'
+    rcases hLc' with hF | ⟨hcC, -, -⟩
+    · by_cases hc6 : c ∈ s6.clauses.closed
+      · rcases hI.preHeads x hx c hd hm' hc6 with h | h
+        · exact absurd hPc h
+        · exact absurd (hg'.paths _ (hI.pathsMono _ h)) hpn
+      · have hp := hI.pend c hF hc6 hm' hPc (hpn' hpn) x hf' hh
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact (hp _ List.mem_cons_self).1
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact (hp _ List.mem_cons_self).2
+        obtain ⟨y, hy, hay⟩ := List.mem_flatMap.mp ha
+        have := hp y (List.mem_cons_of_mem _ hy)
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hay
+        rcases hay with rfl | rfl
+        · exact this.1
+        · exact this.2
+    · exact hC4 c hcC x (List.mem_filter.mpr ⟨hx, by simp [hh]⟩) hd a ha
+  have hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take s6.clauses.guarded.length) (T ++ E) s'.clauses.pathNames w)
+      (T ++ E) (replaceCall tc v T ++ replaceCall ec v E) := by
+    rw [hve]
+    refine forall₂_append' (forall₂_replaceCall T fun x hx => ?_) (forall₂_replaceCall E fun x hx => ?_)
+    · exact repl_replaceCall hshape.1 (List.mem_append_left _ hx) hqt fun hh c hd hLc' hm' hPc hpn hf' =>
+        hpendL tc List.mem_cons_self x (List.mem_append_left _ hx) hh c hd hLc' hm' hPc hpn hf'
+    · exact repl_replaceCall hshape.2 (List.mem_append_right _ hx) hqe fun hh c hd hLc' hm' hPc hpn hf' =>
+        hpendL ec (List.mem_cons_of_mem _ List.mem_cons_self) x (List.mem_append_right _ hx) hh c hd hLc' hm' hPc hpn hf'
+  -- from the state that the loop stands for to the one after the block
+  have hclVV : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed := fun d h => closed_prefix hm h
+  have hlhsVV : ∀ d ∈ (virt s6.clauses.guarded.length (T ++ E) s).clauses.lhs X.made,
+      d ∈ (virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s').clauses.lhs X.made :=
+    fun d h => lhs_virt' (fun x y h => h.head) hk0 hg'.guarded hTE h
+  have hknVV : ∀ {t}, Known X (virt s6.clauses.guarded.length (T ++ E) s) t →
+      Known X (virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') t :=
+    fun h => Known.of_closed (s := virt s6.clauses.guarded.length (T ++ E) s)
+      (s' := virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') hclVV hlhsVV
+      (fun d h => hg'.paths d h) h
+  have hvK : Known X (virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') v :=
+    Known.of_block (fun d hLd hH _ => ⟨hclVV d (hLc d hLd).1, (hLc d hLd).2,
+      (HeadOf.of_forall₂ (fun x y h => h.head) hTE).mpr hH⟩) hkv
+  have hcallsTE : ∀ (a : SmtTerm) (G0 : List (SmtTerm × SmtTerm × Tag)), (∀ x ∈ G0, x ∈ T ++ E) →
+      ∀ y ∈ replaceCall a v G0, hiddenTag y.2.2 = false →
+        CallsKnown X (virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') y.2.1 := by
+    intro a G0 hG0 y hy hh
+    obtain ⟨x, hx, rfl⟩ := forall₂_mem_right mem_replaceCall y hy
+    have hxh : hiddenTag x.2.2 = false := by
+      cases e : hiddenTag x.2.2
+      · rfl
+      · simp [e] at hh
+    simp only [hxh, Bool.false_eq_true, ↓reduceIte]
+    have hxV : x ∈ (virt s6.clauses.guarded.length (T ++ E) s).clauses.guarded := by
+      exact List.mem_append_left _ (List.mem_append_right _ (hG0 x hx))
+    have hck := hV.calls x hxV hxh
+    have hvK' : Known X (virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s')
+        (o.fresh s.next "call" U) := by rw [← hv]; exact hvK
+    have := CallsKnown.replaceT hG (a := a) hvK' 1000 fun u hu hc => hknVV (hck u hu hc)
+    rw [← hv] at this
+    exact this
+  have hcalls : ∀ y ∈ replaceCall tc v T ++ replaceCall ec v E, hiddenTag y.2.2 = false →
+      CallsKnown X (virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') y.2.1 := by
+    intro y hy hh
+    rcases List.mem_append.mp hy with hy | hy
+    · exact hcallsTE tc T (fun x hx => List.mem_append_left _ hx) y hy hh
+    · exact hcallsTE ec E (fun x hx => List.mem_append_right _ hx) y hy hh
+  have hinv' := inv2_virt' hk0 hV hFL hs' hg' hm hnewc hdn hTE hw hwn hwh hcalls
+  have hpreL : ∀ d ∈ s6.clauses.closed, X.hid d = false → L d := fun d h hh => hFzL d (hI.pre d h hh)
+  have hgr' := grows_virt' hk0 hP hV hI.grows hFL hpreL hg' hm hnewc hre hdn hTE hw hwn hwh
+    (Nat.le_trans hkk hI.grows.next)
+  have hfz' := frozen_virt' hk0 hV hFL hg' hm hnewc hdn hTE
+  have hnext6 : s6.next ≤ s.next := hI.grows.next
+  -- the frozen symbols after the block
+  refine ⟨fun d => L d ∨ (d ∈ s'.clauses.closed ∧ d ∉ s.clauses.closed ∧ X.hid d = false), ?_⟩
+  have hfrL : ∀ d, L d → L d ∨ (d ∈ s'.clauses.closed ∧ d ∉ s.clauses.closed ∧ X.hid d = false) := fun d h => .inl h
+  have hLv : ∀ d, L d → d ∈ s'.clauses.closed ∧ X.hid d = false := fun d h => ⟨hclVV d (hLc d h).1, (hLc d h).2⟩
+  -- the clause of the branches of a replaced one
+  have hback : ∀ x' ∈ replaceCall tc v T ++ replaceCall ec v E, ∃ x ∈ T ++ E,
+      Repl X L (s.clauses.guarded.take s6.clauses.guarded.length) (T ++ E) s'.clauses.pathNames w x x' :=
+    fun x' hx' => forall₂_mem_right hTE x' hx'
+  -- the step of a symbol of `L` of a clause of the branches doesn't mention the merged call
+  have hnw : ∀ c x, L c → X.made c = true → clausesOf (s.clauses.guarded.take s6.clauses.guarded.length) c = [] →
+      c ∉ s.clauses.pathNames → (clausesOf (T ++ E) c).head? = some x → hiddenTag x.2.2 = false →
+      ¬ Occurs w x.2.1 := by
+    intro c x hLc' hm' hPc hpn hf' hh ho
+    have hst : (c, stepTerm x) ∈ (virt s6.clauses.guarded.length (T ++ E) s).clauses.steps X.made := by
+      refine Clauses.mem_steps.mpr (.inr (.inl ⟨(mem_guardedSteps_iff _ _).mpr ⟨hm', x, ?_, rfl⟩, ?_⟩))
+      · rw [clausesOf_virt, hPc, List.nil_append]
+        cases e : clausesOf (T ++ E) c with
+        | nil => rw [e] at hf'; cases hf'
+        | cons y ys => rw [e] at hf'; simpa using hf'
+      · simpa [Clauses.keeps, virt, Clauses.pathNames] using hpn
+    have hne : w ≠ c := fun e => hwn (e ▸ (hLc c hLc').1)
+    have ho' : Occurs w (stepTerm x) := by
+      unfold stepTerm; rw [hh]; simp only [Bool.false_eq_true, ↓reduceIte]
+      unfold Occurs at ho ⊢; simp [mentionsName, ho]
+    exact hwn (hLc w (hFL.steps _ hst hLc' w hwm hne ho')).1
+  exact {
+    take := (take_of_prefix hg'.guarded hk0).trans hP
+    inv := hinv'
+    grows := hgr'
+    next := Nat.le_trans hI.next hg'.next
+    mono := hI.mono.trans hm
+    pathsMono := fun d h => hg'.paths d (hI.pathsMono d h)
+    lhsMono := fun d h => hlhsVV d (hI.lhsMono d h)
+    frozen := hfz'
+    pre := fun d h hh => .inl (hpreL d h hh)
+    blocks := fun d hd hn hh => by
+      by_cases hds : d ∈ s.clauses.closed
+      · exact .inl (hFzL d (hI.blocks d hds hn hh))
+      · exact .inr ⟨hd, hds, hh⟩
+    fresh := fun d hd h6c n hn => by
+      by_cases hds : d ∈ s.clauses.closed
+      · exact hI.fresh d hds h6c n hn
+      · obtain ⟨n', hi, hle⟩ := hnewc d hd hds
+        rw [hn] at hi; cases hi; omega
+    builds := fun x hx => outside_of_block (hs'.builds x hx).unclosed
+    reads := fun x hx => outside_of_block (hs'.reads x hx).unclosed
+    calls := fun x hx hh u hu hc => outside_of_block (hs'.calls x hx hh u hu (by rw [block_isCall]; exact hc)).unclosed
+    guards := fun x hx => outside_of_block (hs'.guards x hx)
+    pend := by
+      intro c hFc h6c hm' hPc hpn x' hf' hh y' hy'
+      have hPc' : clausesOf (s.clauses.guarded.take s6.clauses.guarded.length) c = [] := by rw [hP]; exact hPc
+      have hf2 := forall₂_clausesOf (fun x y h => h.head) (c := c) hTE
+      cases e' : clausesOf (replaceCall tc v T ++ replaceCall ec v E) c with
+      | nil => rw [e'] at hf'; cases hf'
+      | cons y1 ys =>
+        rw [e'] at hf' hf2
+        simp only [List.head?_cons, Option.some.injEq] at hf'
+        subst hf'
+        generalize e : clausesOf (T ++ E) c = lx at hf2
+        cases hf2 with
+        | @cons x _ xs _ hxy _ =>
+          have hxm : x ∈ clausesOf (T ++ E) c := by rw [e]; exact List.mem_cons_self
+          obtain ⟨hxTE, hxd⟩ := defName_of_mem_clausesOf hxm
+          have hLc' : L c := by
+            rcases hFc with h | ⟨hc', hcn, -⟩
+            · exact h
+            · exfalso
+              obtain ⟨T2, rhs2, he2⟩ := defName_some hxd
+              obtain ⟨n, hn⟩ := Ctx.idx_of_made hm'
+              have h1 := hI.teHeads x hxTE c T2 rhs2 he2 hm' n hn
+              obtain ⟨n', hi, hle⟩ := hnewc c hc' hcn
+              rw [hn] at hi; cases hi
+              have := hI.next; omega
+          have hx1 : (clausesOf (T ++ E) c).head? = some x := by rw [e]; rfl
+          have hkeep := hxy.keep c hxd hLc' hm' hPc' hpn hx1
+          subst hkeep
+          obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy'
+          have hnw' := hnw c y1 hLc' hm' hPc' (hpn' hpn) hx1 hh
+          have hz1 : z.1.1 ∈ tc :: ec :: rest.flatMap (fun ((a, _), (c, _)) => [a, c]) :=
+            List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨z, hz, by simp⟩))
+          have hz2 : z.2.1 ∈ tc :: ec :: rest.flatMap (fun ((a, _), (c, _)) => [a, c]) :=
+            List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨z, hz, by simp⟩))
+          rw [hve]
+          exact ⟨occursT_replaced (hpendL _ hz1 y1 hxTE hh c hxd hLc' hm' hPc' hpn hx1) hnw',
+            occursT_replaced (hpendL _ hz2 y1 hxTE hh c hxd hLc' hm' hPc' hpn hx1) hnw'⟩
+    preHeads := fun x' hx' c hd hm' h6c => by
+      obtain ⟨x, hx, hxy⟩ := hback x' hx'
+      exact hI.preHeads x hx c (by rw [← hxy.head]; exact hd) hm' h6c
+    teHeads := fun x' hx' c T2 rhs he hmc n hn => by
+      obtain ⟨x, hx, hxy⟩ := hback x' hx'
+      have hd : defName x.2.1 = some c := by rw [← hxy.head, he]; rfl
+      obtain ⟨T3, rhs3, he3⟩ := defName_some hd
+      exact hI.teHeads x hx c T3 rhs3 he3 hmc n hn
+    hidTE := fun x' hx' hh => by
+      have hx : x' ∈ T ++ E := by
+        rcases List.mem_append.mp hx' with h | h
+        · exact List.mem_append_left _ (mem_replaceCall_hidden h hh)
+        · exact List.mem_append_right _ (mem_replaceCall_hidden h hh)
+      exact hI.hidTE x' hx hh
+    lhsBlk := fun c hm' hc' hh hnF hpn hne => by
+      have hnL : ¬ L c := fun h => hnF (.inl h)
+      have hcs : c ∈ s.clauses.closed := Classical.byContradiction fun h => hnF (.inr ⟨hc', h, hh⟩)
+      have hnFz : ¬ Fz c := fun h => hnL (hFzL c h)
+      by_cases hold : clausesOf (s.clauses.guarded.drop s6.clauses.guarded.length) c ≠ []
+      · rcases hI.lhsBlk c hm' hcs hh hnFz (hpn' hpn) hold with h | h
+        · exact .inl h
+        · exact .inr ((HeadOf.of_forall₂ (fun x y h => h.head) hTE).mpr h)
+      · have hm'' : (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)).made c = true :=
+          block_made.mpr ⟨hm', fun h => hnL h.1⟩
+        have hl' : c ∈ s'.clauses.lhs (X.block L (T ++ E) (virt s6.clauses.guarded.length (T ++ E) s)).made := by
+          refine mem_lhs_iff.mpr ⟨hm'', fun h0 => hne ?_⟩
+          rw [← List.take_append_drop s6.clauses.guarded.length s'.clauses.guarded, clausesOf_append] at h0
+          exact (List.append_eq_nil_iff.mp h0).2
+        have hl := mem_lhs_iff.mp (hg'.lhsClosed c hl' hcs hpn)
+        rw [← List.take_append_drop s6.clauses.guarded.length s.clauses.guarded, clausesOf_append, hP] at hl
+        left
+        intro h0
+        rw [h0, List.nil_append] at hl
+        exact hold hl.2
+    defsC := fun st hst hc' hh => by
+      by_cases hcs : st.1 ∈ s.clauses.closed
+      · by_cases hst' : st ∈ defSteps X.made s.clauses.defs
+        · exact .inl (hFzL _ (hI.defsC st hst' hcs hh))
+        · exact absurd hcs (hdn st hst hst')
+      · exact .inr ⟨hc', hcs, hh⟩
+    pairs := fun y' hy' => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy'
+      exact hI.pairs z (List.mem_cons_of_mem _ hz)
+    known := fun y' hy' => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy'
+      have hk := hI.known z (List.mem_cons_of_mem _ hz)
+      exact ⟨free_replaceT (bad_leaf hG _) hvK 1000 (hknVV hk.1), free_replaceT (bad_leaf hG _) hvK 1000 (hknVV hk.2)⟩
+    heads := fun y' hy' d hmd ho => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy'
+      have hh := hI.heads z (List.mem_cons_of_mem _ hz) d hmd
+      rw [hve] at ho
+      rcases ho with ho | ho
+      · rcases occurs_spineOf_replaceT ho with ho | rfl
+        · exact .inl (hFzL d (hh (.inl ho)))
+        · exact .inr ⟨hw, hwn, hwh⟩
+      · rcases occurs_spineOf_replaceT ho with ho | rfl
+        · exact .inl (hFzL d (hh (.inr ho)))
+        · exact .inr ⟨hw, hwn, hwh⟩
+    blockers := fun y' hy' b hb => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy'
+      exact free_unclosed_mono (s := virt s6.clauses.guarded.length (T ++ E) s)
+        (s' := virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') hclVV
+        (hI.blockers z (List.mem_cons_of_mem _ hz) b hb)
+    mbs := fun e he => by
+      rcases hmb' e he with h | h
+      · exact ⟨free_unclosed_mono (s := virt s6.clauses.guarded.length (T ++ E) s)
+          (s' := virt s6.clauses.guarded.length (replaceCall tc v T ++ replaceCall ec v E) s') hclVV (hI.mbs e h).1,
+          Free.outside_mono (fun d h => hfrL d (hFzL d h)) (hI.mbs e h).2⟩
+      · exact ⟨unclosed_of_block' hLv h, outside_of_block h⟩
+    shape := fun y' hy' => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy'
+      have hsh := hI.shape z (List.mem_cons_of_mem _ hz)
+      rw [hve]
+      exact ⟨replaceT_ne_eq (fun _ _ e => by cases e) 1000 hsh.1, replaceT_ne_eq (fun _ _ e => by cases e) 1000 hsh.2⟩ }
 
 end Inox.Rules.Coverage.Gen
