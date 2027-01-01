@@ -1445,6 +1445,10 @@ structure LSig where
   arguments that the lowering guards the quantifiers over them with: each type of the input, with
   its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
+  /-- the typing symbols over sorts that aren't datatypes, such as those of sets of quotients, that the
+  lowering guards quantifiers with: each type of the input, with the kind of its values, the symbol that says
+  which values of the query are ones that they are lowered to, and the sort of these -/
+  typSyms : List (Ty × LK × Id × Ty) := []
   /-- the sorts of the input with an invariant, at type arguments, that the lowering guards the
   quantifiers over with the invariant, each with its invariant and the datatype of Logos of its
   values (`Inox.Joined.invSortOk`) -/

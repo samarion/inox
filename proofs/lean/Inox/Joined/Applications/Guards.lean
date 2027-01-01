@@ -1811,6 +1811,7 @@ theorem Link.answers_of {L : Link} {g : Id}
       (∃ p ∈ L.lm ++ L.lc ++ L.lf, p.1 = g) ∨ ∃ t ∈ L.tysAll, t.1 = g) :
     L.answers g = true := by
   simp only [Link.answers, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
+  refine .inr ?_
   rcases h with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f, hf⟩ | ⟨m, hm, he⟩ | ⟨c, hc, he⟩ | ⟨q, hq, he⟩ |
       ⟨p, hp, he⟩ | ⟨p, hp, he⟩ | ⟨t, ht, he⟩
   · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl ⟨_, hx, rfl⟩))))))))
@@ -1822,6 +1823,11 @@ theorem Link.answers_of {L : Link} {g : Id}
   · exact .inl (.inl (.inl (.inr ⟨p, hp, he⟩)))
   · exact .inl (.inl (.inr ⟨p, hp, he⟩))
   · exact .inl (.inr ⟨t, ht, he⟩)
+
+theorem Link.answers_of_sym {L : Link} {g : Id} {e : Ty × LK × Id × Ty} (h : e ∈ L.typSyms) (he : e.2.2.1 = g) :
+    L.answers g = true := by
+  simp only [Link.answers, Bool.or_eq_true]
+  exact .inl (List.any_eq_true.mpr ⟨e, h, by simp [he]⟩)
 
 theorem Link.answers_of_own {L : Link} {g : Id} (h : L.own g = true) : L.answers g = true := by
   simp only [Link.answers, h, Bool.or_true]

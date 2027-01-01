@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 20:39 (Zurich).
+Last update: January 1, 2027, 20:53 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 20:53.** Joined the twenty-second batch: quantifiers over sets and tuples of quotients, in the input and in functions, with their
+  counterexamples and instances (`nested-quantifier-instances`). Not covered yet: a negated quantifier over sets of quotients that a function states,
+  variables of a tuple that holds a set of quotients, and quantifiers over maps of quotients.
 - **January 1, 2027, 20:39.** Joined the twenty-second batch: quantifiers in the bodies of quantifiers that fail, quantifiers over conjunctions, and functions
   applied to lambdas in the bodies of quantifiers (`function-value-witnesses-tenth`, with `InputRead.decided`). Its thread found that Inox gave a wrong UNSAT for nested
   quantifiers, as an inner parameter was encoded as the outer one; the fix is #839 on the fork. Certificates of three nested quantifiers from before

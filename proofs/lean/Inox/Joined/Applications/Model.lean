@@ -605,7 +605,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     at htyp'
   rw [← hLp0] at htyp'
   obtain ⟨htf, ⟨htfe, hinvs⟩, -⟩ := htyp'
-  rw [hnq, Option.isSome_none, Bool.false_or] at htf
+  rw [hnq, Option.isSome_none, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at htf
+  obtain ⟨hsy, htf⟩ := htf
   have hGtyp : ∀ T g s', (T, g, s') ∈ L.typFns → appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
     intro T g s' hm
     obtain ⟨e, he, hn⟩ := htfe _ hm
@@ -626,6 +627,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_, fun vs => by simp [upV],
       fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_,
+      fun _ _ _ h => (has_type_tuple hO hTQ).mp h, fun e he => absurd (show e ∈ L.typSyms from he) (by simp [hsy]),
+      fun _ T k g A _ _ he => absurd (show (T, k, g, A) ∈ L.typSyms from he) (by simp [hsy]),
+      fun _ T k g A _ _ he => absurd (show (T, k, g, A) ∈ L.typSyms from he) (by simp [hsy]),
       fun v' s Ts f s' E E' hm hE h => ?_, shapesAll_link R L,
       fun T g hg E i hE => qfn_code hO hTW hCC.1 hg E i hE⟩
     · have hc := List.all_eq_true.mp hdl _ hm

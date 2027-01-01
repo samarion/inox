@@ -3,6 +3,7 @@ module
 
 public import Inox.Lowered.QuotientConsts
 public import Inox.Joined.LamFirstOrder
+public import Inox.Joined.QuotSyms
 public import Inox.Joined.RepLow
 public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
@@ -229,6 +230,34 @@ def quotOwn (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) : List
       else []
     | _, _, _ => []
 
+/-- The expression `e`, of the kind `k` and the type `T`, or where it is a tuple, its components, with those of these
+`n` deep, each with its kind and its type. -/
+def tupParts : Nat → Expr → LK → Ty → List (Expr × LK × Ty)
+  | n + 1, e, .tuple ks, .TupleType Ts => (ks.zip Ts).zipIdx.flatMap fun ((k, T), i) =>
+    tupParts n (.TupleSelect e (i + 1)) k T
+  | _, e, k, T => [(e, k, T)]
+
+/-- The variables of `quotOwn` and the components of the tuples that variables of the input are, of a kind of a
+quotient that `xq` accepts, with the class function of the quotient: what a value of the quotient is lowered to is its own class. -/
+def quotOwnParts (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) : List (Expr × Id) :=
+  match L.quots with
+  | none => []
+  | some Q => Q.abs.flatMap fun (c, θ, g) => match L.ctorKinds R c θ, L.ctorAt R c θ, sort_equality R.program c with
+    | some (s, [_]), some c', some _ =>
+      let d := quotData (dataOf r) L s
+      if Q.absAt c θ == some g && xq (.data s) && qArg (foDatas (dataOf r)) (.ADTType d []) &&
+          eqTyCheck (dataOf r) (.ADTType d []) &&
+          (dataOf r).all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) then
+        R.vars.flatMap fun (x, _) => match L.ctx R x with
+          | some (.Variable y, k) => match (queryVars r).lookup y with
+            | some T => (tupParts 10 (.Variable y) k T).filterMap fun (a, k', T') => match k' with
+              | .data s' => if s' == s && tysEqB [T'] [.ADTType d []] then some (a, g) else none
+              | _ => none
+            | none => []
+          | _ => []
+      else []
+    | _, _, _ => []
+
 /-- The Boolean variables of the query that nothing gives a value and that its model makes true: they are
 matched with no variable of the input, and the query doesn't have their negations (`negated`). The query has
 such a variable for whether a type parameter has a value. -/
@@ -355,14 +384,64 @@ def quotRef (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
   refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (quotCons R L) (queryVars r) (refTyOf R L) K c ||
     holdsAtom R r L M c
 
+/-- The type and the kind of the values of the input that are lowered to `e`, a variable of the query that the link
+matches with one of the input, or a component of a tuple in one. -/
+def symPart (R : InputRead) (L : Link) : Expr → Option (Ty × LK)
+  | .Variable y => R.vars.findSome? fun (x, _) => match L.ctx R x, R.vars.lookup x with
+    | some (.Variable y', k), some T => if y' == y then some (R.tyOf x T, k) else none
+    | _, _ => none
+  | .TupleSelect a i => match symPart R L a with
+    | some (.TupleType Ts, .tuple ks) => if 1 ≤ i then match Ts[(i - 1).toNat]?, ks[(i - 1).toNat]? with
+        | some T, some k => some (T, k)
+        | _, _ => none
+      else none
+    | _ => none
+  | _ => none
+
+/-- `e` is the call of a typing symbol of the link (`Link.typSyms`) at what a value of its type is lowered to, so that
+it holds. -/
+def heldSym (R : InputRead) (L : Link) : Expr → Bool
+  | .FunctionInvocation g [] [a] => (symPart R L a).any fun (T, k) => closedIn 100 [] T &&
+      L.typSyms.any fun (T', k', g', _) => g' == g && tyEq 100 T' T && k'.eqB k
+  | _ => false
+
+/-- `e` without the assumption `true` that it has. -/
+def assumeTrue : Expr → Expr
+  | .Assume (.BooleanLiteral true) b => b
+  | e => e
+
+theorem assumeTrue_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} (e : Expr) :
+    fevalA A G O P m env (assumeTrue e) = fevalA A G O P m env e := by
+  unfold assumeTrue
+  split
+  · simp [fevalA, feval_boolA]
+  · rfl
+
+/-- `e` with `true` for the typings of `heldSym` in it, outside of binders, `n` deep, and without the assumptions
+that are such. -/
+def trueSyms (R : InputRead) (L : Link) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => if heldSym R L e then .BooleanLiteral true else assumeTrue (mapParts (trueSyms R L n) e)
+
+/-- `trueSyms` keeps the value of an expression where the calls of `heldSym` hold. -/
+theorem trueSyms_eval {R : InputRead} {L : Link} {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    (h : ∀ e, heldSym R L e = true → fevalA A G O P m env e = .Ok (.BoolV true)) :
+    ∀ (n : Nat) (e : Expr), fevalA A G O P m env (trueSyms R L n e) = fevalA A G O P m env e
+  | 0, _ => rfl
+  | n + 1, e => by
+    unfold trueSyms
+    split
+    · next he => rw [h e he, fevalA]
+    · exact (assumeTrue_eval _).trans (mapParts_eval (trueSyms_eval h n) e)
+
 /-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
 applications in it, also in the bodies of its quantifiers (`dropLead`) and as premises (`dropPrems`), without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
 def dropTyp (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (M : List (Id × List Ty × Id)) (q' : Expr) :
     Expr :=
-  dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwn R r L xq) (trueVars r L) 100
+  dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwnParts R r L xq) (trueVars r L) 100
     (dropPrems (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r)
       (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (quotRef R r L M) (setPartsR r)
-        (dropLead (typingSyms r L) 100 ((queryVars r).map Prod.fst) q')))
+        (dropLead (typingSyms r L) 100 ((queryVars r).map Prod.fst) (trueSyms R L 100 q'))))
 
 /-- Whether the proposition `q` of the input is lowered to `q'` (`plowP`): its Boolean expressions as
 `holdsQ` says where they hold and as `lowersCheck` says where they don't, and its extensional
@@ -2000,7 +2079,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnv, hmf⟩, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hnv⟩, hmf⟩, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
   have hnv : s.noVal.isSome = false := by rw [Option.isSome_eq_false_iff]; exact hnv
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
@@ -2259,13 +2338,14 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) → HasV (dataOf r) v' T0 →
       PartOf (dataOf r) v' T0 w T → ∃ M : Int, ∀ m, M ≤ m →
         fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true))
-    (hOwnV : ∀ y g, (y, g) ∈ quotOwn R r L xq → ∃ x s d, x ∈ R.vars.map Prod.fst ∧
-      L.ctx R x = some (.Variable y, .data s) ∧ (queryVars r).lookup y = some (.ADTType d []) ∧
-      EqTy (dataOf r) (.ADTType d []) ∧ ∀ v v', Has (L.sig R).kinds Cd (.data s) v →
-        VK (L.sig R).cmap C (.data s) v v' (linkCT O (linkCd O R.program) R L) →
-        HasV (dataOf r) v' (.ADTType d []) → ∃ w', HasV (dataOf r) w' (.ADTType d []) ∧
-          trV (dataOf r) w' = trV (dataOf r) v' ∧
-          ∀ m, 1 ≤ m → ∀ tys, fcall G O (linkProgram R r L) m g [] tys [v'] = .Ok w')
+    (hOwnV : ∀ a g, (a, g) ∈ quotOwnParts R r L xq → ∃ x y k T, x ∈ R.vars.map Prod.fst ∧
+      L.ctx R x = some (.Variable y, k) ∧ (queryVars r).lookup y = some T ∧
+      ∀ v v', Has (L.sig R).kinds Cd k v →
+        VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) → HasV (dataOf r) v' T →
+        ∀ env, lookup_var (env_vars env) y = .Ok v' → ∃ U w w', EqTy (dataOf r) U ∧
+          (∀ m, feval G O (linkProgram R r L) m env a = .Ok w) ∧ HasV (dataOf r) w U ∧ HasV (dataOf r) w' U ∧
+          trV (dataOf r) w' = trV (dataOf r) w ∧
+          ∀ m, 1 ≤ m → ∀ tys, fcall G O (linkProgram R r L) m g [] tys [w] = .Ok w')
     {vs : List Value} {bs : List Binding}
     (hvsT : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
         O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
@@ -2306,6 +2386,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       TypFnsUp G O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) up)
     (hIL : InvLowR C.rep (linkCd O R.program) O R.program (linkProgram R r L) (L.sig R).ctors (ownInvFn R r L) ∧
       InvLow (linkCd O R.program) O R.program (linkProgram R r L) (L.sig R).ctors (ownInvFn R r L))
+    (hSy : SymsOk G O R.program (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) (qdOf R r L))
     (hXK : QuotExt O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) xq := by
       exact quotExt_none) :
     ∃ vs', FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
@@ -2351,7 +2432,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hDo := dataOk_of_check hsrc'.1.1.1.1
   have hBI : InvsBool O R.program := invsBool_sound hO
   -- the quantifiers over the sorts of `M`
-  obtain ⟨up, hUp, hTF⟩ := hUp
+  obtain ⟨up, hUp, hTF, hTS⟩ : ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R) C Cd
+      (linkCT O (linkCd O R.program) R L) up M ∧
+      TypFnsUp G O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) up ∧
+      TypSymsUp G O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) up :=
+    let ⟨_, h1, h2⟩ := hUp
+    typSymsUp_of hO hTQ (fun s hs => qdOf_wf hO hDo rfl s hs) hSy h1 h2
   have hQW : ∀ s, quantData R r L M s = true → ∀ env v, O.WF (.has_type (linkProgram R r L) env v (.ADTType s [])) := by
     intro s hs
     rcases Bool.or_eq_true_iff.mp hs with hs | hs
@@ -2845,6 +2931,73 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     by_cases hc : p ∈ Γt
     · rw [hcg p hc]; exact hVg p hc
     · exact (hGood p hp hc).2.1
+  -- the typing symbols of `Link.typSyms` hold of what the values of the variables of the input are lowered to
+  have hPart : ∀ (n : Nat) e T k, sizeOf e < n → symPart R L e = some (T, k) → ∃ v w, O.has_type R.program (.Env [] bs) v T = true ∧
+      Has (L.sig R).kinds Cd k v ∧ VK (L.sig R).cmap C k v w (linkCT O (linkCd O R.program) R L) ∧
+      ∀ m : Int, 0 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') e = .Ok w := by
+    intro n
+    induction n with
+    | zero => exact fun _ _ _ h => absurd h (Nat.not_lt_zero _)
+    | succ n ih =>
+    intro e T k hs h
+    unfold symPart at h
+    split at h
+    · next y =>
+      obtain ⟨⟨x, T0⟩, hxm, h⟩ := List.exists_of_findSome?_eq_some h
+      dsimp only at h
+      split at h
+      · next y' k' T1 hctx hl =>
+        simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq, beq_iff_eq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        obtain ⟨v, hv, hh, w, hvk, hf⟩ := hEnv x _ _ hctx
+        obtain ⟨v1, hv1, h1⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsT x T1 hl
+        cases hv1.symm.trans hv
+        rw [← bindsOf_eq hbs]
+        exact ⟨v, w, h1.elim (·.2.1) (·.1), hh, hvk, hf⟩
+      · cases h
+    · next a i =>
+      split at h
+      · next Ts ks ha =>
+        split at h
+        · next hi =>
+          split at h
+          · next T1 k1 hT hk =>
+            cases h
+            obtain ⟨v, w, h1, h2, h3, h4⟩ := ih a _ _ (by simp only [Expr.TupleSelect.sizeOf_spec] at hs; omega) ha
+            obtain ⟨vs1, rfl, hvs1⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h1
+            obtain ⟨v1, hv1, ht1⟩ := nth_of_forall₂ hvs1 hi hT
+            obtain ⟨ws, rfl, h3⟩ : ∃ ws, w = .TupleV ws ∧ VKs (L.sig R).cmap C ks vs1 ws (linkCT O (linkCd O R.program) R L) := by
+              cases w <;> simp only [VK] at h3
+              exact ⟨_, rfl, h3⟩
+            obtain ⟨w1, hw, hh1, hvk1⟩ := tuple_nth h2 h3 hi hk hv1
+            exact ⟨v1, w1, ht1, hh1, hvk1, fun m hm => by
+              have h4 := h4 m hm
+              simp only [fevalA, h4, hw]⟩
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  have hHeld : ∀ m : Int, 1 ≤ m → ∀ e, heldSym R L e = true →
+      feval G O (linkProgram R r L) m (.Env [] bs') e = .Ok (.BoolV true) := by
+    intro m hm e h
+    unfold heldSym at h
+    split at h
+    · next g a =>
+      obtain ⟨⟨T, k⟩, ha, h⟩ := (Option.any_eq_true ..).mp h
+      simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+      obtain ⟨hc, ⟨T', k', g', A⟩, hmem, ⟨rfl, hT⟩, hk⟩ := h
+      obtain rfl := Inox.Lowered.tyEq_eq _ _ _ hT
+      obtain rfl := LK.eqB_eq _ _ hk
+      obtain ⟨v, w, h1, h2, h3, h4⟩ := hPart _ a _ _ (Nat.lt_succ_self _) ha
+      have hall : ∀ E, env_types E = [] → O.has_type R.program E v T' = true := fun E hE => by
+        obtain ⟨tys, E⟩ := E
+        cases (show tys = [] from hE)
+        have := hTW.respecting _ _ (sq_has_type_closed (P := R.program) (v := v) (tys := []) (E := bs) (E' := E) hc)
+        simp only [Oracle.answer] at this
+        rw [← this]; exact h1
+      simp only [fevalA, feval_listA, h4 m (by omega), env_types]
+      exact symG_true (hSy.2.2 _ _ _ _ hmem) hall h2 h3 hm []
+    · cases h
   -- the invariants that the typings state hold of the parts of the variables
   have hIv : InvParts G O (linkProgram R r L) (dataOf r) (queryVars r) (lookup_var bs') (quotInv L) := by
     intro g y T T0 v0 v h hl hv0 hp
@@ -2884,7 +3037,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
           simp only [h2] at hc
           exact wrap_typed hO hTQ hc h
-        · cases hw) hBI hCl hUp hTF hQW rfl hEnv hc hn
+        · cases hw) hBI hCl hUp hTF hTS hQW rfl hEnv hc hn
   have hra : RefAtoms G O (linkProgram R r L) (.Env [] bs')
       (refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (quotCons R L) (queryVars r) (refTyOf R L)) :=
     refAtoms_of hO hDo hPD hHV hbs' (Q := R.program) (fun a y T z B p w hy hT hp hB hpu hw => by
@@ -2975,20 +3128,19 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
     rw [hlv _ (List.any_eq_true.mpr ⟨p, hp, by simp⟩) h.1.1 h.1.2, h.2]
     rfl
-  have hOv : ∀ (m : Int), 1 ≤ m → ∀ p ∈ quotOwn R r L xq, feval G O (linkProgram R r L) m (.Env [] bs')
-      (.Equals (.Variable p.1) (.FunctionInvocation p.2 [] [.Variable p.1])) = .Ok (.BoolV true) := by
-    rintro m hm ⟨y, g⟩ hp
-    obtain ⟨x, s, d, hx, hctx, hl, hE, h⟩ := hOwnV y g hp
+  have hOv : ∀ (m : Int), 1 ≤ m → ∀ p ∈ quotOwnParts R r L xq, feval G O (linkProgram R r L) m (.Env [] bs')
+      (.Equals p.1 (.FunctionInvocation p.2 [] [p.1])) = .Ok (.BoolV true) := by
+    rintro m hm ⟨a, g⟩ hp
+    obtain ⟨x, y, k, T, hx, hctx, hl, h⟩ := hOwnV a g hp
     obtain ⟨u, -, hh, v', hvk, hf⟩ := hEnv x _ _ hctx
     have h0 := hf 0 (le_refl _)
     rw [fevalA] at h0
     obtain ⟨v1, hv1, hT1⟩ := bind_lookup_typed _ _ bs' hbs' hHV _ _ hl
     cases h0.symm.trans hv1
-    obtain ⟨w', hw', he, hc⟩ := h u v' hh hvk hT1
-    have hv : feval G O (linkProgram R r L) m (.Env [] bs') (.Variable y) = .Ok v' := by rw [fevalA]; exact h0
-    have hg : feval G O (linkProgram R r L) m (.Env [] bs') (.FunctionInvocation g [] [.Variable y]) = .Ok w' := by
-      rw [fevalA]; simp only [feval_listA, hv]; exact hc m hm _
-    rw [feval_equals_ok hv hg, value_eq_hasV hDo hO _ hPD hE hT1 hw', he]
+    obtain ⟨U, w, w', hE, hv, hw, hw', he, hc⟩ := h u v' hh hvk hT1 (.Env [] bs') h0
+    have hg : feval G O (linkProgram R r L) m (.Env [] bs') (.FunctionInvocation g [] [a]) = .Ok w' := by
+      rw [fevalA]; simp only [feval_listA, hv m]; exact hc m hm _
+    rw [feval_equals_ok (hv m) hg, value_eq_hasV hDo hO _ hPD hE hw hw', he]
     simp
   have hSP : SetParts (dataOf r) (lookup_var bs') (setPartsR r) := fun q e rest hm => by
     obtain ⟨⟨y, a1, hy⟩, -, a2, a3⟩ := setPartsOk_mem hparts _ hm
@@ -3163,6 +3315,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     refine (hNS _ (List.of_mem_zip hp).1 hs).symm.imp_left fun ⟨hG0, hab, han⟩ => ?_
     have hto : L.total p.1.name = false := by
       simp only [Link.answers, Bool.or_eq_false_iff] at han
+      replace han := han.2
       simp only [Link.total, Bool.or_eq_false_iff]
       exact ⟨han.1.1.1.1.1.2, han.1.2⟩
     have h := (hfree p hp).1
@@ -3277,7 +3430,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
             simp only [h2] at hc
             exact wrap_typed hO hTQ hc h
-          · cases hw) hBI hCl hUp hTF hQW rfl hEnv hc hn
+          · cases hw) hBI hCl hUp hTF hTS hQW rfl hEnv hc hn
       have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropTyp R r L xq M q') =
           .Ok (.BoolV true) := fun m h1 => by
         have h := hB m (le_trans (le_max_left _ _) h1)
@@ -3288,16 +3441,17 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             hsc hcs).trans h
         · exact h
       have hLead := fun {m : Int} (hm : 1 ≤ m) => dropLead_eval
-        (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ q' m hm
+        (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ (trueSyms R L 100 q') m hm
         (Inox.Closures.bind_all_bound _ _ hbs')
       obtain ⟨M0, hM0⟩ := dropPrems_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP (B := max B 1) fun m hm =>
-          dropCalls_ok hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
+          dropCalls_ok hO hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
             (le_trans (le_max_right _ _) hm) (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _ (hB2 m hm)
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hrf hSP hM0
       exact ⟨max M 1, .inl (Inox.FMono.ftruth_of_bool
-        ((hLead (le_max_right _ _)).symm.trans (hM (max M 1) (le_max_left _ _))))⟩
+        ((trueSyms_eval (hHeld _ (le_max_right _ _)) 100 q').symm.trans
+          ((hLead (le_max_right _ _)).symm.trans (hM (max M 1) (le_max_left _ _)))))⟩
     · -- a proposition of the input, lowered as `quotPlow` says
       obtain ⟨n, hn⟩ := hsol q hqm
       have hHold : ∀ (fuel : Int) e e', holdsQ R r L M (L.ctx R) e e' = true →
@@ -3316,7 +3470,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
               have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
               simp only [h2] at hc
               exact wrap_typed hO hTQ hc h
-            · cases hw) hBI hCl hUp hTF hQW rfl hEnv hc hn
+            · cases hw) hBI hCl hUp hTF hTS hQW rfl hEnv hc hn
       have hLow : ∀ (fuel : Int) e e' k v, lowersCheck (L.sig R) 1000 (L.ctx R) e e' k = true →
           feval Gs O R.program fuel (.Env [] bs) e = .Ok v →
           Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' (linkCT O cd R L) ∧
@@ -3373,18 +3527,19 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         (fun _ h => boolQ_tyE h) (fun _ h => by cases h)
         1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp R r L xq M q') hp hn
       have hLead := fun {m : Int} (hm : 1 ≤ m) => dropLead_eval
-        (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ q' m hm
+        (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ (trueSyms R L 100 q') m hm
         (Inox.Closures.bind_all_bound _ _ hbs')
       obtain ⟨M0, hM0⟩ := dropPrems_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP
-        (B := max N 1) fun m hm => dropCalls_ok hDo hPD hHV hbs'
+        (B := max N 1) fun m hm => dropCalls_ok hO hDo hPD hHV hbs'
           (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) (le_trans (le_max_right _ _) hm)
           (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _
           ((hN m (le_trans (le_max_left _ _) hm)).2 hfe hes)
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hrf hSP hM0
       exact ⟨max M 1, .inl (Inox.FMono.ftruth_of_bool
-        ((hLead (le_max_right _ _)).symm.trans (hM (max M 1) (le_max_left _ _))))⟩
+        ((trueSyms_eval (hHeld _ (le_max_right _ _)) 100 q').symm.trans
+          ((hLead (le_max_right _ _)).symm.trans (hM (max M 1) (le_max_left _ _)))))⟩
 end
 
 end Inox.Joined

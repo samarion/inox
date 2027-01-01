@@ -42,7 +42,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
-    h.guarded, h.inv, h.shapes, h.code⟩
+    h.guarded, h.tuples, h.symWF, h.symTotal, h.symGuarded, h.inv, h.shapes, h.code⟩
 
 /-- The typing of a value `w` of the query at the type that `leafTy` has for the type `T` of the
 input has an answer, and `w` is lowered from a value of `T` where it is of that type. -/
