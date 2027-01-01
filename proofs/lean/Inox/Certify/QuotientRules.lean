@@ -1025,7 +1025,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     exact h.1
   refine with_solutionQ_model hO hty hsrc L hplain (fun hS => quantsAgree_link hO hTQ hS) hG hU
     (fun env s _ h => by simp [hgs] at h) hS
-    fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hqs hPE M hA hsat => ?_
+    fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hqs hqp hPE M hA hsat => ?_
   have htot := fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx
   have hAdt : Inox.AdtTypings.AdtOk O (linkProgram R r L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) :=
@@ -1173,7 +1173,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
       (fun t ht => by
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls
-          (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs htot hin hC
+          (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs hqp htot hin hC
           (T := T) (K := K) (fun st hst s T hc M v h => Inox.Rules.silent_keeps st hst s T hc M v h)
           (fun M hM _ hw => hLams hbs hS_sig hP hEnv M hw hM.1) (fun M hM _ => hX M hM) (te := queryTe R r L (quantVals R r L X0 V T.run) (fixedCalls (callsX r (quantVals R r L X0 V T.run) X0))) (fun h => h)
           (checksOk_queryTe hsrc hAns _ _) (Inox.Rules.failCall_spec hC)
