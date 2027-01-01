@@ -846,4 +846,75 @@ theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ran
   · exact firstMeaning_le c _
   · exact Nat.zero_le _
 
+/-! ## All the steps -/
+
+/-- The kinds of groups: those of an instance, printed from the model, and the others, with an order
+of their own. -/
+def GroupOk (calls : Term → Bool) (G : List Step) : Prop :=
+  (∃ (mk : native_String → Bool) (c : Clauses) (V : View mk), Ranked mk c ∧ MRanked mk c ∧
+    ∀ st ∈ G, PrintedStep V c st) ∨
+  ∃ r B, (∀ st ∈ G, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r G
+
+/-- **The steps have an order but for the cut ones** (`LoopsCut`, and so levels once the loops are
+cut, `Leveled.of_loopsCut`), where they are in groups one after the other, each an instance printed
+from the model or with an order of its own. -/
+theorem loopsCut_of_groups {calls : Term → Bool} {sts : List Step} (Gs : List (List Step))
+    (hcover : ∀ st ∈ sts, ∃ G ∈ Gs, st ∈ G) (hG : ∀ G ∈ Gs, GroupOk calls G) (hp : Gs.Pairwise (Before calls)) :
+    LoopsCut calls sts := by
+  refine (loopsCut_join Gs (fun G hG' => ?_) hp).perm fun st hst => ?_
+  · rcases hG G hG' with ⟨mk, c, V, hr, hm, hs⟩ | h
+    · exact instance_cutRanked hr hm V hs calls
+    · exact h
+  · obtain ⟨G, hG', hst⟩ := hcover st hst
+    exact List.mem_flatten.mpr ⟨G, hG', hst⟩
+
+/-! ## A check of the order of the groups -/
+
+/-- Whether the step is cut. -/
+def cutB (calls : Term → Bool) : Step → Bool
+  | .enables c _ => calls c
+  | _ => false
+
+theorem cutB_iff {calls : Term → Bool} {st : Step} : cutB calls st = true ↔ Cut calls st := by
+  cases st <;> simp [cutB, Cut]
+
+/-- Whether the step mentions the name `s`. -/
+def mentionsB (st : Step) (s : native_String) : Bool := st.clauses.any fun t => mentionsName s (__eo_to_smt t)
+
+theorem mentionsB_iff {st : Step} {s : native_String} : mentionsB st s = true ↔ Mentions st s := by
+  simp [mentionsB, Mentions]
+
+/-- The check that `RuleChecker` can make of the groups, in the order of their rules: no step that
+isn't cut mentions a symbol of a later group, and no two groups introduce the same symbol. -/
+def beforeB (calls : Term → Bool) (G H : List Step) : Bool :=
+  G.all fun st => H.all fun st' => match symName st' with
+    | some s' => (cutB calls st || !mentionsB st s') && symName st != some s'
+    | none => true
+
+def groupsInOrderB (calls : Term → Bool) : List (List Step) → Bool
+  | [] => true
+  | G :: Gs => Gs.all (beforeB calls G) && groupsInOrderB calls Gs
+
+theorem before_of_beforeB {calls : Term → Bool} {G H : List Step} (h : beforeB calls G H = true) :
+    Before calls G H := by
+  refine ⟨fun st hst hc st' hst' s' hs' hm => ?_, fun st hst st' hst' s hs hs' => ?_⟩
+  · have := List.all_eq_true.mp (List.all_eq_true.mp h st hst) st' hst'
+    rw [hs'] at this
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
+    rcases this.1 with h1 | h1
+    · exact hc (cutB_iff.mp h1)
+    · rw [mentionsB_iff.mpr hm] at h1; cases h1
+  · have := List.all_eq_true.mp (List.all_eq_true.mp h st hst) st' hst'
+    rw [hs'] at this
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at this
+    exact this.2 hs
+
+/-- **The check of the order of the groups gives what `loopsCut_of_groups` asks.** -/
+theorem pairwise_of_groupsInOrderB {calls : Term → Bool} :
+    ∀ {Gs : List (List Step)}, groupsInOrderB calls Gs = true → Gs.Pairwise (Before calls)
+  | [], _ => .nil
+  | G :: Gs, h => by
+    simp only [groupsInOrderB, Bool.and_eq_true, List.all_eq_true] at h
+    exact List.Pairwise.cons (fun H hH => before_of_beforeB (h.1 H hH)) (pairwise_of_groupsInOrderB h.2)
+
 end Inox.Rules.Coverage.Gen
