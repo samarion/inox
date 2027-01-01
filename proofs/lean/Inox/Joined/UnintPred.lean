@@ -38,28 +38,6 @@ query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
 def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   altsClauses c (buildStep c (build c 12)) ks
 
-/-- Types that are the same up to the names of the variables they bind have the same values where the
-variables that they mention have the same. -/
-theorem has_type_tyAlphaV [FunTyping] {O : Oracle} {P PW : Program} (hTW : O.TypingWF PW) {T U : Ty}
-    (h : tyAlphaV T U = true) {bs bs' : List Binding}
-    (hag : ∀ z ∈ fvT U, lookup_var bs z = lookup_var bs' z) (v : Value) :
-    O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] bs') v U := by
-  unfold tyAlphaV at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · cases Inox.Lowered.tyEq_eq _ _ _ h
-    exact has_type_agree hTW hag
-  split at h
-  swap
-  · cases h
-  next qs hpq =>
-  have hd : ∀ x y, IdPair.IdPair x y ∈ qs → x = y ∧ occurs_free_type x U = true := fun x y hm => by
-    simpa using List.all_eq_true.mp h _ hm
-  exact hTW.respecting _ _ (.inr (.step (.has_type (Equivalent.eqv_refl _) ⟨[], [], _, bs', [], rfl, rfl, qs,
-    (Inox.Alpha.pair_ok (tys := []) 100).2 _ _ _ _ hpq,
-    Inox.Local.rel_agree (fun x y hm => (hd x y hm).1)
-      (pe := fun z => occurs_free_type z U = true) (fun x y hm => (hd x y hm).2)
-      fun z hz => hag z (fvT_sound U hz)⟩)))
-
 /-- The calls of the typing symbol `g` of the type `T` and of the kind `k`, a function of `S`, on the terms of
 those variables of `vs` that are of `T`, up to the names of the variables that it binds, and of a kind that
 `ok` allows for it. -/
