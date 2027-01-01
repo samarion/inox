@@ -272,8 +272,9 @@ def Link.upTy (L : Link) (R : InputRead) (T : Ty) (k' k : LK) (A : Ty) : Bool :=
       dataKindTy (L.plainInst R) (L.sig R).instOf k T) ||
     isFnTy T && tyBeq A .IntegerType && (k matches .any) ||
     -- a type of the link up to the names of the variables that it binds, such as the refinement of the
-    -- elements of a datatype that a typing symbol reads with other names
-    (k matches .any) && L.μ.any fun p => tyAlphaV p.1 T && fieldTyOk L.μ p.1 A)
+    -- elements of a datatype that a typing symbol reads with other names, at the kinds of the first disjunct
+    L.μ.any fun p => tyAlphaV p.1 T && fieldTyOk L.μ p.1 A && ((k matches .any) || primKindTy k p.1 ||
+      dataKindTy (L.plainInst R) (L.sig R).instOf k p.1))
 
 /-- What the link gives of the values of the types of the input whose lowerings are of the types of
 the query. -/
