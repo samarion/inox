@@ -3823,7 +3823,7 @@ def argL (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
   | .BVType _ w => decide (0 < w)
   | .TypeParameter a => (τ.lookup a).isSome
   | .ADTType s Us => S.contains (A.name s Us) && A.sort (A.name s Us) == s &&
-    tysEqB Us (A.targs (A.name s Us)) || ds.rich s Us && fo (.ADTType s Us)
+    tysEqB Us (A.targs (A.name s Us)) && A.eqTyped (A.name s Us) || ds.rich s Us && fo (.ADTType s Us)
   | .RefinementType _ T _ => argL S A τ ds fo T
   | .TupleType Ts => argLs S A τ ds fo Ts
   | .SigmaType ps U => argLps S A τ ds fo ps && argL S A τ ds fo U

@@ -276,7 +276,7 @@ theorem valTys_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
       exact valTy_plain hS h hp.1
 end
 
-/-- The equalities of the instances that `A.eqTyped` holds of have the types of the fields. -/
+/-- The equalities of the instances that `A.eqTyped` holds of, and those of their fields, have the types of the fields. -/
 class EqsTyped (P : Program) (A : Insts) : Prop where
   cov : ∀ s, A.eqTyped s = true → EqCov P (.ADTType (A.sort s) (A.targs s))
 
@@ -285,48 +285,49 @@ instance {P : Program} : EqsTyped P {} := ⟨fun _ h => by cases h⟩
 instance {L : Link} {R : InputRead} : EqsTyped R.program (L.ins R) := ⟨fun _ h => eqCovB_ok h⟩
 
 mutual
-/-- A value of a type of `plainField S A` is one of type-checked closures of its erased type,
-of what is asked of its parts if this holds of any data value. -/
+/-- A value of a type of `plainField S A` whose equalities have the types of the fields (`EqCov`) is one of
+type-checked closures of its erased type, of what is asked of its parts if this holds of any data value. -/
 theorem tcva_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV c t xs))]
     {P : Program} {S : List Id} {A : Insts}
-    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) :
-    ∀ {T : Ty} {v : Value}, OfTy (pCs P) (pSs P) T v → plainField S A T = true → TCVA K P (erase T) v
-  | _, _, .int _, _ => by simp only [erase]; exact .base (by simp [baseV])
-  | _, _, .bool _, _ => by simp only [erase]; exact .base (by simp [baseV])
-  | _, _, .refine h, hp => by
-    rw [erase_refinement]; exact tcva_plain hS h (by simpa [plainField] using hp)
-  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs _ he, hp => by
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) :
+    ∀ {T : Ty} {v : Value}, OfTy (pCs P) (pSs P) T v → plainField S A T = true → EqCov P (erase T) → TCVA K P (erase T) v
+  | _, _, .int _, _, _ => by simp only [erase]; exact .base (by simp [baseV])
+  | _, _, .bool _, _, _ => by simp only [erase]; exact .base (by simp [baseV])
+  | _, _, .refine h, hp, hE => by
+    rw [erase_refinement] at hE ⊢; exact tcva_plain hS h (by simpa [plainField] using hp) hE
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs _ he, hp, hE => by
     subst he
     obtain ⟨i, rfl, rfl, -, hps⟩ := plainField_adt hS hp
     obtain ⟨tparams', inv', eq', hls, hlen, herase, hcs, -⟩ := plainSort_spec hps
     rw [hs] at hls
     cases hls
     have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
-    rw [erase_adt, herase]
-    exact .adt (Fs := (param_types fs).map (esubst fun x => (tparams.zip (A.targs i)).lookup x))
-      (by simp [ctorTys, hc, hs, hlen])
-      (tcvla_plain hS hvs (hcs c _ fs hcm rfl) fs rfl fun f T hf => plainSort_erase hps hs hcm hf)
-      (fun h => (EqsTyped.cov i (plainSort_eqTyped hps h)).eqEv (c := c)
-        (by simp [ctorTys, hc, hs, hlen]) h) rfl
-  | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
-  | _, _, .fn, hp | _, _, .pi, hp | _, _, .sigma _, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
-  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _ _, hp | _, _, .rm _, hp
-  | _, _, .str _, hp => by simp [plainField] at hp
+    rw [erase_adt, herase] at hE ⊢
+    have hF : ctorTys (pCs P) (pSs P) (A.sort i) (A.targs i) c =
+        some ((param_types fs).map (esubst fun x => (tparams.zip (A.targs i)).lookup x)) := by
+      simp [ctorTys, hc, hs, hlen]
+    exact .adt hF (tcvla_plain hS hvs (hcs c _ fs hcm rfl) fs rfl (fun f T hf => plainSort_erase hps hs hcm hf)
+      (hE.fields hF)) (fun h => hE.eqEv hF h) rfl
+  | _, _, .real _, hp, _ | _, _, .bv _, hp, _ | _, _, .tparam _ _, hp, _
+  | _, _, .fn, hp, _ | _, _, .pi, hp, _ | _, _, .sigma _, hp, _ | _, _, .set _ _ _, hp, _ | _, _, .map _ _ _ _ _ _, hp, _
+  | _, _, .char _, hp, _ | _, _, .unit, hp, _ | _, _, .fp _ _ _, hp, _ | _, _, .rm _, hp, _
+  | _, _, .str _, hp, _ => by simp [plainField] at hp
 /-- `tcva_plain` of the fields of a constructor. -/
 theorem tcvla_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV c t xs))]
     {P : Program} {S : List Id} {A : Insts}
-    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {σ : List (Id × Ty)} :
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {σ : List (Id × Ty)} :
     ∀ {gs : List Param} {vs : List Value}, OfTys (pCs P) (pSs P) gs vs →
       (gs.all fun | .Param _ T => plainField S A T) = true →
       ∀ fs : List Param, Inox.Simplified.substParams σ fs = gs →
       (∀ f T, Param.Param f T ∈ fs → erase (Inox.Simplified.substTy σ T) =
         erase (esubst (fun x => σ.lookup x) T)) →
+      (∀ F ∈ erase_all ((param_types fs).map (esubst fun x => σ.lookup x)), EqCov P F) →
       TCVLA K P (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) vs
-  | _, _, .nil, _, fs, hfs, _ => by
+  | _, _, .nil, _, fs, hfs, _, _ => by
     cases fs with
     | nil => exact .nil
     | cons f fs => obtain ⟨g, T0⟩ := f; simp [Inox.Simplified.substParams] at hfs
-  | _, _, .cons h hr, hp, fs, hfs, he => by
+  | _, _, .cons h hr, hp, fs, hfs, he, hE => by
     cases fs with
     | nil => simp [Inox.Simplified.substParams] at hfs
     | cons f fs =>
@@ -334,17 +335,29 @@ theorem tcvla_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADT
       simp only [Inox.Simplified.substParams, List.cons.injEq, Param.Param.injEq] at hfs
       obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hfs
       simp only [List.all_cons, Bool.and_eq_true] at hp
-      simp only [param_types, List.map_cons, erase_all_cons]
-      refine .cons ?_ (tcvla_plain hS hr hp.2 fs rfl fun f T hf => he f T (List.mem_cons_of_mem _ hf))
-      rw [← he g T0 List.mem_cons_self]
-      exact tcva_plain hS h hp.1
+      simp only [param_types, List.map_cons, erase_all_cons, List.forall_mem_cons] at hE ⊢
+      refine .cons ?_ (tcvla_plain hS hr hp.2 fs rfl (fun f T hf => he f T (List.mem_cons_of_mem _ hf)) hE.2)
+      rw [← he g T0 List.mem_cons_self] at hE ⊢
+      exact tcva_plain hS h hp.1 hE.1
 end
 
 /-- A value of a type of `plainField S A` is a value of its erased type (`TCV`). -/
 theorem tcv_plain {O : Oracle} {P : Program} {S : List Id} {A : Insts}
-    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} {v : Value}
-    (h : OfTy (pCs P) (pSs P) T v) (hp : plainField S A T = true) : TCV O P (erase T) v :=
-  tcva_plain hS h hp
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} {v : Value}
+    (h : OfTy (pCs P) (pSs P) T v) (hp : plainField S A T = true) (hE : EqCov P (erase T)) : TCV O P (erase T) v :=
+  tcva_plain hS h hp hE
+
+/-- `EqCov` of a datatype that `plainField S A` holds of, where `A.eqTyped` holds of its instance. -/
+theorem eqCov_plain {P : Program} {S : List Id} {A : Insts} [EqsTyped P A]
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {s : Id} {Us : List Ty}
+    (hp : plainField S A (.ADTType s Us) = true) (he : A.eqTyped (A.name s Us) = true) :
+    EqCov P (erase (.ADTType s Us)) := by
+  obtain ⟨i, h1, h2, h3, hps⟩ := plainField_adt hS hp
+  obtain ⟨_, _, _, _, _, herase, _, hnm⟩ := plainSort_spec hps
+  subst h1 h2
+  rw [hnm] at he
+  rw [erase_adt, herase]
+  exact EqsTyped.cov i he
 
 theorem ofTys_of_forall {cs : List Constructor} {ss : List ADTSort} :
     ∀ {vs : List Value} {Ts : List Ty}, List.Forall₂ (fun x T => OfTy cs ss T x) vs Ts →
@@ -582,7 +595,8 @@ theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Vals}
     swap
     · exact hR.of s Us (Bool.and_eq_true_iff.mp ha).1 Cd x (by simpa only [valK] using h)
     have := args_of_has (L := L) (Cd := Cd) hS (Ts := [.ADTType s Us]) (xs := [x]) (fun U hU => by
-      simp only [List.mem_singleton] at hU; subst hU; simpa only [plainField] using ha)
+      simp only [List.mem_singleton] at hU; subst hU
+      simpa only [plainField] using (Bool.and_eq_true_iff.mp ha).1)
       (.tupleCons (by simpa only [valK, fieldKindOfTy, hds.nm, Link.ins] using h) .tupleNil)
     cases this with
     | cons h _ => exact h
@@ -653,8 +667,8 @@ theorem argL_foK {A : Insts} (hds : DsIn ds A)
     simp only [argL, Bool.or_eq_true, Bool.and_eq_true] at h
     simp only [valK, foK]
     rcases h with h | h
-    · have hU : erase_all Us = Us := by rw [tysEqB_eq h.2]; exact hSe _ h.1.1
-      rw [hds.nm, hU]; exact hE _ h.1.1
+    · have hU : erase_all Us = Us := by rw [tysEqB_eq h.1.2]; exact hSe _ h.1.1.1
+      rw [hds.nm, hU]; exact hE _ h.1.1.1
     · exact hR s Us h.1
   | .BVType sg w, _ => by cases sg <;> rfl
   | .TypeParameter a, h => by
@@ -733,6 +747,7 @@ theorem argL_val {A : Insts} {cs : List Constructor} {ss : List ADTSort}
     rcases h with h | h
     swap
     · exact hR.val s Us (Bool.and_eq_true_iff.mp h).1 (Bool.and_eq_true_iff.mp h).2 x hx
+    obtain ⟨h, he⟩ := Bool.and_eq_true_iff.mp h
     have hp : plainField S A (.ADTType s Us) = true := by simpa only [plainField] using h
     exact ⟨valTy_plain hS hx hp, foV_of_cloFree (cloFree_plain hS hx hp)⟩
   | .TupleType Ts, h, x, hx => by
@@ -834,10 +849,11 @@ theorem argL_tcva {A' : Ask} {C : List Value → Prop} [AskColl A' C] {P : Progr
     · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
       have hl := hR.val s Us h1 h2 x hx
       exact ⟨tcva_of_colls _ _ _ (Nat.lt_succ_self _) (hfo _ h2) hl.1 hC, hl.2⟩
+    obtain ⟨h, he⟩ := Bool.and_eq_true_iff.mp h
     have hp : plainField S A (.ADTType s Us) = true := by simpa only [plainField] using h
     have : ∀ s tps c t xs, Asked (A' (.ADTType s tps) (.ADTV c t xs)) :=
       fun _ _ _ _ _ => ⟨AskColl.adt (C := C)⟩
-    exact ⟨tcva_plain hS hx hp, foV_of_cloFree (cloFree_plain hS hx hp)⟩
+    exact ⟨tcva_plain hS hx hp (eqCov_plain hS hp he), foV_of_cloFree (cloFree_plain hS hx hp)⟩
   | .TupleType Ts, h, x, hx, hC => by
     simp only [argL] at h
     cases hx with
@@ -911,11 +927,12 @@ theorem argL_tr {Ws : Oracle → Prop} {l : Leaf} {B : Ask} [DataFree B] {P : Pr
     swap
     · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
       exact .perm (hfo _ h2) (hfk _ h2).keys (hR.val s Us h1 h2 x hx).1 (hR.val s Us h1 h2 y hy).1 hc
+    obtain ⟨h, he⟩ := Bool.and_eq_true_iff.mp h
     have hp : plainField S A (.ADTType s Us) = true := by simpa only [plainField] using h
     obtain rfl := eq_of_canonD_noColl x y _ (noColl_of_cloFree (cloFree_plain hS hx hp))
       (valTy_plain hS hx hp) (valTy_plain hS hy hp) hc
     have : ∀ s tps c t xs, Asked (B (.ADTType s tps) (.ADTV c t xs)) := fun s tps c t xs => ⟨DataFree.data s tps _⟩
-    exact tcv_tr (A := B) (tcva_plain hS hx hp)
+    exact tcv_tr (A := B) (tcva_plain hS hx hp (eqCov_plain hS hp he))
   | .TupleType Ts, h, x, y, hx, hy, hc => by
     simp only [argL] at h
     cases hx with
