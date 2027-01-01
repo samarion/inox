@@ -267,8 +267,12 @@ asked is not proved.
   relate first-order arguments only, and the input's closures are congruent only at flat parameters
   (`congruentAt_of_refined`, where related arguments are equal). Accepting q2 needs the input's function
   values in `dc.fn` at `ST.fn [ST.fn [bag] int] int`: a proof that every input closure of such a type maps
-  related function arguments to related results, a fundamental theorem for the relation over the input
-  language at higher-order types. The same variable also fails four other checks of the quotient arm:
+  related function arguments to related results. `R` at `ST.fn` and `apply_ok` (`Quotient/Fundamental.lean`)
+  already give this at every `ST`, higher-order ones included, for closures whose body has a judgment `J`;
+  what is missing is that a closure of the input has one: an input expression without quotient operations
+  that infers `T` in `Γ` has `J` at `T` as an `ST`, by induction on its typing, and the same of its captured
+  values. The typing of admitted closures is only what the oracle answers, which may not be strong enough
+  to start that induction. The same variable also fails four other checks of the quotient arm:
   `exactFns` is not empty, so the encoded oracle has opaque closures while the arm's theorems take
   `O.TypingFull`; `dc.check` of the encoded declarations (`encodedLawsB`); the core part of
   `firstOrderCheck` (`linkCheckOn (coreVars r)`); and `dispatchTys` of `quotTypesCheck`. With these five
