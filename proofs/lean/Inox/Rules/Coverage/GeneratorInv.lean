@@ -31,13 +31,18 @@ def nameOf : SmtTerm → Option native_String
   | .UConst s _ => some s
   | _ => none
 
+/-- What the checker reads of a guarded clause `(g, e, t)`: the clause `(=> g e)`, printed, or, of a
+hidden tag (`hiddenTag`), the equation `e` of a meaning, which the checker adds as a step of its own
+(`addDefinitions`) and which reads no guard: `(=> true e)`. -/
+def stepTerm (x : SmtTerm × SmtTerm × Tag) : SmtTerm := .imp (if hiddenTag x.2.2 then .Boolean true else x.1) x.2.1
+
 /-- The clause `(=> g e)` of `guarded` as the checker reads the clauses of an instance
 (`RuleAcc.inst`): the step of its constant `c` when `e` is `(= c rhs)`, the instance made `c`
 (`mk`), and no earlier clause defines it. -/
 def addStep (mk : native_String → Bool) (acc : List (native_String × SmtTerm))
     (x : SmtTerm × SmtTerm × Tag) : List (native_String × SmtTerm) :=
   match x.2.1 with
-  | .eq (.UConst c _) _ => if mk c && !(acc.any (·.1 == c)) then acc ++ [(c, .imp x.1 x.2.1)] else acc
+  | .eq (.UConst c _) _ => if mk c && !(acc.any (·.1 == c)) then acc ++ [(c, stepTerm x)] else acc
   | _ => acc
 
 /-- The steps of the clauses of `guarded`. -/
@@ -129,6 +134,15 @@ theorem occurs_imp {d : native_String} {a b : SmtTerm} (h : Occurs d (.imp a b))
 theorem occurs_eq {d : native_String} {a b : SmtTerm} (h : Occurs d (.eq a b)) : Occurs d a ∨ Occurs d b := by
   simpa [Occurs, mentionsName] using h
 
+theorem occurs_stepTerm {d : native_String} {x : SmtTerm × SmtTerm × Tag} (h : Occurs d (stepTerm x)) :
+    Occurs d x.1 ∨ Occurs d x.2.1 := by
+  unfold stepTerm at h
+  rcases occurs_imp h with h | h
+  · split at h
+    · simp [Occurs, mentionsName] at h
+    · exact .inl h
+  · exact .inr h
+
 theorem occurs_uconst {d c : native_String} {T : SmtType} (h : Occurs d (.UConst c T)) : d = c := by
   simp only [Occurs, mentionsName, beq_iff_eq] at h; exact h.symm
 
@@ -151,7 +165,7 @@ theorem length_le_idxOf_append {l l' : List native_String} {a : native_String} (
 theorem mem_addStep {mk : native_String → Bool} {acc : List (native_String × SmtTerm)}
     {x : SmtTerm × SmtTerm × Tag} {st : native_String × SmtTerm} (h : st ∈ addStep mk acc x) :
     st ∈ acc ∨ ∃ c T rhs, x.2.1 = .eq (.UConst c T) rhs ∧ mk c = true ∧ c ∉ acc.map (·.1) ∧
-      st = (c, .imp x.1 x.2.1) := by
+      st = (c, stepTerm x) := by
   unfold addStep at h
   split at h
   · next c T rhs he =>
@@ -1086,7 +1100,7 @@ theorem okAt_guarded' {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X
   rw [OkAt, guarded_run]
   have hsteps : ∀ st ∈ ({ s.clauses with guarded := s.clauses.guarded ++ [(g, e, t)] } : Clauses).steps X.made,
       st ∈ s.clauses.steps X.made ∨ ∃ c T rhs, e = .eq (.UConst c T) rhs ∧ X.made c = true ∧
-        c ∉ s.clauses.lhs X.made ∧ c ∉ s.clauses.pathNames ∧ st = (c, .imp g e) := by
+        c ∉ s.clauses.lhs X.made ∧ c ∉ s.clauses.pathNames ∧ st = (c, stepTerm (g, e, t)) := by
     intro st hst
     rw [Clauses.mem_steps] at hst
     dsimp only at hst
@@ -1127,7 +1141,7 @@ theorem okAt_guarded' {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X
     · exact .inl h
     · obtain ⟨hcl, hr⟩ := hnew c T rhs rfl hc hnl hnp
       refine .inr ⟨.inl hcl, fun d hd hne ho => ?_⟩
-      rcases occurs_imp ho with ho | ho
+      rcases occurs_stepTerm ho with ho | ho
       · exact seen_of_occurs hd hg ho
       · rcases occurs_eq ho with ho | ho
         · exact absurd (occurs_uconst ho) hne

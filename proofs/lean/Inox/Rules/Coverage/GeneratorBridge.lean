@@ -39,7 +39,7 @@ def stepsOf (mk : native_String → Bool) (us : List SmtTerm) : List (native_Str
 
 set_option linter.internalConstructors false in
 theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × SmtTerm))
-    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (.imp x.1 x.2.1) := by
+    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (stepTerm x) := by
   obtain ⟨b, e, t⟩ := x
   cases e with
   | eq l r => cases l <;> rfl
@@ -47,7 +47,7 @@ theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × S
 
 /-- The steps of the guarded clauses of the model are those of their translations. -/
 theorem guardedSteps_eq (mk : native_String → Bool) (gs : List (SmtTerm × SmtTerm × Tag)) :
-    guardedSteps mk gs = stepsOf mk (gs.map fun x => .imp x.1 x.2.1) := by
+    guardedSteps mk gs = stepsOf mk (gs.map stepTerm) := by
   unfold guardedSteps stepsOf
   generalize ([] : List (native_String × SmtTerm)) = acc
   induction gs generalizing acc with
@@ -606,7 +606,7 @@ of the symbols of no path (the checker defines the blockers of the paths by rule
 theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      ((stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genClauses o start e pol X.k0).1.keeps) := by
+      ((stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map stepTerm)).filter (genClauses o start e pol X.k0).1.keeps) := by
   obtain ⟨ρ, B, hB, ho⟩ := (genClauses_ranked hG hX hs he pol).orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
@@ -617,7 +617,7 @@ theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {s
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      ((stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genBody o start call e failing X.k0).1.keeps) := by
+      ((stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map stepTerm)).filter (genBody o start call e failing X.k0).1.keeps) := by
   obtain ⟨ρ, B, hB, ho⟩ := (genBody_ranked hG hX hs hc he failing).orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
@@ -631,7 +631,7 @@ theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {
     (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
     (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      ((stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genQuant o start e dom inst failing X.k0).1.keeps) := by
+      ((stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map stepTerm)).filter (genQuant o start e dom inst failing X.k0).1.keeps) := by
   obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hX hs he hi hdk hik failing).1.orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
