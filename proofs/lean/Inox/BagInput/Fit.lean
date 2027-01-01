@@ -3367,12 +3367,12 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
           have hk2 : kindOf (K_of C) u = .bool := by rw [← kindOf_erase, hu]; rfl
           rcases hcall g' tps nm itps ts u hco (by rw [subst_nils, erase_all_erase_all]; exact hi') with
             ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩ | ⟨is, h1, he, h2, -, h3⟩
-          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
-          · exact ⟨.bool, .inl rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
-          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inr ⟨he, h2⟩, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
+          · exact ⟨.bool, rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
+          · exact ⟨.bool, rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
+          · exact ⟨.bool, rfl, .inl ⟨is, by rw [h1, hk, hk2], .inr ⟨he, h2⟩, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
         all_goals simp at hio'
       obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl hfi (by simpa using hco)
-      refine ⟨.bool, .inl rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩
+      refine ⟨.bool, rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩
       rw [h1]
       simp only [subst_types, subst_type, subst_types_tparams hnd har.symm, kindsOf, Encoded.kindOf, hgn, ite_true]
       rw [← argKinds, argKinds_K, argKinds_K, innerElems_erase, kindsOf_erase]

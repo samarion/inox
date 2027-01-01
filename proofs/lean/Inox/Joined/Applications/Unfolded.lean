@@ -1144,6 +1144,101 @@ theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
         · cases hp
       · cases h
 
+/-- What the query gives the parts of the sets of `L.sw` that are variables of the query (`qv`, `swVal`):
+the set itself to the rest, the first of its elements to the element, and the unfolded typing of the
+set holds where what it states of its parts does. -/
+def SwAt (G : Graph) (O : Oracle) (P : Program) (L : Link) (W : List (Id × Ty)) (qv : Id → Bool)
+    (env' : Env) : Prop :=
+  ∀ y U e rest, (y, U, e, rest) ∈ L.sw → qv y = true → qv e = true → qv rest = true → e ≠ rest →
+    L.pre e = none → L.pre rest = none → W.lookup e = none → W.lookup rest = none →
+    ∀ B xs, lookup_var (env_vars env') y = .Ok (.SetV B xs) →
+    lookup_var (env_vars env') rest = .Ok (.SetV B xs) ∧
+    (∀ x xs', xs = x :: xs' → lookup_var (env_vars env') e = .Ok x) ∧
+    ∀ B0 B1 b, (xs ≠ [] → ∃ N : Int, ∀ m, N ≤ m → fevalA (asmC G O P) G O P m env' b = .Ok (.BoolV true)) →
+      ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' (.IfExpr (.Equals (.Variable y)
+        (.FiniteSet [] B0)) (.BooleanLiteral true) (.Assume (.Equals (.Variable y)
+          (.SetUnion (.SetAdd (.FiniteSet [] B1) (.Variable e)) (.Variable rest))) b)) = .Ok true
+
+theorem lookup_of_feval_var {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {v : Value} (h : feval G O P fuel env (.Variable y) = .Ok v) : lookup_var (env_vars env) y = .Ok v := by
+  cases env with
+  | Env tys bs => simpa [fevalA, env_vars] using h
+
+/-- The typings of `swTyping` hold, where the variables of the query of the parts of the sets have
+the values of `SwAt`. -/
+theorem swTyping_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
+    {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
+    (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
+    (hIH : InvsHeld O R.program) (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain)
+    (hne : ∀ c, sort_equality P c = none)
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+      (L.sig R).cmap C CT (env_types env') v)
+    {tv qv : Id → Bool}
+    (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true))
+    (hSW : SwAt G O P L (L.wkeys R) qv env')
+    {Γ : Id → Option (Expr × LK)} {x y : Id} {k : LK} {T : Ty} {g : Expr}
+    (hx : Γ x = some (.Variable y, k)) (h : swTyping R L tv qv Γ y k T g = true)
+    (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
+    {v : Value} {bsE : List Binding} (hv : lookup_var bs x = .Ok v)
+    (ht : O.has_type R.program (Env.Env [] bsE) v T = true) :
+    ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' g = .Ok true := by
+  unfold swTyping at h
+  split at h
+  · next q B0' q' B1' e rest b A ke U =>
+    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.any_eq_true,
+      List.all_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, her⟩, hey⟩, hry⟩, hqy⟩, hqe⟩, hqr⟩, hpe⟩, hpr⟩, hwe⟩, hwr⟩,
+      ⟨⟨y0, U0, e0, r0⟩, hmem, hsw⟩⟩, hcs⟩ := h
+    obtain ⟨⟨h1, h2⟩, h3⟩ := hsw
+    simp only at h1 h2 h3
+    subst y0 e0 r0
+    obtain ⟨v0, hv0, hHas, v', hvk, hfe⟩ := hEnv x _ _ hx
+    simp only [env_vars, hv] at hv0
+    cases hv0
+    have hy := lookup_of_feval_var (hfe B0 (le_refl _))
+    obtain ⟨Bv, xs, rfl, -, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW.toAnswered).mp ht
+    cases hHas with
+    | mset hmH _ _ _ =>
+    cases v' with
+    | SetV B' xs' =>
+      have hpm : Pm (fun a a' => VK (L.sig R).cmap C ke a a' CT) xs xs' := hvk
+      obtain ⟨hr, he, hguard⟩ := hSW _ _ _ _ hmem hqy hqe hqr her hpe hpr hwe hwr B' xs' hy
+      refine hguard B0' B1' b fun hn => ?_
+      obtain ⟨x0, xs0, rfl⟩ : ∃ x0 xs0, xs' = x0 :: xs0 := by
+        cases xs' with
+        | nil => exact absurd rfl hn
+        | cons x0 xs0 => exact ⟨x0, xs0, rfl⟩
+      have hle := he x0 xs0 rfl
+      obtain ⟨w, hw, hww⟩ := hpm.2 x0 (.head _)
+      have hconj : ∀ c ∈ conjsOf b, ∃ N : Int, ∀ m, N ≤ m →
+          feval_boolA (asmC G O P) G O P m env' c = .Ok true := by
+        intro c hc
+        rcases Bool.or_eq_true_iff.mp (hcs c hc) with hc | hc
+        · exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH
+            (envOk_letIn (x := e) hEnv (hmH w hw) hww fun f _ => by
+              cases env' with
+              | Env tys bs' => simpa [fevalA, env_vars] using hle)
+            hLE hCP hne hTF htv hc (u := w) (bsE := bsE)
+            (fun A m => by simp [fevalA, env_bind, env_vars, lookup_var]) (hxs w hw)
+        · exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH
+            (envOk_letIn (x := rest) hEnv (Has.mset hmH ‹_› ‹_› ‹_›) hvk fun f _ => by
+              cases env' with
+              | Env tys bs' => simpa [fevalA, env_vars] using hr)
+            hLE hCP hne hTF htv hc (u := .SetV Bv xs) (bsE := bsE)
+            (fun A m => by simp [fevalA, env_bind, env_vars, lookup_var]) ht
+      obtain ⟨N, hN⟩ := fuel_all (Q := fun m c =>
+        feval_boolA (asmC G O P) G O P m env' c = .Ok true) (conjsOf b) hconj
+      refine ⟨N, fun m hm => ?_⟩
+      by_cases hA : ∃ cs, b = .And cs
+      · obtain ⟨cs, rfl⟩ := hA
+        rw [fevalA]
+        exact feval_andA_true fun c hc => hN c hc m hm
+      · exact fevalA_of_boolA (hN b (by rw [conjsOf_not_and hA]; exact List.mem_singleton_self _) m hm)
+    | _ => exact (hvk : False).elim
+  · cases h
+
 /-- `typGuards` accepts guards that hold. -/
 theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
@@ -1156,9 +1251,16 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
       (L.sig R).cmap C CT (env_types env') v)
     (hWA : ∀ g e, witTypedAsm R L g e = true → ∃ N : Int, ∀ m, N ≤ m →
       feval_boolA (asmC G O P) G O P m env' (.FunctionInvocation g [] [e]) = .Ok true) {r : TermSteps}
-    (htv : ∀ y, trueVar R r L y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) :
+    (htv : ∀ y, trueVar R r L y = true → lookup_var (env_vars env') y = .Ok (.BoolV true))
+    (hSW : SwAt G O P L (L.wkeys R) (fun z => (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == z)) env') :
     TypGuardsOk G O P R.program (L.sig R) C Cd CT B0 env' (typGuards R r L) := by
   intro Γ x T g h vars hEnv v bsE hv ht
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  swap
+  · split at h
+    · next y k hx =>
+      exact swTyping_holds hO hTW hCF hop hTG hRH hBI hIH hLE hCP hne hTF htv hSW hx h hEnv hv ht
+    · cases h
   rcases Bool.or_eq_true_iff.mp h with h | h
   swap
   · split at h

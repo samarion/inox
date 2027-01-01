@@ -2954,8 +2954,9 @@ def unintHeads (r : TermSteps) : List (native_String × SmtType) :=
     r.fns.codes.contains (idOf p.1)
 
 /-- The signature `s`, marked as that of a function whose calls never get stuck where it is named
-in `ns`. -/
-def markSig (ns : List String) (s : Sig) : Sig := { s with safe := ns.contains s.name }
+in `ns`, and as that of the failures of the applications of codes where it is named in `cf`. -/
+def markSig (ns : List String) (cf : List Id) (s : Sig) : Sig :=
+  { s with safe := ns.contains s.name, codeFail := cf.contains s.name }
 
 /-- The sort of functions `T` with Booleans for its results. -/
 def boolRes : SmtType → SmtType
@@ -3331,7 +3332,7 @@ def freeSigs (r : TermSteps) : List Sig :=
   let as := fnArgs r
   ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs ++ r.fns.calls).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     S.all fun s => s.name != idOf h.1).map fun h =>
-      markSig r.safe (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
+      markSig r.safe (r.fns.codeFails.map fun p => idOf p.1) (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
         (fnOrds r.tuples r.fns) as)
 
 /-- No function of an equation is a dispatcher. -/

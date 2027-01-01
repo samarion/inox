@@ -649,7 +649,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     lowEq_fnq hG hF hFit hT he hf hg hW hl (.sem (hs := hy) h hf hg) ha hb
   | _, _, _, _, _, h@(.clo (hsd := _) ..), hl, hW, _, hT, he, ha, hb =>
     lowEq_fnq hG hF hFit hT he ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ hW hl h ha hb
-  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hT, he, _, _ => by
+  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hT, he, _, _ | _, _, _, _, _, .any, _, _, _, hT, he, _, _ => by
     obtain ⟨U, hU, he', hne, -⟩ := lowEq_bare hG hT
     rw [he] at he'
     cases U with

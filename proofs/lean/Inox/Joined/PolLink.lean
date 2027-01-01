@@ -1235,6 +1235,32 @@ theorem ctruth_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {f : Id} {tparams pa
       (by omega))
     hbody hread
 
+/-- `ctruth_sound` where the body that the lowering reads is one of the same truth as that of the
+predicate (`TruthTo`), as `PolLow.Ok.callOk` gives it. -/
+theorem ctruth_soundT (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {f : Id} {tparams params : List Id}
+    {body : Expr} (hGf : Gs f = none) (hFI : FunIn f tparams params body P) {vs : List Value}
+    {γb : C} {N : Nat} {b : Bool} {body1 b'' : Expr} {env'' : Env}
+    (hInv : ∀ tys bs, bind_all params vs = .Ok bs →
+      K.Inv γb (.Env tys bs) env'' ∧ TruthTo Gs O P (.Env tys bs) body body1)
+    (hlow : K.blow N γb b body1 b'' = true) {n : Int} {tps : List Ty} {tenv : List TypeBinding}
+    (h : ctruthA (asmC Gs O P) Gs O P n f tps tenv vs = .Ok b) :
+    EvAt (fun m => ftruth G O Pq m env'' b'') b := by
+  obtain ⟨hpos, bs, v, hbs, hbody, hread⟩ := PredLow.ctruthA_body hGf hFI h
+  obtain ⟨hI', hT⟩ := hInv _ bs hbs
+  have hL : Lv Gs O P (asmC Gs O P) := .asmC hO
+  obtain ⟨r', j', hB, hb⟩ := hT _ hL (n - 1) (n - 1) b (by omega) (by omega) (.of_val hbody hread)
+  obtain ⟨v1, hv1, hr1⟩ := hb.val
+  obtain ⟨h1, h2, h3, h4⟩ := hB
+  have hjR : j' ≤ n - 1 := by
+    by_cases he : r' = n - 1
+    · have := h4 he; omega
+    · omega
+  have ihk : K.At Gs G O P Pq (asmC Gs O P) (n - 1) := fun n' γ' e1 e2 hI' b' x y f' hl hf' hx =>
+    at_level hO hK (.asmC hO) (n - 1).toNat n' γ' e1 e2 hI' b' x y f' hl (by omega) hx
+  have hAs := asOk_level hO hK (.asmC hO)
+  exact body_at hO hK (Asm.Le.refl _) Inox.FLocal.asmC_local hAs h1 h2 ihk N hI' hlow hjR
+    (fun j'' hj'' => callAt_all hO hK (.asmC hO) hAs ihk r' h1 h2 j'' (by omega)) hv1 hr1
+
 end PolLow
 
 end Inox.Joined

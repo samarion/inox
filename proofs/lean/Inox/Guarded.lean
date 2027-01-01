@@ -53,11 +53,17 @@ theorem apply_with_congr (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1
     · next hn => simp only [hpred (by omega)]
   · rfl
 
-theorem construct_with_congr (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e)
+theorem construct_with_congr (hg : g = true → AgreeGuardAt P qa qa')
+    (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e)
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     construct_with O qa P g n env c tps vs = construct_with O qa' P g n env c tps vs := by
   rw [construct_with, construct_with]
   simp only [call_with_congr hpred]
+  by_cases hg' : g = true
+  · have h := hg hg'
+    cases P
+    simp only [h.1, h.2]
+  · simp only [hg', Bool.false_eq_true, dite_false]
 
 
 theorem eval_list_with_congr : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval_with O qa P g n env e = eval_with O qa' P g n env e) →
@@ -167,7 +173,7 @@ theorem eval_with_congr_step (hg : g = true → AgreeGuardAt P qa qa')
     have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O qa P g n env e = eval_with O qa' P g n env e := ih
     cases e <;> simp at hs <;> rw [eval_with, eval_with] <;>
       simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
-        call_with_congr hpred, apply_with_congr hpred, construct_with_congr hpred]
+        call_with_congr hpred, apply_with_congr hpred, construct_with_congr hg hpred]
     case PropAssume p b =>
       split
       · next hg' => simp only [(hg hg').1, (hg hg').2]
@@ -241,12 +247,17 @@ theorem apply_with_mono (hpred : 0 < n → ∀ env e,
   rw [apply_with.eq_def, apply_with.eq_def]
   repeat' (first | exact OkLe.refl _ | exact OkLe.stuck _ | exact OkLe.oof _ | exact hpred (by omega) _ _ | split)
 
-theorem construct_with_mono (hpred : 0 < n → ∀ env e,
+theorem construct_with_mono
+    (hm : ∀ env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true)
+    (hpred : 0 < n → ∀ env e,
       OkLe (eval_with O qa P g (n - 1) env e) (eval_with O qa' P g (n - 1) env e))
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     OkLe (construct_with O qa P g n env c tps vs) (construct_with O qa' P g n env c tps vs) := by
+  have hc := call_with_mono hpred
+  cases P
   rw [construct_with, construct_with]
-  repeat' (first | exact OkLe.refl _ | exact OkLe.stuck _ | exact OkLe.oof _ | ok_step (call_with_mono hpred _ _ _ _) | split)
+  repeat' (first | exact OkLe.refl _ | exact OkLe.stuck _ | exact OkLe.oof _ | ok_step (hc _ _ _ _) |
+    (rename_i hh; rw [dite_eq_left (hm _ _ hh)]) | split)
 
 theorem eval_list_with_mono : ∀ (es : List Expr),
     (∀ e ∈ es, ∀ env, OkLe (eval_with O qa P g n env e) (eval_with O qa' P g n env e)) →
@@ -415,13 +426,13 @@ theorem eval_with_mono_step (hm : ∀ env p, qa (.assumption_holds P env p) = tr
       | exact he _ (by omega) _ | exact hA _ (by omega) _ | exact hO _ (by omega) _
       | exact hpred (by omega) _ _
       | exact call_with_mono hpred _ _ _ _ | exact apply_with_mono hpred _ _
-      | exact construct_with_mono hpred _ _ _ _
+      | exact construct_with_mono hm hpred _ _ _ _
       | ok_step (he _ (by omega) _) | ok_step (hL _ (by omega) _) | ok_step (hb _ (by omega) _)
       | ok_step (hi _ (by omega) _) | ok_step (hr _ (by omega) _) | ok_step (hst _ (by omega) _)
       | ok_step (hse _ (by omega) _) | ok_step (hbg _ (by omega) _)
       | ok_step (hBE _ (by omega) _ _) | ok_step (hME _ (by omega) _ _)
       | ok_step (call_with_mono hpred _ _ _ _) | ok_step (apply_with_mono hpred _ _)
-      | ok_step (construct_with_mono hpred _ _ _ _)
+      | ok_step (construct_with_mono hm hpred _ _ _ _)
       | split)
 
 theorem eval_with_mono_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
@@ -485,7 +496,9 @@ theorem construct_with_answer (hpred : 0 < n → ∀ env e, eval_with O O.answer
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     construct_with O O.answer P g n env c tps vs = construct O P g n env c tps vs := by
   rw [construct_with, construct]
-  simp only [call_with_answer hpred]
+  cases P
+  simp only [call_with_answer hpred, Oracle.answer]
+  rfl
 
 
 theorem eval_list_with_answer : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) →

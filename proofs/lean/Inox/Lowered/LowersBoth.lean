@@ -852,6 +852,51 @@ theorem uconstsOk_none {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C 
     {CT : DCodes} (h : ∀ f θ, S.uconst f θ = none) : UconstsOk Gs G O Ps S C Cd CT :=
   fun f θ _ _ _ hu => by rw [h f θ] at hu; cases hu
 
+/-- What the input decides of the value `w` of a call of an invariant: a Boolean, or whether the
+proposition holds, as construction decides it (`fconstructA`). -/
+noncomputable def invDec (Gs : Graph) (O : Oracle) (Ps : Program) : Value → Option Bool
+  | .BoolV b => some b
+  | .PropV t penv => (asmC Gs O Ps).as penv t
+  | _ => none
+
+/-- The invariant `f` of each constructor `c` that the lowering lowers to an assumption of a
+predicate `g` of the query (`LSig.invPred`, `adtInvProp`), called on a value of a kind of `c` below
+that of the parameter of `g`, doesn't get stuck and gives a Boolean or a proposition, and where the
+input decides it, the query decides the call of `g` on the lowering of the value (bound to the
+variable `g`) alike. -/
+def InvPOk (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ {c f g : Id} {k kp : LK} {tps : List Ty} {tenv tenv' : List TypeBinding} {vs : List Value}
+    {v' : Value}, S.invFn c = some f → S.invPred c = some (g, kp) → Sub k kp = true →
+    Has S.kinds Cd k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) →
+    VK S.cmap C k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) v' CT →
+    (∀ n, fcall Gs O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] ≠ .Stuck) ∧
+    (∀ n w, fcall Gs O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] = .Ok w →
+      ((∃ b, w = .BoolV b) ∨ ∃ t penv, w = .PropV t penv) ∧ ∀ r, invDec Gs O Ps w = some r →
+        (asmC G O P).as (.Env tenv' [.Binding g v']) (.FunctionInvocation g [] [.Variable g]) = some r)
+
+/-- The converse of `InvPOk`, which the converse of the lowering needs (`BackExtra`): where the
+query decides that the call of `g` holds, the call of the invariant has a value that holds. -/
+def InvPBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ {c f g : Id} {k kp : LK} {tps : List Ty} {tenv tenv' : List TypeBinding} {vs : List Value}
+    {v' : Value}, S.invFn c = some f → S.invPred c = some (g, kp) → Sub k kp = true →
+    Has S.kinds Cd k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) →
+    VK S.cmap C k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) v' CT →
+    (asmC G O P).as (.Env tenv' [.Binding g v']) (.FunctionInvocation g [] [.Variable g]) = some true →
+    ∃ n w, fcall noGraph O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] = .Ok w ∧
+      invDec noGraph O Ps w = some true
+
+/-- A signature that lowers no invariants to predicates of the query needs no converse. -/
+theorem invPBack_none {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ c, S.invPred c = none) : InvPBack G O Ps P S C Cd CT :=
+  by intro c _ _ _ _ _ _ _ _ _ _ hg; rw [h c] at hg; cases hg
+
+/-- A signature that lowers no invariants to predicates of the query. -/
+theorem invPOk_none {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ c, S.invPred c = none) : InvPOk Gs G O Ps P S C Cd CT :=
+  by intro c _ _ _ _ _ _ _ _ _ _ hg; rw [h c] at hg; cases hg
+
 /-- What the lowering needs of how the input `Ps` is read, beyond its evaluation: the graph `Gs` that
 answers some of its functions, and the choice `C` of the representatives of the classes of its
 quotients. The functions that it answers are those that the lowering calls or reads
@@ -916,6 +961,8 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   without parameters are lowered to calls of (`LSig.uconst`) with the lowerings of their values,
   and only gives these a value where they have one or none with any fuel -/
   uconst : UconstsOk Gs G O Ps S C Cd CT
+  /-- the invariants that are lowered to assumptions of predicates of the query are decided alike -/
+  invP : InvPOk Gs G O Ps P S C Cd CT
 
 /-- A program without quotients and without equalities of its own is read as it is evaluated. -/
 theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig}
@@ -926,7 +973,8 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
     (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) (hcoll : Cd.CollOk O Ps)
     (hl : ∀ f, S.lemmas f = none)
     (hh : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth noGraph O Ps m env p = .Ok true)
-    (hqty : QTysOk G O Ps P S C Cd CT) (huc : UconstsOk noGraph G O Ps S C Cd CT) :
+    (hqty : QTysOk G O Ps P S C Cd CT) (huc : UconstsOk noGraph G O Ps S C Cd CT)
+    (hip : InvPOk noGraph G O Ps P S C Cd CT) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
@@ -944,6 +992,7 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   selRead _ _ _ _ h := by rw [hsd] at h; cases h
   qty := hqty
   uconst := huc
+  invP := hip
 
 /-- The conclusion of `lowers_both` at the fuel `n`. -/
 def BothAt (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (A : Asm) (C : Codes)
@@ -1316,6 +1365,44 @@ theorem eval_ctor_vars {c' : Id} {fs' : List Param} (hP : CtorOf c' fs' P) {xs :
     (letEnv_lookups (vs := vs') (l := l') hx hl)]
   rw [construct_of hP]
   rfl
+
+/-- An assumption of a call is decided by the values of its arguments: alike in environments of the
+same types where the arguments have the same values with any fuel. -/
+theorem as_call_eq (hO : O.Sound) {env1 env2 : Env} {g : Id} {tps : List Ty}
+    {args1 args2 : List Expr} {vs : List Value} (ht : env_types env1 = env_types env2)
+    (h1 : ∀ n, feval_list G O P n env1 args1 = .Ok vs) (h2 : ∀ n, feval_list G O P n env2 args2 = .Ok vs) :
+    (asmC G O P).as env1 (.FunctionInvocation g tps args1) =
+      (asmC G O P).as env2 (.FunctionInvocation g tps args2) := by
+  have e : ∀ n, ftruth G O P n env1 (.FunctionInvocation g tps args1) =
+      ftruth G O P n env2 (.FunctionInvocation g tps args2) := by
+    intro n
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl]
+    simp only [fevalA, h1 n, h2 n, ht]
+  cases h : (asmC G O P).as env1 (.FunctionInvocation g tps args1) with
+  | some r =>
+    obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).1 h
+    exact ((Inox.FMono.asmC_as_iff hO).2 ⟨m, (e m) ▸ hm⟩).symm
+  | none =>
+    cases h' : (asmC G O P).as env2 (.FunctionInvocation g tps args2) with
+    | none => rfl
+    | some r =>
+      obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).1 h'
+      rw [← e m] at hm
+      rw [(Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩] at h
+      cases h
+
+/-- The assumption of `adtInvProp`, of the call of `g` on the lowered construction of the variables
+`xs`, is that of the call of `g` on the variable `g` of the value of the construction. -/
+theorem as_invProp (hO : O.Sound) {c' : Id} {fs' : List Param} (hP : CtorOf c' fs' P) {xs : List Id}
+    {vs' : List Value} (hx : xs.Nodup) (hl : xs.length = vs'.length) {tys' : List TypeBinding}
+    {l' : List Binding} {tps' : List Ty} {g : Id} :
+    (asmC G O P).as (.Env tys' (letEnv xs vs' l'))
+        (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)]) =
+      (asmC G O P).as (.Env tys' [.Binding g (.ADTV c' (erase_all (O.resolve_all tys' tps')) vs')])
+        (.FunctionInvocation g [] [.Variable g]) :=
+  as_call_eq hO rfl (vs := [.ADTV c' (erase_all (O.resolve_all tys' tps')) vs'])
+    (fun n => by simp only [feval_listA, eval_ctor_vars (l' := l') hP hx hl n])
+    (fun n => by simp [fevalA, feval_listA, env_vars, lookup_var])
 
 /-- The value that a construction of `adtInvCall` gets from its fields, before its invariant is
 checked, and its lowering are of the kind of the construction. -/
@@ -5943,6 +6030,53 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         · cases hv
       · cases hv
       · cases hv
+    · cases hv
+    · cases hv
+  | @adtInvProp Θ _ c c' f g ks k0 kp tps tps' es es' xs hc hf0 hg0 hkp hsep _ hx hl hlk hfr _ hk0 iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hc0 := hc
+    replace hc := ctorAt_val hO hC hTy hc
+    obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
+    obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ := hC.invFn c f hf0
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      have hw := hv
+      cases fconstruct_ok hw
+      obtain ⟨hks, t', rt, Ne2, Ue2, e2⟩ :=
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+      have hln := vks_length hvks
+      cases env' with
+      | Env tys' l' =>
+      obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO hC hSrc hTy hc0 hf0 hsep hk0 hks hvks
+      obtain ⟨-, hdec⟩ := hSrc.invP (tenv' := tys') hf0 hg0 hkp hk hvk
+      have hJ : (asmC G O P).as (.Env tys' (letEnv xs vs' l'))
+          (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)]) = some true := by
+        rw [as_invProp hO hP hx (by omega)]
+        subst hPs
+        rw [fconstructA] at hv
+        simp only [hcs, hss] at hv
+        split at hv
+        · next holds hcall =>
+          have hcallC := (Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl _) _ _ _ _).ok hcall
+          refine (hdec fuel holds hcallC).2 true ?_
+          split at hv
+          · rfl
+          · next t penv =>
+            split at hv
+            · next ht => exact hAle.2 _ _ _ ht
+            · cases hv
+            · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      refine ⟨hk, _, hvk, max Bf Ne2, fun hu => by have := Ue2 hu; omega, fun f' hf' => ?_⟩
+      rw [lets_ok hfr hl (eval_tuple_inv (e2 f' (by omega)))]
+      rw [fevalA, hJ]
+      exact eval_ctor_vars hP hx (by omega) f'
     · cases hv
     · cases hv
   | @setLet Θ _ t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr _ _ _ iha ihb =>

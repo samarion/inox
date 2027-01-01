@@ -549,7 +549,7 @@ def valuedAt (R : InputRead) (t : Expr) (T : Ty) : Bool :=
       (fvE t').all (fun x => (R.vars.map Prod.fst ++ ds.map (·.x)).contains x) &&
       let base := ds.map (fun _ => 2) ++ [1, 0, 1]
       let ss : List Inox.Simplified.Step := ds.flatMap fun d => (usesAt d.x 1000 base t').map fun q => ⟨"expand", q, d.e⟩
-      asmsFixed R.program &&
+      asmsInvsFixed R.program &&
         exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
 
 /-- `fnTypedBy`, by the types that the variables of `R` give the expressions, or as lambdas whose bodies always have
@@ -594,7 +594,7 @@ theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hvs
     obtain ⟨w, m', hm', hw⟩ := hasTyE_sound (A := .none O) (evalOk_of_sound hO) ⟨_, gtOk_of_instances_ok hgt, hA⟩ _ tyAgree_nil
       (.inl fun _ _ _ => trivial) _ _ _ e bs hT ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self
-      (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnownL_ok hO hTW (fun h => by cases h) h hbs noCond_holds e)
+      (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnownL_ok hO hRsp hTW (fun h => by cases h) h hbs noCond_holds e)
       (sideTys_ok hO hTW htot h hbs e)
     have hw' := Inox.Complete.feval_of_eval hO hRsp hTW hm'
     have e1 := Inox.Bridge.val_le hO (le_max_left m m') hv
