@@ -606,9 +606,10 @@ theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e : Smt
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
       (stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genClauses o start e pol X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+  obtain ⟨ρ, B, hB, ho⟩ := (genClauses_ranked hG hs he pol).orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genClauses_ranked hG hs he pol).orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => by simp [Clauses.steps, hx]
 
 /-- The same of a function body. -/
 theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
@@ -616,9 +617,10 @@ theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : S
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
       (stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genBody o start call e failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+  obtain ⟨ρ, B, hB, ho⟩ := (genBody_ranked hG hs hc he failing).orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => by simp [Clauses.steps, hx]
 
 /-- The same of an instance of a quantifier or of a counterexample (`genQuant`), at any matcher and
 blocker. -/
@@ -627,9 +629,10 @@ theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : S
     (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
       (stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+  obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hs he hi failing).1.orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genQuant_ranked hG hs he hi failing).1.orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => by simp [Clauses.steps, hx]
 
 /-- **All the steps of an instance of a quantifier or of a counterexample have an order**: the paths,
 the guarded clauses and the definitions `(= c rhs)` of its symbols, the clauses that the checker reads as
@@ -639,8 +642,7 @@ theorem genQuant_stepsOrderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e do
     (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧
       OrderedBy rank X.made ((genQuant o start e dom inst failing X.k0).1.steps X.made) :=
-  ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d,
-    (genQuant_ranked hG hs he hi failing).1.orderedBy⟩
+  (genQuant_ranked hG hs he hi failing).1.orderedBy
 
 /-! ## The definitions of the local symbols -/
 
@@ -842,17 +844,18 @@ theorem firstMeaning_le (c : Clauses) (d : native_String) : firstMeaning c d ≤
 
 /-- **The printed steps of an instance have an order** (the model's order of first meanings, through
 the view), bounded, where its steps and its meanings are ranked. -/
-theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ranked mk c) (hm : MRanked mk c)
+theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ranked mk c) (_hm : MRanked mk c)
     (V : View mk) {sts : List Step} (hs : ∀ st ∈ sts, PrintedStep V c st) (calls : Term → Bool) :
     ∃ r B, (∀ st ∈ sts, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r sts := by
-  have hac := views_ranked V (firstMeaning c) (sts := sts) fun st hst => by
+  obtain ⟨ρ, B, hρ⟩ := hr
+  have hac := views_ranked V ρ (sts := sts) fun st hst => by
     rcases hs st hst with ⟨p, hp, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
-    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hr.orderedBy_first p hp d hd hne ho⟩
+    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp d hd hne ho⟩
       rw [ht, List.mem_singleton] at ht'
       rw [ht', htr] at hma
       exact hma
     · refine ⟨s, c.meanings[i].2, hmk, ?_, fun a ⟨t', ht', hma⟩ => ?_, fun d hd hne ho =>
-        MRanked.lt hm hi (by rw [hl]; rfl) hu hd hne ho⟩
+        hρ.unique hi (by rw [hl]; rfl) hu hd hne ho⟩
       · rw [V.const _ _ hmk] at hB
         simp only [symName, Step.const, hB, asConst, Option.map_some]
       · simp only [Step.clauses, List.mem_singleton] at ht'
@@ -861,11 +864,11 @@ theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ran
         rw [htr, hB, V.const _ _ hmk, hR] at hma
         simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hma
         exact hma.imp_left Eq.symm
-  refine ⟨V.rank (firstMeaning c), c.meanings.length + 1, fun _ _ d _ => Nat.lt_succ_of_le ?_,
+  refine ⟨V.rank ρ, B + 1, fun _ _ d _ => Nat.lt_succ_of_le ?_,
     fun st hst _ st' hst' => hac st hst st' hst'⟩
   unfold View.rank
   split
-  · exact firstMeaning_le c _
+  · exact hρ.le _
   · exact Nat.zero_le _
 
 /-! ## All the steps -/
