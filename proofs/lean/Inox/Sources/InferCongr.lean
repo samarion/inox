@@ -854,4 +854,379 @@ theorem trsM_congr_free {Γ1 Γ2 : List (Id × Ty)} : ∀ {es : List Expr},
     simp only [trsM, trM_congr_free (e := e) (fun y hy => h y (by simp [occurs_free_exprs, hy])),
       trsM_congr_free (es := es) (fun y hy => h y (by simp [occurs_free_exprs, hy]))]
 
+/-! ## The constants that the printed terms mention
+
+The term that Inox prints of an expression only mentions (`mentions`) the constants of its free
+variables, of the sorts of their types, and those of the functions of the signatures
+(`trM_mentions`): a kept `let` substitutes its value for the constant of its variable, marker
+included, and a quantifier its bound variables for those of its parameters. -/
+
+section Mentions
+
+open SmtEval Smtm Inox.Fresh
+
+/-- What a term of `e` in `Γ` may mention as the constant `s` of the sort `T`: the constant of a
+free variable of `e`, of the sort of its type in `Γ`, or the constant of a function of `S`. -/
+def Mentioned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) (s : native_String)
+    (T : SmtType) : Prop :=
+  (∃ y U, occurs_free y e = true ∧ Γ.lookup y = some U ∧ s = nm y ∧ T = trT D U) ∨
+    ∃ f ∈ S, s = nm f.name
+
+theorem Mentioned.mono {Γ : List (Id × Ty)} {e e' : Expr} {s : native_String} {T : SmtType}
+    (h : Mentioned D S Γ e s T) (hs : ∀ y, occurs_free y e = true → occurs_free y e' = true) :
+    Mentioned D S Γ e' s T := by
+  rcases h with ⟨y, U, hy, hl, rfl, rfl⟩ | hf
+  · exact .inl ⟨y, U, hs y hy, hl, rfl, rfl⟩
+  · exact .inr hf
+
+variable {s : native_String} {T : SmtType}
+
+theorem mentions_substConst_of {σ : List (native_String × SmtType × SmtTerm)}
+    (hr : ∀ e ∈ σ, mentions s T e.2.2 = false) (s' : native_String) (T' : SmtType) :
+    mentions s T (substConst σ s' T') =
+      (mentions s T (.UConst s' T') && (σ.find? fun e => e.1 == s && e.2.1 == T).isNone) := by
+  unfold substConst
+  split
+  · next e he =>
+    rw [hr e (List.mem_of_find?_eq_some he)]
+    by_cases hst : s' = s ∧ T' = T
+    · obtain ⟨rfl, rfl⟩ := hst
+      simp [he]
+    · have : mentions s T (.UConst s' T') = false := by
+        simp only [mentions, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+        by_cases h1 : s' = s
+        · exact .inr fun h2 => hst ⟨h1, h2⟩
+        · exact .inl h1
+      simp [this]
+  · next he =>
+    by_cases hst : s' = s ∧ T' = T
+    · obtain ⟨rfl, rfl⟩ := hst
+      simp [he]
+    · have : mentions s T (.UConst s' T') = false := by
+        simp only [mentions, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+        by_cases h1 : s' = s
+        · exact .inr fun h2 => hst ⟨h1, h2⟩
+        · exact .inl h1
+      simp [this]
+
+/-- A substitution whose terms don't mention a constant mentions it where the term does and the
+substitution doesn't bind it. -/
+theorem mentions_substSmt_of_n {σ : List (native_String × SmtType × SmtTerm)}
+    (hr : ∀ e ∈ σ, mentions s T e.2.2 = false) : ∀ n (t : SmtTerm), sizeOf t < n →
+    mentions s T (substSmt σ t) =
+      (mentions s T t && (σ.find? fun e => e.1 == s && e.2.1 == T).isNone)
+  | 0, _, h => by omega
+  | n + 1, t, ht => by
+    have ih : ∀ t', sizeOf t' < n → mentions s T (substSmt σ t') =
+        (mentions s T t' && (σ.find? fun e => e.1 == s && e.2.1 == T).isNone) :=
+      fun t' h' => mentions_substSmt_of_n hr n t' h'
+    cases t
+    case UConst s' T' => simp only [substSmt, mentions_substConst_of hr]
+    all_goals
+      try simp at ht
+      simp (disch := omega) only [substSmt, mentions, ih]
+      try (cases (σ.find? fun e => e.1 == s && e.2.1 == T).isNone <;> simp)
+
+/-- A substitution whose terms don't mention a constant mentions it where the term does and the
+substitution doesn't bind it. -/
+theorem mentions_substSmt_of {σ : List (native_String × SmtType × SmtTerm)}
+    (hr : ∀ e ∈ σ, mentions s T e.2.2 = false) (t : SmtTerm) :
+    mentions s T (substSmt σ t) =
+      (mentions s T t && (σ.find? fun e => e.1 == s && e.2.1 == T).isNone) :=
+  mentions_substSmt_of_n hr _ t (Nat.lt_succ_self _)
+
+/-- A constant that a substitution mentions is one that its term mentions and that it doesn't
+bind, or one that one of its terms mentions. -/
+theorem mentions_substSmt {σ : List (native_String × SmtType × SmtTerm)} {t : SmtTerm}
+    (h : mentions s T (substSmt σ t) = true) :
+    (mentions s T t = true ∧ (σ.find? fun e => e.1 == s && e.2.1 == T).isNone = true) ∨
+      ∃ e ∈ σ, mentions s T e.2.2 = true := by
+  by_cases hr : ∃ e ∈ σ, mentions s T e.2.2 = true
+  · exact .inr hr
+  · have hr' : ∀ e ∈ σ, mentions s T e.2.2 = false := fun e he => by
+      cases hm : mentions s T e.2.2
+      · rfl
+      · exact absurd ⟨e, he, hm⟩ hr
+    rw [mentions_substSmt_of hr', Bool.and_eq_true] at h
+    exact .inl h
+
+/-- The bound variables of a quantifier don't mention the constants of its parameters. -/
+theorem mentions_substSmt_bound {ks : List (native_String × SmtType)} {t : SmtTerm}
+    (h : mentions s T (substSmt (boundSubst ks) t) = true) :
+    mentions s T t = true ∧ (s, T) ∉ ks := by
+  rcases mentions_substSmt h with ⟨h1, h2⟩ | ⟨e, he, hm⟩
+  · refine ⟨h1, fun hk => ?_⟩
+    have : ((boundSubst ks).find? fun e => e.1 == s && e.2.1 == T).isSome = true :=
+      List.find?_isSome.mpr ⟨(s, T, .Var s T), List.mem_map.mpr ⟨(s, T), hk, rfl⟩, by simp⟩
+    rw [Option.isNone_iff_eq_none] at h2
+    rw [h2] at this
+    cases this
+  · obtain ⟨k, -, rfl⟩ := List.mem_map.mp he
+    simp [mentions] at hm
+
+theorem mentions_exs : ∀ (ks : List (native_String × SmtType)) (t : SmtTerm),
+    mentions s T (exs ks t) = mentions s T t
+  | [], _ => rfl
+  | _ :: ks, t => by simp only [exs, mentions, mentions_exs ks t]
+
+theorem mentions_spine_true : ∀ {f : SmtTerm} {us : List SmtTerm},
+    mentions s T (spine f us) = true → mentions s T f = true ∨ ∃ u ∈ us, mentions s T u = true
+  | f, [], h => .inl h
+  | f, a :: as, h => by
+    rcases mentions_spine_true (f := .Apply f a) (us := as) h with h | ⟨u, hu, h⟩
+    · simp only [mentions, Bool.or_eq_true] at h
+      rcases h with h | h
+      · exact .inl h
+      · exact .inr ⟨a, List.mem_cons_self .., h⟩
+    · exact .inr ⟨u, List.mem_cons_of_mem _ hu, h⟩
+
+theorem mentions_andT_true : ∀ {us : List SmtTerm},
+    mentions s T (andT us) = true → ∃ u ∈ us, mentions s T u = true
+  | [], h => by simp [andT, mentions] at h
+  | a :: as, h => by
+    simp only [andT, mentions, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ⟨a, List.mem_cons_self .., h⟩
+    · obtain ⟨u, hu, h⟩ := mentions_andT_true h
+      exact ⟨u, List.mem_cons_of_mem _ hu, h⟩
+
+theorem mentions_orT_true : ∀ {us : List SmtTerm},
+    mentions s T (orT us) = true → ∃ u ∈ us, mentions s T u = true
+  | [], h => by simp [orT, mentions] at h
+  | a :: as, h => by
+    simp only [orT, mentions, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ⟨a, List.mem_cons_self .., h⟩
+    · obtain ⟨u, hu, h⟩ := mentions_orT_true h
+      exact ⟨u, List.mem_cons_of_mem _ hu, h⟩
+
+theorem mentions_lit (k : Int) : mentions s T (lit k) = false := by
+  unfold lit; split <;> rfl
+
+theorem mentions_markV (a : native_String) (t : SmtTerm) :
+    mentions s T (markV a t) = mentions s T t := by
+  simp [markV, mentions]
+
+theorem mentions_markB (a : native_String) (A : SmtType) (t : SmtTerm) :
+    mentions s T (markB a A t) = ((a == s && A == T) || mentions s T t) := by
+  simp only [markB, mentions]
+  cases (a == s && A == T) <;> cases mentions s T t <;> rfl
+
+/-- Where a context looks a variable up, it is bound in front of the context or looked up in
+it. -/
+theorem lookup_append_some_cases {Γ : List (Id × Ty)} {y : Id} {U : Ty} :
+    ∀ {l : List (Id × Ty)}, (l ++ Γ).lookup y = some U →
+      (y, U) ∈ l ∨ (y ∉ l.map Prod.fst ∧ Γ.lookup y = some U)
+  | [], h => .inr ⟨by simp, h⟩
+  | (x, V) :: l, h => by
+    cases hyx : y == x
+    · have hne : y ≠ x := by simpa using hyx
+      simp only [List.cons_append, List.lookup, hyx] at h
+      rcases lookup_append_some_cases h with hm | ⟨hn, hl⟩
+      · exact .inl (List.mem_cons_of_mem _ hm)
+      · refine .inr ⟨?_, hl⟩
+        simp only [List.map_cons, List.mem_cons, not_or]
+        exact ⟨hne, hn⟩
+    · have hyx' : y = x := by simpa using hyx
+      subst hyx'
+      simp only [List.cons_append, List.lookup, hyx, Option.some.injEq] at h
+      subst h
+      exact .inl (List.mem_cons_self ..)
+
+theorem mem_trsM {Γ : List (Id × Ty)} {u : SmtTerm} :
+    ∀ {es : List Expr}, u ∈ trsM D S Γ es → ∃ a ∈ es, u = trM D S Γ a
+  | [], h => by simp [trsM] at h
+  | a :: es, h => by
+    simp only [trsM, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨a, List.mem_cons_self .., rfl⟩
+    · obtain ⟨b, hb, rfl⟩ := mem_trsM h
+      exact ⟨b, List.mem_cons_of_mem _ hb, rfl⟩
+
+theorem occurs_free_exprs_of_mem' {y : Id} {a : Expr} :
+    ∀ {es : List Expr}, a ∈ es → occurs_free y a = true → occurs_free_exprs y es = true
+  | b :: es, ha, hy => by
+    rcases List.mem_cons.mp ha with rfl | ha
+    · simp [occurs_free_exprs, hy]
+    · simp [occurs_free_exprs, occurs_free_exprs_of_mem' ha hy]
+
+theorem mem_of_findSig {S : List Sig} {f : Id} {sg : Sig} (h : findSig S f = some sg) :
+    sg ∈ S ∧ sg.name = f :=
+  ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
+
+set_option hygiene false in
+/-- Closes `sizeOf a < n` and `∀ y, occurs_free y a = true → occurs_free y e = true` of a
+subexpression `a` of `e`. -/
+local macro "sub_disch" : tactic => `(tactic| first
+  | omega
+  | (intro y hy; revert hy
+     simp (config := { contextual := true }) [occurs_free, occurs_free_exprs]))
+
+/-- `trM_mentions`, for the expressions smaller than `n`. -/
+theorem trM_mentioned_n : ∀ n (e : Expr), sizeOf e < n → ∀ {Γ : List (Id × Ty)},
+    mentions s T (trM D S Γ e) = true → Mentioned D S Γ e s T
+  | 0, _, hn, _, _ => by omega
+  | n + 1, e, hn, Γ, hm => by
+    have ih : ∀ a, sizeOf a < n → ∀ {Γ : List (Id × Ty)},
+        mentions s T (trM D S Γ a) = true → Mentioned D S Γ a s T :=
+      fun a ha _ hma => trM_mentioned_n n a ha hma
+    have hL : ∀ es : List Expr, sizeOf es < n →
+        ∀ u ∈ trsM D S Γ es, mentions s T u = true → ∃ a ∈ es, Mentioned D S Γ a s T := by
+      intro es hes u hu hmu
+      obtain ⟨a, ha, rfl⟩ := mem_trsM hu
+      exact ⟨a, ha, ih a (by have := List.sizeOf_lt_of_mem ha; omega) hmu⟩
+    have hsub : ∀ {es : List Expr} {a : Expr}, a ∈ es →
+        (∀ y, occurs_free_exprs y es = true → occurs_free y e = true) →
+        ∀ y, occurs_free y a = true → occurs_free y e = true := by
+      intro es a ha hes y hy
+      exact hes y (occurs_free_exprs_of_mem' ha hy)
+    have hLe : ∀ es : List Expr, sizeOf es < n →
+        (∀ y, occurs_free_exprs y es = true → occurs_free y e = true) →
+        ∀ u ∈ trsM D S Γ es, mentions s T u = true → Mentioned D S Γ e s T := by
+      intro es hes hs u hu hmu
+      obtain ⟨a, ha, hma⟩ := hL es hes u hu hmu
+      exact hma.mono (hsub ha hs)
+    by_contra hM
+    have hz : ∀ a, sizeOf a < n → (∀ y, occurs_free y a = true → occurs_free y e = true) →
+        mentions s T (trM D S Γ a) = false := fun a ha hs => by
+      cases hma : mentions s T (trM D S Γ a)
+      · rfl
+      · exact absurd ((ih a ha hma).mono hs) hM
+    cases e
+    case Variable x =>
+      simp only [trM] at hm
+      split at hm
+      · next U hU =>
+        simp only [mentions, Bool.and_eq_true, beq_iff_eq] at hm
+        exact hM (.inl ⟨x, U, by simp [occurs_free], hU, hm.1.symm, hm.2.symm⟩)
+      · simp [mentions] at hm
+    case Let x v b =>
+      simp at hn
+      have hv : mentions s T (trM D S Γ v) = false := hz v (by omega) (by sub_disch)
+      have hb : ∀ t, mentions s T (substSmt [(nm x, trT D (tyE D S Γ v), t)]
+            (trM D S ((x, tyE D S Γ v) :: Γ) b)) = true → mentions s T t = false → False := by
+        intro t h ht
+        rcases mentions_substSmt h with ⟨h1, h2⟩ | ⟨e, he, hme⟩
+        · simp at h2
+          rcases ih b (by omega) h1 with ⟨y, U, hy, hl, rfl, rfl⟩ | hf
+          · by_cases hyx : y = x
+            · subst hyx
+              simp [List.lookup] at hl
+              exact h2 rfl (by rw [hl])
+            · simp [List.lookup, beq_false_of_ne hyx] at hl
+              exact hM (.inl ⟨y, U, by simp [occurs_free, hy, hyx], hl, rfl, rfl⟩)
+          · exact hM (.inr hf)
+        · simp at he; subst he; simp [ht] at hme
+      simp only [trM] at hm
+      split at hm
+      · rcases mentions_substSmt hm with ⟨h1, h2⟩ | ⟨e, he, hme⟩
+        · simp at h2
+          rw [mentions_markB] at h1
+          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h1
+          rcases h1 with ⟨rfl, rfl⟩ | h1
+          · exact h2 rfl rfl
+          · rcases ih b (by omega) h1 with ⟨y, U, hy, hl, rfl, rfl⟩ | hf
+            · by_cases hyx : y = x
+              · subst hyx
+                simp [List.lookup] at hl
+                exact h2 rfl (by rw [hl])
+              · simp [List.lookup, beq_false_of_ne hyx] at hl
+                exact hM (.inl ⟨y, U, by simp [occurs_free, hy, hyx], hl, rfl, rfl⟩)
+            · exact hM (.inr hf)
+        · simp at he; subst he; simp [mentions_markV, hv] at hme
+      · exact hb _ hm hv
+    case Forall ps q =>
+      simp at hn
+      simp only [trM, mentions, mentions_exs] at hm
+      obtain ⟨h1, h2⟩ := mentions_substSmt_bound hm
+      rcases ih q (by omega) h1 with ⟨y, U, hy, hl, rfl, rfl⟩ | hf
+      · rcases lookup_append_some_cases hl with hmem | ⟨hn', hl'⟩
+        · exact h2 (List.mem_map.mpr ⟨(y, U), hmem, rfl⟩)
+        · exact hM (.inl ⟨y, U, occurs_free_forall hy hn', hl', rfl, rfl⟩)
+      · exact hM (.inr hf)
+    case FunctionInvocation f tps args =>
+      simp at hn
+      simp only [trM] at hm
+      split at hm
+      · next sg hsg =>
+        rcases mentions_spine_true hm with h | ⟨u, hu, h⟩
+        · simp only [mentions, Bool.and_eq_true, beq_iff_eq] at h
+          obtain ⟨hmem, hname⟩ := mem_of_findSig hsg
+          exact hM (.inr ⟨sg, hmem, by rw [hname]; exact h.1.symm⟩)
+        · exact hM (hLe args (by omega) (by sub_disch) u hu h)
+      · simp [mentions] at hm
+    case Application f args =>
+      simp at hn
+      simp only [trM] at hm
+      split at hm
+      · split at hm
+        · next sg hsg =>
+          rcases mentions_spine_true hm with h | ⟨u, hu, h⟩
+          · simp only [mentions, Bool.and_eq_true, beq_iff_eq] at h
+            exact hM (.inr ⟨sg, List.mem_of_find?_eq_some hsg, h.1.symm⟩)
+          · rcases List.mem_cons.mp hu with rfl | hu
+            · exact absurd h (by rw [hz f (by omega) (by sub_disch)]; simp)
+            · exact hM (hLe args (by omega) (by sub_disch) u hu h)
+        · simp [mentions] at hm
+      · simp [mentions] at hm
+    case ADT c tps args =>
+      simp at hn
+      simp only [trM] at hm
+      split at hm
+      · rcases mentions_spine_true hm with h | ⟨u, hu, h⟩
+        · simp [mentions] at h
+        · exact hM (hLe args (by omega) (by sub_disch) u hu h)
+      · simp [mentions] at hm
+    case Tuple es =>
+      simp at hn
+      simp only [trM] at hm
+      split at hm
+      · rcases mentions_spine_true hm with h | ⟨u, hu, h⟩
+        · simp [mentions] at h
+        · exact hM (hLe es (by omega) (by sub_disch) u hu h)
+      · simp [mentions] at hm
+    case FiniteSet es A =>
+      simp at hn
+      simp only [trM] at hm
+      split at hm
+      · simp [mentions] at hm
+      · next t ht =>
+        simp only [mentions] at hm
+        exact hM (hLe es (by omega) (by sub_disch) t (by rw [ht]; simp) hm)
+      · simp [mentions] at hm
+    case And es | Or es | PropAnd es | PropOr es =>
+      simp at hn
+      simp only [trM] at hm
+      first
+        | obtain ⟨u, hu, h⟩ := mentions_andT_true hm
+          exact hM (hLe es (by omega) (by sub_disch) u hu h)
+        | obtain ⟨u, hu, h⟩ := mentions_orT_true hm
+          exact hM (hLe es (by omega) (by sub_disch) u hu h)
+    all_goals
+      try simp at hn
+      simp only [trM] at hm
+      repeat' split at hm
+      all_goals
+        simp (disch := sub_disch) only [mentions, hz, mentions_lit, Bool.or_false, Bool.false_or,
+          Bool.or_self, Bool.false_eq_true] at hm
+
+/-- The constants that the term that Inox prints of an expression mentions: those of its free
+variables, of the sorts of their types, and those of the functions of the signatures. -/
+theorem trM_mentions {Γ : List (Id × Ty)} {e : Expr} (h : mentions s T (trM D S Γ e) = true) :
+    (∃ y U, occurs_free y e = true ∧ Γ.lookup y = some U ∧ s = nm y ∧ T = trT D U) ∨
+      ∃ f ∈ S, s = nm f.name :=
+  trM_mentioned_n _ e (Nat.lt_succ_self _) h
+
+/-- `trM_mentions`, for lists. -/
+theorem trsM_mentions {Γ : List (Id × Ty)} {es : List Expr} {u : SmtTerm}
+    (hu : u ∈ trsM D S Γ es) (h : mentions s T u = true) :
+    (∃ y U, occurs_free_exprs y es = true ∧ Γ.lookup y = some U ∧ s = nm y ∧ T = trT D U) ∨
+      ∃ f ∈ S, s = nm f.name := by
+  obtain ⟨a, ha, rfl⟩ := mem_trsM hu
+  rcases trM_mentions h with ⟨y, U, hy, hl, rfl, rfl⟩ | hf
+  · exact .inl ⟨y, U, occurs_free_exprs_of_mem' ha hy, hl, rfl, rfl⟩
+  · exact .inr hf
+
+end Mentions
+
 end Inox.Bridge
