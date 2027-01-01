@@ -147,10 +147,11 @@ def endsAnd : Expr → Bool
 /-- The calls that an expression assumes where it has a value, when it is a chain of lets that
 ends with the assumption of a call, with the values of the lets substituted in (`subst`): such as
 the invariant of a value that the expression builds, as the lowering of a construction under its
-invariant has it. -/
+invariant has it; and those that the values of the lets assume, such as the invariants of the
+fields of that value. -/
 def letAsms : Nat → Expr → List Expr
   | 0, _ => []
-  | n + 1, .Let x v b => (letAsms n b).filterMap fun g =>
+  | n + 1, .Let x v b => letAsms n v ++ (letAsms n b).filterMap fun g =>
     match Inox.Simplified.subst x v 1000 g with
     | some (.FunctionInvocation f tps as) => some (.FunctionInvocation f tps as)
     | _ => none

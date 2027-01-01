@@ -3824,7 +3824,9 @@ theorem letAsms_truth {G : Graph} {O : Oracle} {P : Program} (hO : O.Sound) :
       cases hv : fevalA (asmC G O P) G O P n env v with
       | Ok wv =>
         rw [hv] at h
-        simp only [letAsms, List.mem_filterMap] at hg
+        simp only [letAsms, List.mem_append, List.mem_filterMap] at hg
+        rcases hg with hg | hg
+        · exact letAsms_truth hO k v hv g hg
         obtain ⟨g0, hg0, hg⟩ := hg
         obtain ⟨⟨f0, tps0, as0, rfl⟩, m, hm⟩ := letAsms_truth hO k b h g0 hg0
         cases hs : Inox.Simplified.subst x v 1000 (.FunctionInvocation f0 tps0 as0) with
