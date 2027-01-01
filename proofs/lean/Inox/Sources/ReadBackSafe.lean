@@ -821,6 +821,273 @@ theorem sr_mapApply {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.MapA
   exact ⟨sa_bin (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
     iha.1 ihb.1, by bf_tac⟩
 
+set_option hygiene false in
+/-- A comparison, read back as the same comparison of the readings, of their signed views where
+they are signed bit-vectors. -/
+macro "cmp_tac" : tactic => `(tactic| (
+  obtain ⟨⟨ka, ha⟩, ⟨kb, hb⟩⟩ : (∃ ka, infer D S Γ a = some ka) ∧ (∃ kb, infer D S Γ b = some kb) := by
+    args2_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+  rcases hrd with hrd | hrd
+  all_goals exact ⟨sa_bin (fun _ => by simp only [safeP, safeE]) hrd
+    (fun _ => by simp only [safeP, safeE]) iha.1 ihb.1, by bf_tac⟩))
+
+theorem sr_lessThan {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.LessThan a b)))
+    (hp : Printable tl al D S Γ bk (.LessThan a b)) {k : K} (h : infer D S Γ (.LessThan a b) = some k) :
+    SafeRd tl al D S Γ bk (.LessThan a b) := by
+  have hrd : rdB tl al D S Γ bk (.LessThan a b) = .LessThan (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) ∨
+      rdB tl al D S Γ bk (.LessThan a b) = .LessThan (.BVUnsignedToSigned (rdB tl al D S Γ bk a))
+        (.BVUnsignedToSigned (rdB tl al D S Γ bk b)) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG, true_or, or_true]
+  cmp_tac
+
+theorem sr_greaterThan {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.GreaterThan a b)))
+    (hp : Printable tl al D S Γ bk (.GreaterThan a b)) {k : K}
+    (h : infer D S Γ (.GreaterThan a b) = some k) : SafeRd tl al D S Γ bk (.GreaterThan a b) := by
+  have hrd : rdB tl al D S Γ bk (.GreaterThan a b) = .GreaterThan (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) ∨
+      rdB tl al D S Γ bk (.GreaterThan a b) = .GreaterThan (.BVUnsignedToSigned (rdB tl al D S Γ bk a))
+        (.BVUnsignedToSigned (rdB tl al D S Γ bk b)) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG, true_or, or_true]
+  cmp_tac
+
+theorem sr_lessEquals {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.LessEquals a b)))
+    (hp : Printable tl al D S Γ bk (.LessEquals a b)) {k : K}
+    (h : infer D S Γ (.LessEquals a b) = some k) : SafeRd tl al D S Γ bk (.LessEquals a b) := by
+  have hrd : rdB tl al D S Γ bk (.LessEquals a b) = .LessEquals (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) ∨
+      rdB tl al D S Γ bk (.LessEquals a b) = .LessEquals (.BVUnsignedToSigned (rdB tl al D S Γ bk a))
+        (.BVUnsignedToSigned (rdB tl al D S Γ bk b)) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG, true_or, or_true]
+  cmp_tac
+
+theorem sr_greaterEquals {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.GreaterEquals a b)))
+    (hp : Printable tl al D S Γ bk (.GreaterEquals a b)) {k : K}
+    (h : infer D S Γ (.GreaterEquals a b) = some k) : SafeRd tl al D S Γ bk (.GreaterEquals a b) := by
+  have hrd : rdB tl al D S Γ bk (.GreaterEquals a b) = .GreaterEquals (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) ∨
+      rdB tl al D S Γ bk (.GreaterEquals a b) = .GreaterEquals (.BVUnsignedToSigned (rdB tl al D S Γ bk a))
+        (.BVUnsignedToSigned (rdB tl al D S Γ bk b)) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG, true_or, or_true]
+  cmp_tac
+
+/-- A division, read back: its reading divides the readings by what `nonzero` says isn't zero, or by
+a bit-vector. -/
+theorem sa_div (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {e a b : Expr}
+    (hpa : Printable tl al D S Γ bk a) {ka kb : K} (ha : infer D S Γ a = some ka)
+    (hb : infer D S Γ b = some kb)
+    (hs : ∀ Φ, safeP D S Φ Γ e = (safeP D S Φ Γ a && safeP D S Φ Γ b && nonzero (tyE D S Γ a) Φ b))
+    (hx : (∀ Φ, safeP D S Φ Γ (rdB tl al D S Γ bk e) = (safeP D S Φ Γ (rdB tl al D S Γ bk a) &&
+        safeP D S Φ Γ (rdB tl al D S Γ bk b) &&
+        nonzero (tyE D S Γ (rdB tl al D S Γ bk a)) Φ (rdB tl al D S Γ bk b))) ∨
+      (∀ Φ, safeP D S Φ Γ (rdB tl al D S Γ bk e) = (safeP D S Φ Γ (rdB tl al D S Γ bk a) &&
+        safeP D S Φ Γ (rdB tl al D S Γ bk b))))
+    (iha : SafeA tl al D S Γ bk a) (ihb : SafeA tl al D S Γ bk b) : SafeA tl al D S Γ bk e := by
+  intro Φ Φ' hΦ h
+  rw [hs] at h
+  simp only [Bool.and_eq_true] at h
+  rcases hx with hx | hx <;> rw [hx] <;> simp only [Bool.and_eq_true]
+  · refine ⟨⟨iha Φ Φ' hΦ h.1.1, ihb Φ Φ' hΦ h.1.2⟩, ?_⟩
+    rw [tyE_rdB hR hB hpa ha]
+    exact nonzero_rdB hR hB hb hΦ h.2
+  · exact ⟨iha Φ Φ' hΦ h.1.1, ihb Φ Φ' hΦ h.1.2⟩
+
+theorem tyE_rdB_bv (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a : Expr}
+    (hp : Printable tl al D S Γ bk a) {s : Bool} {w : Int} (h : infer D S Γ a = some (.bv s w)) :
+    tyE D S Γ (rdB tl al D S Γ bk a) = .BVType false w := by
+  rw [tyE_rdB hR hB hp h, (facts hR h).2.2.2.2]; rfl
+
+set_option hygiene false in
+/-- The divisions of integers, bit-vectors and reals, read back. -/
+macro "div_tac" : tactic => `(tactic| (
+  have hpa := hp.sub a (by simp [readSubs])
+  have hpb := hp.sub b (by simp [readSubs])
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    have iha := ih a (by size_tac) hpa _ ha
+    have ihb := ih b (by size_tac) hpb _ hb
+    have fa := facts hR ha
+    refine ⟨sa_div hR hB hpa ha hb hs (.inl fun Φ => ?_) iha.1 ihb.1, by nb_tac⟩
+    simp only [rdB, back, trM, substSmt, fa.1, fa.2.2.2.1, K.ty, Ty.isBv, Ty.isReal,
+      Bool.false_eq_true, ↓reduceIte, backG, safeP, safeE, Bool.or_false]
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
+      have iha := ih a (by size_tac) hpa _ ha
+      have ihb := ih b (by size_tac) hpb _ hb
+      have fa := facts hR ha
+      have hta := tyE_rdB_bv hR hB hpa ha
+      cases s with
+      | false =>
+        refine ⟨sa_div hR hB hpa ha hb hs (.inl fun Φ => ?_) iha.1 ihb.1, by nb_tac⟩
+        simp only [rdB, back, trM, substSmt, fa.1, fa.2.1, K.ty, Ty.isBv, Ty.isSigned,
+          Bool.false_eq_true, ↓reduceIte, backG, safeP, safeE, Bool.or_false]
+      | true =>
+        refine ⟨sa_div hR hB hpa ha hb hs (.inr fun Φ => ?_) iha.1 ihb.1, by nb_tac⟩
+        simp only [rdB, back, trM, substSmt, fa.1, fa.2.1, K.ty, Ty.isBv, Ty.isSigned,
+          ↓reduceIte, backG, safeP, safeE, Bool.or_false]
+        simp only [rdB, back] at hta
+        simp only [tyE, hta, nonzero, Bool.and_true]
+    · cases h
+  all_goals first
+    | (cases h; done)
+    | (rename_i ha hb
+       have iha := ih a (by size_tac) hpa _ ha
+       have ihb := ih b (by size_tac) hpb _ hb
+       have fa := facts hR ha
+       obtain ⟨-, -, -, -, qb, -⟩ := readsAs hR hB hpb hb
+       refine ⟨sa_div hR hB hpa ha hb hs (.inl fun Φ => ?_) iha.1 ihb.1, by nb_tac⟩
+       simp only [rdB, back, trM, substSmt, fa.1, fa.2.2.2.1, K.ty, Ty.isBv, Ty.isReal,
+         Bool.false_eq_true, ↓reduceIte]
+       rw [backG_qdiv_plain _ (qb rfl)]
+       simp only [safeP, safeE, Bool.or_false])))
+
+theorem sr_division (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Division a b)))
+    (hp : Printable tl al D S Γ bk (.Division a b)) {k : K} (h : infer D S Γ (.Division a b) = some k) :
+    SafeRd tl al D S Γ bk (.Division a b) := by
+  have hs : ∀ Φ, safeP D S Φ Γ (.Division a b) =
+      (safeP D S Φ Γ a && safeP D S Φ Γ b && nonzero (tyE D S Γ a) Φ b) :=
+    fun _ => by simp only [safeP, safeE, Bool.or_false]
+  div_tac
+
+theorem sr_remainder (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Remainder a b)))
+    (hp : Printable tl al D S Γ bk (.Remainder a b)) {k : K} (h : infer D S Γ (.Remainder a b) = some k) :
+    SafeRd tl al D S Γ bk (.Remainder a b) := by
+  have hs : ∀ Φ, safeP D S Φ Γ (.Remainder a b) =
+      (safeP D S Φ Γ a && safeP D S Φ Γ b && nonzero (tyE D S Γ a) Φ b) :=
+    fun _ => by simp only [safeP, safeE, Bool.or_false]
+  div_tac
+
+theorem sr_modulo (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Modulo a b)))
+    (hp : Printable tl al D S Γ bk (.Modulo a b)) {k : K} (h : infer D S Γ (.Modulo a b) = some k) :
+    SafeRd tl al D S Γ bk (.Modulo a b) := by
+  have hs : ∀ Φ, safeP D S Φ Γ (.Modulo a b) =
+      (safeP D S Φ Γ a && safeP D S Φ Γ b && nonzero (tyE D S Γ a) Φ b) :=
+    fun _ => by simp only [safeP, safeE, Bool.or_false]
+  div_tac
+
+set_option hygiene false in
+/-- An operation of one operand, read back as an operation of the reading of the same safety. -/
+macro "un_tac" : tactic => `(tactic| (
+  obtain ⟨ka, ha⟩ : ∃ ka, infer D S Γ a = some ka := by args1_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  first
+    | (rcases hrd with hrd | hrd
+       all_goals exact ⟨sa_un (fun _ => by simp only [safeP, safeE]) hrd
+         (fun _ => by simp only [safeP, safeE]) iha.1, by nb_tac⟩)
+    | exact ⟨sa_un (fun _ => by simp only [safeP, safeE]) hrd
+         (fun _ => by simp only [safeP, safeE]) iha.1, by nb_tac⟩))
+
+theorem sr_uMinus {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.UMinus a)))
+    (hp : Printable tl al D S Γ bk (.UMinus a)) {k : K} (h : infer D S Γ (.UMinus a) = some k) :
+    SafeRd tl al D S Γ bk (.UMinus a) := by
+  have hrd : rdB tl al D S Γ bk (.UMinus a) = .UMinus (rdB tl al D S Γ bk a) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG]
+  un_tac
+
+theorem sr_bvNot {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVNot a)))
+    (hp : Printable tl al D S Γ bk (.BVNot a)) {k : K} (h : infer D S Γ (.BVNot a) = some k) :
+    SafeRd tl al D S Γ bk (.BVNot a) := by
+  have hrd : rdB tl al D S Γ bk (.BVNot a) = .BVNot (rdB tl al D S Γ bk a) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  un_tac
+
+theorem sr_stringLength {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.StringLength a)))
+    (hp : Printable tl al D S Γ bk (.StringLength a)) {k : K} (h : infer D S Γ (.StringLength a) = some k) :
+    SafeRd tl al D S Γ bk (.StringLength a) := by
+  have hrd : rdB tl al D S Γ bk (.StringLength a) = .StringLength (rdB tl al D S Γ bk a) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  un_tac
+
+theorem sr_u2s {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVUnsignedToSigned a)))
+    (hp : Printable tl al D S Γ bk (.BVUnsignedToSigned a)) {k : K}
+    (h : infer D S Γ (.BVUnsignedToSigned a) = some k) : SafeRd tl al D S Γ bk (.BVUnsignedToSigned a) := by
+  have hrd : rdB tl al D S Γ bk (.BVUnsignedToSigned a) = rdB tl al D S Γ bk a := by
+    simp only [rdB, trM]
+  un_tac
+
+theorem sr_s2u {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVSignedToUnsigned a)))
+    (hp : Printable tl al D S Γ bk (.BVSignedToUnsigned a)) {k : K}
+    (h : infer D S Γ (.BVSignedToUnsigned a) = some k) : SafeRd tl al D S Γ bk (.BVSignedToUnsigned a) := by
+  have hrd : rdB tl al D S Γ bk (.BVSignedToUnsigned a) = rdB tl al D S Γ bk a := by
+    simp only [rdB, trM]
+  un_tac
+
+theorem sr_bvToInt {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVToInt a)))
+    (hp : Printable tl al D S Γ bk (.BVToInt a)) {k : K} (h : infer D S Γ (.BVToInt a) = some k) :
+    SafeRd tl al D S Γ bk (.BVToInt a) := by
+  have hrd : rdB tl al D S Γ bk (.BVToInt a) = .BVToInt (rdB tl al D S Γ bk a) ∨
+      rdB tl al D S Γ bk (.BVToInt a) = .BVToInt (.BVUnsignedToSigned (rdB tl al D S Γ bk a)) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG, true_or, or_true]
+  un_tac
+
+theorem sr_intToBV {w : Int} {s : Bool} {a : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.IntToBV w s a)))
+    (hp : Printable tl al D S Γ bk (.IntToBV w s a)) {k : K} (h : infer D S Γ (.IntToBV w s a) = some k) :
+    SafeRd tl al D S Γ bk (.IntToBV w s a) := by
+  have hrd : rdB tl al D S Γ bk (.IntToBV w s a) = .IntToBV w false (rdB tl al D S Γ bk a) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  un_tac
+
+theorem sr_bvNarrowingCast {a : Expr} {v : Int}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVNarrowingCast a v)))
+    (hp : Printable tl al D S Γ bk (.BVNarrowingCast a v)) {k : K}
+    (h : infer D S Γ (.BVNarrowingCast a v) = some k) : SafeRd tl al D S Γ bk (.BVNarrowingCast a v) := by
+  have hrd : rdB tl al D S Γ bk (.BVNarrowingCast a v) = .BVNarrowingCast (rdB tl al D S Γ bk a) (v - 1 + 1) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  un_tac
+
+theorem sr_bvWideningCast {a : Expr} {v : Int}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVWideningCast a v)))
+    (hp : Printable tl al D S Γ bk (.BVWideningCast a v)) {k : K}
+    (h : infer D S Γ (.BVWideningCast a v) = some k) : SafeRd tl al D S Γ bk (.BVWideningCast a v) := by
+  have hrd : (∃ v', rdB tl al D S Γ bk (.BVWideningCast a v) = .BVWideningCast (rdB tl al D S Γ bk a) v') ∨
+      ∃ v', rdB tl al D S Γ bk (.BVWideningCast a v) =
+        .BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned (rdB tl al D S Γ bk a)) v') := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG] <;>
+      first | exact .inl ⟨_, rfl⟩ | exact .inr ⟨_, rfl⟩
+  obtain ⟨ka, ha⟩ : ∃ ka, infer D S Γ a = some ka := by args1_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  rcases hrd with ⟨v', hrd⟩ | ⟨v', hrd⟩
+  all_goals exact ⟨sa_un (fun _ => by simp only [safeP, safeE]) hrd
+    (fun _ => by simp only [safeP, safeE]) iha.1, by nb_tac⟩
+
+theorem sr_subString {a b c : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.SubString a b c)))
+    (hp : Printable tl al D S Γ bk (.SubString a b c)) {k : K}
+    (h : infer D S Γ (.SubString a b c) = some k) : SafeRd tl al D S Γ bk (.SubString a b c) := by
+  have hrd : rdB tl al D S Γ bk (.SubString a b c) =
+      .SubString (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) (rdB tl al D S Γ bk c) := by
+    simp only [rdB, back, trM, substSmt, backG, ↓reduceIte]
+  obtain ⟨ha, hb, hc⟩ : infer D S Γ a = some .str ∧ infer D S Γ b = some .int ∧
+      infer D S Γ c = some .int := by
+    simp only [infer] at h; split at h
+    · assumption
+    · cases h
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+  have ihc := ih c (by size_tac) (hp.sub c (by simp [readSubs])) _ hc
+  exact ⟨sa_tern (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+    iha.1 ihb.1 ihc.1, by nb_tac⟩
+
+theorem sr_mapUpdated {m x w : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.MapUpdated m x w)))
+    (hp : Printable tl al D S Γ bk (.MapUpdated m x w)) {k : K}
+    (h : infer D S Γ (.MapUpdated m x w) = some k) : SafeRd tl al D S Γ bk (.MapUpdated m x w) := by
+  have hrd : rdB tl al D S Γ bk (.MapUpdated m x w) =
+      .MapUpdated (rdB tl al D S Γ bk m) (rdB tl al D S Γ bk x) (rdB tl al D S Γ bk w) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  obtain ⟨⟨km, hm⟩, ⟨kx, hx⟩, ⟨kw, hw⟩⟩ : (∃ k, infer D S Γ m = some k) ∧
+      (∃ k, infer D S Γ x = some k) ∧ (∃ k, infer D S Γ w = some k) := by
+    simp only [infer] at h
+    repeat' (first | (split at h) | (split_ifs at h))
+    all_goals first | (cases h; done) | exact ⟨⟨_, by assumption⟩, ⟨_, by assumption⟩, ⟨_, by assumption⟩⟩
+  have ihm := ih m (by size_tac) (hp.sub m (by simp [readSubs])) _ hm
+  have ihx := ih x (by size_tac) (hp.sub x (by simp [readSubs])) _ hx
+  have ihw := ih w (by size_tac) (hp.sub w (by simp [readSubs])) _ hw
+  exact ⟨sa_tern (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+    ihm.1 ihx.1 ihw.1, by nb_tac⟩
+
 end Cases
 
 end Inox.Bridge
