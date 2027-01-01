@@ -235,20 +235,36 @@ def cutArranged (r : TermSteps) (q : List Step × List Term) : List Step × List
   let q' := cutLoops (startsCall r) q.1
   (orderCycles q'.1, q.2 ++ q'.2)
 
+/-- The steps `sts` where the targets in loops that `calls` doesn't have are true, in an order, and the
+clauses of these steps in `sts`: nothing else constrains such a target, which only lets the solver go on. -/
+def openLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
+  let opened := loopTargets (!calls ·) sts
+  let q := changed (fun st => match st with
+    | .enables c _ => if opened.contains c then some (.define c (.Boolean true)) else none
+    | _ => none) sts
+  (orderCycles q.1, q.2)
+
 /-- `r` with the steps of its `arrangement`, where its intended model exists (`intendedCheck`), and
 `r` as it is where not. The constants of `cyclicReps` have their values without the guards then, whose
 clauses are facts. Where steps still depend on each other in a way that no model gives, the targets
 among them that start calls (`startCands`) only have what their blockers say of other
 constants (`outsideOf`), where what that leaves out is only `b_free`s (`cutFreeB`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
 solver the lambda that it is. `Coverage/Loops.lean` proves that the steps have an order then, wherever
-what the blockers of these targets mention is all that keeps them from one. -/
+what the blockers of these targets mention is all that keeps them from one. And where a loop has a target that
+starts no call under a negation, as the instance of a quantifier whose guard it is has, the targets of the loops
+that start no calls are true (`openLoops`). -/
 def arranged (r : TermSteps) : TermSteps :=
   let q := firstArranged r
   let r1 := withSteps r q
   if intendedCheck r1 then r1 else
-    if (loopTargets (startsCall r) q.1).isEmpty || !cutFreeB (startsCall r) q.1 then r else
+  let opened : TermSteps :=
+    if (loopTargets (fun c => !startsCall r c) q.1).isEmpty then r else
+    let q' := openLoops (startsCall r) q.1
+    let r3 := withSteps r (q'.1, q.2 ++ q'.2)
+    if intendedCheckAny r3 then r3 else r
+  if (loopTargets (startsCall r) q.1).isEmpty || !cutFreeB (startsCall r) q.1 then opened else
     let r2 := withSteps r (cutArranged r q)
-    if intendedCheck r2 then r2 else r
+    if intendedCheck r2 then r2 else opened
 
 /-- `r` where the values of the instances that the blockers of others are read from, the symbols `c` of
 the definitions `(= b c)`, are false where the guard `g` of their definition `(=> g (= c rhs))` is: the
@@ -286,5 +302,35 @@ theorem arranged_same (r : TermSteps) : (arranged r).assums = r.assums ∧ (arra
 theorem arranged_assums (r : TermSteps) : (arranged r).assums = r.assums := (arranged_same r).1
 
 theorem arranged_trusted (r : TermSteps) : (arranged r).trusted = r.trusted := (arranged_same r).2
+
+/-- The targets that facts of the certificate give a blocker, `(=> b c)`: the solver finds more blockers of a target as it
+goes, and only the first is that of its step. -/
+def lateTargets (r : TermSteps) : Std.HashSet SmtTerm :=
+  .ofList (r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) c => match __eo_to_smt c with
+      | .UConst s T => some (.UConst s T)
+      | _ => none
+    | _ => none)
+
+/-- `r` where fewer targets mean that their calls give values: only those whose step depends on itself through others, or
+which have further blockers after it (`lateTargets`). All the blockers of the other targets come before them, so
+that these can mean that one of their blockers holds. That says more than that their calls give values: evaluation goes
+through the calls where it does, with the tests on the way to them. None where no target changes its meaning. -/
+def openStarts (r : TermSteps) : Option TermSteps :=
+  let late := lateTargets r
+  let alone := (blocksOf r.fresh).foldl (init := (∅ : Std.HashSet SmtTerm)) fun m b => match b with
+    | [.enables c _] => let c := __eo_to_smt c; if late.contains c then m else m.insert c
+    | _ => m
+  if r.starts.any fun q => alone.contains (__eo_to_smt q.1) then
+    some { r with starts := r.starts.filter fun q => !alone.contains (__eo_to_smt q.1) }
+  else none
+
+theorem openStarts_same {r r' : TermSteps} (h : openStarts r = some r') :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  unfold openStarts at h
+  dsimp only at h
+  split at h
+  · cases h; exact ⟨rfl, rfl⟩
+  · cases h
 
 end Inox.Rules

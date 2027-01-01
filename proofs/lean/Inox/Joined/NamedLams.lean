@@ -3,6 +3,7 @@ module
 
 public import Inox.NameLams
 public import Inox.Joined.Domains
+public import Inox.Joined.ExtInput
 public import Inox.Joined.InlineCalls
 public import Inox.Joined.PartsInput
 public import Inox.Joined.LamHasType
@@ -238,15 +239,7 @@ theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R
   rw [bindsOf_eq hbs] at hvs
   obtain ⟨n, hn⟩ := hsol q hq
   have hr : Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.varFacts q
-      (R.partialOf q) := by
-    unfold InputRead.partialOf
-    split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW hRsp rfl
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
-        (stepEv_refines hO hEC hRsp R hTW InterpsOk.noOpaque (stepGt_sub hO hTW)) R.ctx R.varFacts _ q
-    · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+      (R.partialOf q) := partialOf_refines hO hEC hRsp hTW InterpsOk.noOpaque (stepGt_sub hO hTW) q
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) hn
   exact inlineCalls_truth hO hRsp hTW _

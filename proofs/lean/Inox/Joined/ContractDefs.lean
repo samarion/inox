@@ -6,6 +6,7 @@ public import Inox.Joined.LamTR
 public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
 public import Inox.Joined.LamsPure
+public import Inox.Joined.FreeVars
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -112,12 +113,12 @@ end
 section
 variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
 
-/-- The predicate type checks at the Booleans in `Γ`, and the semantics admits the closures that it
-makes (`lamsPure`). -/
+/-- The predicate type checks at the Booleans in `Γ`, which has its free variables, and the semantics
+admits the closures that it makes (`lamsPure`). -/
 def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
   (match tcE cs ss GT [] Γ p with
   | some .BooleanType => true
-  | _ => false) && lamsPure cs ss GT [] Γ p
+  | _ => false) && lamsPure cs ss GT [] Γ p && (fvE p).all fun z => (ibVarTy Γ z).isSome
 
 mutual
 /-- The check of `PredEnvOk`. -/

@@ -1147,7 +1147,7 @@ theorem elemsOf_vals {A : Asm} {fuel : Int} {env : Env} : ∀ {s : Expr} {es : L
       · cases hv
     · cases hv
     · cases hv
-  | case3 s t ihs iht =>
+  | case3 s t ihs ihu =>
     intro es B xs h hv
     simp only [elemsOf] at h
     obtain ⟨es1, hs, h⟩ := Option.bind_eq_some_iff.mp h
@@ -1160,7 +1160,7 @@ theorem elemsOf_vals {A : Asm} {fuel : Int} {env : Env} : ∀ {s : Expr} {es : L
       split at hv
       · next u hu =>
         obtain ⟨B2, xs2, rfl, hu'⟩ := feval_setA_ok hu
-        obtain ⟨h3, h4⟩ := iht ht hu'
+        obtain ⟨h3, h4⟩ := ihu ht hu'
         split at hv
         · next ys hys =>
           cases hv

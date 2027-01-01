@@ -281,7 +281,7 @@ theorem InfT.fo {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) {g : Nat → Value} 
     (hi : ∀ m n, canonD (g m) = canonD (g n) → m = n) : InfT O P T :=
   ⟨g, hg, fun m n h => hi m n (csame_fo hT hTk h)⟩
 
-theorem relTs_of_selfT {Ts : List Ty} {xs : List Value} (h : List.Forall₂ (fun x T => SelfT O P T x) xs Ts) :
+theorem relTs_of_selfT [EvalAdmits (.admitted O P) P] {Ts : List Ty} {xs : List Value} (h : List.Forall₂ (fun x T => SelfT O P T x) xs Ts) :
     RelTs (CSame O P) Ts xs xs := by
   induction h with
   | nil => trivial
@@ -297,7 +297,7 @@ theorem relTs_at {R : Ty → Value → Value → Prop} {x y : Value} {T : Ty} {U
   | _ :: _, [], h, _ => by simp at h
 
 /-- Tuples with a component of infinitely many classes are of infinitely many classes. -/
-theorem InfT.tuple {Ts Us : List Ty} {A : Ty} {xs ys : List Value}
+theorem InfT.tuple [EvalAdmits (.admitted O P) P] {Ts Us : List Ty} {A : Ty} {xs ys : List Value}
     (h1 : List.Forall₂ (fun x T => SelfT O P T x) xs Ts) (h2 : List.Forall₂ (fun x T => SelfT O P T x) ys Us)
     (h : InfT O P A) : InfT O P (.TupleType (Ts ++ A :: Us)) := by
   obtain ⟨g, hg, hi⟩ := h
@@ -320,7 +320,7 @@ theorem csame_adt_around {s c : Id} {tps Fs Ts Us : List Ty} {A : Ty} {xs ys : L
   rw [he] at h
   exact relTs_at h1.length_eq.symm h
 
-theorem selfT_adt_of {s c : Id} {tps Fs : List Ty} {xs : List Value}
+theorem selfT_adt_of [EvalAdmits (.admitted O P) P] {s c : Id} {tps Fs : List Ty} {xs : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (heq : sortEq (pSs P) s = false)
     (hp : ByResults.on → perTy P (.ADTType s tps) = true)
     (h : List.Forall₂ (fun x T => SelfT O P T x) xs (erase_all Fs)) :
@@ -649,7 +649,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
         obtain ⟨g, hg, hi⟩ := (ih A (hV.set hk)).1 h.2
         have hp : perTy P (.SetType A) = true := by rw [perTy_eq]; exact h.1
         refine ⟨fun n => .SetV A [g n], fun n => selfT_single hO hp (hg n), fun m n he => hi m n ?_⟩
-        obtain ⟨_, _, _, _, e1, e2, hr⟩ := csame_set_inv hO (perTy_set hp) he
+        obtain ⟨_, _, _, _, e1, e2, hr⟩ := csame_set_inv hO (worlds_world hO hTW).fits (perTy_set hp) he
         cases e1; cases e2
         obtain ⟨y, hy, h⟩ := hr.1 _ (.head _)
         obtain rfl := List.mem_singleton.mp hy
@@ -745,7 +745,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
       have hp : perTy P (.SetType A) = true := by rw [perTy_eq]; exact h.1
       refine ⟨.SetV A [v], .SetV A [], selfT_single hO hp hv,
         selfT_set (fun _ => hp) (by simp) (by simp [storedOk, prims_distinct]) dist_nil, fun h => ?_⟩
-      obtain ⟨_, _, _, _, e1, e2, hr⟩ := csame_set_inv hO (perTy_set hp) h
+      obtain ⟨_, _, _, _, e1, e2, hr⟩ := csame_set_inv hO (worlds_world hO hTW).fits (perTy_set hp) h
       cases e1; cases e2
       obtain ⟨y, hy, -⟩ := hr.1 _ (.head _)
       cases hy

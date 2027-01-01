@@ -1046,6 +1046,72 @@ def smTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Insts) (M : List (Ty
   (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T &&
     (if (ekOf τ ds T').isSome then ekTyOk D τ τs M T' else tabTyOk D τ τs M T')
 
+/-- A field of a datatype whose values are lowered along the types of their fields (`lowA`) is
+lowered to a field of its lowered type: its type is of `ekTyOk`, or, under refinements, one of maps
+of `tabTyOk`, which are lowered to maps of the bridge over finite keys. Only the fields themselves
+may be such maps: their elements, keys and values are of `ekTyOk`. -/
+def fieldEkOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
+  | .RefinementType _ T _ => fieldEkOk D τ τs M T
+  | T => ekTyOk D τ τs M T || tabTyOk D τ τs M T
+
+/-- `fieldEkOk` of each type. -/
+def fieldsEkOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : List Ty → Bool
+  | [] => true
+  | T :: Ts => fieldEkOk D τ τs M T && fieldsEkOk D τ τs M Ts
+
+section FieldEk
+variable {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)}
+
+/-- The types of `ekTyOk` are of `fieldEkOk`. -/
+theorem fieldEkOk_of_ek : ∀ {T : Ty}, ekTyOk D τ τs M T = true → fieldEkOk D τ τs M T = true
+  | .RefinementType _ T _, h => by
+    rw [fieldEkOk]; rw [ekTyOk] at h; exact fieldEkOk_of_ek h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [fieldEkOk, h]
+
+/-- `fieldEkOk_of_ek` of each type. -/
+theorem fieldsEkOk_of_ek : ∀ {Ts : List Ty}, ekTysOk D τ τs M Ts = true →
+    fieldsEkOk D τ τs M Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [ekTysOk, Bool.and_eq_true] at h
+    simp only [fieldsEkOk, fieldEkOk_of_ek h.1, fieldsEkOk_of_ek h.2, Bool.and_self]
+
+/-- A type of `fieldEkOk` that is neither one of maps nor a refinement is of `ekTyOk`. -/
+theorem ek_of_fieldEkOk {T : Ty} (hm : ∀ A B, T ≠ .MapType A B)
+    (hr : ∀ x U p, T ≠ .RefinementType x U p) (h : fieldEkOk D τ τs M T = true) :
+    ekTyOk D τ τs M T = true := by
+  cases T with
+  | MapType A B => exact absurd rfl (hm A B)
+  | RefinementType x U p => exact absurd rfl (hr x U p)
+  | _ => simpa [fieldEkOk, tabTyOk] using h
+
+/-- A refinement is of `fieldEkOk` where the type that it refines is. -/
+theorem fieldEkOk_refine {x : Id} {T : Ty} {p : Expr} :
+    fieldEkOk D τ τs M (.RefinementType x T p) = fieldEkOk D τ τs M T := by
+  rw [fieldEkOk]
+
+/-- A dependent tuple is of `fieldEkOk` where the tuple of its components is. -/
+theorem fieldEkOk_sigma (ps : List Param) (U : Ty) :
+    fieldEkOk D τ τs M (.SigmaType ps U) = fieldEkOk D τ τs M (.TupleType (param_types ps ++ [U])) := by
+  simp only [fieldEkOk, tabTyOk, Bool.or_false, ekTyOk_sigma]
+
+/-- The keys and the values of a map of `fieldEkOk` are of `ekTyOk`, and its keys are infinite or
+finite and listed, with values of a sort with a default. -/
+theorem fieldEkOk_map {A B : Ty} (h : fieldEkOk D τ τs M (.MapType A B) = true) :
+    ekTyOk D τ τs M A = true ∧ ekTyOk D τ τs M B = true ∧ finFreeD D (lowTy τs M A) = true ∧
+      (infSort (trT D (lowTy τs M A)) = true ∨
+        finKey (trT D (lowTy τs M A)) = true ∧ simpleSort (trT D (lowTy τs M B)) = true) := by
+  simp only [fieldEkOk, ekTyOk, tabTyOk, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with ⟨⟨hA, hB⟩, hi, hff⟩ | ⟨⟨⟨⟨hA, hB⟩, hk⟩, hs⟩, hff⟩
+  · exact ⟨hA, hB, hff, .inl hi⟩
+  · exact ⟨hA, hB, hff, .inr ⟨hk, hs⟩⟩
+
+end FieldEk
+
 theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts := by
   induction Ts with
   | nil => rfl
@@ -1205,7 +1271,7 @@ def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty �
 
 /-- The constructors of the datatypes `es` of the input, at their type arguments, are matched with
 constructors of the first-order datatypes of `D` that `M` matches them with, of fields of the types that the types of
-their fields are lowered to. -/
+their fields are lowered to: these may be maps over finite keys, lowered to tables (`fieldEkOk`). -/
 def richMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (es : List (Id × List Ty)) : Bool :=
   es.all fun (s, tps) => ekTyOk D τ τs M (.ADTType s tps) && cs.all fun
@@ -1213,7 +1279,7 @@ def richMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty �
       match findCtor D ((K c (erase_all tps)).getD c) with
       | some (d, _, fs') => d.name == lowData M s tps &&
         Inox.Lowered.tysEqB (fs'.map Prod.snd) (lowTys τs M (fieldsAt cs ss s tps c)) &&
-        ekTysOk D τ τs M (fieldsAt cs ss s tps c)
+        fieldsEkOk D τ τs M (fieldsAt cs ss s tps c)
       | none => false
 
 /-- The constructors of the sort `s` of the input with those of the datatype `s'` of `D`,
@@ -1654,11 +1720,22 @@ def tabKeyOf : Ty → Option Ty
   | _ => none
 
 /-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
-ones, and characters to the unsigned bit-vectors of 16 bits of their codes. -/
+ones, characters to the unsigned bit-vectors of 16 bits of their codes, rounding modes to those of 3
+bits, and floating-point numbers to those of their bits. -/
 def lowKeyTy : Ty → Ty
   | .BVType _ w => .BVType false w
   | .CharType => .BVType false 16
+  | .RoundingModeType => .BVType false 3
+  | .FPType e s => .BVType false (e + s)
   | T => T
+
+/-- The values that the keys of a type of keys of tables are lowered to: all those of the lowered type
+of keys, but for rounding modes, whose codes are 5 of the 8 bit-vectors of 3 bits, and for
+floating-point numbers, whose bits are the canonical patterns of their format. -/
+def lowTagKeys : Ty → List Value
+  | .RoundingModeType => [0, 1, 2, 3, 4].map (Value.BVV false 3)
+  | .FPType e s => (fpTabBits e s true).map (Value.BVV false (e + s))
+  | T => tagKeys (lowKeyTy T)
 
 /-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
 there is one: of `qArg`, and either without maps over Booleans or bit-vectors (`qArgF`) or, where
@@ -4388,13 +4465,14 @@ def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr
       | _, _ => none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
+    [Follow.AsmsSim R.program]
     (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
   · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-    · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
-    · exact boolStep_refines (P := R.program) hO hG h Fs
+    · exact extStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs
+    · exact boolStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs
   split at h
   swap
   · cases h
@@ -4421,13 +4499,16 @@ without these lets (`openLetsAt`). The others stay: the query states the value o
 def InputRead.openLets (R : InputRead) (q : Expr) : Expr :=
   openLetsAt R.ctors R.sorts R.stepGt R.funs R.total R.ctx [] q
 
-/-- What the constraint `q` is after the steps of its simplification, if they hold, with the
+/-- What the constraint `q` is after the steps of its simplification, if they hold and the functions assume nothing
+about function values, as simplified code gives function values that are only equivalent (`AsmsSim`), with the
 propositions that its lets name in the places of the names, and the values of the lets that quantifiers
 mention in theirs. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets <| R.openLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
-      (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      if asmsFixed R.program then
+        (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      else q
     | none => q)
 
 /-- The constraints after their simplifications, with the bodies of the calls of propositions with type
@@ -4472,6 +4553,11 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
     ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>
+    split
+    swap
+    · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+    next hfix =>
+    have := Follow.asmsSim_of_fixed hfix
     cases h : stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
@@ -4551,7 +4637,8 @@ theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
 before it that hold have been taken, with the facts of the types of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q
+  | some (_, ss) => if asmsFixed R.program then
+      stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q else q
   | none => q
 
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
@@ -4766,7 +4853,12 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
+    · split
+      swap
+      · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+      next hfix =>
+      have := Follow.asmsSim_of_fixed hfix
+      exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW (fun _ => hTW.noOpaque) hG)

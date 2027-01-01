@@ -33,7 +33,11 @@ theorem partialOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR 
     RefinesH O R.program (CtxH O R.program R.ctx) R.varFacts q (R.partialOf q) := by
   unfold InputRead.partialOf
   split
-  · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
+  · split
+    on_goal 2 => exact refinesH_of refinesT_refl
+    next hfix =>
+    have := Follow.asmsSim_of_fixed hfix
+    exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
       (fun h => by simp [InputRead.program, funEq, h])
       (fun h => by simp [InputRead.program, funEq, h])
       (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hNF hG)

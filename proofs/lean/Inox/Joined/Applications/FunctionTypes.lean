@@ -812,7 +812,7 @@ theorem innerTy_per {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
     rwa [he, erase_erase] at hv
   refine kA_hasH (partsH_innerAt (N := fun _ => False) hO hTW hk hkf) (kindsF_link hkf) (fun F g ps b e hg hv => ?_)
     (fun _ _ _ _ _ _ => trivial) (fun _ _ _ h => (hasColls_of_tcv h.1).collOf) _ x _
-    (Nat.lt_succ_self _) hx ⟨hc, .inl ⟨E, T', he, hi, ht⟩⟩ h1
+    (Nat.lt_succ_self _) hx ⟨hc, .inl ⟨E, T', he, innerOk_spec hi, ht⟩⟩ h1
   obtain ⟨hv1, hv2⟩ := hv
   obtain ⟨hg, -⟩ := Option.filter_eq_some_iff.mp hg
   obtain ⟨Ts, U, hT, he, -⟩ := fnTyGraph_cg hg
@@ -830,7 +830,7 @@ theorem innerTy_per {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
       rw [InputRead.loose, ← he]
       simp only [erase, looseIn_up (tightTy_fn ht).1, Bool.and_false]
     · exact (hv2 g (kindGs_fn hF hg)).elim
-  · exact (PerLink.res (L := L) on).loose _ _ (hlo ▸ h) hpT (erase_erase F) hv1
+  · exact (PerLink.res (L := L) on).loose _ _ (selfFn_res (hlo ▸ h)) hpT (erase_erase F) hv1
 
 /-- The values that Inox gives a type of `Link.gk` are ones that the classes speak of. -/
 theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link}
@@ -861,7 +861,7 @@ theorem innerTy_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   rcases hi with (hk | hi) | hi
   · exact fnK_has_val hf (fun _ _ _ _ _ h ht => codeTy_cgFn hO hTW hk h (by rwa [erase_erase]))
       (fun _ _ _ _ _ _ => trivial) (fun _ _ _ ht => (hasColls_of_tcv ht).collOf) (ofTy_of_tcv hc.1) hc
-  · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc (.inl ⟨E, T', he, hi, ht⟩)
+  · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc (.inl ⟨E, T', he, innerOk_spec hi, ht⟩)
   · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc
       (.inr fun g hg hcl => (hi g hg).resolve_left (by simp [hcl]))
 

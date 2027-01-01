@@ -396,7 +396,7 @@ theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c
       cases hF'
       exact hl
     · obtain ⟨⟨ha, hb⟩, h⟩ := perT_foI hf (fun _ h => by cases h) (h O hm)
-      exact fromTr ⟨none, leafOks_none, .perm hf.1 hf.2 (tcv_valTy ha) (tcv_valTy hb) h,
+      exact fromTr ⟨_, leafOks_self, .perm hf.1 hf.2 (tcv_valTy ha) (tcv_valTy hb) h,
         .perm hf.1 hf.2 (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
 
 theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
@@ -566,7 +566,7 @@ def ClassCd (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b
 
 /-- The codes by classes are `ClassCd`. -/
-theorem classCd_chain (hO : O.SoundRest) : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
+theorem classCd_chain [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
   ⟨classCodes_chain hO, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
 
 /-- `lowerIn_csame` for `ClassCd`. -/

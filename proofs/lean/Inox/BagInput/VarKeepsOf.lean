@@ -158,7 +158,7 @@ theorem keepsAdmitted_varOracle {S : USig} (hng : hasGenUnints R0 = false)
     (hGx : exactFns C ≠ [] → exactFnsCheck C = true) (hAA : O.AdmitsAll Re.program)
     (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
-    (hIP : InterpsPure Re.program) :
+    (hIP : InterpsPure Re.program) (hAs : AsmsAlike (varOracle O C R0 Re Ls) Re.program) :
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   have hRsp : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTA hR hne
   have hop : AdmitsOrOpaque (varOracle O C R0 Re Ls) Re.program := by
@@ -168,7 +168,7 @@ theorem keepsAdmitted_varOracle {S : USig} (hng : hasGenUnints R0 = false)
       (fun _ _ h => (exactSet_fns hng hGx h).1) hAA h
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne)
     hop
-    (hRsp.admittedEv _) (hRsp.opaqueEv _) (lamsListed_varOracle hS hIP hLs) hG hcl hIP.wf
+    (hRsp.admittedEv _) (hRsp.opaqueEv _) (lamsListed_varOracle hS hIP hLs) hG hcl hIP.wf hAs
 
 /-- `VarKeeps`, where `Ls` has the lambdas of the encoded input, and the encodings of the types of
 the coverage are of `HasTyOk`. -/

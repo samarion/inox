@@ -693,7 +693,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       (OfTy R.ctors R.sorts) R.program
       (programWithR (dataOf r) (L.refinements R) r.equations
         (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (invLowFnA R r L0))
-    (env : Env) :
+    (hI0 : invLowFn R r L0 = invLowFn R r L) (env : Env) :
     GuardsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
       env (L.guardSyms R r) := by
   unfold linkCheckAt linkCheckWith linkCheckOn qArms at hlink
@@ -735,7 +735,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0
   refine guardOk_typing hG hkn ?_ env x
   intro v v' hvt hv w hw hwT
-  rcases hf with ⟨hkp, hf⟩ | ⟨hks, hf⟩ | hf | hf | hf | hf
+  rcases hf with ⟨hkp, hf⟩ | ⟨hks, hf⟩ | hf | hf | hf | hf | ⟨hkp, hf⟩
   rotate_left
   · -- the sort of a type of elements
     simp only [elemSym, Bool.and_eq_true, List.all_eq_true] at hf
@@ -821,6 +821,17 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     have h2 := foInB_spec hmp.2
     exact hasV_typed hO hTQ hDo (progData_programWithR _ _ _ _ _) (hQ ▸ plainFields_spec hpf) _ w _
       (Nat.lt_succ_self _) hwT ⟨h1.1, h2.1⟩ ⟨h1.2, h2.2⟩
+  · -- a sort of `refData`, whose values are lowered to typed ones
+    obtain ⟨hdm', hRC'⟩ := L.refData_spec R r
+    obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _)
+      (K := (L.sig R).cmap) (sig_low L R) hDo (instApart_link (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))) hO hTW hTQm hdm' hRC' (hI0 ▸ hIL)
+      hkp hf v v' ⟨hvt.resolve_right (by rw [fieldTyOk_isFnTy hf]; exact Bool.false_ne_true), vk_mono (CT' := DCodes.all) (fnCodes_le T)
+        (fun g => by simpa only [codesAt_all] using fnCodes_le T) hv⟩ w hw hwT
+    refine ⟨u, hu1, hu2, fun env' => ?_⟩
+    show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
+      (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
+    rw [hLrefs]
+    exact hu3 env'
   rcases hf with hf | rfl
   · obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _)
       (K := (L.sig R).cmap) (sig_low L R) hDo (instApart_link (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))) hO hTW hTQm hdm hRC hIL
@@ -1036,8 +1047,8 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             subst hT'
             have h1 := hr.1
             simp only [Link.tabRight, Bool.and_eq_true] at h1
-            obtain ⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩ := h1
-            exact ⟨a1, a2, a3, a4, a5⟩)
+            obtain ⟨⟨⟨a1, a3⟩, a4⟩, a5⟩ := h1
+            exact ⟨a1, a3, a4, a5⟩)
           hn hwf hcl hty (keysCDatas_all _) hr.2 hG
       · cases hT
     | none =>

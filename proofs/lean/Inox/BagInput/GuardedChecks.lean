@@ -117,6 +117,7 @@ theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
     [hk : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
+    (hAs : ∀ js : List Interpretation, AsmsAlike O ({ R0 with interps := js } : InputRead).program)
     (hid : InterpsDeclared { R0 with interps := is })
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
@@ -146,7 +147,7 @@ theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
     obtain ⟨⟨f, tparams, T⟩, -, hg⟩ := hu
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hs⟩ := guardCheck_noFn (Bool.not_eq_false _ ▸ hg)
     exact hs
-  have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
+  have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP (hAs _)
   have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
   have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
   have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hIP hL
@@ -227,6 +228,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
     [hk : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
+    (hAs : ∀ js : List Interpretation, AsmsAlike O ({ R0 with interps := js } : InputRead).program)
     (hid : InterpsDeclared { R0 with interps := is })
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
@@ -246,7 +248,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     obtain ⟨⟨f, tparams, T⟩, -, hg⟩ := hu
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hs⟩ := guardCheck_noFn (Bool.not_eq_false _ ▸ hg)
     exact hs
-  have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
+  have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP (hAs _)
   have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
   have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
   have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hIP hL
@@ -282,7 +284,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have H := interpHyps_guard (C := C) (Re := Re) hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hGTs
   have hcl := hcl_of_check H hmono hud hcu
   have hty := hty_of_check hO H hTWF (queryGuardOk_hok hqk is) (fun _ _ _ h => tcva_mono hmono h) hcv
-  have hpt := guardParams_of_checks hO hTA hAA hLL h hK is hid hIP hfit hit hu ⟨hqk, hfc⟩ hcl hGTs hcc
+  have hpt := guardParams_of_checks hO hTA hAA hLL h hK is hAs hid hIP hfit hit hu ⟨hqk, hfc⟩ hcl hGTs hcc
   have hC' := contractsHold_guard_of_check hO hTA H hH hGT' hcc hpt hit.1
   have hitG := interpsTyped_guardInterps hO hTA hmono hH hGT' hA' hit hC' (unintTyOf_of_decl hud) hcl
     (guarded_of_check hO hTA hH hAg (admitsChecked_of_all (hAA _)) hL hit (unintTyOf_of_decl hud) htot

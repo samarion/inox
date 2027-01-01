@@ -337,7 +337,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
         obtain ⟨v, -, rfl⟩ := List.mem_map.1 hi
         have := h _ hi
         rw [foElem_passOf] at this; cases this
-    rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hat hnb, ← h1 _ hm', ← h2 _ hm']
+    rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hat (fun h => hnb ⟨h.1, h.2.2⟩), ← h1 _ hm', ← h2 _ hm']
 
 /-- **`Fit` with functions with type parameters whose bags mention them.** -/
 theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0)

@@ -332,11 +332,12 @@ programs whose functions may not terminate.
 ## Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
 - **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
-  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
-  where its step and others depend on each other and its blockers reach its calls, and the second elsewhere, such as
-  for the target of an instance of a quantifier, which starts no call. The second says more, as evaluation goes through
-  the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the list, say,
-  which the call `(f (hd (tl l)))` having a value doesn't give.
+  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks the first where its blockers reach its calls,
+  and the second elsewhere, such as for the target of an instance of a quantifier, which starts no call. The second says more, as
+  evaluation goes through the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the
+  list, say, which the call `(f (hd (tl l)))` having a value doesn't give. So the checker also tries the first only for the targets whose
+  step and others depend on each other, or that facts of the certificate give further blockers, as the solver finds more of them after the step
+  (`openStarts`).
 - **Blocks.** Steps that depend on each other are introduced together: `blocksOf` groups the steps
   whose symbols earlier steps mention, and `extend_sat_block` gives the targets with a semantic
   meaning theirs, and every other symbol of the block, a Boolean, its value in the least fixed point

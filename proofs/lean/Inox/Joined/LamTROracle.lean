@@ -1141,56 +1141,6 @@ theorem tr_map_inv {K V : Ty} {m m' : Value} (hn : ¬ clsK P K)
     simp only [foTy, Bool.and_eq_true] at hT; exact absurd ⟨hT.1, hKc.mapK⟩ hn
   | mapS hK hKc => exact absurd ⟨hK, hKc⟩ hn
 
-variable {n : Int} {e1 e2 : Env}
-
-theorem er_tset {a : Expr} {T : Ty}
-    (h : ER (TRq Ws P l (.SetType T)) (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
-    ER (TRq Ws P l (.SetType T)) (eval_set O P true n e1 a) (fun m => eval_set O P true m e2 a) := by
-  intro v hv
-  rw [eval_set] at hv
-  split at hv
-  · rename_i w hw
-    obtain ⟨N, w', hww, hN⟩ := h w hw
-    split at hv
-    · cases hv
-      cases hww with
-      | base h => simp [baseV] at h
-      | set h' hok => exact ⟨N, _, .set h' hok, fun m hm => by dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
-      | setS hT hx hy h' hm' hok =>
-        exact ⟨N, _, .setS hT hx hy h' hm' hok, fun m hm => by
-          dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
-      | perm hT hKc ha hb hc =>
-        cases w'
-        case SetV =>
-          exact ⟨N, _, .perm hT hKc ha hb hc, fun m hm => by
-            dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
-        all_goals simp [valTy, baseV] at hb
-      | permK hT hKc ha hb hc =>
-        cases w'
-        case SetV =>
-          exact ⟨N, _, .permK hT hKc ha hb hc, fun m hm => by
-            dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
-        all_goals simp [valTy, baseV] at hb
-    · cases hv
-  all_goals cases hv
-
-theorem er_tbag {a : Expr} {T : Ty}
-    (h : ER (TRq Ws P l (.BagType T)) (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
-    ER (TRq Ws P l (.BagType T)) (eval_bag O P true n e1 a) (fun m => eval_bag O P true m e2 a) := by
-  intro v hv
-  rw [eval_bag] at hv
-  split at hv
-  · rename_i w hw
-    obtain ⟨N, w', hww, hN⟩ := h w hw
-    split at hv
-    · cases hv
-      cases hww with
-      | base h => simp [baseV] at h
-      | bag h' => exact ⟨N, _, .bag h', fun m hm => by dsimp only at hN ⊢; rw [eval_bag, hN m hm]⟩
-      | perm hT | permK hT => simp [foTy] at hT
-    · cases hv
-  all_goals cases hv
-
 end
 
 /-! ## Operations of sets and maps of the typed relation

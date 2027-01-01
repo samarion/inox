@@ -73,7 +73,7 @@ theorem sameO_fo_oracle {O1 O' : Oracle} {T : Ty}
   have hc := sameW_fo (Ws := (· = O1)) rfl hT hKc.keys h
   have ha := tcv_valTy (sameO_self h).1.1
   have hb := tcv_valTy (sameO_self h).2.1
-  exact sameO_tr (.perm hT hKc.keys ha hb hc) (.perm hT hKc.keys hb ha hc.symm)
+  exact sameO_tr leafOks_self (.perm hT hKc.keys ha hb hc) (.perm hT hKc.keys hb ha hc.symm)
     (.off (sameO_self h).1.1) (.off (sameO_self h).2.1)
 
 /-- Values of type-checked closures are of their own class, with every oracle. -/
@@ -89,7 +89,8 @@ determined to be false are such in all environments of one class (`open_env`). -
 def PredEnvOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) : Ty → Prop
   | .RefinementType x B p => PredEnvOk P GT Γ B ∧
     (tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
-      lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true) ∧
+      lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true ∧
+      ∀ z, occurs_free z p = true → (ibVarTy ((x, B) :: Γ) z).isSome = true) ∧
     tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase B) = true
   | .TupleType Ts => PredEnvOks P GT Γ Ts
   | .SigmaType ps U => PredEnvOkP P GT Γ ps ∧ PredEnvOk P GT (sctx Γ ps) U
@@ -149,14 +150,14 @@ include hGT
 /-- A predicate that type checks, and holds in an environment with `openAns`, evaluates to
 `true` there. -/
 theorem evals_of_open {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
-    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (· = openO O) P Γ E E)
+    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (fun _ => True) P Γ E E)
     (h : openAns O (.holds P (.Env [] E) p) = true) : Evals (openO O) P E p := by
   have h := open_holds hTW h
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨n, v, hv, hh⟩ := h
   rw [Inox.QEquiv.eval_with_eq] at hv
   have hR := runs_withAnswers (P := P) hO (openAns_consistent hTW)
-  obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = openO O)) rfl hR.rest hR.mono n GT hGT [] _ p _ [] _ _ hp hE tyAgree_nil _ hv
+  obtain ⟨w, hw⟩ := tr_typed trivial hR.rest hR.mono hGT hp hE tyAgree_nil hv
   obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   cases v <;> simp [baseV] at hb
   simp only [value_holds_with] at hh
@@ -174,15 +175,14 @@ theorem open_of_evals {p : Expr} {E : List Binding} (h : Evals (openO O) P E p) 
 
 /-- A predicate that type checks holds where it evaluates to `true`. -/
 theorem holds_iff_evals {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
-    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (· = O) P Γ E E) :
+    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (fun _ => True) P Γ E E) :
     O.holds P (.Env [] E) p = true ↔ Evals O P E p := by
   constructor
   · intro h
     rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
     simp only [decide_eq_true_eq, Bool.and_eq_true] at h
     obtain ⟨n, v, hv, hh⟩ := h
-    obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) n GT hGT [] _ p _ []
-      _ _ hp hE tyAgree_nil _ hv
+    obtain ⟨w, hw⟩ := tr_typed trivial hO.toSoundRest (callMono_of_sound hO) hGT hp hE tyAgree_nil hv
     obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
     cases v <;> simp [baseV] at hb
     simp only [value_holds] at hh
@@ -206,7 +206,7 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, PredEnvOk P GT Γ T → 
     exact ⟨open_env B hT.1 hE h.1, open_of_evals hO hTW
       ((have : CollsOk (.admitted O P) (O.withAnswers (openAns O)) P := collsOk_openO hTW
        evals_cenv NotByResults.off (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1.1
-         (KeepsAdmitted.lamsOk hO hGT hT.2.1.2) hE').1
+         (KeepsAdmitted.lamsOk hO hGT hT.2.1.2.1) hT.2.1.2.2 hE').1
         (evals_of_open hO hTW hGT hT.2.1.1 (cenv_self hE').1.tenvq h.2))⟩
   | .TupleType Ts, Γ, hT, E1, E2, v, hE, h => by
     simp only [PredEnvOk] at hT
@@ -331,7 +331,8 @@ def CtOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (nf : Pr
     (Γ : List (Id × Ty)) : Ty → Prop
   | .RefinementType x B p => CtOk P GT nf er opn both same Γ B ∧
     (tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
-      lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true) ∧
+      lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true ∧
+      ∀ z, occurs_free z p = true → (ibVarTy ((x, B) :: Γ) z).isSome = true) ∧
     (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase B) = true ∧
       foKeys (pCs P) (pSs P) (erase B) = true)
   | .TupleType Ts => CtOks P GT nf er opn both same Γ Ts
@@ -594,7 +595,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hT.2.1.1 hself.2.tenvq).2
-      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hT.2.1.1 (KeepsAdmitted.lamsOk hO hGT hT.2.1.2) hE').1
+      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hT.2.1.1 (KeepsAdmitted.lamsOk hO hGT hT.2.1.2.1) hT.2.1.2.2 hE').1
         ((holds_iff_evals hO hTW hGT hT.2.1.1 hself.1.tenvq).1 hu.2))
   | .TupleType Ts, er, opn, both, same, Γ, hT, hb, hbo, het, E1, E2, u, v, hs, hE, hEM, hM, hS,
       htv, hu, hv, hN => by

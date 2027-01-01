@@ -33,7 +33,7 @@ In it:
   from the instance's blocker and its template's source), so the meaning comes from the
   template and not from the shapes of the clauses around it, as `callCands` reads it;
 - the start of any other instance, or one whose blockers aren't shown to reach its call, or whose step doesn't depend
-  on itself through others, means that one of its blockers holds. Which targets have which meaning is chosen target by target
+  on itself through others and has all the blockers of the target, means that one of its blockers holds. Which targets have which meaning is chosen target by target
   (`semTargets`);
 - every other symbol that a step introduces is what its step makes it (`Step.Only`): a defined
   symbol, such as a local blocker or value of an instance, is its definition, a `Hypothesis`
@@ -410,11 +410,17 @@ omit [FunTyping] [FunCodes] in
 /-- The clauses that the check of the intended model starts from hold where the base clauses do. -/
 theorem satisfies_modelBase {M : SmtModel} {r : TermSteps} (h : Satisfies M r.base) :
     Satisfies M (modelBase r) := by
-  refine ⟨h.1, fun t ht => (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_⟩
-  obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
-  rw [Extend.eo_to_smt_mkEq]
-  simp only [__smtx_model_eval]
-  exact eval_eq_self _
+  refine ⟨h.1, fun t ht => ?_⟩
+  rcases List.mem_append.mp ht with ht | ht
+  · refine (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_
+    obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+    rw [Extend.eo_to_smt_mkEq]
+    simp only [__smtx_model_eval]
+    exact eval_eq_self _
+  · obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+    rw [Extend.eo_to_smt_mkEq]
+    simp only [__smtx_model_eval]
+    exact eval_eq_self _
 
 /-- An accepted certificate whose steps `intendedCheckExt` accepts (as it accepts those that
 `intendedCheck` does, `intendedCheck_imp_intendedCheckExt`) has no model of its base clauses
@@ -456,7 +462,7 @@ theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sou
     rw [extend_eq_append]
     refine ⟨hs1.1, fun t ht => hs1.2 t ?_⟩
     simp only [modelBase, List.mem_append] at ht ⊢
-    exact ht.elim (fun h => .inl (.inl h)) .inr
+    exact ht.elim (fun h => .inl (.inl (.inl h))) .inr
   rw [flatten_blocksOf, List.nil_append] at ho1
   obtain ⟨cmds, hParse⟩ := hassums
   simp only [closedCheck, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
