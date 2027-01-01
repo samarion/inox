@@ -6,6 +6,7 @@ public import Inox.BagInput.SolutionAt
 public import Inox.BagInput.FitPoly
 public import Inox.EncodesCl
 public import Inox.TypedEncodes
+public import Inox.TypeParams
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -144,14 +145,16 @@ def InterpEncodable (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b :
 /-- **The interpretations of the input whose bodies aren't pure are ones that the encoder of the coverage
 covers**: their bodies have no lambdas, and, where they type check at the type of the result of a function
 in the context of their parameters, the encoder takes them (`gapFree`, `bagsOk`): their quantifiers range over
-types of `qParamOkOf`, and the operands of their propositions have truths (`truthOk`). Pure bodies need
+types of `qParamOkOf`, and the operands of their propositions have truths (`truthOk`), and they mention no type
+parameters, as instances of their uninterpreted functions. Pure bodies need
 nothing: the encoder covers them where they type check (`interp_enc_body`). -/
 def InterpsQuantOk (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = false →
     Inox.Encoded.anyE Inox.Encoded.isLam (fun _ => false) b = false ∧ gapFree C.names (K_of C) b = true ∧
-      ∀ gt T, instances_ok R0.program gt gt = true →
+      (∀ gt T, instances_ok R0.program gt gt = true →
         type_of R0.program gt [] (interpCtx T ps) b = some (erase (resTyOf T)) →
-        bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true
+        bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true) ∧
+      Inox.Encoded.noTPs pts = true ∧ Inox.Encoded.noTPE b = true
 
 /-- **The interpretations of the uninterpreted functions of the coverage are pure and typed**: each
 uninterpreted function of the coverage has an interpretation that the encoder covers, with some

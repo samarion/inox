@@ -764,7 +764,7 @@ theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
         (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams] at hbo
       exact ⟨hgt, .inl hp, hty, hg, hbo⟩
-    · obtain ⟨hl0, hg, hbo⟩ := hQ _ _ _ _ _ _ (lookup_interpretation_mem hl).1 (by simpa using hp)
+    · obtain ⟨hl0, hg, hbo, -⟩ := hQ _ _ _ _ _ _ (lookup_interpretation_mem hl).1 (by simpa using hp)
       exact ⟨hgt, .inr hl0, hty, hg, hbo gt T hgt hty⟩
   exact ⟨ps, pts, r, b, hl, hq, interpInsts_spec hE, ht.2.1,
     fun htot => ht.2.2 (by simp only [InputRead.refinedAt, htot, Bool.true_or])⟩
@@ -817,7 +817,7 @@ theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
         (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams] at hbo
       exact ⟨hgt, .inl hp, hty, hg, hbo⟩
-    · obtain ⟨hl0, hg, hbo⟩ := hQ _ _ _ _ _ _ hmi (by simpa using hp)
+    · obtain ⟨hl0, hg, hbo, -⟩ := hQ _ _ _ _ _ _ hmi (by simpa using hp)
       exact ⟨hgt, .inr hl0, hty, hg, hbo gt _ hgt hty⟩
   refine ⟨ids_fit_of_erase (ids_fit_interpParams hq), ?_, interpInsts_spec hE⟩
   rw [arrow_erase hA'] at hd'
