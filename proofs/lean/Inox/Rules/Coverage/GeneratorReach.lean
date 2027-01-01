@@ -44,16 +44,11 @@ the body as the equation of the function has it, where a condition is read by it
 These are the cases of `rec` that `Reach` has no constructor for, or whose conditions `Dec` doesn't give; the
 check of a call there rests on other parts of the checker, or fails:
 
-- the condition of an assumption, `(ite (xor c false) b b)`: `reachesW` doesn't enter `xor`, and the equation's
-  term has no assumptions. Only `condReached` (`bodyCondCalls`, on the expression of the body) finds these
-  calls;
+- the condition of an assumption, `(ite (xor c false) b b)`: the equation's term has no assumptions. Only
+  `condReached` (`bodyCondCalls`, on the expression of the body) finds these calls;
 - the value of a let variable (`recLets`): the generator evaluates it at the let, under the path of the let, where
   the plain term has it only where the variable is used, under the conditions of these places. A call in a value
   whose variable is only used under a condition, or only in the condition of an assumption, is not reached there;
-- the operands of the operators that `reachesW` doesn't enter, which `recOp` walks (`entered` against
-  `argsOf`): `xor`, `_at_purify`, `to_real`, `to_int`, `is_int`, `abs`, `divisible`, `int_pow2`, `int_log2`,
-  `div_total`, `mod_total`, `qdiv_total`, `map_diff`, `concat`, `repeat`, `bvnand`, `bvnor`, `bvxnor`,
-  `bvcomp`, the string operators other than `str.len`, `str.++` and `str.substr`, and `seq.nth`;
 - a path under a disjunction: the else branch of an `ite` whose condition is a conjunction, the then branch of
   one whose condition is a disjunction, an operand of a disjunction after a conjunction. The blocker's
   definition makes the disjunction true, which gives neither of its sides a value (`red` can't decide the
@@ -155,23 +150,24 @@ theorem isCall_plainOf : ∀ {f : SmtTerm}, isCall f = true → isCall (plainOf 
 
 /-! ## Evaluation reaches a call -/
 
-/-- The operands of `t` that `reachesW` enters, for the operators other than applications, `ite`, `and`, `or`
-and `=>`: those that it evaluates in any case. `recOp` walks `argsOf t`, which has more (see the module's notes). -/
-def entered : SmtTerm → List SmtTerm
-  | .not x | .uneg x | .bvneg x | .bvnot x | .extract _ _ x | .zero_extend _ x | .sign_extend _ x
-  | .ubv_to_int x | .sbv_to_int x | .int_to_bv _ x | .str_len x | .set_singleton x => [x]
-  | .eq x y | .plus x y | .neg x y | .mult x y | .div x y | .qdiv x y | .mod x y | .lt x y | .gt x y
-  | .leq x y | .geq x y | .bvadd x y | .bvsub x y | .bvmul x y | .bvudiv x y | .bvurem x y | .bvult x y
-  | .bvugt x y | .bvule x y | .bvuge x y | .bvsdiv x y | .bvsrem x y | .bvsmod x y | .bvslt x y
-  | .bvsgt x y | .bvsle x y | .bvsge x y | .bvand x y | .bvor x y | .bvxor x y | .bvshl x y | .bvashr x y
-  | .bvlshr x y | .str_concat x y | .set_union x y | .set_inter x y | .set_minus x y | .set_member x y
-  | .set_subset x y | .select x y => [x, y]
-  | .str_substr x y z | .store x y z => [x, y, z]
-  | _ => []
+/-- The operands of `t` that `reachesW` enters by its rule for the terms without a rule of their own (`ownRule`,
+that is other than applications, `ite`, `and`, `or` and `=>`): all those that `recOp` walks (`argsOf`). -/
+def entered (t : SmtTerm) : List SmtTerm := if ownRule t then [] else argsOf t
+
+theorem ownRule_of_entered {t a : SmtTerm} (h : a ∈ entered t) : ownRule t = false := by
+  unfold entered at h
+  split at h
+  · simp at h
+  · rename_i hn; simpa using hn
 
 theorem entered_sub_argsOf {t a : SmtTerm} (h : a ∈ entered t) : a ∈ argsOf t := by
-  cases t <;> simp_all [entered, argsOf]
+  unfold entered at h
+  split at h
+  · simp at h
+  · exact h
 
+theorem mem_entered {t a : SmtTerm} (ho : ownRule t = false) (ha : a ∈ argsOf t) : a ∈ entered t := by
+  simpa [entered, ho] using ha
 /-- Evaluating the source `e`, where the conditions `L` have the values that they have with it, goes through
 the call `c` (in its plain form, `plainOf`), following the cases of `rec`: a call that `recOp` keeps and the
 arguments that it walks, the bodies of assumptions and of lets and the values of let variables where they are
@@ -217,15 +213,20 @@ theorem Reach.mono {L L' : List (SmtTerm × Bool)} (hL : ∀ l ∈ L, l ∈ L') 
   | op ha _ ih => exact .op ha ih
 
 theorem markOf_of_entered {e a : SmtTerm} (h : a ∈ entered e) : markOf e = none := by
-  cases e <;> simp_all [entered, markOf]
+  have ho := ownRule_of_entered h
+  cases e <;> simp_all [ownRule, markOf]
+
+theorem ownRule_withArgsOf (t : SmtTerm) (as : List SmtTerm) : ownRule (withArgsOf t as) = ownRule t := by
+  cases t <;> rfl
 
 /-- `reachesW` enters the operands of `entered`. -/
 theorem reachesW_entered (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) (top : Bool)
     {e a : SmtTerm} (ha : a ∈ entered e) (h : reachesW w K c true (plainOf a) = true) :
     reachesW w K c top (plainOf e) = true := by
-  rw [plainOf_none (markOf_of_entered ha)]
-  cases e <;> simp only [entered, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
-    rcases ha with rfl | rfl | rfl <;> simp [argsOf, withArgsOf, reachesW, h]
+  have ho := ownRule_of_entered ha
+  rw [plainOf_none (markOf_of_entered ha), reachesW_args (by rw [ownRule_withArgsOf]; exact ho),
+    argsOf_withArgsOf _ _ (by simp)]
+  exact List.any_eq_true.mpr ⟨plainOf a, List.mem_map_of_mem (entered_sub_argsOf ha), h⟩
 
 /-- **Where `red` gives the conditions of `L` their values under the literals `K`, `reachesW` finds the
 call in the plain term**, as the terms are seen through `w`: the substitution of the arguments of a call for
@@ -1596,20 +1597,14 @@ namespace Sites
 
 `Tame o e`: the source is in the part of the model where the checker looks as far as the generator (see the
 module's notes): no construct that the model doesn't cover, no call in the condition of an assumption, no
-let, a call in no operand that `reachesW` doesn't enter, no call as the function of an application or under a
+let, no call as the function of an application or under a
 mark there, conjunctions and disjunctions of at least two operands that `andC` and `orC` keep as they are. -/
-
-/-- The terms that `rec` has a case of its own for, or whose operands `reachesW` enters by a rule of its own. -/
-def structural : SmtTerm → Bool
-  | .Apply _ _ | .ite _ _ _ | .and _ _ | .or _ _ | .imp _ _ => true
-  | _ => false
 
 inductive Tame (o : Ops) : SmtTerm → Prop
   | mk {e : SmtTerm} : o.special e = false →
       (∀ c b, assumeOf e = some (c, b) → Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false) →
       letOf e = none → letVarOf e = none →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
-      (structural e = false → ∀ a ∈ argsOf e, a ∉ entered e → Free (fun t => o.call t = true) a) →
       (∀ x y, e = .and x y → 2 ≤ (andParts e).length ∧ ∀ q ∈ andParts e, andC [q] = q) →
       (∀ x y, e = .or x y → 2 ≤ (orParts e).length ∧ ∀ q ∈ orParts e, orC [q] = q) →
       (∀ x y, e = .imp x y → orC [y] = y) →
@@ -1619,30 +1614,27 @@ section
 variable {o : Ops}
 
 theorem Tame.arg {e a : SmtTerm} (h : Tame o e) (ha : a ∈ argsOf e) : Tame o a := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h10 a ha
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h9 a ha
 
 theorem Tame.special {e : SmtTerm} (h : Tame o e) : o.special e = false := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h1
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h1
 theorem Tame.assume {e c b : SmtTerm} (h : Tame o e) (hab : assumeOf e = some (c, b)) :
     Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h2 c b hab
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h2 c b hab
 theorem Tame.letOf {e : SmtTerm} (h : Tame o e) : letOf e = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h3
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h3
 theorem Tame.letVarOf {e : SmtTerm} (h : Tame o e) : letVarOf e = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h4
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h4
 theorem Tame.app {f a : SmtTerm} (h : Tame o (.Apply f a)) : o.call f = false ∧ markOf f = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h5 f a rfl
-theorem Tame.op {e : SmtTerm} (h : Tame o e) (hs : structural e = false) {a : SmtTerm} (ha : a ∈ argsOf e)
-    (hn : a ∉ entered e) : Free (fun t => o.call t = true) a := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h6 hs a ha hn
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h5 f a rfl
 theorem Tame.and {x y : SmtTerm} (h : Tame o (.and x y)) :
     2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), andC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h7 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h6 x y rfl
 theorem Tame.or {x y : SmtTerm} (h : Tame o (.or x y)) :
     2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), orC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h8 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h7 x y rfl
 theorem Tame.imp {x y : SmtTerm} (h : Tame o (.imp x y)) : orC [y] = y := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h9 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h8 x y rfl
 
 theorem andParts_cases (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
   cases y
@@ -2249,7 +2241,7 @@ theorem within_not {o : Ops} (hO : Hyp o) {L' : List (SmtTerm × Bool)} {x s : S
   cases h with
   | here => rw [hO.not_call (by intro _ _ h; cases h)] at hs; cases hs
   | mark hm _ => simp [markOf] at hm
-  | op ha h => simp [entered] at ha; subst ha; exact h
+  | op ha h => simp [entered, ownRule, argsOf] at ha; subst ha; exact h
 
 theorem orC_single_not (l : SmtTerm) : orC [.not l] = .not l := by
   simp [orC, simpler, List.eraseDups]; rfl
@@ -2327,7 +2319,7 @@ theorem calls_notC {P : List PathRow} {g x : SmtTerm} (h : Calls o start e₀ P 
 
 theorem tame_not {x : SmtTerm} (h : Tame o x) : Tame o (.not x) := by
   refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (by simp [letOf]) (by simp [letVarOf])
-    (fun f a h => by cases h) (fun _ a ha hn => by simp [argsOf, entered] at ha hn; exact absurd ha hn)
+    (fun f a h => by cases h)
     (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun a ha => ?_)
   simp [argsOf] at ha; subst ha; exact h
 
@@ -2443,13 +2435,10 @@ theorem spec_rec : ∀ n : Nat,
         cases top with
         | false => rw [(htop rfl).1] at hc; cases hc
         | true => simpa using hctx [] e hc .here
-      have hargs : structural e = false → ∀ a ∈ argsOf e, Spec o start e₀ (rec o n p fs a none)
-          (fun P => PathLits o start P p L) (fun P r => Calls o start e₀ P p r) := by
-        intro hs a ha
-        by_cases hen : a ∈ entered e
-        · exact hrec p fs a none L true (.inr ⟨ht.arg ha, hsub a ha, fun L' s hs hw => hctx L' s hs (.op hen hw),
-            fun h => by cases h⟩)
-        · exact hrec p fs a none L true (.inl (noCall_of_free (ht.op hs ha hen)))
+      have hargs : ownRule e = false → ∀ a ∈ argsOf e, Spec o start e₀ (rec o n p fs a none)
+          (fun P => PathLits o start P p L) (fun P r => Calls o start e₀ P p r) := fun hs a ha =>
+        hrec p fs a none L true (.inr ⟨ht.arg ha, hsub a ha,
+          fun L' s hs' hw => hctx L' s hs' (.op (mem_entered hs ha) hw), fun h => by cases h⟩)
       unfold rec
       simp only [ht.special, Bool.false_eq_true, ↓reduceIte]
       cases hab : assumeOf e with
@@ -2487,7 +2476,7 @@ theorem spec_rec : ∀ n : Nat,
             fun L' s hs hw => hctx L' s hs (.arg hw), fun h => by cases h⟩)
       case not x =>
         exact spec_bind mono_pathLits (hrec p fs x _ L true (.inr ⟨ht.arg (by simp [argsOf]), hsub _ (by simp [argsOf]),
-          fun L' s hs hw => hctx L' s hs (.op (by simp [entered]) hw), fun h => by cases h⟩)) fun x' =>
+          fun L' s hs hw => hctx L' s hs (.op (by simp [entered, ownRule, argsOf]) hw), fun h => by cases h⟩)) fun x' =>
           spec_pure fun P hp => calls_not hO hp.2
       case imp l r =>
         split
