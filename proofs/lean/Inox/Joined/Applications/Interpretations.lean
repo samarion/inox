@@ -639,7 +639,7 @@ theorem truthDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermS
     truthDefOk { R with interps := is } r L = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
-  simp only [truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
+  simp only [decided_interps, truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
     exs_interps, typGuards_interps, lowerQuant_interps, lowM_interps, plowTo_interps]
   rfl
 
@@ -665,6 +665,15 @@ theorem perTy_interps (R : InputRead) (is : List Interpretation) (T : Ty) :
     perTy { R with interps := is }.program T = perTy R.program T := by
   rw [perTy_eq, perTy_eq]
   rfl
+
+theorem perTys_interps (R : InputRead) (is : List Interpretation) :
+    ∀ Ts : List Ty, perTys { R with interps := is }.program Ts = perTys R.program Ts
+  | [] => by simp only [perTys]
+  | T :: Ts => by simp only [perTys, perTy_interps, perTys_interps R is Ts]
+
+theorem giOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    giOk { R with interps := is } r L = giOk R r L := by
+  unfold giOk giCheck; simp only [argC_interps, perTys_interps]; rfl
 
 theorem codeShape_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (Γt : List (Id × Ty)) (T : Ty) :

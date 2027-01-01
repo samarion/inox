@@ -139,7 +139,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
       (fun c s tps ks hks hs => kfP_keys hkf hks hs) hkA hm
       (Nat.lt_succ_self _) hwt hw hvk hc
   suffices h : O.has_type R.program E0 v T = true from
-    ⟨v, hTW.not_false (q := .has_type R.program E0 v T) h, hHas ht, hvw, fun _ => h⟩
+    ⟨v, hTW.not_false (q := .has_type R.program E0 v T) h, hHas ht, hvw, .inl h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
@@ -212,6 +212,6 @@ theorem guardUp_free {G : Graph} {O : Oracle}
     have := kA_per (P := R.program) hA (kfdom_eqEv hkf) (fun F g v h1 h2 => (hCd F g v h1 h2).2 on) hcl _ x T
       (Nat.lt_succ_self _) hkA hx ho (by rwa [hE])
     rwa [hE] at this
-  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) h, hx, hv, fun _ => h⟩
+  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) h, hx, hv, .inl h⟩
 
 end Inox.Joined

@@ -1620,6 +1620,12 @@ end
 def tyOfD (D : List Data) : SmtType → Option Ty
   | .Int => some .IntegerType
   | .Bool => some .BooleanType
+  | .Real => some .RealType
+  | .Seq .Char => some .StringType
+  | .Set A => (tyOfD D A).map .SetType
+  | .Map A B => match tyOfD D A, tyOfD D B with
+    | some A', some B' => some (.MapType A' B')
+    | _, _ => none
   | .Datatype s _ => (D.find? fun d => decide (nm d.name = s)).bind fun d =>
       if d.tuple then none else some (.ADTType d.name [])
   | _ => none
@@ -1632,18 +1638,6 @@ def flatTy : Ty → Bool
   | .ADTType _ targs => targs.isEmpty
   | _ => false
 
-theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = some A) :
-    flatTy A = true := by
-  unfold tyOfD at h
-  split at h
-  · cases h; rfl
-  · cases h; rfl
-  · obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.mp h
-    split at h
-    · cases h
-    · cases h; rfl
-  · cases h
-
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/
 theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
@@ -1652,6 +1646,96 @@ theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
     O.DetC QEquiv.SQ (.has_type P (Env.Env tys vs) v A) β :=
   h.of_rhs fun qa => by
     cases A <;> simp only [flatTy] at hA <;> (try cases hA) <;> rfl
+
+mutual
+/-- The types whose typing reads no variable and no type binding: the primitive types, the
+datatypes without type arguments, and sets, maps and tuples of these (`fixedTy_closed`). -/
+def fixedTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | .ADTType _ targs => targs.isEmpty
+  | .SetType A => fixedTy A
+  | .MapType A B => fixedTy A && fixedTy B
+  | .TupleType Ts => fixedTys Ts
+  | _ => false
+/-- `fixedTy` of each type. -/
+def fixedTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => fixedTy T && fixedTys Ts
+end
+
+theorem fixedTy_ne_fun {A : Ty} (h : fixedTy A = true) : ∀ As B, A ≠ .FunctionType As B := by
+  intro As B hA; subst hA; simp [fixedTy] at h
+
+theorem flatTy_fixedTy {A : Ty} (h : flatTy A = true) : fixedTy A = true := by
+  cases A <;> simp_all [flatTy, fixedTy]
+
+mutual
+/-- A type of `fixedTy` matches itself under any type bindings and pairing, pairing no variable. -/
+theorem fixedTy_closed : ∀ {A : Ty}, fixedTy A = true → ∀ ta tb rho, pair_type ta tb rho A A = some []
+  | .IntegerType, _, ta, tb, rho | .BooleanType, _, ta, tb, rho | .RealType, _, ta, tb, rho
+  | .StringType, _, ta, tb, rho | .BVType _ _, _, ta, tb, rho => by
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp [pair_shape]
+  | .ADTType n targs, h, ta, tb, rho => by
+    simp only [fixedTy, List.isEmpty_iff] at h
+    subst h
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp [pair_shape, pair_types]
+  | .SetType A, h, ta, tb, rho => by
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp only [pair_shape]
+    exact fixedTy_closed (A := A) (by simpa [fixedTy] using h) ta tb rho
+  | .MapType A B, h, ta, tb, rho => by
+    simp only [fixedTy, Bool.and_eq_true] at h
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp [pair_shape, fixedTy_closed h.1 ta tb rho, fixedTy_closed h.2 ta tb rho]
+  | .TupleType Ts, h, ta, tb, rho => by
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp only [pair_shape]
+    exact fixedTys_closed (Ts := Ts) (by simpa [fixedTy] using h) ta tb rho
+/-- `fixedTy_closed` of each type. -/
+theorem fixedTys_closed : ∀ {Ts : List Ty}, fixedTys Ts = true → ∀ ta tb rho, pair_types ta tb rho Ts Ts = some []
+  | [], _, _, _, _ => by simp [pair_types]
+  | T :: Ts, h, ta, tb, rho => by
+    simp only [fixedTys, Bool.and_eq_true] at h
+    simp [pair_types, fixedTy_closed h.1 ta tb rho, fixedTys_closed h.2 ta tb rho]
+end
+
+/-- The types of `tyOfD` are of `fixedTy`. -/
+theorem tyOfD_fixed {D : List Data} : ∀ {T : SmtType} {A : Ty}, tyOfD D T = some A → fixedTy A = true
+  | .Int, _, h | .Bool, _, h | .Real, _, h => by cases h; rfl
+  | .Set U, A, h => by
+    simp only [tyOfD, Option.map_eq_some_iff] at h
+    obtain ⟨A', hA', rfl⟩ := h
+    simpa [fixedTy] using tyOfD_fixed hA'
+  | .Map U V, A, h => by
+    simp only [tyOfD] at h
+    split at h
+    · next A' B' hA hB =>
+      cases h
+      simp [fixedTy, tyOfD_fixed hA, tyOfD_fixed hB]
+    · cases h
+  | .Datatype s _, A, h => by
+    simp only [tyOfD] at h
+    obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · cases h
+    · cases h; rfl
+  | .Seq X, _, h => by cases X <;> first | (cases h; rfl) | simp [tyOfD] at h
+  | .None, _, h | .BitVec _, _, h | .Char, _, h | .RegLan, _, h | .TypeRef _, _, h
+  | .USort _, _, h | .FunType _ _, _, h | .DtcAppType _ _, _, h => by simp [tyOfD] at h
+
+/-- The typing of a value at a type of `fixedTy` is determined alike in any environments: the
+questions are equivalent (`QEquiv.QE.has_type`), as the type reads no variable. -/
+theorem has_type_det_env {O : Oracle} (hTW : O.Answered) {P : Program} {ta tb : List TypeBinding}
+    (v1 v2 : List Binding) (v : Value) {A : Ty} (hA : fixedTy A = true) {β : Bool}
+    (h : O.DetC QEquiv.SQ (.has_type P (Env.Env ta v1) v A) β) :
+    O.DetC QEquiv.SQ (.has_type P (Env.Env tb v2) v A) β :=
+  h.inv hTW.rhs_sq (.inr (.step (QEquiv.QE.has_type (Inox.Equivalent.eqv_refl v)
+    ⟨ta, tb, v1, v2, [], rfl, rfl, [], fixedTy_closed hA ta tb [], fun x y qs hq hm => by
+      simp only [pair_var, Option.some.injEq] at hq
+      subst hq
+      exact absurd (hm _ List.mem_cons_self) List.not_mem_nil⟩)))
 
 /-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
 has one, as `peval` decides. -/

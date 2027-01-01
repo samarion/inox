@@ -29,32 +29,118 @@ def failsAt : Expr → Expr
       (renVars 1000 (fun z => if (param_ids ps).contains z then failName z else z) b)
   | e => e
 
-/-- The quantifiers of the constraints that hold or fail where these hold (`dets`), and whose bodies have lambdas. -/
+/-- Whether the quantifier `e` holds or fails where the constraints hold, as these do (`dets`), or anyway (`decided`). -/
+def InputRead.answers (R : InputRead) (e : Expr) : Bool :=
+  (R.query.flatMap (Inox.Joined.dets 1000 (some true))).any (exprEq 1000 e) || R.decided e
+
+omit [ByResults] in
+theorem answers_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (hsol : InputSolution O R vs)
+    {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (h : R.answers e = true) :
+    ∃ c m, ftruth noGraph O R.program m (.Env [] bs) e = .Ok c := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp h
+    cases exprEq_eq _ _ _ hee
+    obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
+    obtain ⟨-, bs', hbs', hqs⟩ := hsol
+    cases hbs.symm.trans hbs'
+    obtain ⟨f1, hf1⟩ := hqs q hq
+    obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true (fun c hc => by cases hc; rfl) hf1 e hd
+    exact ⟨c, f1, hc⟩
+  · exact decided_ok hO hRsp hTW hsol hbs h
+
+/-- The quantifiers of the constraints whose bodies have lambdas. -/
 def InputRead.failQuants (R : InputRead) : List Expr :=
-  ((R.query.flatMap (Inox.Joined.dets 1000 (some true))).filter fun
+  ((R.query.flatMap (propQs 1000)).filter fun
     | .Forall _ b => !(lamsIn 1000 b).isEmpty
     | _ => false).foldl (fun acc e => if acc.any (exprEq 1000 · e) then acc else acc ++ [e]) []
 
+/-- The constraint `q` with `b` in the places of the quantifier `t` under its connectives, `n` deep. -/
+def atFail (t b : Expr) : Nat → Expr → Expr
+  | 0, q => q
+  | n + 1, q => match q with
+    | .PropAnd qs => .PropAnd (qs.map (atFail t b n))
+    | .PropOr qs => .PropOr (qs.map (atFail t b n))
+    | .PropImplies a c => .PropImplies (atFail t b n a) (atFail t b n c)
+    | .PropNot a => .PropNot (atFail t b n a)
+    | .PropIf c a d => .PropIf c (atFail t b n a) (atFail t b n d)
+    | .IfExpr c a d => .IfExpr c (atFail t b n a) (atFail t b n d)
+    | .Forall ps d => if exprEq 1000 (.Forall ps d) t then b else .Forall ps d
+    | q => q
+
+omit [ByResults] in
+/-- The constraint has the same truth, with more fuel, where `b` has that of the quantifier. -/
+theorem atFail_ok {G : Graph} {O : Oracle} {P : Program} {env : Env} (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0) {t b : Expr}
+    (ht : ∀ c k M, m0 ≤ M → ftruth G O P k env t = .Ok c → ftruth G O P M env b = .Ok c) :
+    ∀ {n : Nat} {q : Expr} {c : Bool} {m M : Int}, m0 ≤ m → m + n ≤ M → ftruth G O P m env q = .Ok c →
+      ftruth G O P M env (atFail t b n q) = .Ok c
+  | 0, _, _, m, M, _, hM, h => by
+    rw [atFail]; exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by simpa using hM) _ _).ok h
+  | n + 1, q, c, m, M, hm, hM, h => by
+    have hM' : m + n ≤ M := by push_cast at hM; omega
+    have up := fun {r} {e : Expr} (h : ftruth G O P m env e = .Ok r) =>
+      (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega : m ≤ M) e env).ok h
+    have ih := fun {q : Expr} {c : Bool} (h : ftruth G O P m env q = .Ok c) => atFail_ok hO h0 ht (n := n) hm hM' h
+    unfold atFail
+    split
+    · rw [ftruthA] at h ⊢
+      exact (ftruth_map_ok fun q c h => ih h).1 h
+    · rw [ftruthA] at h ⊢
+      exact (ftruth_map_ok fun q c h => ih h).2 h
+    · rw [ftruthA] at h ⊢
+      split at h
+      · next r hr =>
+        rw [ih hr]
+        cases r
+        · exact h
+        · simpa using ih (by simpa using h)
+      · cases h
+      · cases h
+    · rw [ftruthA] at h ⊢
+      split at h
+      · next r hr => rw [ih hr]; exact h
+      · cases h
+      · cases h
+    · rw [ftruthA] at h ⊢
+      split at h
+      · next r hr =>
+        rw [up hr]
+        cases r
+        · simpa using ih (by simpa using h)
+        · simpa using ih (by simpa using h)
+      · cases h
+      · cases h
+    · obtain ⟨t, hc, h⟩ := ftruth_ite hO Inox.FLocal.asmC_local h
+      refine ite_ok hO (by omega) (by push_cast at hM; omega) hc ?_
+      have ih := atFail_ok hO h0 ht (n := n) (M := M - 1) hm (by push_cast at hM; omega) h
+      cases t <;> simpa using ih
+    · split
+      · next he => cases exprEq_eq _ _ _ he; exact ht _ _ _ (by omega) h
+      · exact up h
+    · exact up h
+
 /-- The input `R` with variables for where the body of the quantifier `e` fails, if it does, and with the constraint that says so,
-if they can be ones of the input (`posOk`). -/
-def InputRead.addFail (R : InputRead) (e : Expr) : InputRead :=
+if they can be ones of the input (`posOk`). With `op`, where functions are total, the body at the variables takes the place of the
+quantifier in the other constraints: it holds if the quantifier does. -/
+def InputRead.addFail (R : InputRead) (e : Expr) (op : Bool := false) : InputRead :=
   match failsAt e with
   | .Forall ps b =>
-    if posOk R ps b && (R.query.flatMap (Inox.Joined.dets 1000 (some true))).any (exprEq 1000 e) && sameBound e (.Forall ps b) &&
+    if posOk R ps b && R.answers e && sameBound e (.Forall ps b) &&
         (param_ids ps).all (fun w => !occurs_free w e) then
       { R.addVars (param_ids ps) (param_types ps) with
-        query := R.query ++ [.PropOr [e, .PropNot b, .BooleanLiteral false]] }
+        query := (if op && R.total then R.query.map fun q => if (failOf q).isSome then q else atFail e b 100 q else R.query) ++
+          [.PropOr [e, .PropNot b, .BooleanLiteral false]] }
     else R
   | _ => R
 
 /-- `InputRead.addFail` of each of `es`. -/
-def InputRead.addFails (R : InputRead) (es : List Expr) : InputRead := es.foldl InputRead.addFail R
+def InputRead.addFails (R : InputRead) (es : List Expr) (op : Bool := false) : InputRead := es.foldl (·.addFail · op) R
 
 /-- A solution of the input extends to one of the input with the variables for where the body of a quantifier fails. -/
 theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    (e : Expr) {vs : List Value} (hsol : InputSolution O R vs) :
-    (R.addFail e).program = R.program ∧ ∃ xs, InputSolution O (R.addFail e) (vs ++ xs) := by
+    (e : Expr) (op : Bool) {vs : List Value} (hsol : InputSolution O R vs) :
+    (R.addFail e op).program = R.program ∧ ∃ xs, InputSolution O (R.addFail e op) (vs ++ xs) := by
   unfold InputRead.addFail
   split
   swap
@@ -84,25 +170,27 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
     | nil => rfl
     | cons p ps ih => cases p; simp [param_ids, param_types, ih]
   -- the quantifier holds or fails
-  obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp hdet
-  cases exprEq_eq _ _ _ hee
-  obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
-  obtain ⟨f1, hf1⟩ := hqs q hq
-  obtain ⟨c, hc0⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true (fun c hc => by cases hc; rfl) hf1 e hd
+  obtain ⟨c, f1, hc0⟩ := answers_ok hO hRsp hTW hsol hbs hdet
   -- the values, at which the body fails if the quantifier does
-  obtain ⟨xs, hxs, m1, hm1⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧ ∃ m1,
-      c = true ∨ ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false := by
+  obtain ⟨xs, hxs, m1, hm1, hm2⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧ ∃ m1,
+      (c = true ∨ ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false) ∧
+        (R.total = true → c = true → ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok true) := by
+    obtain ⟨m, hf⟩ := matchCheck_truth (t := e) (t' := .Forall ps b) (n := f1) hO hRsp hTW
+      (by
+        have h0 : alphaLets [] e (.Forall ps b) = true := by unfold alphaLets; exact Bool.or_eq_true_iff.mpr (.inl hsame)
+        simp only [matchCheck, h0, Bool.true_or])
+      hc0
     cases c
-    · obtain ⟨m, hf⟩ := matchCheck_truth (t := e) (t' := .Forall ps b) (n := f1) hO hRsp hTW
-        (by
-          have h0 : alphaLets [] e (.Forall ps b) = true := by unfold alphaLets; exact Bool.or_eq_true_iff.mpr (.inl hsame)
-          simp only [matchCheck, h0, Bool.true_or])
-        hc0
-      obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
+    · obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
       rw [hc] at hxs
-      exact ⟨xs, params_closed hO hTW he hxs, m1, .inr (finst_ok hm1).1⟩
+      exact ⟨xs, params_closed hO hTW he hxs, m1, .inr (finst_ok hm1).1, fun _ h => by cases h⟩
     · obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
-      exact ⟨xs, hxs, 0, .inl rfl⟩
+      cases htot : R.total with
+      | false => exact ⟨xs, hxs, 0, .inl rfl, fun h => by cases h⟩
+      | true =>
+        obtain ⟨m1, hm1⟩ := forall_true hO hf xs (by rw [hc]; exact params_opened hO hTW _ he hxs) fun hp => by
+          rw [show partialFns R.program = false by simp [InputRead.program, partialFns, htot]] at hp; cases hp
+        exact ⟨xs, hxs, m1, .inl rfl, fun _ _ => (finst_ok hm1).1⟩
   have hxl : (param_ids ps).length = xs.length :=
     hlen.trans ((Inox.Lowered.have_types_iff hO hTW).1 hxs).length_eq.symm
   obtain ⟨⟨h1, bs', hbs', hq'⟩, hb'⟩ :=
@@ -125,7 +213,22 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
     exact lookup_append_fresh hbs (lookup_zipBinds_not fun hm => by rw [hne z hm] at hz; cases hz)
   refine ⟨xs, h1, _, hb', fun q hqm => ?_⟩
   rcases List.mem_append.mp hqm with hqm | hqm
-  · exact hq' q hqm
+  · split at hqm
+    swap
+    · exact hq' q hqm
+    next hot =>
+    obtain ⟨q1, h1, rfl⟩ := List.mem_map.mp hqm
+    obtain ⟨n, hn⟩ := hq' q1 h1
+    show ∃ n, ftruth noGraph O R.program n (.Env [] (bs ++ zipBinds (param_ids ps) xs)) _ = .Ok true
+    split
+    · exact ⟨n, hn⟩
+    have hn := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (Int.le_max_left n (max m1 0)) _ _).ok hn
+    refine ⟨max n (max m1 0) + 100, atFail_ok hO (Int.le_max_right m1 0) (fun r k M hM h => ?_) (Int.le_max_right _ _) (by simp) hn⟩
+    cases Inox.FMono.ftruth_detA hO ((htf k).symm.trans h) hc0
+    refine (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega : m1 ≤ M) _ _).ok ((hbf m1).trans ?_)
+    cases c
+    · exact hm1.resolve_left (by simp)
+    · exact hm2 (Bool.and_eq_true_iff.mp hot).2 rfl
   · cases List.mem_singleton.mp hqm
     have up := fun {r n} (hn : n ≤ max f1 m1) {e : Expr} {E : Env} (h : ftruth noGraph O R.program n E e = .Ok r) =>
       (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) hn _ _).ok h
@@ -140,8 +243,8 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
       rfl
     · rfl
 
-theorem addFail_vars (R : InputRead) (e : Expr) :
-    ∃ qs ws, R.addFail e = { R with query := qs, vars := R.vars ++ ws } := by
+theorem addFail_vars (R : InputRead) (e : Expr) (op : Bool) :
+    ∃ qs ws, R.addFail e op = { R with query := qs, vars := R.vars ++ ws } := by
   unfold InputRead.addFail
   split
   · split
@@ -149,67 +252,71 @@ theorem addFail_vars (R : InputRead) (e : Expr) :
     · exact ⟨R.query, [], by simp⟩
   · exact ⟨R.query, [], by simp⟩
 
-theorem addFails_vars : ∀ (es : List Expr) (R : InputRead),
-    ∃ qs ws, R.addFails es = { R with query := qs, vars := R.vars ++ ws }
+theorem addFails_vars (op : Bool) : ∀ (es : List Expr) (R : InputRead),
+    ∃ qs ws, R.addFails es op = { R with query := qs, vars := R.vars ++ ws }
   | [], R => ⟨R.query, [], by simp [InputRead.addFails]⟩
   | e :: es, R => by
-    obtain ⟨qs, ws, h⟩ := addFail_vars R e
-    obtain ⟨qs', ws', h'⟩ := addFails_vars es (R.addFail e)
+    obtain ⟨qs, ws, h⟩ := addFail_vars R e op
+    obtain ⟨qs', ws', h'⟩ := addFails_vars op es (R.addFail e op)
     exact ⟨qs', ws ++ ws', by
-      show (R.addFail e).addFails es = _
+      show (R.addFail e op).addFails es op = _
       rw [h', h]; simp⟩
 
-theorem addFail_interps (is : List Interpretation) (R : InputRead) (e : Expr) :
-    ({ R with interps := is } : InputRead).addFail e = { R.addFail e with interps := is } := by
+theorem addFail_interps (is : List Interpretation) (R : InputRead) (e : Expr) (op : Bool) :
+    ({ R with interps := is } : InputRead).addFail e op = { R.addFail e op with interps := is } := by
   unfold InputRead.addFail
   split
   · next ps b _ =>
     have h : posOk { R with interps := is } ps b = posOk R ps b := rfl
-    simp only [h]
+    have h' : ({ R with interps := is } : InputRead).answers e = R.answers e := by
+      unfold InputRead.answers; rw [decided_interps]
+    simp only [h, h']
     split <;> rfl
   · rfl
 
-theorem addFails_interps (is : List Interpretation) : ∀ (es : List Expr) (R : InputRead),
-    ({ R with interps := is } : InputRead).addFails es = { R.addFails es with interps := is }
+theorem addFails_interps (is : List Interpretation) (op : Bool) : ∀ (es : List Expr) (R : InputRead),
+    ({ R with interps := is } : InputRead).addFails es op = { R.addFails es op with interps := is }
   | [], _ => rfl
   | e :: es, R => by
-    show (({ R with interps := is } : InputRead).addFail e).addFails es = _
+    show (({ R with interps := is } : InputRead).addFail e op).addFails es op = _
     rw [addFail_interps]
-    exact addFails_interps is es (R.addFail e)
+    exact addFails_interps is op es (R.addFail e op)
 
-theorem inputSolution_addFails {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) : ∀ (es : List Expr) {R : InputRead}
+theorem inputSolution_addFails {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (op : Bool) : ∀ (es : List Expr) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program → (ByResults.on → ResTold O R.program) →
-    ∀ {vs : List Value}, InputSolution O R vs → ∃ xs, InputSolution O (R.addFails es) (vs ++ xs)
+    ∀ {vs : List Value}, InputSolution O R vs → ∃ xs, InputSolution O (R.addFails es op) (vs ++ xs)
   | [], _, _, _, _, _, _, h => ⟨[], by simpa [InputRead.addFails] using h⟩
   | e :: es, R, hK, hI, hTW, hR, vs, h => by
-    obtain ⟨hP, xs, hx⟩ := inputSolution_addFail hO hRsp hTW hR e h
-    have : KeepsAdmitted O (R.addFail e).program := hP ▸ hK
-    have : InterpsOk O (R.addFail e) := by
-      obtain ⟨qs, ws, h⟩ := addFail_vars R e
+    obtain ⟨hP, xs, hx⟩ := inputSolution_addFail hO hRsp hTW hR e op h
+    have : KeepsAdmitted O (R.addFail e op).program := hP ▸ hK
+    have : InterpsOk O (R.addFail e op) := by
+      obtain ⟨qs, ws, h⟩ := addFail_vars R e op
       rw [h]
       exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
-    obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp es (hP ▸ hTW) (hP ▸ hR) hx
+    obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp op es (hP ▸ hTW) (hP ▸ hR) hx
     exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
-/-- The input `R` with the variables of `InputRead.opened`, and those for where the bodies of its quantifiers fail. -/
-def InputRead.failed (R : InputRead) : InputRead := R.opened.addFails R.opened.failQuants
+/-- The input `R` with the variables of `InputRead.opened`, and those for where the bodies of its quantifiers fail, which
+take the place of the quantifiers with `op` where functions are total (`addFail`): the query has the instance at the constant for a
+quantifier that is below one that the constraints negate, as in `∃ n. ∀ m. φ`. -/
+def InputRead.failed (R : InputRead) (op : Bool := false) : InputRead := R.opened.addFails R.opened.failQuants op
 
 /-- The variables of `InputRead.failed` change only the variables, at their end, and the constraints. -/
-theorem failed_shape (R : InputRead) : ∃ qs ws, R.failed = { R with query := qs, vars := R.vars ++ ws } := by
+theorem failed_shape (R : InputRead) (op : Bool) : ∃ qs ws, R.failed op = { R with query := qs, vars := R.vars ++ ws } := by
   obtain ⟨qs, ws, h⟩ := opened_shape R
-  obtain ⟨qs', ws', h'⟩ := addFails_vars R.opened.failQuants R.opened
+  obtain ⟨qs', ws', h'⟩ := addFails_vars op R.opened.failQuants R.opened
   exact ⟨qs', ws ++ ws', by unfold InputRead.failed; rw [h', h]; simp⟩
 
-theorem failed_interps (R : InputRead) (is : List Interpretation) :
-    ({ R with interps := is } : InputRead).failed = { R.failed with interps := is } := by
+theorem failed_interps (R : InputRead) (is : List Interpretation) (op : Bool) :
+    ({ R with interps := is } : InputRead).failed op = { R.failed op with interps := is } := by
   unfold InputRead.failed
   rw [opened_interps]
-  exact addFails_interps is R.opened.failQuants R.opened
+  exact addFails_interps is op R.opened.failQuants R.opened
 
 /-- A solution of the input extends to one of the input that has variables for where its quantifiers fail. -/
 theorem inputSolution_failed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    {vs : List Value} (h : InputSolution O R vs) : ∃ xs, InputSolution O R.failed (vs ++ xs) := by
+    {vs : List Value} (op : Bool) (h : InputSolution O R vs) : ∃ xs, InputSolution O (R.failed op) (vs ++ xs) := by
   obtain ⟨xs, hx⟩ := inputSolution_opened hO hEC hRsp hTW hR h
   obtain ⟨qs, ws, hsh⟩ := opened_shape R
   have hP : R.opened.program = R.program := by rw [hsh]; rfl
@@ -218,7 +325,7 @@ theorem inputSolution_failed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
     rw [hsh]
     exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
       InterpsOk.lams (R := R)⟩
-  obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp R.opened.failQuants (hP ▸ hTW) (hP ▸ hR) hx
+  obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp op R.opened.failQuants (hP ▸ hTW) (hP ▸ hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
 end Inox.Joined

@@ -682,6 +682,7 @@ def asmIn : Semantics.Expr → Bool
   | .FiniteSet es _ => asmsIn es
   | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => asmsIn args
   | .Application f args => asmIn f || asmsIn args
+  | .Let _ v b => asmIn v || asmIn b
   | _ => false
 /-- `asmIn` of one of the expressions. -/
 def asmsIn : List Semantics.Expr → Bool
@@ -719,10 +720,23 @@ theorem goesW_asmIn (hm : ∀ e, asmIn e = false → m e = false) (Γ : List (Se
     (e : Semantics.Expr) (h : asmIn e = false) : goesW D S Γ w K m e = false :=
   (goes_asmIn hm Γ (sizeOf e + 1)).1 e (by omega) h
 
-theorem assumesCall_asmIn (Γ : List (Semantics.Id × Semantics.Ty)) (c : SmtTerm) (e : Semantics.Expr)
-    (h : asmIn e = false) : assumesCall D S Γ w K c e = false :=
-  goesW_asmIn (fun e he => by cases e <;> first | rfl | simp [asmIn] at he) Γ e h
 end
+
+theorem assumesCallN_asmIn {D : List Data} {S : List Sig} {K : List (SmtTerm × Bool)} (c : SmtTerm) :
+    ∀ (k : Nat) (Γ : List (Semantics.Id × Semantics.Ty)) (w τ : SmtTerm → SmtTerm) (e : Semantics.Expr),
+      asmIn e = false → assumesCallN D S K c k Γ w τ e = false
+  | 0, Γ, _, _, e, h => goesW_asmIn (fun e he => by cases e <;> first | rfl | simp [asmIn] at he) Γ e h
+  | k + 1, Γ, _, _, e, h => goesW_asmIn (fun e he => by
+      cases e
+      case Let x v b =>
+        simp only [asmIn, Bool.or_eq_false_iff] at he
+        exact assumesCallN_asmIn c k _ _ _ b he.2
+      all_goals first | rfl | simp [asmIn] at he) Γ e h
+
+theorem assumesCall_asmIn {D : List Data} {S : List Sig} {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)}
+    (Γ : List (Semantics.Id × Semantics.Ty)) (c : SmtTerm) (e : Semantics.Expr)
+    (h : asmIn e = false) : assumesCall D S Γ w K c e = false :=
+  assumesCallN_asmIn c 1000 Γ w (fun t => t) e h
 
 /-- What `bodyCondCalls` reads of an equation: the function that it defines, its parameters, those of its
 signature and its body. -/

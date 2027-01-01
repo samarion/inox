@@ -3,6 +3,8 @@ module
 
 public import Inox.Rules.Coverage.GeneratorLevels
 public import Inox.Rules.Coverage.Introduced
+public import Inox.Rules.Coverage.GeneratorPrinted
+public import Inox.Rules.Coverage.Loops
 
 @[expose] public section
 
@@ -20,7 +22,7 @@ each constant has one step (`inst_once`), and an order of the model's steps is o
 
 namespace Inox.Rules.Coverage.Gen
 
-open Eo SmtEval Smtm Inox.Fresh Inox Inox.Extend Inox.Rules.Coverage.Introduced
+open Eo SmtEval Smtm Inox.Fresh Inox Inox.Extend Inox.Rules.Coverage.Introduced Inox.Rules.Coverage.Loops
 
 /-! ## The steps of the translated clauses -/
 
@@ -37,7 +39,7 @@ def stepsOf (mk : native_String → Bool) (us : List SmtTerm) : List (native_Str
 
 set_option linter.internalConstructors false in
 theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × SmtTerm))
-    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (.imp x.1 x.2.1) := by
+    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (stepTerm x) := by
   obtain ⟨b, e, t⟩ := x
   cases e with
   | eq l r => cases l <;> rfl
@@ -45,7 +47,7 @@ theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × S
 
 /-- The steps of the guarded clauses of the model are those of their translations. -/
 theorem guardedSteps_eq (mk : native_String → Bool) (gs : List (SmtTerm × SmtTerm × Tag)) :
-    guardedSteps mk gs = stepsOf mk (gs.map fun x => .imp x.1 x.2.1) := by
+    guardedSteps mk gs = stepsOf mk (gs.map stepTerm) := by
   unfold guardedSteps stepsOf
   generalize ([] : List (native_String × SmtTerm)) = acc
   induction gs generalizing acc with
@@ -598,25 +600,54 @@ theorem OrderedBy.sub {r : native_String → Nat} {m : native_String → Bool} {
     (h : OrderedBy r m S) (hs : ∀ x ∈ S', x ∈ S) : OrderedBy r m S' :=
   fun st hst => h st (hs st hst)
 
-/-- **The steps that the checker reads off the guarded clauses of one instance have an order**,
-the order in which the generator stores the meanings of the symbols. -/
-theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
+/-- **The steps that the checker reads off the guarded clauses of one instance have an order**, those
+of the symbols of no path (the checker defines the blockers of the paths by rules of their own,
+`E.defined`), by the rank that the generator keeps. -/
+theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genClauses o start e pol X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+      ((stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map stepTerm)).filter (genClauses o start e pol X.k0).1.keeps) := by
+  obtain ⟨ρ, B, hB, ho⟩ := (genClauses_ranked hG hX hs he pol).orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genClauses_ranked hG hs he pol).orderedBy.sub fun x hx => List.mem_append_right _ hx
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- The same of a function body. -/
-theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
+theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genBody o start call e failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+      ((stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map stepTerm)).filter (genBody o start call e failing X.k0).1.keeps) := by
+  obtain ⟨ρ, B, hB, ho⟩ := (genBody_ranked hG hX hs hc he failing).orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => List.mem_append_right _ hx
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
+
+/-- The same of an instance of a quantifier or of a counterexample (`genQuant`), at any matcher and
+blocker. -/
+theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm} {inst : Option SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
+    ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
+      ((stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map stepTerm)).filter (genQuant o start e dom inst failing X.k0).1.keeps) := by
+  obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hX hs he hi hdk hik failing).1.orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
+  rw [← guardedSteps_eq]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
+
+/-- **All the steps of an instance of a quantifier or of a counterexample have an order**: the paths,
+the guarded clauses and the definitions `(= c rhs)` of its symbols, the clauses that the checker reads as
+steps of the instance of a counterexample (`RuleAcc.counterexample`), at any matcher and blocker. -/
+theorem genQuant_stepsOrderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm}
+    {inst : Option SmtTerm} (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
+    ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧
+      OrderedBy rank X.made ((genQuant o start e dom inst failing X.k0).1.steps X.made) :=
+  (genQuant_ranked hG hX hs he hi hdk hik failing).1.orderedBy
 
 /-! ## The definitions of the local symbols -/
 
@@ -651,5 +682,294 @@ theorem meaningSteps_acyclic {mk : native_String → Bool} {c : Clauses} (h : MR
     · exact absurd hmt hne
     · exact hmt
   exact MRanked.lt h hi (by rw [hmi]; rfl) hu hmk1 hne.symm ho
+
+/-! ## Renaming -/
+
+/-- **An order survives the renaming of an instance**: where the instance's symbols are renamed
+by `ν` and its terms by `w`, injectively on the symbols it makes, and a renamed symbol occurs in a
+renamed term only where the symbol occurs in the term. -/
+theorem OrderedBy.rename {r r' : native_String → Nat} {mk mk' : native_String → Bool}
+    {ν : native_String → native_String} {w : SmtTerm → SmtTerm} {S : List (native_String × SmtTerm)}
+    (h : OrderedBy r mk S) (hr : ∀ d, mk d = true → r' (ν d) = r d) (hS : ∀ st ∈ S, mk st.1 = true)
+    (hmk : ∀ d', mk' d' = true → ∃ d, mk d = true ∧ ν d = d')
+    (ho : ∀ d t, mk d = true → Occurs (ν d) (w t) → Occurs d t) :
+    OrderedBy r' mk' (S.map fun p => (ν p.1, w p.2)) := by
+  intro st hst d' hd' hne ho'
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hst
+  obtain ⟨d, hd, rfl⟩ := hmk d' hd'
+  have hne' : d ≠ p.1 := fun e => hne (by rw [e])
+  have := h p hp d hd hne' (ho d p.2 hd ho')
+  dsimp only
+  rw [hr d hd, hr p.1 (hS p hp)]
+  exact this
+
+/-- The rank of a printed name: that of the model's symbol that it prints. -/
+noncomputable def View.rank {mk : native_String → Bool} (V : View mk) (r : native_String → Nat) (d' : native_String) : Nat :=
+  open Classical in if h : ∃ d, mk d = true ∧ V.name d = d' then r (Classical.choose h) else 0
+
+theorem View.rank_name {mk : native_String → Bool} (V : View mk) (r : native_String → Nat) {d : native_String}
+    (hd : mk d = true) : V.rank r (V.name d) = r d := by
+  have h : ∃ d', mk d' = true ∧ V.name d' = V.name d := ⟨d, hd, rfl⟩
+  unfold View.rank
+  simp only [h, ↓reduceDIte]
+  have hc := Classical.choose_spec h
+  rw [V.inj _ _ hc.1 hd hc.2]
+
+/-- A printed definition `(= B R)` of a symbol of one meaning: the view of that meaning. -/
+def PrintedMeaningStep {mk : native_String → Bool} (V : View mk) (c : Clauses) (st : Step) : Prop :=
+  ∃ B R s T i, ∃ hi : i < c.meanings.length, st = .define B R ∧ c.meanings[i].1 = .UConst s T ∧
+    __eo_to_smt B = V.w (.UConst s T) ∧ __eo_to_smt R = V.w c.meanings[i].2 ∧ mk s = true ∧
+    ∀ j (hj : j < c.meanings.length), nameOf c.meanings[j].1 = some s → j = i
+
+/-- **The printed definitions of the symbols of one meaning have an order**, where the model's meanings
+are ranked and the certificate prints them through a view (`PrintedAs.meanings`). -/
+theorem printedMeaningSteps_acyclic {mk : native_String → Bool} {c : Clauses} (h : MRanked mk c) (V : View mk)
+    {sts : List Step} (hs : ∀ st ∈ sts, PrintedMeaningStep V c st) : Acyclic sts := by
+  refine ⟨V.rank (firstMeaning c), fun st hst st' hst' a a' ha ha' hne hm => ?_⟩
+  obtain ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩ := hs st hst
+  obtain ⟨B1, R1, s1, T1, i1, hi1, rfl, _, hB1, _, hmk1, _⟩ := hs st' hst'
+  rw [V.const _ _ hmk] at hB
+  rw [V.const _ _ hmk1] at hB1
+  have e1 : a = V.name s := by
+    simp only [symName, Step.const, hB, asConst, Option.map_some] at ha; exact (Option.some.inj ha).symm
+  have e2 : a' = V.name s1 := by
+    simp only [symName, Step.const, hB1, asConst, Option.map_some] at ha'; exact (Option.some.inj ha').symm
+  subst e1 e2
+  obtain ⟨t, ht, hmt⟩ := hm
+  simp only [Step.clauses, List.mem_singleton] at ht
+  subst ht
+  have htr : __eo_to_smt (Extend.mkEq B R) = .eq (__eo_to_smt B) (__eo_to_smt R) := rfl
+  rw [htr, hB, hR] at hmt
+  have hne' : s1 ≠ s := fun e => hne (by rw [e])
+  have ho : Occurs s1 c.meanings[i].2 := by
+    simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hmt
+    rcases hmt with hmt | hmt
+    · exact absurd hmt hne
+    · exact V.occurs _ _ hmk1 hmt
+  rw [V.rank_name _ hmk, V.rank_name _ hmk1]
+  exact MRanked.lt h hi (by rw [hl]; rfl) hu hmk1 hne' ho
+
+/-! ## The steps of groups one after the other -/
+
+/-- The step is an `Enables` step of a target that starts a call: `LoopsCut` asks nothing of what it mentions. -/
+def Cut (calls : Term → Bool) (st : Step) : Prop := ∃ c bs, st = .enables c bs ∧ calls c = true
+
+/-- The steps of a group have an order, but for what the cut steps mention. -/
+def CutRanked (calls : Term → Bool) (r : native_String → Nat) (G : List Step) : Prop :=
+  ∀ st ∈ G, ¬ Cut calls st → ∀ st' ∈ G, ∀ s s', symName st = some s → symName st' = some s' → s ≠ s' →
+    Mentions st s' → r s' < r s
+
+/-- What a group is to a later one: its steps that aren't cut mention none of the later one's
+symbols, and the two introduce different symbols. -/
+def Before (calls : Term → Bool) (G H : List Step) : Prop :=
+  (∀ st ∈ G, ¬ Cut calls st → ∀ st' ∈ H, ∀ s', symName st' = some s' → ¬ Mentions st s') ∧
+    ∀ st ∈ G, ∀ st' ∈ H, ∀ s, symName st = some s → symName st' ≠ some s
+
+theorem loopsCut_iff {calls : Term → Bool} {sts : List Step} :
+    LoopsCut calls sts ↔ ∃ r, CutRanked calls r sts := by
+  constructor
+  · rintro ⟨r, h⟩
+    refine ⟨r, fun st hst hc st' hst' => h st hst (fun c bs e => Bool.eq_false_iff.mpr fun hcb => hc ⟨c, bs, e, hcb⟩) st' hst'⟩
+  · rintro ⟨r, h⟩
+    refine ⟨r, fun st hst hc st' hst' => h st hst (fun ⟨c, bs, e, hcb⟩ => by rw [hc c bs e] at hcb; cases hcb) st' hst'⟩
+
+/-- **Groups of steps one after the other, each with an order, have one**, where each mentions none
+of the symbols of the later ones (but in the steps that are cut): the symbols of the later groups come
+after those of the earlier ones. -/
+theorem cutRanked_join {calls : Term → Bool} : ∀ Gs : List (List Step),
+    (∀ G ∈ Gs, ∃ r B, (∀ st ∈ G, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r G) →
+    Gs.Pairwise (Before calls) → ∃ r, CutRanked calls r Gs.flatten
+  | [], _, _ => ⟨fun _ => 0, fun st h => by simp at h⟩
+  | G :: Gs, hG, hp => by
+    obtain ⟨hGs, hps⟩ := List.pairwise_cons.mp hp
+    obtain ⟨r2, h2⟩ := cutRanked_join Gs (fun H hH => hG H (List.mem_cons_of_mem _ hH)) hps
+    obtain ⟨r1, B, hB, h1⟩ := hG G (List.mem_cons_self ..)
+    open Classical in
+    let inT : native_String → Prop := fun d => ∃ st ∈ Gs.flatten, symName st = some d
+    have hnot : ∀ st ∈ G, ∀ s, symName st = some s → ¬ inT s := by
+      rintro st hst s hs ⟨st', hst', hs'⟩
+      obtain ⟨H, hH, hst'H⟩ := List.mem_flatten.mp hst'
+      exact (hGs H hH).2 st hst st' hst'H s hs hs'
+    refine ⟨fun d => if inT d then B + r2 d else r1 d, fun st hst hc st' hst' s s' hs hs' hne hm => ?_⟩
+    rw [List.flatten_cons] at hst hst'
+    rcases List.mem_append.mp hst with hst | hst
+    · rcases List.mem_append.mp hst' with hst' | hst'
+      · simp only [hnot st hst s hs, hnot st' hst' s' hs', ↓reduceIte]
+        exact h1 st hst hc st' hst' s s' hs hs' hne hm
+      · obtain ⟨H, hH, hst'H⟩ := List.mem_flatten.mp hst'
+        exact absurd hm ((hGs H hH).1 st hst hc st' hst'H s' hs')
+    · have hin : inT s := ⟨st, hst, hs⟩
+      rcases List.mem_append.mp hst' with hst' | hst'
+      · simp only [hin, hnot st' hst' s' hs', ↓reduceIte]
+        exact Nat.lt_of_lt_of_le (hB st' hst' s' hs') (Nat.le_add_right _ _)
+      · have hin' : inT s' := ⟨st', hst', hs'⟩
+        simp only [hin, hin', ↓reduceIte]
+        exact Nat.add_lt_add_left (h2 st hst hc st' hst' s s' hs hs' hne hm) _
+
+/-- The same as `LoopsCut`. -/
+theorem loopsCut_join {calls : Term → Bool} (Gs : List (List Step))
+    (hG : ∀ G ∈ Gs, ∃ r B, (∀ st ∈ G, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r G)
+    (hp : Gs.Pairwise (Before calls)) : LoopsCut calls Gs.flatten :=
+  loopsCut_iff.mpr (cutRanked_join Gs hG hp)
+
+/-- **Printed steps with the model's order**: where each printed step is of the name of a symbol
+`s` of the model, and mentions other names only through the view of a term `u` of the model whose
+symbols come before `s`, the printed steps have an order, the model's through the view. It covers
+the guarded steps, the definitions of the paths and those of the meanings alike. -/
+theorem views_ranked {mk : native_String → Bool} (V : View mk) (r : native_String → Nat) {sts : List Step}
+    (h : ∀ st ∈ sts, ∃ s u, mk s = true ∧ symName st = some (V.name s) ∧
+      (∀ a, Mentions st a → a = V.name s ∨ mentionsName a (V.w u) = true) ∧
+      ∀ d, mk d = true → d ≠ s → Occurs d u → r d < r s) :
+    ∀ st ∈ sts, ∀ st' ∈ sts, ∀ s s', symName st = some s → symName st' = some s' → s ≠ s' → Mentions st s' →
+      V.rank r s' < V.rank r s := by
+  intro st hst st' hst' a a' ha ha' hne hm
+  obtain ⟨s, u, hs, hn, hment, hord⟩ := h st hst
+  obtain ⟨s1, _, hs1, hn1, _, _⟩ := h st' hst'
+  rw [hn] at ha; rw [hn1] at ha'
+  cases Option.some.inj ha; cases Option.some.inj ha'
+  rcases hment _ hm with e | ho
+  · exact absurd e.symm hne
+  · rw [V.rank_name _ hs, V.rank_name _ hs1]
+    exact hord s1 hs1 (fun e => hne (by rw [e])) (V.occurs _ _ hs1 ho)
+
+theorem acyclic_of_views {mk : native_String → Bool} (V : View mk) (r : native_String → Nat) {sts : List Step}
+    (h : ∀ st ∈ sts, ∃ s u, mk s = true ∧ symName st = some (V.name s) ∧
+      (∀ a, Mentions st a → a = V.name s ∨ mentionsName a (V.w u) = true) ∧
+      ∀ d, mk d = true → d ≠ s → Occurs d u → r d < r s) : Acyclic sts :=
+  ⟨V.rank r, views_ranked V r h⟩
+
+/-- A printed step of an instance: a step of the model (a guarded one or the definition of a path)
+whose clause is the view of the model's, or the definition of a symbol of one meaning. -/
+def PrintedStep {mk : native_String → Bool} (V : View mk) (c : Clauses) (st : Step) : Prop :=
+  (∃ p ∈ c.steps mk, mk p.1 = true ∧ symName st = some (V.name p.1) ∧
+    ∃ t, st.clauses = [t] ∧ __eo_to_smt t = V.w p.2) ∨ PrintedMeaningStep V c st
+
+theorem firstMeaning_le (c : Clauses) (d : native_String) : firstMeaning c d ≤ c.meanings.length :=
+  List.findIdx_le_length
+
+/-- **The printed steps of an instance have an order** (the model's order of first meanings, through
+the view), bounded, where its steps and its meanings are ranked. -/
+theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ranked mk c) (_hm : MRanked mk c)
+    (V : View mk) {sts : List Step} (hs : ∀ st ∈ sts, PrintedStep V c st) (calls : Term → Bool) :
+    ∃ r B, (∀ st ∈ sts, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r sts := by
+  obtain ⟨ρ, B, hρ⟩ := hr
+  have hac := views_ranked V ρ (sts := sts) fun st hst => by
+    rcases hs st hst with ⟨p, hp, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
+    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp rfl d hd hne ho⟩
+      rw [ht, List.mem_singleton] at ht'
+      rw [ht', htr] at hma
+      exact hma
+    · refine ⟨s, c.meanings[i].2, hmk, ?_, fun a ⟨t', ht', hma⟩ => ?_, fun d hd hne ho =>
+        hρ.unique hi (by rw [hl]; rfl) hu hd hne ho⟩
+      · rw [V.const _ _ hmk] at hB
+        simp only [symName, Step.const, hB, asConst, Option.map_some]
+      · simp only [Step.clauses, List.mem_singleton] at ht'
+        subst ht'
+        have htr : __eo_to_smt (Extend.mkEq B R) = .eq (__eo_to_smt B) (__eo_to_smt R) := rfl
+        rw [htr, hB, V.const _ _ hmk, hR] at hma
+        simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hma
+        exact hma.imp_left Eq.symm
+  refine ⟨V.rank ρ, B + 1, fun _ _ d _ => Nat.lt_succ_of_le ?_,
+    fun st hst _ st' hst' => hac st hst st' hst'⟩
+  unfold View.rank
+  split
+  · exact hρ.le _
+  · exact Nat.zero_le _
+
+/-! ## All the steps -/
+
+/-- The kinds of groups: those of an instance, printed from the model, and the others, with an order
+of their own. -/
+def GroupOk (calls : Term → Bool) (G : List Step) : Prop :=
+  (∃ (mk : native_String → Bool) (c : Clauses) (V : View mk), Ranked mk c ∧ MRanked mk c ∧
+    ∀ st ∈ G, PrintedStep V c st) ∨
+  ∃ r B, (∀ st ∈ G, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r G
+
+/-- **The steps have an order but for the cut ones** (`LoopsCut`, and so levels once the loops are
+cut, `Leveled.of_loopsCut`), where they are in groups one after the other, each an instance printed
+from the model or with an order of its own. -/
+theorem loopsCut_of_groups {calls : Term → Bool} {sts : List Step} (Gs : List (List Step))
+    (hcover : ∀ st ∈ sts, ∃ G ∈ Gs, st ∈ G) (hG : ∀ G ∈ Gs, GroupOk calls G) (hp : Gs.Pairwise (Before calls)) :
+    LoopsCut calls sts := by
+  refine (loopsCut_join Gs (fun G hG' => ?_) hp).perm fun st hst => ?_
+  · rcases hG G hG' with ⟨mk, c, V, hr, hm, hs⟩ | h
+    · exact instance_cutRanked hr hm V hs calls
+    · exact h
+  · obtain ⟨G, hG', hst⟩ := hcover st hst
+    exact List.mem_flatten.mpr ⟨G, hG', hst⟩
+
+/-! ## A check of the order of the groups -/
+
+/-- Whether the step is cut. -/
+def cutB (calls : Term → Bool) : Step → Bool
+  | .enables c _ => calls c
+  | _ => false
+
+theorem cutB_iff {calls : Term → Bool} {st : Step} : cutB calls st = true ↔ Cut calls st := by
+  cases st <;> simp [cutB, Cut]
+
+/-- Whether the step mentions the name `s`. -/
+def mentionsB (st : Step) (s : native_String) : Bool := st.clauses.any fun t => mentionsName s (__eo_to_smt t)
+
+theorem mentionsB_iff {st : Step} {s : native_String} : mentionsB st s = true ↔ Mentions st s := by
+  simp [mentionsB, Mentions]
+
+/-- The check that `RuleChecker` can make of the groups, in the order of their rules: no step that
+isn't cut mentions a symbol of a later group, and no two groups introduce the same symbol. -/
+def beforeB (calls : Term → Bool) (G H : List Step) : Bool :=
+  G.all fun st => H.all fun st' => match symName st' with
+    | some s' => (cutB calls st || !mentionsB st s') && symName st != some s'
+    | none => true
+
+def groupsInOrderB (calls : Term → Bool) : List (List Step) → Bool
+  | [] => true
+  | G :: Gs => Gs.all (beforeB calls G) && groupsInOrderB calls Gs
+
+theorem before_of_beforeB {calls : Term → Bool} {G H : List Step} (h : beforeB calls G H = true) :
+    Before calls G H := by
+  refine ⟨fun st hst hc st' hst' s' hs' hm => ?_, fun st hst st' hst' s hs hs' => ?_⟩
+  · have := List.all_eq_true.mp (List.all_eq_true.mp h st hst) st' hst'
+    rw [hs'] at this
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
+    rcases this.1 with h1 | h1
+    · exact hc (cutB_iff.mp h1)
+    · rw [mentionsB_iff.mpr hm] at h1; cases h1
+  · have := List.all_eq_true.mp (List.all_eq_true.mp h st hst) st' hst'
+    rw [hs'] at this
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at this
+    exact this.2 hs
+
+/-- **The check of the order of the groups gives what `loopsCut_of_groups` asks.** -/
+theorem pairwise_of_groupsInOrderB {calls : Term → Bool} :
+    ∀ {Gs : List (List Step)}, groupsInOrderB calls Gs = true → Gs.Pairwise (Before calls)
+  | [], _ => .nil
+  | G :: Gs, h => by
+    simp only [groupsInOrderB, Bool.and_eq_true, List.all_eq_true] at h
+    exact List.Pairwise.cons (fun H hH => before_of_beforeB (h.1 H hH)) (pairwise_of_groupsInOrderB h.2)
+
+/-- **A step alone is a group with an order**: the steps outside the model (the `Enables` steps of
+targets that start no call, `Typed`, `Dispatched`, `SameLambda`, the counterexamples) can each be a
+group of their own, where the check of the order of the groups (`groupsInOrderB`) places them. -/
+theorem groupOk_single (calls : Term → Bool) (st : Step) : GroupOk calls [st] := by
+  refine .inr ⟨fun _ => 0, 1, fun _ _ _ _ => Nat.zero_lt_one, fun a ha _ b hb s s' hs hs' hne _ => ?_⟩
+  rw [List.mem_singleton] at ha hb
+  subst ha hb
+  rw [hs] at hs'
+  exact absurd (Option.some.inj hs') hne
+
+/-- The steps that no instance covers as groups of one. -/
+theorem loopsCut_of_instances {calls : Term → Bool} {sts : List Step} (Is : List (List Step))
+    (hI : ∀ G ∈ Is, GroupOk calls G) (rest : List Step)
+    (hcover : ∀ st ∈ sts, (∃ G ∈ Is, st ∈ G) ∨ st ∈ rest) (Gs : List (List Step))
+    (hGs : ∀ G ∈ Gs, G ∈ Is ∨ ∃ st ∈ rest, G = [st])
+    (hall : (∀ G ∈ Is, G ∈ Gs) ∧ ∀ st ∈ rest, [st] ∈ Gs)
+    (hord : groupsInOrderB calls Gs = true) : LoopsCut calls sts := by
+  refine loopsCut_of_groups Gs (fun st hst => ?_) (fun G hG => ?_) (pairwise_of_groupsInOrderB hord)
+  · rcases hcover st hst with ⟨G, hG, h⟩ | h
+    · exact ⟨G, hall.1 G hG, h⟩
+    · exact ⟨[st], hall.2 st h, List.mem_singleton_self _⟩
+  · rcases hGs G hG with h | ⟨st, _, rfl⟩
+    · exact hI G h
+    · exact groupOk_single calls st
 
 end Inox.Rules.Coverage.Gen

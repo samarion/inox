@@ -166,8 +166,11 @@ theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
 
 /-- The functions that no equation defines are marked to never get stuck where `r` names them. -/
 theorem freeSigs_safe {r : TermSteps} {s : Sig} (hs : s ∈ freeSigs r) (h : s.safe = true) : s.name ∈ r.safe := by
-  obtain ⟨p, -, rfl⟩ := List.mem_map.mp hs
-  simpa [markSig] using h
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨p, -, rfl⟩ := List.mem_map.mp hs
+    simpa [markSig] using h
+  · obtain ⟨g, -, hg⟩ := noValSigs_spec hs
+    rw [hg] at h; cases h
 
 /-- Whether `g` is a class function of the quotients of the link, which the graph of the query answers and
 which never gets stuck (`Inox.Lowered.absBy_ns`). -/
@@ -327,9 +330,10 @@ def matchOk (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
 
 /-- Whether the Boolean expression `e` of the input is lowered to `e'`, which holds where `e` does
 (`holdsCheck`, without typings, witnesses or guards of quantifiers), with quantifiers over the sorts of `M`
-and over type parameters as ones over their datatypes (`quantData`). -/
+and over type parameters as ones over their datatypes (`quantData`), and values of comparable types
+equal to themselves where no equality is a proposition (`noPropEqs`). -/
 def holdsQ (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
-  holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (quantData R r L M) (fun _ _ _ _ => false) M Γ [] {} [] []
+  holdsCheck (L.sig R) (fun _ => false) (selfNx (noPropEqs R)) R.sorted (quantData R r L M) (fun _ _ _ _ => false) M Γ [] {} [] []
     1000 e e'
 
 /-- The parts of a constraint of the input that hold where it does: itself and, of a conjunction, its
@@ -1995,7 +1999,8 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnv, hmf⟩, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
+  have hnv : s.noVal.isSome = false := by rw [Option.isSome_eq_false_iff]; exact hnv
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -2010,7 +2015,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
       revert hr
       cases s.ret <;> simp
     simp [dfltBody, hrb, literalOf]
-  have hp := zip_map_mem (f := fun s => (freeBody R L s).getD
+  have hp := zip_map_mem (f := fun s => if s.noVal.isSome then selfCall s else (freeBody R L s).getD
     (if mergeFails r L s then .BooleanLiteral false else dfltBody (dataLiterals (dataOf r)) s)) hs
   have hlk : lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name =
       .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret
@@ -2020,7 +2025,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
       exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
         (List.mem_map_of_mem hs) heq)]
     have := lookup_freeDefs hnd2 _ hp (by simp [ha, hf])
-    simp only [hb, Option.getD_none, hmf, Bool.false_eq_true, ite_false, hd] at this
+    simp only [hnv, hb, Option.getD_none, hmf, Bool.false_eq_true, ite_false, hd] at this
     exact this
   obtain ⟨p, hp1⟩ : ∃ p, s.params = [p] := by
     match h : s.params, hl with
@@ -2225,6 +2230,7 @@ their values (`hIL`). -/
 theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty × Id)} (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (_hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
     (hchk : firstOrderCheck R r L xq M = true) (hft : R.funTysOk = true)
+    (hSE : noPropEqs R = true → SelfEqs O R.program)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [G.Reads] [(L.sig R).Applies Gs] [(L.sig R).Selects Gs] [G.Unfolds] {C : Codes} {Cd : Vals}
     {GT : Ty → Prop} (hflat : C.flat = codesT O R.program (linkCd O R.program))
     (hCl : Cd.DistColl O R.program) (hRs : RepsSmaller C.rep)
@@ -2865,7 +2871,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
       ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
     fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hUn hRf hKo hMo hAp hF hC hGn hIn
-      hInl ⟨rfl, rfl, rfl⟩
+      hInl ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩ hSE
       (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
         (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
       (fun v' a c s' E' hw h => by
@@ -3258,7 +3264,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         exact ⟨gc, v, ws, h1, List.forall₂_map_left_iff.mpr h2, h3, h4⟩
       obtain ⟨n, hn⟩ := hsol q hqm
       obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hUn hRf hKo hMo hAp hF hC hGn hIn
-        hInl ⟨rfl, rfl, rfl⟩
+        hInl ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩ hSE
         (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
           (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
         (fun v' a c s' E' hw h => by
@@ -3295,7 +3301,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
           ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
         fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hUn hRf hKo hMo hAp hF hC hGn hIn
-          hInl ⟨rfl, rfl, rfl⟩
+          hInl ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩ hSE
           (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
             (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
           (fun v' a c s' E' hw h => by

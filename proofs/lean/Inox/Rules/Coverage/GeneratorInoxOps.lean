@@ -1,0 +1,228 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Rules.Coverage.GeneratorReach
+
+@[expose] public section
+
+/-!
+# The operations of Inox's encoding
+
+`inoxOps heads` is the model's `Ops` for the certificates whose functions, with their arities, are
+`heads`, as the template test reads them:
+
+- a call is an application whose chain of applications (`spine`) ends at a function of `heads`, with as
+  many arguments as its arity, and that is no fresh symbol;
+- an application is special where its function is not a chain of applications down to a term without
+  operands (`chainB`), and so are the binders `exists` and `choice`; quantifiers are not, since `rec`
+  encodes them by their instances (`recForall`);
+- the guard of a selector of a datatype of more than one constructor is its tester, unless it selects
+  from a construction of that constructor; that of a division or a modulo is that its divisor is not zero;
+- the `n`-th fresh symbol of the prefix `pfx` is named `gen!pfx!n`, which no function of `heads` is
+  taken for.
+
+The quotient fields, the invariants of constructions and the lifting of assumptions keep their defaults,
+which Inox uses where the program has no quotients and no sort invariants. `inoxOps_hyp` proves that it
+meets `Sites.Hyp`, what the proofs that the calls of the templates are reached need.
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
+
+namespace InoxOps
+
+/-- The mark of the names of the fresh symbols. -/
+def freshMark : native_String := "gen!".toList.map Char.toNat
+
+/-- The name of the `n`-th fresh symbol of the prefix `pfx`. -/
+def freshName (n : Nat) (pfx : String) : native_String :=
+  freshMark ++ pfx.toList.map Char.toNat ++ ("!" ++ toString n).toList.map Char.toNat
+
+/-- Whether the name is that of a fresh symbol. -/
+def isFreshName (s : native_String) : Bool := freshMark.isPrefixOf s
+
+theorem isFreshName_freshName (n : Nat) (pfx : String) : isFreshName (freshName n pfx) = true := by
+  unfold isFreshName freshName
+  rw [List.append_assoc]
+  exact List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
+
+/-- The function of an application is a chain of applications down to a term without operands. -/
+def chainB : SmtTerm → Bool
+  | .Apply g _ => chainB g
+  | t => (argsOf t).isEmpty && (bodiesOf t).isEmpty
+
+/-- The number of constructors of the datatype `s` of the declaration. -/
+def consCount (s : native_String) : SmtDatatypeDecl → Nat
+  | .nil => 0
+  | .cons s' d r => if s' == s then dtLen d else consCount s r
+where
+  dtLen : SmtDatatype → Nat
+    | .null => 0
+    | .sum _ d => dtLen d + 1
+
+/-- The head of the chain of applications of a term. -/
+def spineHead : SmtTerm → SmtTerm
+  | .Apply f _ => spineHead f
+  | t => t
+
+end InoxOps
+
+open InoxOps in
+/-- The operations of Inox's encoding for the functions `heads`, of their arities. -/
+def inoxOps (heads : List (native_String × Nat)) : Ops where
+  call t := match t with
+    | .Apply f _ => match spine f with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false
+    | _ => false
+  /- The calls that Inox merges across the branches of a conditional are its function calls. -/
+  fnCall t := match t with
+    | .Apply f _ => match spine f with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false
+    | _ => false
+  guard t := match t with
+    | .Apply (.DtSel s dd i _) x =>
+      if consCount s dd ≤ 1 then none else
+      match spineHead x with
+      | .DtCons _ _ j => if j == i then none else some (.Apply (.DtTester s dd i) x)
+      | _ => some (.Apply (.DtTester s dd i) x)
+    | .div _ d | .mod _ d => match d with
+      | .Numeral 0 => some (.Boolean false)
+      | .Numeral _ => none
+      | d => some (.not (.eq d (.Numeral 0)))
+    | _ => none
+  special t := match t with
+    | .exists .. | .choice .. => true
+    | .Apply f _ => !chainB f
+    | _ => false
+  fresh n pfx T := .UConst (freshName n pfx) T
+
+namespace InoxOps
+
+open Sites
+
+variable {heads : List (native_String × Nat)}
+
+theorem isCall_of_spine {s : native_String} {T : SmtType} : ∀ {f : SmtTerm},
+    (spine f).1 = .UConst s T → isCall f = true
+  | f, h => by
+    cases f
+    case Apply g b => simp only [spine] at h; simp only [isCall]; exact isCall_of_spine h
+    all_goals simp_all [spine, isCall]
+termination_by f => sizeOf f
+
+theorem chain_of_chainB {heads : List (native_String × Nat)} :
+    ∀ {f : SmtTerm}, chainB f = true → Chain (inoxOps heads) f
+  | f, h => by
+    cases f
+    case Apply g b =>
+      simp only [chainB] at h
+      exact .app (by simp [inoxOps, h]) (chain_of_chainB h)
+    all_goals (simp only [chainB, Bool.and_eq_true, List.isEmpty_iff] at h; exact .leaf h.1 h.2)
+termination_by f => sizeOf f
+
+theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) (s : SmtTerm)
+    (hs : CallIn (inoxOps heads) g s) : CallIn (inoxOps heads) t s := by
+  have hne : ∀ c, CallIn (inoxOps heads) (.Numeral c) s → False := fun c h => by
+    cases h with
+    | here hc => simp [inoxOps] at hc
+    | arg ha _ => simp [argsOf] at ha
+    | body hb _ => simp [bodiesOf] at hb
+  have htester : ∀ sn dd i x, CallIn (inoxOps heads) (.Apply (.DtTester sn dd i) x) s →
+      CallIn (inoxOps heads) x s := fun sn dd i x h => by
+    cases h with
+    | here hc => simp [inoxOps, spine] at hc
+    | arg ha h =>
+      simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl
+      · cases h with
+        | here hc => simp [inoxOps] at hc
+        | arg ha _ => simp [argsOf] at ha
+        | body hb _ => simp [bodiesOf] at hb
+      · exact h
+    | body hb _ => simp [bodiesOf] at hb
+  have hdiv : ∀ d, CallIn (inoxOps heads) (.not (.eq d (.Numeral 0))) s → CallIn (inoxOps heads) d s := by
+    intro d h
+    cases h with
+    | here hc => simp [inoxOps] at hc
+    | arg ha h =>
+      simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+      subst ha
+      cases h with
+      | here hc => simp [inoxOps] at hc
+      | arg ha h =>
+        simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+        rcases ha with rfl | rfl
+        · exact h
+        · exact (hne _ h).elim
+      | body hb _ => simp [bodiesOf] at hb
+    | body hb _ => simp [bodiesOf] at hb
+  have hfalse : CallIn (inoxOps heads) (.Boolean false) s → False := fun h => by
+    cases h with
+    | here hc => simp [inoxOps] at hc
+    | arg ha _ => simp [argsOf] at ha
+    | body hb _ => simp [bodiesOf] at hb
+  unfold inoxOps at h
+  dsimp only at h
+  split at h
+  · rename_i sn dd i j x
+    split at h
+    · cases h
+    · split at h
+      · split at h
+        · cases h
+        · cases h; exact .arg (by simp [argsOf]) (htester _ _ _ _ hs)
+      · cases h; exact .arg (by simp [argsOf]) (htester _ _ _ _ hs)
+  all_goals first
+    | (split at h
+       · cases h; exact (hfalse hs).elim
+       · cases h
+       · cases h; exact .arg (by simp [argsOf]) (hdiv _ hs))
+    | cases h
+
+/-- **Inox's operations meet what the proofs that the calls are reached need.** -/
+theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) where
+  callApp t h := by
+    unfold inoxOps at h
+    dsimp only at h
+    split at h
+    · rename_i f a
+      split at h
+      · rename_i s T k hsp
+        exact ⟨f, a, rfl, isCall_of_spine (s := s) (T := T) (by rw [hsp])⟩
+      · cases h
+    · cases h
+  callHead f a g b h := by
+    show (match spine f with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false) = (match spine g with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false)
+    rw [h]
+  chain f a h := by
+    have : chainB f = true := by simpa [inoxOps] using h
+    exact chain_of_chainB this
+  freshLeaf n pfx T := ⟨_, _, rfl⟩
+  freshCall n pfx T := rfl
+  freshHead n pfx T := by
+    intro f y h
+    show (match spine f with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false) = false
+    have hsp : spine f = (.UConst (freshName n pfx) T, (spine f).2) := by
+      rw [← show (inoxOps heads).fresh n pfx T = .UConst (freshName n pfx) T from rfl, ← h]
+    rw [hsp]
+    simp [isFreshName_freshName]
+  guardCalls := guard_calls
+  specialNot x := rfl
+  noQuotEq t := rfl
+  noQuotArg t := rfl
+  noClass t := rfl
+  noInv t := by simp [inoxOps]
+  noLift e := rfl
+
+end InoxOps
+
+end Inox.Rules.Coverage.Gen

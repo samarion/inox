@@ -128,12 +128,45 @@ The kinds of the facts that the certificates have, and what covers them, are lis
 
   The converse needs the same for the order of the steps (`InOrder`). With the instance at it, the step of the
   outer counterexample would mention the inner one, whose step mentions the outer one. With the inner
-  quantifier, it doesn't, and the outer counterexample comes first. The counterexample is a value of the type
-  of the parameter, since every value of its sort is (`freeRefs` in
-  [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This leaves the reals, where the model may take an
-  irrational number, and the functions, where some integers are the codes of none. `readQ_ok` only asks that each literal of
+  quantifier, it doesn't, and the outer counterexample comes first. `readQ_ok` only asks that each literal of
   a counterexample has the value of its quantifier, for which the step `ψ ⇒ q` and `instanceOf_sound` are the
   two halves, at every type of the parameter and under total and partial functions.
+
+  The counterexample has to be a value of the type of the parameter. There are four cases.
+
+  - Every value of the sort is one (`freeTy`, `freeRefs` in
+    [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This includes the functions under partial
+    functions. The query may still guard the quantifier by a typing symbol, whose calls are then true at
+    every term (`boundTypings`, `TagEnv.free`): `lit` has their negations next to the body (`typL`), as the
+    evaluation of Inox has no such guard.
+  - The values of the sort at which the typing symbol of the type is true are (`Link.guardTy`,
+    `LinkTruth.guarded`), as for the functions under total functions. The counterexample then has its type
+    unless the call of the symbol is false (`guardRefs`).
+  - The sort is that of the reals, where the model may take an irrational number, and Inox has only the
+    rational ones. `ratAt` ([`Rules/RatAt.lean`](../Inox/Rules/RatAt.lean)) is a term whose values at the
+    reals are the rational numbers (`ratAt_onto`, `ratAt_rat`), so a quantifier over `RealType` is the one over the
+    sort with `ratAt x` for `x`. The steps choose a real `y` such that the instance fails at `ratAt y`, and define
+    the counterexample of the certificate as `ratAt y` (`rationalSteps` in
+    [`Terms.lean`](../Inox/Terms.lean), `rationalDefs`).
+  - The sort has reals inside, as those of `Set[Real]`, `(Real, Int)` or a datatype with a field of this type.
+    No term of Logos tells the values of Inox from the others there, but the model can: `valAt`
+    ([`Rules/ValAt.lean`](../Inox/Rules/ValAt.lean)) applies a function symbol that the intended model interprets
+    as the identity at the values of Inox, and as one of these elsewhere (`withVals`, `valsAt_star`). The steps
+    use it as they do `ratAt`. The symbol is a free variable with a name that Logos reserves, so no step
+    gives it another value and no quantifier binds it. The query has no such symbol, and the theorem is about
+    the query: that the model may interpret the symbol is proved, and nothing is assumed of it.
+
+  Where the values of the type hold others, such as the function of `(Int, Int => Int)`, the query may guard the
+  quantifier by the typing symbols of their types instead, at the selections of these from the variable or the
+  counterexample. The first two cases look at these selections too (`fieldParts`). What the call of the typing symbol of
+  the whole type says of them holds of any term, so also of a bound variable (`boundGuards`); where the sort has reals
+  inside, as that of `(Real, Int => Int)`, it holds of the terms that have values of Inox, as bound variables under
+  `valAt` and their fields do (`valParts`, `guardRefsV`). Conversely, the typings of the fields of a counterexample
+  give that of the whole (`witParts`).
+
+  The other quantifiers have instances at such a counterexample, as it is a value of Inox (`chosenVals`), and at the
+  variables of the query, whose values are (`varTupB`, `nodupTwin`). The calls of the typing symbols are true at it
+  (`chosenRefs`), which the script doesn't say.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give

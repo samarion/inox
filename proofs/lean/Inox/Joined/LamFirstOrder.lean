@@ -348,7 +348,9 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps ∧
+      (∀ GT, GTOk Pc GT → GTOk Ps GT) ∧ (S.total = false → partialFns Ps = true))
+    {se : Bool} (hSE : se = true → SelfEqs O Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -359,7 +361,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
-    (h : holdsCheck S (fun _ => false) noNx Pc qd (fun _ _ _ _ => false) M Γ [] {} [] [] n q q' = true)
+    (h : holdsCheck S (fun _ => false) (selfNx se) Pc qd (fun _ _ _ _ => false) M Γ [] {} [] [] n q q' = true)
     (hq : ftruth Gs O Ps fuel env q = .Ok true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_sound hO hTW hTP hF hC hG hIn.src
@@ -390,7 +392,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
       shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
-    hty noStuckAt_none (witsOk_nil hcl)
+    hty (noStuckAt_self hSE) (witsOk_nil hcl)
     hE (fun _ h => by cases h) (fun _ h => by cases h) hQW
     (fun _ _ _ _ h => by cases h) (fun _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
     (fun _ h => by cases h) h

@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Applications.TypingSymbols
 public import Inox.Joined.Applications.UnintConstants
+public import Inox.Joined.Applications.GraphCalls
 public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
@@ -1569,8 +1570,13 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     obtain ⟨⟨f, g⟩, hm, he⟩ := List.any_eq_true.mp hgfc
     simp only [beq_iff_eq] at he
     subst he
-    obtain ⟨⟨u, Ts, U, hi, hsig⟩, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
+    rcases hi0 : gfInfo R f with _ | ⟨u0, Ts0, U0⟩
+    · exact gi_ty hD (foData_of_source hsrc) hdm hrm hrmF (List.of_mem_zip hp).1 hgfnd.1 hm hi0
+        (hgfnd.2 _ hm)
+    obtain ⟨⟨u, Ts, U, hi, hsig⟩ | ⟨h0, -⟩, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
       gfCheck_spec (hgfnd.2 _ hm)
+    swap
+    · rw [hi0] at h0; cases h0
     obtain ⟨-, -, hps, hret⟩ := hsig p.1 (List.of_mem_zip hp).1 rfl
     obtain ⟨-, -, hTs, hU⟩ := gfInfo_spec hi
     refine ⟨_, gf_graph (cd := cd) (O := O) (C := codesT O R.program cd) (D := dataOf r) hgfnd.1 hm hi hT

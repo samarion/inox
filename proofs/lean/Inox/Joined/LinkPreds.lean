@@ -90,11 +90,13 @@ theorem queryQ_of_predsCheck {ok : List Param → Bool} {r : TermSteps}
   simp only [predsCheck, Bool.and_eq_true, List.all_eq_true] at h
   exact h.1.2
 
+export Inox.Joined (qchain)
+
 /-- The expression `q` of the query is a proposition of the fragment that may call predicates
 (`PTy`), whose quantifiers and those of the propositions that it assumes around it (`pcondsE`) have
 parameters that `ok` accepts. -/
 def propQueryB (ok : List Param → Bool) (r : TermSteps) (q : Expr) : Bool :=
-  Inox.Joined.pchain q && pinfer (dataOf r) (sigsR r) true (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q &&
+  qchain q && pinfer (dataOf r) (sigsR r) true (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q &&
     quantsB ok q && (pcondsE q).all (quantsB ok) &&
     !qhOnly (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
 
@@ -158,7 +160,7 @@ theorem queryQ_of_fnEq {ok : List Param → Bool} {r : TermSteps} (h : predsChec
 omit [FunTyping] [FunCodes] in
 /-- An expression of the query that is not a proposition under assumptions is of `QTy`. -/
 theorem queryQ_of_chain {ok : List Param → Bool} {r : TermSteps} (h : predsCheckP ok r = true)
-    {q : Expr} (hq : q ∈ queryOf r.tuples (appIds r) r.query) (hc : Inox.Joined.pchain q = false) :
+    {q : Expr} (hq : q ∈ queryOf r.tuples (appIds r) r.query) (hc : qchain q = false) :
     (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       q).isSome = true :=
   ((predsCheckP_parts h).2.1 q hq).resolve_right fun h' => by

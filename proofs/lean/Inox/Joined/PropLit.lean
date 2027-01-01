@@ -1,7 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.InstSound
 public import Inox.Joined.InstVal
+public import Inox.Rules.RatAt
+public import Inox.Rules.ValAt
+public import Inox.Rules.Units
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -27,7 +31,9 @@ its sort. `lit` gives a term for each polarity instead: `lit K true … e` is tr
 operand in a negative position has the other polarity. So the same definition reads a nested quantifier
 that holds as its instances, and one that fails as the quantifier over the sorts of its parameters, which
 is then false; the steps that give quantifiers counterexamples relate the latter to the literals of the
-instances at them (`Inox/Certify/NestedInsts.lean`).
+instances at them (`Inox/Certify/NestedInsts.lean`). Over the reals it is the quantifier over the rational
+numbers (`ratAt`), as those of Inox are, and over the other sorts that have values which Inox hasn't, such as the
+sets of reals, it is the one over those that Inox has (`valAt`).
 
 Nothing is asked of the expression: a part that the fragment doesn't read has the constant of its
 polarity, which says nothing. Nor is anything asked of the types of the parameters besides that a
@@ -57,6 +63,11 @@ structure LitEnv where
   insts : List (Id × Ty) → List (List SmtTerm × List SmtTerm) := fun _ => []
   /-- whether the calls of predicates agree with their constants -/
   preds : Bool := false
+  /-- what holds of terms that have values of their types, whatever these are, such as the typings that every value of a
+  sort has -/
+  typs : List (SmtTerm × Ty) → List SmtTerm := fun _ => []
+  /-- the types whose values the model tells from the others of their sorts (`ValsAt`) -/
+  vals : Ty → Bool := fun _ => false
 
 /-- `t` where it is a Boolean, and `d` otherwise. -/
 def boolOr (d : Bool) (t : SmtTerm) : SmtTerm :=
@@ -81,6 +92,15 @@ def atB (w : SmtTerm → SmtTerm) (f : SmtTerm) : Option SmtTerm :=
 /-- The bound variables of the parameters `ps`, as terms. -/
 def boundVars (D : List Data) (ps : List (Id × Ty)) : List SmtTerm :=
   (ptys D ps).map fun k => .Var k.1 k.2
+
+/-- The terms of the values of Inox at the bound variable `p.1` of the type `p.2`: its own, but those of `ratAt` for
+the reals, and those of `valAt` for the types of `V`. -/
+def inoxVar (D : List Data) (V : Ty → Bool) (p : Id × Ty) : SmtTerm :=
+  let x := SmtTerm.Var (nm p.1) (trT D p.2)
+  if trT D p.2 = .Real then ratAt x else if V p.2 then valAt (trT D p.2) x else x
+
+/-- `boundVars` at the values of Inox of each (`inoxVar`). -/
+def inoxVars (D : List Data) (V : Ty → Bool) (ps : List (Id × Ty)) : List SmtTerm := ps.map (inoxVar D V)
 
 /-- The parameters `ps` are ones that `lit` reads under the parameters `qs`. -/
 def bindersB (K : LitEnv) (qs ps : List (Id × Ty)) : Bool :=
@@ -115,6 +135,11 @@ def stuckL (K : LitEnv) (qs : List (Id × Ty)) (us : List SmtTerm) (b : Expr) : 
     | some f => [f]
     | none => [.Boolean true]
 
+/-- The negations of what holds of the terms `vs` whatever their values (`LitEnv.typs`): a counterexample of a
+quantifier, which the query may ask for a typing, has it. -/
+def typL (K : LitEnv) (vs : List (SmtTerm × Ty)) : List SmtTerm :=
+  ((K.typs vs).filter fun c => decide (__smtx_typeof c = .Bool)).map .not
+
 mutual
 /-- The term of the proposition `e` for the polarity `pol`, with the terms `us` for the parameters `qs`:
 true where `e` holds, for `true`, and false where it fails, for `false`. -/
@@ -131,15 +156,15 @@ def lit (K : LitEnv) (pol : Bool) (qs : List (Id × Ty)) (us : List SmtTerm) : E
   | .Forall ps b =>
     let qp := paramPairs ps
     if bindersB K qs qp then
-      let vs := boundVars K.D qp
+      let vs := inoxVars K.D K.vals qp
       let all := fun t => SmtTerm.not (exs (ptys K.D qp) (.not t))
       if pol then
         andL (((K.insts qp).map fun (A, ws) =>
             orL (A ++ stuckL K (qp ++ qs) (ws ++ us) b ++ [lit K true (qp ++ qs) (ws ++ us) b])) ++
-          if qp.all fun p => K.full p.2 then
+          if qp.all fun p => K.full p.2 || decide (trT K.D p.2 = .Real) then
             [all (orL (stuckL K (qp ++ qs) (vs ++ us) b ++ [lit K true (qp ++ qs) (vs ++ us) b]))]
           else [])
-      else all (lit K false (qp ++ qs) (vs ++ us) b)
+      else all (orL (typL K (vs.zip (qp.map Prod.snd)) ++ [lit K false (qp ++ qs) (vs ++ us) b]))
     else .Boolean pol
   | e => leafLit K pol qs us e
 /-- `lit` of each of the propositions. -/
@@ -228,7 +253,8 @@ structure LitEnv.Ok (K : LitEnv) (M : SmtModel) : Prop where
   stuck : ∀ {Δ e f}, HasTy K.D K.S Δ e .BooleanType → K.stuck Δ e = some f → ∀ {env : Env} {N : SmtModel},
     EnvTy K.D Δ env → EnvBd Δ env → model_wf N → (∀ m, CallsOk G O P K.D K.S m N) → VarsOk K.D Δ env N →
       ∀ {m}, feval G O P m env e = .Stuck → __smtx_model_eval N f = .Boolean true
-  full : ∀ T, K.full T = true → smtNoReal (trT K.D T) = true ∧
+  full : ∀ T, K.full T = true →
+    (smtNoReal (trT K.D T) = true ∨ K.vals T = true ∧ ∃ v, HasV K.D v T ∧ NodupV K.D v) ∧
     ∀ v, FragTy K.D T → QBindTy K.D T → HasV K.D v T → NodupV K.D v → ∀ env, O.has_type P env v T = true
   insts : ∀ ps, (∀ p ∈ ps, QBinder K.D K.S p.1 p.2) → ∀ i ∈ K.insts ps,
     paramsB (ptys K.D ps) i.2 = true ∧ (∀ u ∈ i.2, noVarB u = true) ∧
@@ -237,6 +263,14 @@ structure LitEnv.Ok (K : LitEnv) (M : SmtModel) : Prop where
         ∃ vs, List.Forall₂ (fun v p => HasV K.D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true) vs ps ∧
           vs.map (trV K.D) = i.2.map (__smtx_model_eval M))
   preds : K.preds = true → ∀ m, PCallsOk G O P K.D K.S m M
+  typs : ∀ zs {N : SmtModel}, model_wf N → (∀ m, CallsOk G O P K.D K.S m N) →
+    (∀ z ∈ zs, ∃ w, HasV K.D w z.2 ∧ __smtx_model_eval N z.1 = trV K.D w) →
+    ∀ c ∈ K.typs zs, __smtx_model_eval N c = .Boolean true
+  closed : ∀ T, K.vals T = true → Inox.Joined.closedIn 100 [] T = true
+
+/-- The term `u` is one of `inoxVar` at the variable `s` of the sort `T`. -/
+def AtVar (u : SmtTerm) (s : native_String) (T : SmtType) : Prop :=
+  u = .Var s T ∨ u = ratAt (.Var s T) ∨ u = valAt T (.Var s T)
 
 variable (G O P) in
 /-- The place that `lit` is at: the parameters `qs` of the quantifiers around it have the values `vs`, which
@@ -249,12 +283,13 @@ structure Place (K : LitEnv) (M : SmtModel) (vars : List Binding) (qs : List (Id
   typed : List.Forall₂ (fun v p => HasV K.D v p.2) vs qs
   vals : vs.map (trV K.D) = us.map (__smtx_model_eval N)
   bound : bind_all (qs.map Prod.fst) vs = .Ok bs
-  terms : ∀ u ∈ us, noVarB u = true ∨ ∃ x T, u = .Var (nm x) T ∧ x ∈ qs.map Prod.fst
+  terms : ∀ u ∈ us, noVarB u = true ∨ ∃ x T, AtVar u (nm x) T ∧ x ∈ qs.map Prod.fst
   wf : model_wf N
   calls : ∀ m, CallsOk G O P K.D K.S m N
   vars : VarsOk K.D K.Γ (.Env [] vars) N
   preds : K.preds = true → ∀ m, PCallsOk G O P K.D K.S m N
   same : ∀ t, noVarB t = true → __smtx_model_eval N t = __smtx_model_eval M t
+  valued : ∀ T, K.vals T = true → ValsAt O P K.D T N
 
 /-- The environment of a place. -/
 abbrev envAt (bs vars : List Binding) : Env := .Env [] (append_env bs vars)
@@ -322,6 +357,7 @@ theorem Place.inst {K : LitEnv} {M N : SmtModel} {vars : List Binding}
   vars := h.vars
   preds := h.preds
   same := h.same
+  valued := h.valued
 
 theorem eval_boundVars (D : List Data) : ∀ (M : SmtModel) {ps : List (Id × Ty)} {ws : List SmtValue},
     (ps.map Prod.fst).Nodup → ps.length = ws.length →
@@ -354,42 +390,65 @@ theorem paramsB_boundVars {D : List Data} (hD : DataOk D) {S : List Sig} : ∀ {
     exact ⟨⟨⟨⟨hp.unreserved, trT_ne hD hp.ty⟩, by
       simp [__smtx_typeof, __smtx_typeof_guard_wf, trT_wf hD hp.ty, native_ite]⟩, rfl⟩, ih⟩
 
-/-- Under a quantifier, at its bound variables, where they have the values of values of their types. -/
-theorem Place.push {K : LitEnv} (hD : DataOk K.D) {M N : SmtModel} {vars : List Binding}
+omit [FunTyping] in
+theorem pushAll_nativeFuns : ∀ (M : SmtModel) (ks : List (native_String × SmtType)) (ws : List SmtValue),
+    (pushAll M ks ws).nativeFuns = M.nativeFuns
+  | M, (s, T) :: ks, w :: ws => pushAll_nativeFuns (native_model_push M s T w) ks ws
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+
+omit [FunTyping] in
+/-- The variables of quantifiers aren't the function symbols of `valAt`. -/
+theorem valLookup_pushAll {D : List Data} {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
+    (N : SmtModel) (ws : List SmtValue) (T : SmtType) :
+    native_model_var_lookup (pushAll N (ptys D ps) ws) valName T = native_model_var_lookup N valName T := by
+  refine var_pushAll_other T N _ _ ?_
+  rw [names_ptys]
+  intro hm
+  obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
+  exact valName_reserved (he ▸ (hB p hp).unreserved)
+
+/-- Under a quantifier, at terms `zs` of its bound variables, where these have the values `ws` and the terms those of
+values of their types. -/
+theorem Place.pushAt {K : LitEnv} {M N : SmtModel} {vars : List Binding}
     {qs : List (Id × Ty)} {us : List SmtTerm} {vs : List Value} {bs : List Binding}
     (h : Place G O P K M vars qs us vs bs N) {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder K.D K.S p.1 p.2)
     (hn : ((ps ++ qs).map Prod.fst).Nodup) {xs : List Value}
     (hxs : List.Forall₂ (fun v p => HasV K.D v p.2) xs ps) {cs : List Binding}
-    (hcs : bind_all (ps.map Prod.fst) xs = .Ok cs) :
-    Place G O P K M vars (ps ++ qs) (boundVars K.D ps ++ us) (xs ++ vs) (cs ++ bs)
-      (pushAll N (ptys K.D ps) (xs.map (trV K.D))) where
+    (hcs : bind_all (ps.map Prod.fst) xs = .Ok cs) {zs : List SmtTerm} {ws : List SmtValue}
+    (hz : paramsB (ptys K.D ps) zs = true) (hws : TypedAll N (ptys K.D ps) ws)
+    (hv : zs.map (__smtx_model_eval (pushAll N (ptys K.D ps) ws)) = xs.map (trV K.D))
+    (hzt : ∀ u ∈ zs, ∃ x T, AtVar u (nm x) T ∧ x ∈ ps.map Prod.fst) :
+    Place G O P K M vars (ps ++ qs) (zs ++ us) (xs ++ vs) (cs ++ bs) (pushAll N (ptys K.D ps) ws) where
   binders := fun p hp => (List.mem_append.mp hp).elim (hB p) (h.binders p)
   nodup := hn
-  params := by rw [ptys_append]; exact paramsB_append (paramsB_boundVars hD hB) h.params
+  params := by rw [ptys_append]; exact paramsB_append hz h.params
   typed := List.rel_append hxs h.typed
   vals := by
     rw [List.map_append] at hn
     obtain ⟨hn1, -, hd⟩ := List.nodup_append.mp hn
-    rw [List.map_append, List.map_append, h.vals,
-      eval_boundVars K.D N hn1 (by simp [hxs.length_eq])]
+    rw [List.map_append, List.map_append, h.vals, hv]
     congr 1
     refine List.map_congr_left fun u hu => ?_
-    rcases h.terms u hu with hu | ⟨x, T, rfl, hx⟩
-    · exact (eval_pushAll_closed hu _ _ _).symm
-    · simp only [__smtx_model_eval]
+    have hvar : ∀ (x : Id) (T : SmtType), x ∈ qs.map Prod.fst → __smtx_model_eval N (.Var (nm x) T) =
+        __smtx_model_eval (pushAll N (ptys K.D ps) ws) (.Var (nm x) T) := fun x T hx => by
+      simp only [__smtx_model_eval]
       refine (var_pushAll_other T N _ _ ?_).symm
       rw [names_ptys]
       intro hm
       obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
       exact hd p.1 (List.mem_map_of_mem hp) x hx (nm_inj he)
+    rcases h.terms u hu with hu | ⟨x, T, rfl | rfl | rfl, hx⟩
+    · exact (eval_pushAll_closed hu _ _ _).symm
+    · exact hvar x T hx
+    · exact eval_ratAt_congr (hvar x T hx)
+    · rw [eval_valAt, eval_valAt, hvar x T hx, valOf, valOf, valLookup_pushAll hB, model_eval_apply_pushAll]
   bound := by rw [List.map_append]; exact bind_all_append hcs h.bound
-  terms := fun u hu => (List.mem_append.mp hu).elim (fun hu => by
-      simp only [boundVars, ptys, List.map_map, List.mem_map, Function.comp] at hu
-      obtain ⟨p, hp, rfl⟩ := hu
-      exact .inr ⟨p.1, _, rfl, List.mem_map_of_mem (List.mem_append_left _ hp)⟩) fun hu =>
+  terms := fun u hu => (List.mem_append.mp hu).elim (fun hu => .inr ((hzt u hu).imp fun _ => .imp fun _ h =>
+      ⟨h.1, by rw [List.map_append]; exact List.mem_append_left _ h.2⟩)) fun hu =>
     (h.terms u hu).imp_right fun ⟨x, T, e, hx⟩ => ⟨x, T, e, by
       rw [List.map_append]; exact List.mem_append_right _ hx⟩
-  wf := wf_pushAll h.wf (typedAll_trV hD N hxs)
+  wf := wf_pushAll h.wf hws
   calls := fun m => (h.calls m).of_same fun s' hs' ws => by
     simp only [__smtx_model_eval]
     rw [applyAll_pushAll, lookup_pushAll]
@@ -402,6 +461,169 @@ theorem Place.push {K : LitEnv} (hD : DataOk K.D) {M N : SmtModel} {vars : List 
     simp only [__smtx_model_eval] at this ⊢
     rw [applyAll_pushAll, lookup_pushAll, this]
   same := fun t ht => (eval_pushAll_closed ht _ _ _).trans (h.same t ht)
+  valued := fun T hT => (h.valued T hT).of_same (fun S => valLookup_pushAll hB N ws S) (pushAll_nativeFuns N _ ws)
+
+/-- Under a quantifier, at its bound variables, where they have the values of values of their types. -/
+theorem Place.push {K : LitEnv} (hD : DataOk K.D) {M N : SmtModel} {vars : List Binding}
+    {qs : List (Id × Ty)} {us : List SmtTerm} {vs : List Value} {bs : List Binding}
+    (h : Place G O P K M vars qs us vs bs N) {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder K.D K.S p.1 p.2)
+    (hn : ((ps ++ qs).map Prod.fst).Nodup) {xs : List Value}
+    (hxs : List.Forall₂ (fun v p => HasV K.D v p.2) xs ps) {cs : List Binding}
+    (hcs : bind_all (ps.map Prod.fst) xs = .Ok cs) :
+    Place G O P K M vars (ps ++ qs) (boundVars K.D ps ++ us) (xs ++ vs) (cs ++ bs)
+      (pushAll N (ptys K.D ps) (xs.map (trV K.D))) :=
+  h.pushAt hB hn hxs hcs (paramsB_boundVars hD hB) (typedAll_trV hD N hxs)
+    (eval_boundVars K.D N (by
+      rw [List.map_append] at hn; exact (List.nodup_append.mp hn).1) (by simp [hxs.length_eq]))
+    fun u hu => by
+      simp only [boundVars, ptys, List.map_map, List.mem_map, Function.comp] at hu
+      obtain ⟨p, hp, rfl⟩ := hu
+      exact ⟨p.1, _, .inl rfl, List.mem_map_of_mem hp⟩
+
+omit [FunTyping] in
+theorem inoxVar_cases (D : List Data) (V : Ty → Bool) (p : Id × Ty) :
+    (trT D p.2 = .Real ∧ inoxVar D V p = ratAt (.Var (nm p.1) (trT D p.2))) ∨
+      (trT D p.2 ≠ .Real ∧ V p.2 = true ∧ inoxVar D V p = valAt (trT D p.2) (.Var (nm p.1) (trT D p.2))) ∨
+      (trT D p.2 ≠ .Real ∧ V p.2 = false ∧ inoxVar D V p = .Var (nm p.1) (trT D p.2)) := by
+  unfold inoxVar
+  dsimp only
+  split
+  · next h => exact .inl ⟨h, rfl⟩
+  · next h => split
+              · next hV => exact .inr (.inl ⟨h, hV, rfl⟩)
+              · next hV => exact .inr (.inr ⟨h, by simpa using hV, rfl⟩)
+
+omit [FunTyping] in
+theorem paramsB_inoxVars {D : List Data} (hD : DataOk D) {S : List Sig} (V : Ty → Bool) : ∀ {ps : List (Id × Ty)},
+    (∀ p ∈ ps, QBinder D S p.1 p.2) → paramsB (ptys D ps) (inoxVars D V ps) = true
+  | [], _ => rfl
+  | p :: ps, h => by
+    have hp := h p (.head _)
+    have ih := paramsB_inoxVars hD V fun q hq => h q (.tail _ hq)
+    have hT : __smtx_typeof (.Var (nm p.1) (trT D p.2)) = trT D p.2 := by
+      simp [__smtx_typeof, __smtx_typeof_guard_wf, trT_wf hD hp.ty, native_ite]
+    simp only [inoxVars, ptys, List.map_cons, paramsB, Bool.and_eq_true, decide_eq_true_eq] at ih ⊢
+    refine ⟨⟨⟨⟨hp.unreserved, trT_ne hD hp.ty⟩, ?_⟩, ?_⟩, ih⟩
+    · rcases inoxVar_cases D V p with ⟨h1, h2⟩ | ⟨-, -, h2⟩ | ⟨-, -, h2⟩ <;> rw [h2]
+      · rw [typeof_ratAt (hT.trans h1), h1]
+      · exact typeof_valAt hD hp.ty hT
+      · exact hT
+    · rcases inoxVar_cases D V p with ⟨-, h2⟩ | ⟨-, -, h2⟩ | ⟨-, -, h2⟩ <;> rw [h2] <;> rfl
+
+omit [FunTyping] in
+theorem type_of_real {D : List Data} {T : Ty} (hT : trT D T = .Real) : T = .RealType := by
+  unfold trT at hT
+  split at hT <;> first
+    | rfl
+    | cases hT
+    | (split at hT <;> cases hT)
+
+theorem real_of_hasV {D : List Data} {x : Value} {T : Ty} (hx : HasV D x T) (hT : trT D T = .Real) :
+    ∃ q : ℚ, trV D x = .Real q := by
+  cases type_of_real hT
+  obtain ⟨q, rfl⟩ := hasV_real hx
+  exact ⟨q, by simp [trV, ratOf_num_den, native_rat_to_real]⟩
+
+omit [FunTyping] in
+theorem typedAll_length {M : SmtModel} : ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue},
+    TypedAll M ks ws → ks.length = ws.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by rw [List.length_cons, List.length_cons, typedAll_length h.2]
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+
+/-- The bound variables have values at which the terms of `inoxVars` have those of any values of their types. -/
+theorem inoxVars_onto {P : Program} {D : List Data} (hD : DataOk D) {V : Ty → Bool} (N : SmtModel)
+    (hV : ∀ T, V T = true → ValsAt O P D T N) : ∀ {xs : List Value} {ps : List (Id × Ty)},
+    List.Forall₂ (fun v p => HasV D v p.2 ∧ (V p.2 = true → Good O P D p.2 v)) xs ps →
+      ∃ ws, TypedAll N (ptys D ps) ws ∧
+      ∀ N', (∀ S, valOf N' S = valOf N S) →
+        (ptys D ps).map (fun k => __smtx_model_eval N' (.Var k.1 k.2)) = ws →
+        (inoxVars D V ps).map (__smtx_model_eval N') = xs.map (trV D)
+  | [], [], _ => ⟨[], trivial, fun _ _ _ => rfl⟩
+  | x :: xs, p :: ps, .cons hx hxs => by
+    obtain ⟨ws, hws, h⟩ := inoxVars_onto hD N hV hxs
+    obtain ⟨w, hw, hv⟩ : ∃ w, (__smtx_typeof_value w = trT D p.2 ∧
+        __smtx_value_canonical N.usortDom w = true) ∧ ∀ N', (∀ S, valOf N' S = valOf N S) →
+          __smtx_model_eval N' (.Var (nm p.1) (trT D p.2)) = w →
+          __smtx_model_eval N' (inoxVar D V p) = trV D x := by
+      rcases inoxVar_cases D V p with ⟨h1, h2⟩ | ⟨-, h1, h2⟩ | ⟨-, -, h2⟩ <;> rw [h2]
+      · obtain ⟨q, hq⟩ := real_of_hasV hx.1 h1
+        obtain ⟨y, hy⟩ := ratAt_onto q
+        refine ⟨.Real y, ⟨by rw [h1]; rfl, rfl⟩, fun N' _ hN => ?_⟩
+        rw [eval_ratAt hN, hy, hq]
+      · refine ⟨_, typed_trV hD N (nm p.1) hx.1, fun N' hS hN => ?_⟩
+        rw [eval_valAt, hN, hS]
+        exact (hV _ h1).onto x (hx.2 h1)
+      · exact ⟨_, typed_trV hD N (nm p.1) hx.1, fun _ _ h => h⟩
+    refine ⟨w :: ws, ⟨hw, hws⟩, fun N' hS hN => ?_⟩
+    simp only [inoxVars, ptys, List.map_cons, List.cons.injEq, List.map_map] at hN h ⊢
+    exact ⟨hv N' hS hN.1, h N' hS hN.2⟩
+
+/-- Terms with the values of ones of the types of the parameters `ps` have those of their types. -/
+theorem zip_vals {D : List Data} {e : SmtTerm → SmtValue} : ∀ {us : List SmtTerm} {xs : List Value} {ps : List (Id × Ty)},
+    List.Forall₂ (fun v p => HasV D v p.2) xs ps → us.map e = xs.map (trV D) →
+      ∀ z ∈ us.zip (ps.map Prod.snd), ∃ w, HasV D w z.2 ∧ e z.1 = trV D w
+  | [], _, _, _, _, _, h => by cases h
+  | _ :: _, [], _, _, h, _, _ => by cases h
+  | u :: us, x :: xs, _ :: _, .cons hx hxs, h, z, hz => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact ⟨x, hx, h.1⟩
+    · exact zip_vals hxs h.2 z hz
+
+omit [FunTyping] in
+theorem inoxVars_terms (D : List Data) (V : Ty → Bool) (ps : List (Id × Ty)) : ∀ u ∈ inoxVars D V ps,
+    ∃ x T, AtVar u (nm x) T ∧ x ∈ ps.map Prod.fst := by
+  intro u hu
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hu
+  refine ⟨p.1, trT D p.2, ?_, List.mem_map_of_mem hp⟩
+  rcases inoxVar_cases D V p with ⟨-, h⟩ | ⟨-, -, h⟩ | ⟨-, -, h⟩
+  exacts [.inr (.inl h), .inr (.inr h), .inl h]
+
+/-- Whatever the values of the bound variables, the terms of `inoxVars` have those of values that the program gives
+their types, where it gives these to all the values of Inox. -/
+theorem inoxVars_typed (hO : O.Sound) {P : Program} {D : List Data} (hD : DataOk D) {S : List Sig} {V : Ty → Bool}
+    (N : SmtModel) (hV : ∀ T, V T = true → ValsAt O P D T N) :
+    ∀ {ps : List (Id × Ty)} {ws : List SmtValue}, (∀ p ∈ ps, QBinder D S p.1 p.2) →
+      (∀ p ∈ ps, trT D p.2 ≠ .Real →
+        (smtNoReal (trT D p.2) = true ∨ V p.2 = true ∧ ∃ v, HasV D v p.2 ∧ NodupV D v) ∧
+          ∀ v, HasV D v p.2 → NodupV D v → ∀ env, O.has_type P env v p.2 = true) → TypedAll N (ptys D ps) ws →
+      ∃ xs, List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ E, O.has_type P (.Env [] E) v p.2 = true) xs ps ∧
+        ∀ N', (∀ S, valOf N' S = valOf N S) →
+          (ptys D ps).map (fun k => __smtx_model_eval N' (.Var k.1 k.2)) = ws →
+          (inoxVars D V ps).map (__smtx_model_eval N') = xs.map (trV D)
+  | [], [], _, _, _ => ⟨[], .nil, fun _ _ _ => rfl⟩
+  | p :: ps, w :: ws, hB, hR, h => by
+    obtain ⟨xs, hxs, hv⟩ := inoxVars_typed hO hD N hV (fun p hp => hB p (.tail _ hp))
+      (fun p hp => hR p (.tail _ hp)) h.2
+    obtain ⟨v, hvT, hve⟩ : ∃ v, (HasV D v p.2 ∧ ∀ E, O.has_type P (.Env [] E) v p.2 = true) ∧
+        ∀ N', (∀ S, valOf N' S = valOf N S) → __smtx_model_eval N' (.Var (nm p.1) (trT D p.2)) = w →
+          __smtx_model_eval N' (inoxVar D V p) = trV D v := by
+      rcases inoxVar_cases D V p with ⟨h1, h2⟩ | ⟨h1, h3, h2⟩ | ⟨h1, h3, h2⟩ <;> rw [h2]
+      · obtain ⟨y, rfl⟩ := real_of_typeof (h.1.1.trans h1)
+        obtain ⟨q, hq⟩ := ratAt_rat y
+        have hT : HasV D (.RealV q.num q.den) p.2 := type_of_real h1 ▸ hasV_real_of q
+        refine ⟨.RealV q.num q.den, ⟨hT, fun E => ?_⟩, fun N' _ hN => ?_⟩
+        · rw [type_of_real h1]
+          exact (real_has_type_iff (D := D) hO).mpr (type_of_real h1 ▸ hT)
+        rw [eval_ratAt hN, hq]
+        simp [trV, ratOf_num_den, native_rat_to_real]
+      · obtain ⟨hi, ht⟩ := hR p (.head _) h1
+        obtain ⟨u, hu, hun⟩ : ∃ v, HasV D v p.2 ∧ NodupV D v := hi.elim (fun hn =>
+          (value_of_typeof hD (hB _ (.head _)) hn h.1.1 h.1.2).imp fun _ h => h.2) (·.2)
+        obtain ⟨v, hv, he⟩ := (hV _ h3).range ⟨u, hu, fun E => ht u hu hun _⟩ w h.1.1
+        refine ⟨v, hv, fun N' hS hN => ?_⟩
+        rw [eval_valAt, hN, hS, he]
+      · obtain ⟨hi, ht⟩ := hR p (.head _) h1
+        obtain ⟨u, hu, huT, hun⟩ := value_of_typeof hD (hB _ (.head _)) (hi.resolve_right fun h => by
+          rw [h3] at h; cases h.1) h.1.1 h.1.2
+        exact ⟨u, ⟨huT, fun E => ht u huT hun _⟩, fun _ _ hN => hN.trans hu.symm⟩
+    refine ⟨v :: xs, .cons hvT hxs, fun N' hS hN => ?_⟩
+    simp only [inoxVars, ptys, List.map_cons, List.cons.injEq, List.map_map] at hN hv ⊢
+    exact ⟨hve N' hS hN.1, hv N' hS hN.2⟩
+  | [], _ :: _, _, _, h => by cases h
+  | _ :: _, [], _, _, h => by cases h
 
 /-! ## Soundness -/
 
@@ -665,7 +887,7 @@ theorem pht_binders (hO : O.Sound) (hTW : O.Answered) {D : List Data} {S : List 
     (hPD : ProgData D P) : ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) →
       ∀ (vs : List Value) (env : Env),
       O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true →
-        List.Forall₂ (fun u p => HasV D u p.2) vs ps
+        List.Forall₂ (fun u p => HasV D u p.2 ∧ ∃ E, env_types E = env_types env ∧ O.has_type P E u p.2 = true) vs ps
   | [], _, [], _, _ => .nil
   | [], _, _ :: _, _, h => by
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h
@@ -675,17 +897,20 @@ theorem pht_binders (hO : O.Sound) (hTW : O.Answered) {D : List Data} {S : List 
     simp at h
   | (x, T) :: ps, hB, v :: vs, env, h => by
     obtain ⟨h1, h2⟩ := (Inox.Steps.Quant.pht_cons_true_iff hO hTW).mp h
-    exact .cons (hasV_of_has_typeC hO hTW hD hPD (hB _ (.head _)) h1)
-      (pht_binders hO hTW hD hPD (fun p hp => hB p (.tail _ hp)) vs _ h2)
+    refine .cons ⟨hasV_of_has_typeC hO hTW hD hPD (hB _ (.head _)) h1, env, rfl, h1⟩
+      ((pht_binders hO hTW hD hPD (fun p hp => hB p (.tail _ hp)) vs _ h2).imp fun _ _ h =>
+        ⟨h.1, h.2.imp fun _ h => ⟨h.1.trans ?_, h.2⟩⟩)
+    cases env
+    rfl
 
 omit [FunTyping] in
-/-- Values that the program gives the types of parameters, each in any environment. -/
-theorem pht_of_types (hO : O.Sound) (hTW : O.Answered) : ∀ {ps : List (Id × Ty)} {vs : List Value} (env : Env),
-    List.Forall₂ (fun v p => ∀ env, O.has_type P env v p.2 = true) vs ps →
-      O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true
-  | [], _, env, .nil => by rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; rfl
-  | (_, _) :: _, _, env, .cons h hs =>
-    (Inox.Steps.Quant.pht_cons_true_iff hO hTW).mpr ⟨h env, pht_of_types hO hTW _ hs⟩
+/-- Values that the program gives the types of parameters, each in any environment without types. -/
+theorem pht_of_types (hO : O.Sound) (hTW : O.Answered) : ∀ {ps : List (Id × Ty)} {vs : List Value}
+    (E : List Binding), List.Forall₂ (fun v p => ∀ E, O.has_type P (.Env [] E) v p.2 = true) vs ps →
+      O.params_have_types P (.Env [] E) vs (ps.map fun p => .Param p.1 p.2) = true
+  | [], _, _, .nil => by rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; rfl
+  | (_, _) :: _, _, _, .cons h hs =>
+    (Inox.Steps.Quant.pht_cons_true_iff hO hTW).mpr ⟨h _, pht_of_types hO hTW _ hs⟩
 
 /-- What the quantifier over `ps` of `b` says at values `xs` that the program gives the types of `ps`, at a place
 under it: one of the conditions of `stuckL` is true, or `b` holds there. -/
@@ -694,7 +919,7 @@ theorem runs_at [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) 
     (hE : EnvTy K.D K.Γ (.Env [] vars)) (hBd : EnvBd K.Γ (.Env [] vars)) {b : Expr} {ps qs : List (Id × Ty)}
     {us : List SmtTerm} {xs vs : List Value} {bs cs : List Binding} {N : SmtModel}
     (ha : asmC G O P (envAt bs vars) (ps.map fun p => .Param p.1 p.2) b = some true)
-    (hxs : List.Forall₂ (fun v p => ∀ env, O.has_type P env v p.2 = true) xs ps)
+    (hxs : List.Forall₂ (fun v p => ∀ E, O.has_type P (.Env [] E) v p.2 = true) xs ps)
     (hcs : bind_all (ps.map Prod.fst) xs = .Ok cs)
     (hp : Place G O P K M vars (ps ++ qs) us vs (cs ++ bs) N) :
     (∃ t ∈ stuckL K (ps ++ qs) us b, __smtx_model_eval N t = .Boolean true) ∨
@@ -913,23 +1138,56 @@ theorem lit_ok [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {
       · cases ht
       next r ha =>
       cases ht
+      have hsame : ∀ ws S, valOf (pushAll N (ptys K.D qp) ws) S = valOf N S := fun ws S => by
+        funext w
+        rw [valOf, valOf, valLookup_pushAll hB, model_eval_apply_pushAll]
       cases pol with
       | false =>
         rcases Inox.FLocal.asmC_inv hO ha with ⟨-, xs, -, hxs, m', hi⟩ | ⟨e, -⟩
         swap
         · cases e
-        have hxT := pht_binders hO hTW hS.data hP.data hB xs _ hxs
+        have hxG := (pht_binders hO hTW hS.data hP.data hB xs _ hxs).imp fun v p h =>
+          (⟨h.1, fun hV => ⟨h.1, fun E => by
+            obtain ⟨E', he, h⟩ := h.2
+            cases E'
+            cases he
+            exact Inox.Joined.has_type_closed_any hTW (hK.closed _ hV) h⟩⟩ :
+            HasV K.D v p.2 ∧ (K.vals p.2 = true → Good O P K.D p.2 v))
+        have hxT := hxG.imp fun _ _ h => h.1
         obtain ⟨cs, hcs⟩ := bind_all_ok (ids := qp.map Prod.fst) (vs := xs) (by simp [hxT.length_eq])
         simp only [Bool.false_eq_true, ↓reduceIte]
-        refine all_false (typedAll_trV hS.data N hxT) ?_
-        refine lit_ok hO hTW hty hS hF hP hK hE hBd n hsz (hp.push hS.data hB hnd hxT hcs) (m := m') ?_
-        rw [envAt, Inox.Steps.Quant.append_env_append]
-        simpa only [ftinstanceA, params_map_ids, hcs] using hi
+        obtain ⟨ws, hws, hval⟩ := inoxVars_onto hS.data N hp.valued hxG
+        have hn1 : (qp.map Prod.fst).Nodup := by
+          rw [List.map_append] at hnd; exact (List.nodup_append.mp hnd).1
+        refine all_false hws ?_
+        have hvs' := hval _ (hsame ws) (by
+          simpa only [boundVars, List.map_map, Function.comp_def] using
+            eval_boundVars K.D N hn1 (ws := ws) (by rw [← length_ptys (D := K.D)]; exact typedAll_length hws))
+        have hp' := hp.pushAt hB hnd hxT hcs (paramsB_inoxVars hS.data K.vals hB) hws hvs'
+          (inoxVars_terms K.D K.vals qp)
+        have hfl : ∀ t ∈ typL K ((inoxVars K.D K.vals qp).zip (qp.map Prod.snd)) ++ [lit K false (qp ++ qs) (inoxVars K.D K.vals qp ++ us) b],
+            __smtx_model_eval (pushAll N (ptys K.D qp) ws) t = .Boolean false := by
+          intro t ht
+          rcases List.mem_append.mp ht with ht | ht
+          · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp ht
+            exact ev_not (b := true) (hK.typs _ hp'.wf hp'.calls
+              (zip_vals (e := __smtx_model_eval (pushAll N (ptys K.D qp) ws)) hxT hvs') c (List.mem_of_mem_filter hc))
+          cases List.mem_singleton.mp ht
+          refine lit_ok hO hTW hty hS hF hP hK hE hBd n hsz hp' (m := m') ?_
+          rw [envAt, Inox.Steps.Quant.append_env_append]
+          simpa only [ftinstanceA, params_map_ids, hcs] using hi
+        obtain ⟨b', hb', hiff⟩ := orL_ev fun t ht => ⟨false, hfl t ht⟩
+        rw [hb']
+        cases b'
+        · rfl
+        obtain ⟨t, ht, hv⟩ := hiff.mp rfl
+        rw [hfl t ht] at hv
+        cases hv
       | true =>
         simp only [↓reduceIte]
         -- the body at a place under the quantifier
         have hbody : ∀ {ws : List SmtTerm} {xs : List Value} {cs : List Binding} {N' : SmtModel},
-            List.Forall₂ (fun v p => ∀ env, O.has_type P env v p.2 = true) xs qp →
+            List.Forall₂ (fun v p => ∀ E, O.has_type P (.Env [] E) v p.2 = true) xs qp →
             bind_all (qp.map Prod.fst) xs = .Ok cs →
             Place G O P K M vars (qp ++ qs) (ws ++ us) (xs ++ vs) (cs ++ bs) N' →
             ∀ A : List SmtTerm, (∀ t ∈ A, IsBool N' t) →
@@ -949,9 +1207,9 @@ theorem lit_ok [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {
               lit_ok hO hTW hty hS hF hP hK hE hBd n hsz hp' hm'⟩
         have key : ∀ t ∈ ((K.insts qp).map fun (A, ws) =>
             orL (A ++ stuckL K (qp ++ qs) (ws ++ us) b ++ [lit K true (qp ++ qs) (ws ++ us) b])) ++
-            (if qp.all fun p => K.full p.2 then
-              [SmtTerm.not (exs (ptys K.D qp) (.not (orL (stuckL K (qp ++ qs) (boundVars K.D qp ++ us) b ++
-                [lit K true (qp ++ qs) (boundVars K.D qp ++ us) b]))))] else []),
+            (if qp.all fun p => K.full p.2 || decide (trT K.D p.2 = .Real) then
+              [SmtTerm.not (exs (ptys K.D qp) (.not (orL (stuckL K (qp ++ qs) (inoxVars K.D K.vals qp ++ us) b ++
+                [lit K true (qp ++ qs) (inoxVars K.D K.vals qp ++ us) b]))))] else []),
             __smtx_model_eval N t = .Boolean true := by
           intro t ht
           rcases List.mem_append.mp ht with ht | ht
@@ -971,7 +1229,7 @@ theorem lit_ok [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {
                 (hp.same g (hg g hgA).1).trans hgt⟩
             · have hxT := hxs.imp fun _ _ h => h.1
               obtain ⟨cs, hcs⟩ := bind_all_ok (ids := qp.map Prod.fst) (vs := xs) (by simp [hxT.length_eq])
-              exact hbody (hxs.imp fun _ _ h => h.2) hcs (hp.inst hB hnd hpb hnv hxT hxv hcs) A hA
+              exact hbody (hxs.imp fun _ _ h _ => h.2 _) hcs (hp.inst hB hnd hpb hnv hxT hxv hcs) A hA
           · split at ht
             swap
             · cases ht
@@ -979,14 +1237,20 @@ theorem lit_ok [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {
             cases List.mem_singleton.mp ht
             have hfull := List.all_eq_true.mp hfull
             refine all_true hne fun ws hws => ?_
-            obtain ⟨xs, rfl, hxs⟩ := values_of_typedAll hS.data N hB
-              (fun p hp => (hK.full _ (hfull p hp)).1) hws
+            obtain ⟨xs, hxs, hval⟩ := inoxVars_typed hO hS.data N hp.valued hB (fun p hp hR => by
+              have hf := hfull p hp
+              simp only [Bool.or_eq_true, decide_eq_true_eq] at hf
+              exact (hK.full _ (hf.resolve_right hR)).imp_right fun h v hv hn =>
+                h v (hB p hp).ty (hB p hp).data hv hn) hws
             have hxT := hxs.imp fun _ _ h => h.1
             obtain ⟨cs, hcs⟩ := bind_all_ok (ids := qp.map Prod.fst) (vs := xs) (by simp [hxT.length_eq])
-            have hty' : List.Forall₂ (fun v p => ∀ env, O.has_type P env v p.2 = true) xs qp := by
-              refine forall₂_mem_right hxs fun v p hp h env => ?_
-              exact (hK.full _ (hfull p hp)).2 v (hB p hp).ty (hB p hp).data h.1 h.2 env
-            exact hbody hty' hcs (hp.push hS.data hB hnd hxT hcs) [] (by simp)
+            have hn1 : (qp.map Prod.fst).Nodup := by
+              rw [List.map_append] at hnd; exact (List.nodup_append.mp hnd).1
+            refine hbody (hxs.imp fun _ _ h => h.2) hcs (hp.pushAt hB hnd hxT hcs (paramsB_inoxVars hS.data K.vals hB) hws
+              (hval _ (hsame ws) ?_)
+              (inoxVars_terms K.D K.vals qp)) [] (by simp)
+            simpa only [boundVars, List.map_map, Function.comp_def] using
+              eval_boundVars K.D N hn1 (ws := ws) (by rw [← length_ptys (D := K.D)]; exact typedAll_length hws)
         obtain ⟨r, hr, hiff⟩ := andL_ev fun t ht => ⟨true, key t ht⟩
         rw [hr, hiff.mpr key]
     · exact leafLit_ok hO hty hS hF hP hK hE hBd hp ht

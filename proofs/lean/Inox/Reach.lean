@@ -311,7 +311,8 @@ def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → 
 mutual
 /-- Evaluating `e` goes through an expression that `m` accepts, in the models where the literals `K` have
 their values: one of those that only have a value where a condition holds, that is an assumption, a
-division, or the selection of a field of a constructor, in an operand that is evaluated, as for `reachesW`. -/
+division, or the selection of a field of a constructor, in an operand that is evaluated, as for `reachesW`.
+A `let` is one too, which `m` may look into under its variable (`assumesCall`), and its value is evaluated. -/
 def goesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
     (K : List (SmtTerm × Bool)) (m : Expr → Bool) : Expr → Bool
   | .Assume p b =>
@@ -348,6 +349,7 @@ def goesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm →
   | .Application f args => goesW D S Γ w K m f || goesAny D S Γ w K m args
   | .ADTSelector a x => m (.ADTSelector a x) || goesW D S Γ w K m a
   | .IsConstructor a _ | .TupleSelect a _ => goesW D S Γ w K m a
+  | .Let x v b => m (.Let x v b) || goesW D S Γ w K m v
   | _ => false
 
 def goesAnd (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
@@ -409,6 +411,7 @@ def goesWF (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm �
   | .Application f args => goesWF D S Γ w K m f || goesAnyF D S Γ w K m args
   | .ADTSelector a x => m (.ADTSelector a x) || goesWF D S Γ w K m a
   | .IsConstructor a _ | .TupleSelect a _ => goesWF D S Γ w K m a
+  | .Let x v b => m (.Let x v b) || goesWF D S Γ w K m v
   | _ => false
 
 def goesAndF (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
@@ -496,13 +499,27 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
     (K : List (SmtTerm × Bool)) (φ : SmtTerm) (e : Expr) : Bool :=
   goesW D S Γ w K (needsW D S Γ w φ) e
 
+/-- `assumesCall`, into `n` nested `let` bodies, where `τ` puts the values of the variables of the `let`s
+around `e` in place (`e` is in the body of those `let`s, under their variables `Γ`): evaluating `e` goes
+through an assumption whose condition, with these values in place, reaches `c`, or through a `let` whose body
+does, with its value in place too. The conditions are seen through `w` once `τ` puts the values in place. -/
+def assumesCallN (D : List Data) (S : List Sig) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    Nat → List (Id × Ty) → (SmtTerm → SmtTerm) → (SmtTerm → SmtTerm) → Expr → Bool
+  | 0, Γ, w, τ, e => goesW D S Γ (fun t => w (τ t)) K (fun
+    | .Assume p _ => reachesW w K c true (τ (tr D S Γ p))
+    | _ => false) e
+  | n + 1, Γ, w, τ, e => goesW D S Γ (fun t => w (τ t)) K (fun
+    | .Assume p _ => reachesW w K c true (τ (tr D S Γ p))
+    | .Let x v b => assumesCallN D S K c n ((x, tyE D S Γ v) :: Γ) w
+        (fun t => τ (substSmt [(nm x, trT D (tyE D S Γ v), tr D S Γ v)] t)) b
+    | _ => false) e
+
 /-- Evaluating `e` goes through an assumption whose condition reaches the call `c` (`reachesW`), which the
-term of `e` leaves out, in the models where the literals `K` have their values. -/
+term of `e` leaves out, in the models where the literals `K` have their values, also in the bodies of `let`s
+(`assumesCallN`). -/
 def assumesCall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
     (K : List (SmtTerm × Bool)) (c : SmtTerm) (e : Expr) : Bool :=
-  goesW D S Γ w K (fun
-    | .Assume p _ => reachesW w K c true (tr D S Γ p)
-    | _ => false) e
+  assumesCallN D S K c 1000 Γ w (fun t => t) e
 
 section Reach
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
@@ -2914,9 +2931,16 @@ theorem passed_of_goesW [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk
   | assumeAll hB hq hsq h1 _ ihb => exact goes_propAssume (.assumeAll hB hq hsq h1) ihb
   | assumeAlls hne hB hn hq hsq h1 _ ihb => exact goes_propAssume (.assumeAlls hne hB hn hq hsq h1) ihb
   | assumeP hp hb ihb => exact goes_propAssume (.assumeP hp hb) ihb
-  | letIn =>
+  | letIn hx hu ha hb iha _ =>
     intro env v hE he M hw hc hV N w hN hT K hK m hr
-    simp [goesW] at hr
+    have he0 := he
+    rw [fevalA] at he
+    ok_split he
+    rename_i u hu'
+    simp only [goesW, Bool.or_eq_true] at hr
+    rcases hr with hr | hr
+    · exact ⟨_, _, _, .letIn hx hu ha hb, he0, hr⟩
+    · exact iha env u hE hu' M hw hc hV N w hN hT K hK m hr
   | adt _ hl _ ih => exact goes_adt hl ih
   | tuple _ hl _ ih => exact goes_tuple hl ih
   | isCons _ _ ih => exact goes_isCons ih
@@ -3033,6 +3057,84 @@ theorem holds_of_assumesW [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Sig
   exact holds_of_needsW hO hty hS hPD hct h' hE he' hw hc hV hT hr'
 
 /-- The calls that the conditions of the assumptions of an expression reach give values, where the
+expression has a value, also in the bodies of its `let`s, `k` deep: `e`, under the variables `Γ` and in `env`
+and `M`, is in the body of `let`s around it (`ctx`) whose values `τ` puts in place, and which has a value in
+`env₀` and `M₀` under `Γ₀`. -/
+theorem called_of_assumesCallN [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ₀ : List (Id × Ty)} {env₀ : Env}
+    {M₀ : SmtModel} {N : SmtModel} {w₀ : SmtTerm → SmtTerm} (hE₀ : EnvTy D Γ₀ env₀) (hw₀ : model_wf M₀)
+    (hc₀ : CallsOk G O P D S n M₀) (hV₀ : VarsOk D Γ₀ env₀ M₀) (hN : model_wf N)
+    (hT₀ : Through D S Γ₀ w₀ N M₀) {K : List (SmtTerm × Bool)} (hK : KSound N K) {c : SmtTerm} :
+    ∀ (k : Nat) {Γ : List (Id × Ty)} {τ : SmtTerm → SmtTerm} {ctx : Expr → Expr} {e : Expr} {T : Ty}
+      {env : Env} {v : Value} {M : SmtModel}, HasTy D S Γ e T → EnvTy D Γ env → feval G O P n env e = .Ok v →
+      model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M → Through D S Γ (fun t => w₀ (τ t)) N M →
+      (∀ q, τ (tr D S Γ q) = tr D S Γ₀ (ctx q)) → (∀ q U, HasTy D S Γ q U → HasTy D S Γ₀ (ctx q) U) →
+      (∀ q u, feval G O P n env q = .Ok u → feval G O P n env₀ (ctx q) = .Ok u) →
+      assumesCallN D S K c k Γ w₀ τ e = true → CalledW G O P D S N w₀ c := by
+  intro k
+  induction k with
+  | zero =>
+    intro Γ τ ctx e T env v M h hE he hw hc hV hT hτ hcT hcE hr
+    simp only [assumesCallN] at hr
+    obtain ⟨e', T', v', h', he', hr'⟩ :=
+      passed_of_goesW hO hty hS hP.data hct h env v hE he M hw hc hV N _ hN hT K hK _ hr
+    dsimp only at hr'
+    split at hr'
+    · next p b =>
+      cases h' with
+      | assume htp _ =>
+        rw [fevalA] at he'
+        ok_split he'
+        rename_i x hx
+        rw [hτ p] at hr'
+        exact called_of_reachesW hO hty hS hP hct (hcT p _ htp) _ _ hE₀ (hcE p _ (eval_bool_ok hx)) M₀ hw₀ hc₀
+          hV₀ N w₀ hN hT₀ K hK c hr'
+    · cases hr'
+  | succ k ih =>
+    intro Γ τ ctx e T env v M h hE he hw hc hV hT hτ hcT hcE hr
+    simp only [assumesCallN] at hr
+    obtain ⟨e', T', v', h', he', hr'⟩ :=
+      passed_of_goesW hO hty hS hP.data hct h env v hE he M hw hc hV N _ hN hT K hK _ hr
+    dsimp only at hr'
+    split at hr'
+    · next p b =>
+      cases h' with
+      | assume htp _ =>
+        rw [fevalA] at he'
+        ok_split he'
+        rename_i x hx
+        rw [hτ p] at hr'
+        exact called_of_reachesW hO hty hS hP hct (hcT p _ htp) _ _ hE₀ (hcE p _ (eval_bool_ok hx)) M₀ hw₀ hc₀
+          hV₀ N w₀ hN hT₀ K hK c hr'
+    · next x a b =>
+      cases h' with
+      | @letIn _ _ _ _ T0 _ hx hu ha hb =>
+        have hlet := he'
+        rw [fevalA] at he'
+        ok_split he'
+        rename_i u hu'
+        obtain ⟨huT, huM⟩ := ev hO hty hS hP.data hct ha env u hE hu'
+        obtain ⟨hw', hc', hV'⟩ := letIn_model hS hx huT hw hc hV (huM M hw hc hV)
+        have hsub : ∀ q, substSmt [(nm x, trT D T0, tr D S Γ a)] (tr D S ((x, T0) :: Γ) q) =
+            tr D S Γ (.Let x a q) := fun q => by simp only [tr, tyE_eq ha]
+        have hT' : Through D S ((x, T0) :: Γ) (fun t => w₀ (τ (substSmt [(nm x, trT D T0, tr D S Γ a)] t))) N
+            (setConsts M (bindingValues M [(nm x, trT D T0, tr D S Γ a)])) := by
+          intro e U' he''
+          have h1 := hT _ _ (HasTy.letIn hx hu ha he'')
+          rw [eval_tr_let hu ha he''] at h1
+          simp only [hsub]
+          exact h1
+        rw [tyE_eq ha] at hr'
+        refine ih (ctx := fun q => ctx (.Let x a q)) hb (envTy_bind hE huT) he' hw' hc' hV' hT' ?_ ?_ ?_ hr'
+        · intro q; simp only [hsub]; exact hτ _
+        · intro q U hq; exact hcT _ _ (HasTy.letIn hx hu ha hq)
+        · intro q u' hq
+          refine hcE _ _ ?_
+          rw [fevalA, hu']
+          exact hq
+    · cases hr'
+
+/-- The calls that the conditions of the assumptions of an expression reach give values, where the
 expression has a value. -/
 theorem called_of_assumesCall [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {n : Int}
@@ -3040,19 +3142,9 @@ theorem called_of_assumesCall [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS :
     {v : Value} (hE : EnvTy D Γ env) (he : feval G O P n env e = .Ok v) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {N : SmtModel} {w : SmtTerm → SmtTerm}
     (hN : model_wf N) (hT : Through D S Γ w N M) {K : List (SmtTerm × Bool)} (hK : KSound N K) {c : SmtTerm}
-    (hr : assumesCall D S Γ w K c e = true) : CalledW G O P D S N w c := by
-  obtain ⟨e', T', v', h', he', hr'⟩ :=
-    passed_of_goesW hO hty hS hP.data hct h env v hE he M hw hc hV N w hN hT K hK _ hr
-  dsimp only at hr'
-  split at hr'
-  · next p b =>
-    cases h' with
-    | assume htp _ =>
-      rw [fevalA] at he'
-      ok_split he'
-      rename_i x hx
-      exact called_of_reachesW hO hty hS hP hct htp _ _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK c hr'
-  · cases hr'
+    (hr : assumesCall D S Γ w K c e = true) : CalledW G O P D S N w c :=
+  called_of_assumesCallN hO hty hS hP hct hE hw hc hV hN hT hK 1000 (ctx := fun q => q) h hE he hw hc hV hT
+    (fun _ => rfl) (fun _ _ h => h) (fun _ _ h => h) hr
 
 /-- The assumptions that a call goes through hold: where a call of a function of `S` gives a
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is

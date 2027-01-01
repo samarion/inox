@@ -164,7 +164,7 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
       clashK K = true ∨
         ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (ts : List Eo.Term) (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ (NoCall o e₀ ∨ Tame o e₀) ∧
+          Hyp o ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
           PrintedAs w (genBody o start call e₀ failing next).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
             ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧

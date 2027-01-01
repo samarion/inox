@@ -34,8 +34,8 @@ open Inox.Quotient (HasQuotients)
 
 /-- The assumption covers fewer lambdas. -/
 theorem InputRead.QuotientsOk.mono {O : Oracle} {R : InputRead}
-    {C C' : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop} (h : R.QuotientsOk O C)
-    (hC : ∀ Γ ps b ts u, C' Γ ps b ts u → C Γ ps b ts u) : R.QuotientsOk O C' where
+    {C C' : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop} {pc : Bool} (h : R.QuotientsOk O C pc)
+    (hC : ∀ Γ ps b ts u, C' Γ ps b ts u → C Γ ps b ts u) : R.QuotientsOk O C' pc where
   quots := h.quots
   decided := h.decided
   unints := h.unints
@@ -51,11 +51,11 @@ theorem LamCheck.holds_none {R : InputRead} {Γ ps b ts u} : LamCheck.Holds none
 /-- What the solver assumes of the quotients of the input `R`, if it has some: of its reads of
 representations, by read functions or by selections, also in the bodies of the quantifiers that its constraints
 negate, whose variables are then among those of the input (`InputRead.negated`), and of its lambdas that the
-query names by codes, those that `K` accepts where it is given. -/
+query names by codes, those that `K` accepts where it is given, as it is for the quotients that encode bags. -/
 @[irreducible] def InputRead.QuotientsAssumed (O : Oracle) (R : InputRead) (K : Option LamCheck := none) : Prop :=
   let _ : ByResults := ⟨false, [], []⟩
-  HasQuotients R.program → R.QuotientsOk O (LamCheck.Holds K R) ∧
-    (negCheck R = true → R.negated.QuotientsOk O (LamCheck.Holds K R.negated))
+  HasQuotients R.program → R.QuotientsOk O (LamCheck.Holds K R) K.isSome ∧
+    (negCheck R = true → R.negated.QuotientsOk O (LamCheck.Holds K R.negated) K.isSome)
 
 /-- An input whose sorts have no equality of their own has no quotients. -/
 theorem quotientsAssumed_of_none {O : Oracle} {R : InputRead}

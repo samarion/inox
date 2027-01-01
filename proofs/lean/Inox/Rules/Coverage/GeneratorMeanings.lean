@@ -71,9 +71,10 @@ theorem ret_mapM {f : SmtTerm → G SmtTerm} : ∀ {l : List SmtTerm}, (∀ a �
     rw [List.mapM_cons]
     refine ret_bind (h a (by simp)) (ret_bind (ret_mapM fun a ha => h a (by simp [ha])) (ret_pure _))
 
-/-- The operators that `rec` walks by `recOp`. -/
+/-- The operators that `rec` walks by `recOp`: not quantifiers, which `recForall` encodes by their
+instances. -/
 def opCase : SmtTerm → Bool
-  | .not _ | .imp _ _ | .and _ _ | .or _ _ | .ite _ _ _ => false
+  | .not _ | .imp _ _ | .and _ _ | .or _ _ | .ite _ _ _ | .forall _ _ _ => false
   | _ => true
 
 /-- The conditions that `rec`, with the facts `fs`, gives back as they are: operators (`recOp`), calls
@@ -81,7 +82,7 @@ among them, of such arguments; negations; and the simple `ite`, conjunctions, di
 that `andC`, `orC` and `impliesC` rebuild as they are. -/
 inductive Keep (o : Ops) (fs : List SmtTerm) : SmtTerm → Prop
   | op {e : SmtTerm} : o.special e = false → assumeOf e = none → letOf e = none → opCase e = true →
-      (∀ a ∈ argsOf e, Keep o fs a) → Keep o fs e
+      Plainly o e → (∀ a ∈ argsOf e, Keep o fs a) → Keep o fs e
   | not {x : SmtTerm} : o.special (.not x) = false → Keep o fs x → Keep o fs (.not x)
   | ite {c a b : SmtTerm} : o.special (.ite c a b) = false → assumeOf (.ite c a b) = none →
       letOf (.ite c a b) = none → isSimple o fs (.ite c a b) = true → Keep o fs (.ite c a b)
@@ -109,41 +110,56 @@ theorem ret_recOp {o : Ops} {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List
 
 theorem ret_outside (e : SmtTerm) : Ret (do G.outside e; pure e : G SmtTerm) e := ret_seq fun _ => ret_pure _
 
-/-- **The generator gives back the conditions that it keeps**, at any depth. -/
+/-- The floor gives back a term without calls. -/
+theorem ret_floor {o : Ops} {e : SmtTerm} (h : NoCall o e) (T : SmtType) : Ret (G.floor o e T) e := by
+  unfold G.floor
+  rw [callFree_of_noCall e h]
+  exact ret_seq fun _ => ret_pure _
+
+/-- What a source without calls, or with the fuel that it needs (`Out`), has to be given back. -/
+abbrev Fuelled (o : Ops) (x : SmtTerm) (n : Nat) : Prop := (∀ s, ¬ CallIn o x s) ∨ termSize x < n
+
+theorem Fuelled.arg {o : Ops} {x a : SmtTerm} {n : Nat} (h : Fuelled o x (n + 1)) (ha : a ∈ argsOf x) :
+    Fuelled o a n :=
+  h.imp (fun h s hs => h s (.arg ha hs)) fun h => by have := termSize_arg ha; omega
+
+/-- **The generator gives back the conditions that it keeps**, where they have no calls or it has the fuel. -/
 theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
-    ∀ n p pol, Ret (rec o n p fs x pol) x := by
+    ∀ n p pol, Fuelled o x n → Ret (rec o n p fs x pol) x := by
   induction h with
-  | @op e hs ha hl hc _ ih =>
-    intro n p pol
+  | @op e hs ha hl hc hpl _ ih =>
+    intro n p pol hf
     cases n with
-    | zero => rw [rec]; exact ret_outside e
+    | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte, ha, hl]
+      obtain ⟨hq, hqa, hcl, hk⟩ := hpl
       split
+      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
       all_goals first
         | (simp [opCase] at hc; done)
-        | exact ret_recOp fun a h => ih a h n p none
+        | exact ret_recOp fun a h => ih a h n p none (hf.arg h)
   | @not x hs _ ih =>
-    intro n p pol
+    intro n p pol hf
     cases n with
-    | zero => rw [rec]; exact ret_outside _
+    | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte]
-      exact ret_bind (ih n p _) (ret_pure _)
+      exact ret_bind (ih n p _ (hf.arg (by simp [argsOf]))) (ret_pure _)
   | @ite c a b hs ha hl hsim =>
-    intro n p pol
+    intro n p pol hf
     cases n with
-    | zero => rw [rec]; exact ret_outside _
+    | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte, ha, hl, hsim]
       exact ret_pure _
   | @and x y hs hg hof =>
-    intro n p pol
+    intro n p pol hf
     cases n with
-    | zero => rw [rec]; exact ret_outside _
+    | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte]
@@ -151,12 +167,14 @@ theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
       have hl : letOf (.and x y) = none := rfl
       simp only [ha, hl]
       cases n with
-      | zero => rw [recAnd]; rw [hof]; exact ret_outside _
+      | zero =>
+        rw [recAnd]; rw [hof]
+        exact ret_floor (hf.resolve_right (by simp only [termSize_and]; have := termSize_pos x; omega)) _
       | succ n => rw [recAnd]; simp only [hg]; exact ret_pure _
   | @or x y hs hg hof =>
-    intro n p pol
+    intro n p pol hf
     cases n with
-    | zero => rw [rec]; exact ret_outside _
+    | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte]
@@ -164,25 +182,27 @@ theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
       have hl : letOf (.or x y) = none := rfl
       simp only [ha, hl]
       cases n with
-      | zero => rw [recOr]; rw [hof]; exact ret_outside _
+      | zero =>
+        rw [recOr]; rw [hof]
+        exact ret_floor (hf.resolve_right (by simp only [termSize_or]; have := termSize_pos x; omega)) _
       | succ n => rw [recOr]; simp only [hg]; exact ret_pure _
   | @imp l r hs hsim _ _ hi ihl ihr =>
-    intro n p pol
+    intro n p pol hf
     cases n with
-    | zero => rw [rec]; exact ret_outside _
+    | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte]
       have ha : assumeOf (.imp l r) = none := rfl
       have hl : letOf (.imp l r) = none := rfl
       simp only [ha, hl, hsim, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      refine ret_bind (ihl n p none) (ret_bind (ihr n p none) ?_)
+      refine ret_bind (ihl n p none (hf.arg (by simp [argsOf]))) (ret_bind (ihr n p none (hf.arg (by simp [argsOf]))) ?_)
       rw [hi]; exact ret_pure _
 
 /-- What the generator made of a condition that it keeps is that condition. -/
 theorem out_keep {o : Ops} {x c : SmtTerm} (h : ∀ fs, Keep o fs x) (ho : Out o x c) : c = x := by
-  obtain ⟨n, p, fs, pol, st, rfl⟩ := ho
-  exact rec_keep (h fs) n p pol st
+  obtain ⟨n, p, fs, pol, st, hf, rfl⟩ := ho
+  exact rec_keep (h fs) n p pol hf st
 
 /-! ## The values of the source conditions on a path -/
 

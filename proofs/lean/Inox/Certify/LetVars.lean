@@ -137,6 +137,12 @@ theorem withVars_same (r : TermSteps) (cs : List Term) :
   extract_lets names new es
   split <;> exact ⟨rfl, rfl⟩
 
+/-- The variables among `ys` whose constants no step of `r` defines (`definedIds`): `withVars` would drop the definitions. -/
+def undefinedOf (r : TermSteps) (ys : List Id) : List Id :=
+  if ys.isEmpty then [] else
+  let defined := definedIds r
+  ys.filter (!defined.contains ·)
+
 /-- The steps `r` whose query has the constants that the variables `ys` stand for (`withVars`). -/
 def withNamed (r : TermSteps) (ys : List Id) : TermSteps :=
   if ys.isEmpty then r else withVars r (constsNamed r ys)

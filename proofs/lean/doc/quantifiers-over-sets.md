@@ -32,11 +32,36 @@ settup, eight shapes each), two other readings came first:
   is no definition of `c`: `c` stays the counterexample, and the link gives `e` and `r` their values
   from it (`Link.sw`, which `Link.choose` now also fills from the split facts, `splitsOf`).
 
-Results (partial / total functions, of 40 each): 13 / 17 before, 13 / 33 now. Under total functions
-only the setreal cells fail, on facts of the real-valued body that aren't covered. Under partial
-functions the disjunct, fails, named-true, named-false and premise cells are still "not linked": the
-quantifier of the input doesn't lower to the literal of the query that stands for it. The 399
-regression files (581 rows of `measure.sh`) give the same 557 accepted rows as the sixteenth batch.
+Two more changes came after these:
+
+- Under partial functions the guard of the counterexample's typing is `(ite (= c ∅) true (T rest))`,
+  which names only the rest, since the element isn't a variable of the query there. `swTyping` takes
+  it as a second case, and `SwAt` has a clause for it (`setUnfold_eval_plain` in KeySets.lean).
+- The rest takes the witness set itself, so `swVarOk` checks the witness's type only for the
+  element. The input may type the rest otherwise (the setbv cells declare signed bytes where the
+  query has bit vectors).
+
+Results (partial / total functions, of 40 each): 13 / 17 before, 33 / 33 now, on eighteenth-batch.
+The 399 regression files (581 rows of `measure.sh`) give 558 accepted rows against the 557 of the
+eighteenth batch's checker, with none lost.
+
+The setreal cells failed on the instance of the quantifier's body at the counterexample `c` of
+type `Set[Real]` ("facts not covered"). `valueB` (Certify/Rules.lean), which `altInstClauses` and
+`failInstClauses` ask of the terms of an instance, took the constant of a variable of the query only
+at a type of tuples of scalars (`varTupB`). On branch `real-instances` (on nineteenth-batch) it takes
+the constant of a variable at its own type, of any type: `ValsOk` gives it the value of a value of
+the type, and `nodupTwin` (Bridge/NodupTwin.lean) gives one of the same SMT value without repeated
+elements, which every type has (sets and maps drop repeats by SMT value, maps keep the first entry
+of a key, closures are kept). No premise is added.
+
+Results there: 40 / 40 set cells, against 33 / 33 for the nineteenth batch's checker. The 399
+regression files give the same 558 accepted rows (tip_UNSAT_Formulas.scala-1 ran out of memory in
+the parallel run and is accepted alone, in 213 s).
+
+`varInstW` (Reached/Lambdas.lean) still takes only the types of `simpleEq`. Its soundness
+(`orFailInst_sound`, `varInst_at` in Reached/Sound.lean) uses the premise `hTy` of `TagSound`'s
+`AdtOk`, that the values of the variables of flat types are determined to be of their types
+(`O.DetC … has_type`). Widening it to every type needs that premise for every type, upstream.
 
 ## What the branch adds
 
@@ -71,3 +96,24 @@ regression files (581 rows of `measure.sh`) give the same 557 accepted rows as t
   bit-vectors have none), so the empty set of such elements has no element.
 - Parts of sets that are variables of the input of other types than integers (`L.sd` is still for
   integers only).
+
+## Instances at variables of the query of any type (varInst)
+
+`varInst` (Reached/Lambdas.lean) puts a variable of the query in an instance of a quantifier. It
+took only variables of integers, Booleans and datatypes (`simpleEq`, `tyOfD`, `flatTy`).
+
+- The typing premise `hTy` of its soundness needed no new premise of `TagSound`: `AdtOk` already
+  determines (`DetC`) the typing of every variable of the query, of any type, in the empty
+  environment (`hTy_of_adtOkNF`). Only the move to the environment of the quantifier was limited
+  to flat types. `LinkTruth.guarded`, `guardRefs` and `boundTypings` are not needed.
+- `has_type_det_env` (Reached/Check.lean) does the move for the types of `fixedTy`: integers,
+  Booleans, reals, strings, bit-vectors, datatypes without type arguments, and sets, maps and
+  tuples of these. Their typing reads no variable of the environment (`fixedTy_closed`, through
+  `QE.has_type` and `pair_type`).
+- `tyOfD` reads reals, strings, sets and maps from their SMT sorts (`tyOfD_bind` in
+  Reached/Sound.lean), and `varInst` compares types with `tyEqB`.
+
+Not covered: bit-vectors stay out of `tyOfD`, since the SMT sort does not tell signed from
+unsigned; tuples too, since their sort is a datatype of the encoding. Datatypes with type
+arguments and function types are not `fixedTy` (their typing reads type variables, or is not
+determined by `AdtOk`).

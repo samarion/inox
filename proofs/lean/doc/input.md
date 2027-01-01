@@ -1476,6 +1476,10 @@ same results at the same arguments whatever the oracle answers, so their extensi
 equalities are determined alike (`ext_equal_same`). Such steps deeper inside an operand, as
 in the argument of a call, are those of `extStep` above.
 
+The normal form that the solver takes of nested quantifiers names all of their variables anew, also those that lambdas in
+the body capture. The step is checked with the names that it gives them (`renQuants`, `stepNames`,
+[`OwnNames.lean`](../Inox/Joined/OwnNames.lean)), and renaming the variables back to the stated ones is a step of its own.
+
 The simplifier puts the value of a let into the lambdas of its body in one step, from
 `let m = n * n in k(x => x + m)` to `k(x => x + n * n)`. The closures of the two lambdas capture different
 values, so `letStep` ([`LetSteps.lean`](../Inox/Joined/LetSteps.lean)) takes the step as several ones that
@@ -1585,9 +1589,13 @@ differ.
 - The lambdas may capture the variable of an existential quantifier, as `n` in `∃ n. k(x => x + n) != k(x => n + x)`.
   The query has a constant for it, so the input gets `n` as one of its variables, and what the quantifier says of it
   as the constraint (`InputRead.opened` of [`NamedExists.lean`](../Inox/Joined/NamedExists.lean), `existsWhy` of
-  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or is the conclusion of an
-  implication (`posNegs`), the variable has any value where the quantifier doesn't hold, so its type must have one. The body
-  may get stuck at that value, so under `PartialFunctions` the quantifier must be the last of the disjuncts. The lets of the
+  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or an
+  implication, the variable has any value where the quantifier doesn't hold, so its type must have one. The quantifier may be anywhere
+  under the connectives and in the branches of conditionals (`negQs`), as in `(c > 1 ∧ ∃ n. …) ∨ c < 0`,
+  `(∀ n. …) → c < 1` or `if c < 0 then true else ∃ n. …`. Where functions are total, the body has at
+  that value the truth of the quantifier, and takes its place. The body may get stuck at the value under `PartialFunctions`, where it
+  takes the place of the quantifier where nothing else is evaluated after it, and otherwise follows the quantifier: `¬∀ n. φ ∧ ¬φ`, or
+  `(∀ n. φ) ∨ φ` (`openQs`). The lets of the
   body get variables as well, as above.
 - The query has a variable for the truth of a quantifier that is part of a disjunction, an equality, or the condition of a
   conditional, as of `∀ n. k(x => x + n) = k(x => n + x)` in `(∀ n. …) ∨ c < 0` (`Link.truth`). The lambdas of its instances
@@ -1596,13 +1604,17 @@ differ.
   query capture (`TagEnv.caps` of [`Rules.lean`](../Inox/Certify/Rules.lean)). Facts that the steps state with these variables,
   or under premises that the assumptions of the query give, are also tried with the variables that hold and the premises
   that are met left out (`trueDefs`, `premFacts`). The constraints must determine whether the quantifier holds
-  (`InputRead.dets`), or the query must only say what follows from it in one direction (`truthPos`): an input is refused when
-  the quantifier is behind another conjunct inside of a disjunction, where it may not be evaluated.
+  (`InputRead.dets`), or the query must only say what follows from it in one direction (`truthPos`), or the quantifier must hold
+  or fail whatever the constraints evaluate, as where it is behind another conjunct inside of a disjunction
+  (`InputRead.decided` of [`Decided.lean`](../Inox/Joined/Decided.lean)).
 - The steps may compare the lambdas of the instance of such a quantifier at its counterexample, the constant at which its body
   fails if it does. The input is then read with the counterexample as a variable, and with a constraint more: the
   quantifier holds, or its body fails at the variable (`InputRead.failed` of
   [`NamedFails.lean`](../Inox/Joined/NamedFails.lean)). The variable has any value where the quantifier holds, so its type must have
   one. The link takes what the query says of the failure of the quantifier from this constraint (`InputRead.failsOf`).
+  Below a quantifier that the constraints negate, as in `∃ n. ∀ m. φ`, the query has the instance at the counterexample in the
+  place of the quantifier itself. Where functions are total, the two have the same truth, so the input is also read with the
+  instance in the other constraints (`atFail`).
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of
@@ -1657,6 +1669,13 @@ differ.
   [`Structural.lean`](../Inox/Joined/Structural.lean), [`Bounds.lean`](../Inox/Joined/Bounds.lean)). So has one that gives a
   function, as `map(f)` whose result a lambda captures, whose body fails nowhere given that (`recTotals` of
   [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
+- Where functions are partial, a lambda may call a function that calls itself, as `x => f(x)`, whose calls needn't have a value. The
+  check then has a function of Booleans of its own that says where these calls have none (`noValHints` of
+  [`Check.lean`](../Inox/Certify/Check.lean), `CallFails` of [`Translation.lean`](../Inox/Bridge/Translation.lean)): the
+  application of the lambda fails where it holds, it holds of a call exactly where the body of the call has no value, and the
+  call is equal to its body where it doesn't (`callFailClauses` of [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)). The
+  solver has a constant without a definition for the failure of each call that it didn't unfold, which the check defines
+  as the function says of that call (`noValDefs`).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
   such lambdas not assumed to give results, at the instances of the functions that take them too, and
@@ -2985,6 +3004,17 @@ certificate gives (`Checked.truths`, `statements`,
   first of a disjunction (`dets`, `dets_spec`,
   [`TruthVars.lean`](../Inox/Joined/TruthVars.lean)). The check takes the
   quantifiers of these (`truthDefOk`).
+- **Quantifiers that hold or fail anyway.** The check also takes a quantifier that
+  isn't evaluated where the constraints hold, if it holds or fails for any values of
+  its variables (`InputRead.decided`, `decided_ok`,
+  [`Decided.lean`](../Inox/Joined/Decided.lean)). Its body must have a value for all
+  values of the parameters, as the operands of a constraint have (`valuedIn`), and
+  the typing of these values must be well-founded, so that the semantics tells
+  which values the quantifier ranges over. It is for primitive types, type
+  parameters, tuples, sets, bags, maps, and datatypes without invariants, recursive
+  ones too, whose fields are of such types (`wfTyB`, `wf_params_wfTy`,
+  [`WfTypes.lean`](../Inox/Joined/WfTypes.lean)). Parameters that are functions, or
+  whose values have some, and datatypes with invariants aren't covered yet.
 - **Its occurrences.** The lowering of a constraint has `y` in the place of `e`,
   which is true where `e` holds and false where it fails (`truthVarOf`), also as
   a side of an equality.

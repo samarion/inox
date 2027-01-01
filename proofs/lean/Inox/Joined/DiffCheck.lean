@@ -69,12 +69,12 @@ def diffNeq (R : InputRead) (d : DiffDef) : Bool :=
 exponential in the depth where it has a constructor with several fields of the datatype. The values are
 functions only if `nf`. -/
 def hasValue (nf : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  (List.range 100).any fun n => inhabitedR nf false cs ss n [] false T
+  (List.range 100).any fun n => inhabitedR nf false cs ss noQe n [] false T
 
 theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {nf : Bool}
     (hNF : nf = true → O.NoOpaque P) (T : Ty) (h : hasValue nf (pCs P) (pSs P) T = true) : ∃ v, Inhab O P T v :=
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-  (inhabitedR_typed hO hTW.toAnswered (fun h => hTW.admitsConsts (hNF h)) (pt := false) (by simp) n [] false T hn).imp
+  (inhabitedR_typed hO hTW.toAnswered (fun h => hTW.admitsConsts (hNF h)) (pt := false) (by simp) noQe_ok n [] false T hn).imp
     fun _ h => h.1
 
 /-- Whether the type `T` has a value in the program of `R`: one of `hasValue`, or, where the oracle admits only some

@@ -1027,7 +1027,13 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         obtain ⟨N, hN⟩ := hCallLow _ B1 c.Γ _ false e e' _ hE2 hq hh
         exact ⟨N, fun m hm => nf_of_false (hN m hm)⟩
       simp only [Bool.or_eq_true] at hq
-      rcases hq with (hq | hq) | hq
+      rcases hq with ((hq | hq) | hq) | hq
+      · -- a quantifier or its body, which fail
+        rw [Bool.and_eq_true] at hq
+        obtain rfl := ht hq.1
+        obtain ⟨b, h1, h2⟩ := openedFails_ok hq.2 hh
+        obtain ⟨N, hN⟩ := hHB f0 (.PropNot b) (.Not e') h1 h2
+        exact ⟨N, fun m hm => nf_of_false (feval_of_not (hN m hm))⟩
       · -- a Boolean expression that doesn't hold, lowered as the other constraints
         obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ false (le_max_right _ _) hE2 hq hh
         exact ⟨max B' 1, fun m hm' => nf_of_false (hσ _ _ _ (le_trans (le_max_right _ _) hm')
@@ -1147,6 +1153,14 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     -- the value of the variable: the truth of the quantifier, or one of which `q'` says nothing
     obtain ⟨c, hWc, hor⟩ : ∃ c, truthVal O R r L (Env.Env [] bs) y = some c ∧
         ((∃ n, ftruth noGraph O R.program n (Env.Env [] bs) e = .Ok c) ∨ c = !condPos q') := by
+      rcases Bool.or_eq_true_iff.mp hdet with hdet | hdec
+      swap
+      · -- the quantifier holds or fails anyway
+        obtain ⟨c, f0, hc⟩ := decided_ok hO hRsp hTW hSolIn hbs hdec
+        refine ⟨c, ?_, .inl ⟨f0, hc⟩⟩
+        cases c
+        · exact truthVal_false hO he ⟨f0, hc⟩
+        · exact truthVal_true hO he ⟨f0, hc⟩
       rcases Bool.or_eq_true_iff.mp hdet with hdet | hdet
       · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp hdet
         obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
@@ -1267,7 +1281,7 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     refine .inr ?_
     simp only [pqOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hpq
     obtain ⟨⟨⟨hch, hqi⟩, hprs⟩, q, hqR, hlq⟩ := hpq
-    refine ⟨hqi, boolAppsT_of_pchain hch, ?_⟩
+    refine ⟨hqi, boolAppsT_of_qchain hch, ?_⟩
     rw [← hFb0] at hprs
     obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol hFin q hqR
     -- the Boolean expressions are lowered soundly
@@ -1565,7 +1579,7 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     exact ⟨N, hN N (le_refl _)⟩
   rcases hqq with hqq | hqq
   · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-      hRef hMerge hBase hPS (L.sig_tyOk0 R hO) (Pc := R.sorted) ⟨rfl, rfl, rfl⟩
+      hRef hMerge hBase hPS (L.sig_tyOk0 R hO) (Pc := R.sorted) ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩
       (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hNsQ hCgW hEnv hW (keysIn_link hwkN)
         (qdOf_wf hO (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR

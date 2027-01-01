@@ -378,8 +378,8 @@ refinements, and so do the functions. -/
 def dfltTy (R : InputRead) (L : Link) (h : Sig) : Option (List Ty × Ty × LK) :=
   match L.appTy R h.name, (L.sig R).apps h.name, h.params.map Prod.snd with
   | some (.FunctionType Ts U), some (ks, k), .IntegerType :: _ =>
-    if !R.exact && !h.fail && ks.length == Ts.length && declared_type R.sorts (erase U) &&
-        inhabitedR true (!R.total) R.ctors R.sorts 64 [] true (erase U) then some (Ts, U, k) else none
+    if !R.exact && !(h.fail || h.noVal.isSome) && ks.length == Ts.length && declared_type R.sorts (erase U) &&
+        inhabitedR true (!R.total) R.ctors R.sorts noQe 64 [] true (erase U) then some (Ts, U, k) else none
   | _, _, _ => none
 
 /-- The kinds of the parameters after the function value and of the results of the function `s` of the query,
@@ -714,13 +714,13 @@ def liftCodesOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
 the refinements of their results, but for the ones whose calls aren't unfolded (`answered`), and those
 that no equation defines, as the certificate never unfolds
 them, with the bodies that the link gives them (`freeBodies`), where the graph doesn't answer their
-calls. -/
+calls, but for those that say where calls have no value, which the model interprets. -/
 def qryFun (R : InputRead) (r : TermSteps) (L : Link) (g : Id) : Option (List Id × Expr) :=
   match ((funEqs r).filter fun e => !e.answered).find? fun e => decide ((sigOf e).name = g) with
   | some e => some ((sigOf e).params.map Prod.fst,
       Inox.Bridge.wrapRefs (Inox.Bridge.refsOf e) (Inox.Bridge.bodyOf e))
   | none => if L.answers g then none else
-      ((freeSigs r).find? fun s => decide (s.name = g) && !s.app && !s.fail).map fun s =>
+      ((freeSigs r).find? fun s => decide (s.name = g) && !s.app && !s.fail && s.noVal.isNone).map fun s =>
         (s.params.map Prod.fst, (freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false
           else dfltBody (dataLiterals (dataOf r)) s))
 
@@ -2089,12 +2089,13 @@ theorem defines_qryFun {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
       obtain ⟨s, hs, rfl, rfl⟩ := h
       have hn := List.find?_some hs
       simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hn
-      obtain ⟨⟨rfl, hA⟩, hF⟩ := hn
+      obtain ⟨⟨⟨rfl, hA⟩, hF⟩, hN⟩ := hn
+      have hN : s.noVal.isSome = false := by rw [Option.isSome_eq_false_iff]; exact hN
       have hm : (s, (freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false
           else dfltBody (dataLiterals (dataOf r)) s)) ∈ (freeSigs r).zip (freeBodies R r L) := by
         unfold freeBodies
         rw [List.zip_map_right, List.mem_map]
-        exact ⟨(s, s), Inox.Joined.zip_self_mem (List.mem_of_find?_eq_some hs), rfl⟩
+        exact ⟨(s, s), Inox.Joined.zip_self_mem (List.mem_of_find?_eq_some hs), by simp [Prod.map, hN]⟩
       obtain ⟨hG, hl⟩ := hasBody_free hS.nodup hm (by simp [hA, hF]) (hAns _ (by simpa using hans))
       exact ⟨hG, _, _, _, hl⟩
 

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.Pieces
 public import Inox.Joined.ExtraCalls
 public import Inox.Joined.InvFlat
 public import Inox.Joined.HeldIn
@@ -598,19 +599,19 @@ def InputRead.instsReached (R : InputRead) : List (Id × List Ty) :=
 /-- `B` is a function that the constraints of `R` reach, with results that are compared, whose body reads
 the representations of some expressions over its parameters, such as parameters, fields of these or
 applications of function parameters, each once, and has no other reads, in these expressions too: `B.body`
-is its body, or its body after the steps of `SameBody.norm`, with variables for these reads; its type arguments
-resolve to an instance that the constraints reach (`InputRead.instsReached`). -/
-def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) : Prop :=
-  B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body1 rs,
+is its body, or its body after the steps of `SameBody.norm`, with variables for these reads, or, for `pc`, a piece of
+one of these where the results are of a datatype (`PieceOf`); its type arguments resolve to an instance that the constraints reach (`InputRead.instsReached`). -/
+def InputRead.BuiltForm (O : Oracle) (R : InputRead) (pc : Bool) (B : Inox.Quotient.Built) : Prop :=
+  B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body0 body1 rs,
     lookup_fun (Inox.Quotient.funs R.program) B.fn = .Ok (.FunDef B.fn tparams params pts ret body) ∧
       tparams.length = B.targs.length ∧
       cmpT (cmpSorts R.program) false (O.resolve (bind_types tparams B.targs B.tenv) ret) = true ∧
       rs.map (·.1) = B.reads ∧ readNamed R.program rs B.body = some body1 ∧
-      Inox.SameBody.sameBody params body body1 = true ∧ readsApart rs = true ∧
+      Inox.SameBody.sameBody params body body0 = true ∧ readsApart rs = true ∧
       (rs.map (·.1.2.1)).Nodup ∧ (∀ r ∈ rs, ∀ g ∈ callIds r.1.2.1,
         Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
       (∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
-      (body1 = body ∨ body1 = Inox.SameBody.norm 1000 params body) ∧
+      (body0 = body ∨ body0 = Inox.SameBody.norm 1000 params body) ∧ PieceOf pc ret body0 body1 ∧
       (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` values of the
@@ -627,9 +628,11 @@ def InputRead.LamEnv (O : Oracle) (R : InputRead) (Γ : List (Id × Ty)) (ps : L
           FnTyped O R.program ts u w ∧ R.Answers O w)
 
 /-- What the solver assumes of the quotients of the input `R`. The closures of its lambdas are congruent where
-these satisfy `C`, in the types of the variables that they capture and the types of their parameters and results. -/
+these satisfy `C`, in the types of the variables that they capture and the types of their parameters and results. For
+`pc`, also the branches of the bodies of functions can't tell the members of the classes apart (`BuiltForm`): the checker
+proves this of the quotients that it encodes bags by, and nothing assumes it of those of an input. -/
 structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
-    (C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop) : Prop where
+    (C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop) (pc : Bool := false) : Prop where
   /-- `QuotientAssumption`, of the representations that are compared (`cmpSorts`), for the program of `R`
   and the constraints on its variables that are lowered. Where the input has variables of functions,
   these are congruent, and the solver answers their applications by the results. The equivalences that
@@ -690,7 +693,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
-  builts : ∀ B, R.BuiltForm O B →
+  builts : ∀ B, R.BuiltForm O pc B →
     Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O R.program v w true) O R.program
       (LinkRep (cmpSorts R.program) O R.program) (linkCh (cmpSorts R.program) O R (R.Answers O))
       (fun _ => none) [B] (R.Answers O)
@@ -773,7 +776,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : HasQuotients R.program → R.QuotientsOk O C)
+    {pc : Bool} (hA : HasQuotients R.program → R.QuotientsOk O C pc)
     (hC : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) → ∀ ps b,
       (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr → ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         C (L.inCtx R c) ps b ts u)

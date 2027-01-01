@@ -1370,6 +1370,17 @@ theorem mapEqC_iff_of_typed
         ∀ k, CK k → eqB O P (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys) = true :=
   mapEqC_iff hK (bound_of_countIs_typed hO hS hN hT) hxs hys
 
+omit hL in
+/-- Every key type is counted as `KeysCount` asks, where the oracle is sound and the sorts of the
+program are inhabited: finite or infinite, datatypes, tuples, sets and maps included. -/
+theorem keysCount_all
+    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P)) (kt : Ty) :
+    KeysCount O P kt :=
+  ⟨countIs_progKeyN hO hS kt, fun n hn L hL hd =>
+    bound_of_countIs_typed hO hS (countIs_progKeyN hO hS kt) (CK := fun x =>
+      ValueCount.Typed (CountsSame.progSorts P) (CountsSame.progCtors P) (erase kt) x)
+      (fun _ h => h) n hn L hL (hd.imp fun h => by simp only [eqB, Veq]; exact decide_eq_false_iff_not.mpr h)⟩
+
 theorem veq_symm (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (h : Veq O P a b r) :
     Veq O P b a r :=
   (tri_of_shape hO hL ha hb ha).2.2.1 r h
