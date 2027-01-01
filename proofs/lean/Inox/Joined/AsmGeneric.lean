@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.DeclaredErase
 public import Inox.Joined.AsmTyped
 import all Inox.Semantics
 
@@ -168,10 +169,29 @@ end
 section
 variable {P : Program}
 
+/-- The types of `σ` are of the sorts of the program. -/
+def SubDecl (P : Program) (σ : List (Id × Ty)) : Prop :=
+  ∀ x T, σ.lookup x = some T → declared_type (pSs P) (erase T) = true
+
+theorem subDecl_zip (xs : List Id) {Ts : List Ty} (h : declared_types (pSs P) Ts = true) : SubDecl P (xs.zip Ts) := by
+  intro x T hT
+  obtain ⟨l1, l2, e, -⟩ := List.lookup_eq_some_iff.1 hT
+  have hm : (x, T) ∈ xs.zip Ts := by rw [e]; simp
+  exact Inox.Semantics.declared_erase _ _ (Inox.Semantics.declared_types_mem _ h T (List.of_mem_zip hm).2)
+
+theorem subDecl_ctxL : ∀ {s : List Param}, declared_params (pSs P) s = true → SubDecl P (ctxL s)
+  | [], _, _, _, h => by simp [ctxL] at h
+  | .Param y U :: s, hd, x, T, h => by
+    simp only [declared_params, Bool.and_eq_true] at hd
+    simp only [ctxL, List.map_cons, List.lookup_cons] at h
+    split at h
+    · cases h; exact Inox.Semantics.declared_erase _ _ hd.1
+    · exact subDecl_ctxL hd.2 x T h
+
 /-- The proposition `p` of the context `Δ0` is about values that evaluation tells apart only where it type checks, whatever
 its type parameters stand for. -/
 def FoSpec (P : Program) (Δ0 : List (Id × Ty)) (p : Expr) : Prop :=
-  ∀ σ Δ, CtxSubst σ Δ0 Δ → eqVarsE (pCs P) (pSs P) Δ p = true → ∃ GT', GTOk P GT' ∧ opT P GT' σ (eraseCtx Δ) p = true
+  ∀ σ Δ, SubDecl P σ → CtxSubst σ Δ0 Δ → eqVarsE (pCs P) (pSs P) Δ p = true → ∃ GT', GTOk P GT' ∧ opT P GT' σ (eraseCtx Δ) p = true
 
 /-- The body `e` type checks with its type parameters for themselves, and what it assumes is of `FoSpec`. -/
 def RootOk (P : Program) (S : USig) (Γ0 : List (Id × Ty)) (e : Expr) : Prop :=
@@ -204,11 +224,11 @@ theorem eqVarsE_crel {cs : List Constructor} {ss : List ADTSort} {ta tb : List T
 /-- What the instance of a body that is checked once assumes type checks. -/
 theorem foTyped_of_root {S : USig} (hS : SigsOk P S) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Γ0 Γ : List (Id × Ty)} {e : Expr} {dF dU dS : Id → Bool} (hfit : OpsFit P S σ dF dU dS) (hops : opsE dF dU dS e = true)
-    (hR : (∃ p, Assumed p e) → RootOk P S Γ0 e) (hC : CtxSubst σ Γ0 Γ) : FoTyped P GT σ Γ e := by
+    (hR : (∃ p, Assumed p e) → RootOk P S Γ0 e) (hd : SubDecl P σ) (hC : CtxSubst σ Γ0 Γ) : FoTyped P GT σ Γ e := by
   intro Δ p hp he
   obtain ⟨GT0, T0, h0, hT0, hF⟩ := hR ⟨p, hp.assumed⟩
   obtain ⟨Δ0, hp0, hr⟩ := asmOf_generic (tysSubst_of h0 (hGT.sig hS) hfit) hp hops hC hT0
-  exact hF Δ0 p hp0 σ Δ hr (eqVarsE_of he)
+  exact hF Δ0 p hp0 σ Δ hd hr (eqVarsE_of he)
 
 theorem zip_tps_bound {tparams : List Id} {f : Id} {ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hm : FunDef.FunDef f tparams ids pts r body ∈ progFuns P) {tps : List Ty} (x : Id)
@@ -224,17 +244,17 @@ with their type parameters for themselves. -/
 theorem foAsms_of_roots {O : Oracle} (hO : O.Sound) {S : USig} (hLL : LamsListed O P S)
     (hR : RootsOk P S) : FoAsms O P where
   fn {GT} hGT q hq g hg {nm tparams ids pts t body} hl := by
-    obtain ⟨_, _, _, _, _, _, hl', -, ⟨hTs, -⟩, -⟩ := hGT.fn hq hg
+    obtain ⟨_, _, _, _, _, _, hl', -, ⟨hTs, -, hd, -⟩, -⟩ := hGT.fn hq hg
     cases hl.symm.trans hl'
     obtain ⟨rfl, hmem⟩ := lookup_fun_mem_na hl
     exact foTyped_of_root hR.sigs hGT (opsFit_free (zip_tps_bound hmem) hR.closed hR.sigs) (opsE_true _)
-      (hR.fn _ _ _ _ _ _ hmem) (ctxSubst_zip ids hTs)
+      (hR.fn _ _ _ _ _ _ hmem) (subDecl_zip _ hd) (ctxSubst_zip ids hTs)
   it {GT} hGT q hq f hf {f' us ps pts t body} hl := by
     obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, -⟩ := hGT.unint hq hf
     cases hl.symm.trans hl2
     obtain ⟨rfl, -, hmem⟩ := lookup_interpretation_spec hl
     exact foTyped_of_root hR.sigs hGT (opsFit_free (fun _ hx => by simp at hx) hR.closed hR.sigs) (opsE_true _)
-      (hR.it _ _ _ _ _ _ hmem) (ctxSubst_zip ps (by rw [hTs, esubsts_nil]))
+      (hR.it _ _ _ _ _ _ hmem) (fun _ _ h => by simp at h) (ctxSubst_zip ps (by rw [hTs, esubsts_nil]))
   clo {GT σ Γ ps b U tys vs} hGT hU hbd hval hag h0 := by
     intro Δ p hin he
     have hO := hO.toSoundRest
@@ -257,7 +277,7 @@ theorem foAsms_of_roots {O : Oracle} (hO : O.Sound) {S : USig} (hLL : LamsListed
       have := not_assumed_of_pure (ss := program_sorts P) hc
       rw [hk.1.1.1] at this; cases this
     · obtain ⟨cx0, hk⟩ := of_decide_eq_true hk
-      obtain ⟨⟨⟨⟨hmem, -⟩, -⟩, ⟨hb0, hcv⟩, hkw⟩, hu⟩ := hk
+      obtain ⟨⟨⟨⟨hmem, -⟩, hsd⟩, ⟨hb0, hcv⟩, hkw⟩, hu⟩ := hk
       simp only [is_type] at hu
       split at hu
       swap
@@ -290,7 +310,7 @@ theorem foAsms_of_roots {O : Oracle} (hO : O.Sound) {S : USig} (hLL : LamsListed
       obtain ⟨Δ01, hp0, hr⟩ := asmOf_generic (tysSubst_of h0 (hGT'.sig hR.sigs) (opsFit_closed P S _)) hin2
         hops hCs hT0
       have hcp := hc'.mono hQ
-      obtain ⟨GT1, hG1, ht1⟩ := hF Δ01 q hp0 _ _ hr (eqVarsE_crel hpq hcp (eqVarsE_of he))
+      obtain ⟨GT1, hG1, ht1⟩ := hF Δ01 q hp0 _ _ (subDecl_ctxL hsd) hr (eqVarsE_crel hpq hcp (eqVarsE_of he))
       -- back to the closure
       obtain ⟨ps'', hqp, hsw⟩ := (Inox.PairTrans.sw_all _ tys tw (Nat.lt_succ_self _) _).1 p (Nat.lt_succ_self _) rho' q ps' hpq
       have hcs := crel_swap hcp hsw
