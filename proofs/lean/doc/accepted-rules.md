@@ -222,6 +222,13 @@ prove that the steps then have an order, and that the checker finds it; `intende
 accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules. That the
 blockers that are left still reach the calls is not proved: it is part of `EnablesMeant`.
 
+Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
+proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`
+holds, and the guarded clause holds of that value (`Step.define_guarded_of_define`, `Step.define_extends_guarded`). Inox
+makes such loops where `mergeCalls` defines a call that it merges from the branches of a conditional under the disjunction
+of the paths to it, some of which are only reached where conditions that read the call fail, and where a lambda is equal to
+its representative. A proposition keeps its guard, being true where its guard is false (`Step.Only`).
+
 The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut (those of `firstArranged r` in
 `arranged`) and the cut steps `withSteps r (cutArranged r q)`, are:
 

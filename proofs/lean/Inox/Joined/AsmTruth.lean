@@ -2,7 +2,11 @@
 module
 
 public import Inox.Joined.AsmLevels
+public import Inox.Joined.PureTys
+public import Inox.ConstFns
+public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.NoAsmTypesDet
+public import Inox.Quotient.Bound
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -20,7 +24,7 @@ import all Logos.Sexp
 
 `PropR` says of a proposition that its operands are Boolean expressions that type check and are of the parts `Q`
 (`ValueParts.lean`), and that its quantifiers are over closed types whose values hold no functions, so that its
-typings are determined, and the same in all environments (`params_det`). Its definition reads its operands' truths
+typings are determined, and the same in all environments of the same type bindings (`params_det`). Its definition reads its operands' truths
 only positively: it holds, or fails, with other answers in another environment where they do (`prop_rhs`).
 -/
 
@@ -28,27 +32,32 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.QEquiv Inox.AsmConverse Inox.TypeSubst
 
-/-- A type that a quantifier of an assumption may be over: one without refinements, whose values hold no functions, and
-in which no type parameter is replaced. -/
-structure QuantOk (P : Program) (T : Ty) : Prop where
-  fo : FcB P (fun _ => false) T
-  closed : ∀ σ : Id → Option Ty, erase (esubst σ T) = T
+/-- A type that a quantifier of an assumption may be over: with the type bindings `tys`, it stands for a closed type without
+refinements whose values hold no functions. -/
+def QuantOk (P : Program) (tys : List TypeBinding) (T : Ty) : Prop := FcB P (fun _ => false) (Intended.resolveT tys T)
+
+/-- The expression `e` assumes nothing, and its lambdas are pure and name types that stand for declared types without
+refinements with the type bindings `tys`. -/
+def LamsPlain (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (tys : List TypeBinding)
+    (Γ : List (Id × Ty)) (e : Expr) : Prop :=
+  (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → typesE (argAt (pSs P) tys) (.Lambda ps b) = true) ∧ ∀ Δ p, ¬AsmOf P GT σ Γ e Δ p
 
 section
-variable (O : Oracle) (P : Program) (Q : Parts) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+variable (P : Program) (Q : Parts) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+  (tys : List TypeBinding)
 
 mutual
-/-- `e` is a Boolean expression of the parts `Q` that type checks, or a proposition of `PropR`. The semantics admits the
-closures that its evaluation makes. -/
+/-- `e` is a Boolean expression of the parts `Q` that type checks, or a proposition of `PropR`. Its lambdas are
+of `LamsPlain`, so that the semantics admits their closures. -/
 inductive OperR : List (Id × Ty) → Expr → Prop
   | bool {Γ : List (Id × Ty)} {e : Expr} {U : Ty} (ht : tcE (pCs P) (pSs P) GT σ Γ e = some U) (hU : erase U = .BooleanType)
       (hq : partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true)
-      (hl : ∀ tys, TyAgree σ tys → LamsFit (.admitted O P) P GT σ tys Γ e) : OperR Γ e
+      (hl : LamsPlain P GT σ tys Γ e) : OperR Γ e
   | prop {Γ : List (Id × Ty)} {p : Expr} (h : PropR Γ p) : OperR Γ p
 
 /-- The operands of the proposition `p` are of `OperR`, and its quantifiers over types of `QuantOk`. -/
 inductive PropR : List (Id × Ty) → Expr → Prop
-  | all {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} (hp : ∀ T ∈ param_types ps, QuantOk P T)
+  | all {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} (hp : ∀ T ∈ param_types ps, QuantOk P tys T)
       (hb : OperR (paramCtx σ ps ++ Γ) b) : PropR Γ (.Forall ps b)
   | and {Γ : List (Id × Ty)} {es : List Expr} (h : ∀ e ∈ es, OperR Γ e) : PropR Γ (.PropAnd es)
   | or {Γ : List (Id × Ty)} {es : List Expr} (h : ∀ e ∈ es, OperR Γ e) : PropR Γ (.PropOr es)
@@ -61,9 +70,8 @@ end
 
 /-! ## Values related to themselves -/
 
-/-- Types without propositions, except in those of functions, closed under the types of the parts of their values. -/
+/-- Types closed under the types of the parts of their values, without those of function values. -/
 structure SelfTys (P : Program) (G : Ty → Prop) : Prop where
-  prop : ¬G .PropType
   tuple : ∀ {Ts}, G (.TupleType Ts) → ∀ T ∈ Ts, G T
   set : ∀ {T}, G (.SetType T) → G T
   bag : ∀ {T}, G (.BagType T) → G T
@@ -90,7 +98,7 @@ theorem tcv_sole : ∀ {T : Ty} {v : Value}, TCVA A P T v → G T → TRs P X T 
   | _, _, .base h, _ => .base h
   | _, _, .tuple h, hT => .tuple (tcvl_sole h (hG.tuple hT))
   | _, _, .adt (hA := _) hF' h heq hta, hT => .adt hF' (tcvl_sole h (hG.adt hT hF')) heq hta
-  | _, _, .prop .., hT => absurd hT hG.prop
+  | _, _, .prop .., _ => .any (hs := ⟨id, trivial⟩)
   | _, _, .set (hA := _) h hok, hT => .set (tcve_sole h (hG.set hT)) ⟨hok, hok⟩
   | _, _, .bag (hA := _) h ht, hT => .bag (hsd := ⟨fun _ _ => ht⟩) (tcvb_sole h (hG.bag hT))
   | _, _, .map (hA := _) h hd hok, hT =>
@@ -117,9 +125,11 @@ theorem tcvm_sole : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs → G 
 end
 end
 
+theorem selfTys_all {P : Program} : SelfTys P fun _ => True :=
+  ⟨fun _ _ _ => trivial, id, id, fun _ => ⟨trivial, trivial⟩, fun _ _ _ _ => trivial, id⟩
+
 /-- The types of values without functions of `fcTy`. -/
 theorem selfTys_fc {P : Program} : SelfTys P (FcB P fun _ => false) where
-  prop := by simp [FcB, fcTy, shPrim]
   tuple h T hT := fcTys_iff.1 (by simpa only [FcB, fcTy] using h) T hT
   set h := by simpa only [FcB, fcTy] using h
   bag h := by simp [FcB, fcTy, shPrim] at h
@@ -140,49 +150,89 @@ theorem selfTys_fc {P : Program} : SelfTys P (FcB P fun _ => false) where
 
 section
 variable {O : Oracle} {P : Program} {Q : Parts} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+  {tys : List TypeBinding}
+
+theorem quant_types : ∀ {Ts : List Ty}, (∀ T ∈ Ts, QuantOk P tys T) → ∀ T ∈ Intended.resolveA tys Ts, FcB P (fun _ => false) T
+  | [], _, _, h => by simp [Intended.resolveA] at h
+  | T :: Ts, h, U, hU => by
+    rw [Intended.resolveA] at hU
+    rcases List.mem_cons.1 hU with rfl | hU
+    · exact h T (.head _)
+    · exact quant_types (fun V hV => h V (.tail _ hV)) U hU
 
 /-- Values that quantifiers over types of `QuantOk` range over are related to themselves. -/
-theorem quant_sole {A : Ask} {X : List Ty → Ty → Value → Value → Prop} {Ts : List Ty} (hT : ∀ T ∈ Ts, QuantOk P T)
+theorem quant_sole {A : Ask} {X : List Ty → Ty → Value → Value → Prop} {Ts : List Ty} (hT : ∀ T ∈ Ts, FcB P (fun _ => false) T)
     {xs : List Value} (h : TCVLA A P Ts xs) : TRLs P X Ts xs xs :=
-  tcvl_sole selfTys_fc (fun _ _ _ _ _ _ _ h => by simp [FcB, fcTy, shPrim] at h) h fun T hm => (hT T hm).fo
+  tcvl_sole selfTys_fc (fun _ _ _ _ _ _ _ h => by simp [FcB, fcTy, shPrim] at h) h hT
 
-theorem quant_closed (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, QuantOk P T) → erase_all (Ts.map (esubst σ)) = Ts
+theorem fc_erase_all : ∀ {Ts : List Ty}, (∀ T ∈ Ts, FcB P (fun _ => false) T) → erase_all Ts = Ts
   | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [List.map_cons, erase_all, (h T (.head _)).closed, quant_closed σ fun U hU => h U (.tail _ hU)]
+  | T :: Ts, h => by rw [erase_all, fc_erase (h T (.head _)), fc_erase_all fun U hU => h U (.tail _ hU)]
 
-theorem PropR.form {Γ : List (Id × Ty)} {p : Expr} (h : PropR O P Q GT σ Γ p) : Inox.FMono.propForm p = true := by
+/-- The types of the variables of a quantifier, in contexts, are those that they stand for. -/
+theorem quant_closed (hag : TyAgree σ tys) {Ts : List Ty} (h : ∀ T ∈ Ts, QuantOk P tys T) :
+    erase_all (Ts.map (esubst fun x => σ.lookup x)) = Intended.resolveA tys Ts := by
+  rw [← tyAgree_map hag, fc_erase_all (quant_types h)]
+
+theorem PropR.form {Γ : List (Id × Ty)} {p : Expr} (h : PropR P Q GT σ tys Γ p) : Inox.FMono.propForm p = true := by
   cases h <;> rfl
 
-/-- Types of `QuantOk` have no free variables. -/
-theorem quant_fv : ∀ {ps : List Param}, (∀ T ∈ param_types ps, QuantOk P T) → ∀ z, occurs_free_params z ps = false
-  | [], _, z => by simp [occurs_free_params]
-  | .Param x T :: ps, h, z => by
-    have h1 := (h T (.head _)).closed fun _ => none
-    rw [occurs_free_params, ← h1, Inox.Local.fv_erase, quant_fv (fun U hU => h U (.tail _ hU)) z]
-    simp
+theorem fc_simple {T : Ty} (h : FcB P (fun _ => false) T) : Inox.Quotient.simpleT T = true := by
+  have hs : ∀ {Ts : List Ty}, (∀ T ∈ Ts, Inox.Quotient.simpleT T = true) → Inox.Quotient.simpleA Ts = true := by
+    intro Ts
+    induction Ts with
+    | nil => intro _; rfl
+    | cons T Ts ih => intro h; simp only [Inox.Quotient.simpleA, h T (.head _), ih fun U hU => h U (.tail _ hU), Bool.and_self]
+  refine fcTy_rec (motive := fun T => Inox.Quotient.simpleT T = true) ?_ ?_ ?_ ?_ ?_ ?_ _ T (Nat.lt_succ_self _) h
+  · intro T h; cases T <;> simp_all [shPrim, Inox.Quotient.simpleT]
+  · intro x hx; cases hx
+  · intro Ts h; simpa only [Inox.Quotient.simpleT] using hs h
+  · intro T h; simpa only [Inox.Quotient.simpleT] using h
+  · intro K V hK hV; simp only [Inox.Quotient.simpleT, hK, hV, Bool.and_self]
+  · intro s Ts _ _ h; simpa only [Inox.Quotient.simpleT] using hs h
 
-/-- The typing of values at types of `QuantOk` is determined, and gives values of type-checked closures. -/
-theorem params_det (hO : O.Sound) (hT : O.Answered) {ps : List Param} (hp : ∀ T ∈ param_types ps, QuantOk P T)
-    (tys : List TypeBinding) (vs : List Binding) (xs : List Value) :
-    (∃ β, O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) β) ∧
-      (O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) true → TCVL O P (param_types ps) xs) := by
-  obtain ⟨⟨β, h⟩, i⟩ := params_ok (O := O) (P := P) (Q := fun T x => TCV O P T x) xs ps (.Env tys vs) (by
+theorem quant_simple : ∀ {Ts : List Ty}, (∀ T ∈ Ts, FcB P (fun _ => false) T) → Inox.Quotient.simpleA Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [Inox.Quotient.simpleA, fc_simple (h T (.head _)), quant_simple fun U hU => h U (.tail _ hU), Bool.and_self]
+
+/-- The typings of values at closed types without functions are determined, and give values of type-checked closures. -/
+theorem params_det_closed (hO : O.Sound) (hT : O.Answered) {ps : List Param}
+    (hp : ∀ T ∈ param_types ps, FcB P (fun _ => false) T) (env : Env) (xs : List Value) :
+    (∃ β, O.DetC SQ (.params_have_types P env xs ps) β) ∧
+      (O.DetC SQ (.params_have_types P env xs ps) true → TCVL O P (param_types ps) xs) := by
+  obtain ⟨⟨β, h⟩, i⟩ := params_ok (O := O) (P := P) (Q := fun T x => TCV O P T x) xs ps env (by
     intro env' he x _ T hT
     obtain ⟨tys', w⟩ := env'
-    obtain ⟨w1, i1⟩ := foOk hO (Sf P) _ x (Nat.lt_succ_self _) 1 noS tys' w (fun _ => false) T (sen_none _ _) (hp T hT).fo
+    obtain ⟨w1, i1⟩ := foOk hO (Sf P) _ x (Nat.lt_succ_self _) 1 noS tys' w (fun _ => false) T (sen_none _ _) (hp T hT)
     exact ⟨w1, fun h => by have := (i1 h).1; rwa [dsubst_noS] at this⟩)
   have hc := Oracle.Det.detC (S := SQ) sq_equivalence hT.rhs_sq h
   refine ⟨⟨β, hc⟩, fun hd => ?_⟩
   cases Oracle.DetC.classFun sq_equivalence hT.rhs_sq hd (sq_equivalence.refl _) hc
   exact tcvl_iff_forall₂.2 (i h)
 
+/-- The typing of values at types of `QuantOk` is determined, and gives values of type-checked closures. -/
+theorem params_det (hO : O.Sound) (hT : O.Answered) {ps : List Param} (hp : ∀ T ∈ param_types ps, QuantOk P tys T)
+    (vs : List Binding) (xs : List Value) :
+    (∃ β, O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) β) ∧
+      (O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) true → TCVL O P (Intended.resolveA tys (param_types ps)) xs) := by
+  have hq := quant_types hp
+  have hlen : (param_ids ps).length = (Intended.resolveA tys (param_types ps)).length := by
+    simp [resolveA_length, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
+  have ht := (Inox.Encoded.param_types_zip hlen).1
+  have hs : SQ (.params_have_types P (.Env tys vs) xs ps) (.params_have_types P (.Env [] []) xs
+      (zip_params (param_ids ps) (Intended.resolveA tys (param_types ps)))) :=
+    Inox.Quotient.sq_bound (quant_simple hq) (by rw [ht, Inox.QEquiv.resolveA_nil])
+  obtain ⟨⟨β, h1⟩, h2⟩ := params_det_closed hO hT (ps := zip_params (param_ids ps) (Intended.resolveA tys (param_types ps)))
+    (by rw [ht]; exact hq) (.Env [] []) xs
+  exact ⟨⟨β, h1.inv hT.rhs_sq (sq_equivalence.symm hs)⟩, fun h => ht ▸ h2 (h.inv hT.rhs_sq hs)⟩
+
 /-- They are the same in environments of the same type bindings. -/
-theorem params_same (hT : O.Answered) {ps : List Param} (hp : ∀ T ∈ param_types ps, QuantOk P T)
-    {tys : List TypeBinding} {vs1 vs2 : List Binding} {xs : List Value} {β : Bool}
+theorem params_same (hT : O.Answered) {ps : List Param} (hp : ∀ T ∈ param_types ps, QuantOk P tys T)
+    {vs1 vs2 : List Binding} {xs : List Value} {β : Bool}
     (h : O.DetC SQ (.params_have_types P (.Env tys vs1) xs ps) β) :
     O.DetC SQ (.params_have_types P (.Env tys vs2) xs ps) β :=
-  h.inv hT.rhs_sq (Inox.Local.sq_pht_agree fun z hz => by rw [quant_fv hp z] at hz; cases hz)
+  h.inv hT.rhs_sq (Inox.Quotient.sq_bound (quant_simple (quant_types hp)) rfl)
 
 /-! ## Truths with other answers -/
 
@@ -210,11 +260,11 @@ def SubFree (a p : Expr) : Prop := ∀ z, occurs_free z a = true → occurs_free
 
 /-- **The definition of a proposition reads the truths of its operands only positively.** `qa1` answers for the
 environment `vs1` and `qa2` for `vs2`. -/
-theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Question → Bool} {tys : List TypeBinding}
-    {vs1 vs2 : List Binding} {Γ : List (Id × Ty)} {p : Expr} (h : PropR O P Q GT σ Γ p)
-    (hop : ∀ e, sizeOf e < sizeOf p → OperR O P Q GT σ Γ e → SubFree e p → ∀ pos,
+theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Question → Bool}
+    {vs1 vs2 : List Binding} {Γ : List (Id × Ty)} {p : Expr} (h : PropR P Q GT σ tys Γ p)
+    (hop : ∀ e, sizeOf e < sizeOf p → OperR P Q GT σ tys Γ e → SubFree e p → ∀ pos,
       qa1 (asksHolds P pos (.Env tys (cvars tys vs1 p)) e) = true → qa2 (asksHolds P pos (.Env tys (cvars tys vs2 p)) e) = true)
-    (hall : ∀ ps b, p = .Forall ps b → (∀ T ∈ param_types ps, QuantOk P T) → OperR O P Q GT σ (paramCtx σ ps ++ Γ) b → ∀ xs,
+    (hall : ∀ ps b, p = .Forall ps b → (∀ T ∈ param_types ps, QuantOk P tys T) → OperR P Q GT σ tys (paramCtx σ ps ++ Γ) b → ∀ xs,
       qa1 (.params_have_types P (.Env tys (cvars tys vs1 (.Forall ps (.BooleanLiteral true)))) xs ps) =
         qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) ∧
       (qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) = true →

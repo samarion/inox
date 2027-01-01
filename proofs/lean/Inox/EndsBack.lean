@@ -50,33 +50,28 @@ theorem Back.cases {α : Type} {Rk : α → α → Prop} {r r' : Result α} (h :
     · exact .inr (.inr (.inl ⟨v', rfl, e⟩))
     · exact .inr (.inr (.inr ⟨v, v', rfl, e, hR⟩))
 
-/-- The result of a construction whose invariant has the result `r`. -/
-def invRes : Result Value → Value → Result Value
+/-- The result of a construction whose invariant has the result `r`, with the assumptions `A`. -/
+def invRes (A : Asm) : Result Value → Value → Result Value
   | .Ok (.BoolV true), v => .Ok v
-  | .Ok (.PropV _ _), v => .Ok v
+  | .Ok (.PropV t e), v => match A.as e t with
+    | some true => .Ok v
+    | some false => .Stuck
+    | none => .OutOfFuel
   | .Ok _, _ => .Stuck
   | .Stuck, _ => .Stuck
   | .OutOfFuel, _ => .OutOfFuel
 
-/-- A call of an invariant that gets stuck gets stuck at an equivalent result. -/
-theorem invRes_rl {r s : Result Value} (h : Inox.FEquivalent.RL Inox.Equivalent.EV r s) {a b : Value}
-    (hr : invRes r a = .Stuck) : invRes s b = .Stuck := by
-  rcases h with rfl | h
-  · exact nomatch hr
-  cases r <;> cases s <;> simp only [Inox.Equivalent.RR] at h
-  · rename_i v w
-    have h1 : ¬ (v = .BoolV true ∨ ∃ t e, v = .PropV t e) := by
-      rintro (rfl | ⟨t, e, rfl⟩) <;> exact nomatch hr
-    have h2 : ¬ (w = .BoolV true ∨ ∃ t e, w = .PropV t e) := fun hw =>
-      h1 (inv_shape_ev (Inox.Equivalent.eqv_symm h) hw)
-    match w, h2 with
-    | .BoolV true, h2 => exact absurd (.inl rfl) h2
-    | .PropV _ _, h2 => exact absurd (.inr ⟨_, _, rfl⟩) h2
-    | .BoolV false, _ | .IntV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-    | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .TupleV _, _
-    | .ClosureV _ _ _, _ | .SetV _ _, _ | .BagV _ _, _ | .MapV _ _ _ _, _ | .ADTV _ _ _, _ => rfl
-  · rfl
-  · exact nomatch hr
+theorem rl_stuck {α β : Type} {R : α → β → Prop} {s : Result β}
+    (h : Inox.FEquivalent.RL R .Stuck s) : s = .Stuck := by
+  rcases h with h | h
+  · cases h
+  · cases s <;> simp only [Inox.Equivalent.RR] at h ⊢
+
+theorem rl_oof {α β : Type} {R : α → β → Prop} {r : Result α}
+    (h : Inox.FEquivalent.RL R r .OutOfFuel) : r = .OutOfFuel := by
+  rcases h with h | h
+  · exact h
+  · cases r <;> simp only [Inox.Equivalent.RR] at h ⊢
 
 theorem construct_eq {A : Asm} {O : Oracle} {Q : Program} {I : Id → Option Id} {c s : Id}
     {fs : List (Id × Kind)} {Fq : Id → Option Id} (h : CtorIn I c s fs Q Fq)
@@ -85,7 +80,7 @@ theorem construct_eq {A : Asm} {O : Oracle} {Q : Program} {I : Id → Option Id}
     fconstructA A noGraph O Q fuel env c tps vs =
       match I s with
       | none => .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
-      | some g => invRes (fcallA A noGraph O Q fuel g tps (env_types env)
+      | some g => invRes A (fcallA A noGraph O Q fuel g tps (env_types env)
           [.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs])
           (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases Q with
@@ -102,6 +97,7 @@ theorem construct_eq {A : Asm} {O : Oracle} {Q : Program} {I : Id → Option Id}
     | Ok r =>
       cases r with
       | BoolV b => cases b <;> rfl
+      | PropV t e => simp only [invRes]; cases A.as e t <;> rfl
       | _ => rfl
     | Stuck => rfl
     | OutOfFuel => rfl
@@ -518,23 +514,25 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ 
     simp only [] at hv ⊢
     obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, _, hcl, hTb⟩ :=
       inv_body hB hF (hi g hI) hnb hT
-    replace hv := invRes_rl (b := .ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs')
-      (hat.callsEnc hB A' fuel _ _).1 hv
-    refine invRes_rl (a := .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
-      (hat.calls hB A (.inl rfl) fuel _ _).2 ?_
     rw [hcl rfl] at hEnc
     have Bc := call_back hB h0 hSo hF hasms hA hlt hFS hFP hEnc hTb (.tupleCons hR .tupleNil) hfn
+    have hE1 := (hat.callsEnc hB A' fuel (env_types env') [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs']).1
+    have hE2 := (hat.callsEnc hB A' fuel (env_types env') [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs']).2
+    have hP2 := (hat.calls hB A (.inl rfl) fuel (env_types env) [.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs]).2
     rcases Back.cases Bc with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨r, r', e1, e2, hRr⟩
-    · rw [e2]; rfl
-    · rw [e1] at hv; cases hv
-    · rw [e2]; rfl
-    · rw [e1] at hv
-      rw [e2]
-      rcases hkb with rfl | rfl
-      · cases hRr with
-        | bool b => cases b <;> simp_all [invRes]
-      · cases hRr
-        simp [invRes] at hv
+    · rw [e2] at hP2; rw [rl_stuck hP2]; rfl
+    · rw [e1] at hE1; rw [rl_oof hE1] at hv; cases hv
+    · rw [e2] at hP2; rw [rl_stuck hP2]; rfl
+    · subst hkb
+      cases hRr with
+      | bool b =>
+        obtain ⟨w, hw, hew⟩ := hE2.ok e1
+        rw [ev_scalar hew rfl] at hw
+        rw [hw] at hv
+        obtain ⟨w', hw', hew'⟩ := hP2.ok e2
+        rw [ev_scalar hew' rfl] at hw'
+        rw [hw']
+        cases b <;> simp_all [invRes]
 
 variable (O Ps P N R E T0 S) in
 /-- The claim for one encoding `e'` of `e`, of the kinds of variables `Γ`. -/

@@ -175,7 +175,7 @@ theorem tcv_valTy {T : Ty} {v : Value} (h : TCVA A P T v) : valTy (pCs P) (pSs P
 
 theorem trq_sameLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (sameLeaf A O P S)) T a b) :
     TCW O P T a ∧ TCW O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1.weak, h.2.2.1.weak⟩⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1.weak, h.2.2.1.weak⟩, id⟩
 
 variable [EvalAdmits A P] [DataFree A] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P)
   (hA : ApplyMono O P) (hS : SameUpto O P S)

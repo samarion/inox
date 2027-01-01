@@ -465,7 +465,7 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     {k : LK} {v : Value} (h : Has (L.sig R).kinds (CodeTy O R L) k v) :
     (∀ T, kindVTy R L k = some T → TCV O R.program (erase T) v) ∧
     ∀ ks, k = .tuple ks → ∃ vs, v = .TupleV vs ∧ ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none) ks =
         some Ts → TCVL O R.program (erase_all Ts) vs := by
   have hfn : ∀ g v T, CodeTy O R L g v → L.appTy R g = some T → TCV O R.program (erase T) v := by
@@ -486,7 +486,7 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
         simp only [kindVTysOf, Option.some.injEq] at hTs; subst hTs; exact hn⟩
   | @tupleCons k ks v vs hv hr ih1 ihr =>
     have hc : ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none)
           (k :: ks) = some Ts → TCVL O R.program (erase_all Ts) (v :: vs) := by
       intro Ts hTs
@@ -509,10 +509,13 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     · next hs =>
       cases hT
       obtain ⟨_, _, hnm, htps, -⟩ := link_kinds_inv hc
+      obtain ⟨hs, he⟩ := Bool.and_eq_true_iff.mp hs
+      have he : (L.ins R).eqTyped ((L.ins R).name (L.srt s) (L.instTargs R s)) = true := by
+        rw [show (L.ins R).name (L.srt s) (L.instTargs R s) = s by rw [← htps]; exact hnm]; exact he
       have hs' : s ∈ L.plainSorts R := by
         simp only [plainField, Bool.and_eq_true, List.contains_iff_mem, Link.ins, ← htps, hnm] at hs
         exact hs.1.1
-      exact tcv_plain hS ((ofTy_of_has hS h0).1 s rfl hs') hs
+      exact tcv_plain hS ((ofTy_of_has hS h0).1 s rfl hs') hs (eqCov_plain hS hs he)
     · cases hT
   | code hcd =>
     exact ⟨fun T hT => hfn _ _ T hcd hT, fun _ h => by cases h⟩
@@ -550,7 +553,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     {k : LK} {v : Value} (h : Has (L.sig R).kinds (CodeTy O R L) k v) (on : ByResults.on) :
     (∀ T, kindVTy R L k = some T → perTy R.program (erase T) = true → PerS O R.program (erase T) v v) ∧
     ∀ ks, k = .tuple ks → ∃ vs, v = .TupleV vs ∧ ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none) ks =
         some Ts → perTys R.program (erase_all Ts) = true →
           PerL (fnSpec O R.program) (erase_all Ts) vs vs := by
@@ -573,7 +576,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
         simp only [kindVTysOf, Option.some.injEq] at hTs; subst hTs; exact hn⟩
   | @tupleCons k ks v vs hv hr ih1 ihr =>
     have hc : ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none)
           (k :: ks) = some Ts → perTys R.program (erase_all Ts) = true →
             PerL (fnSpec O R.program) (erase_all Ts) (v :: vs) (v :: vs) := by
@@ -605,6 +608,9 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     · next hs =>
       cases hT
       obtain ⟨_, _, hnm, htps, -⟩ := link_kinds_inv hc
+      obtain ⟨hs, he⟩ := Bool.and_eq_true_iff.mp hs
+      have he : (L.ins R).eqTyped ((L.ins R).name (L.srt s) (L.instTargs R s)) = true := by
+        rw [show (L.ins R).name (L.srt s) (L.instTargs R s) = s by rw [← htps]; exact hnm]; exact he
       have hs' : s ∈ L.plainSorts R := by
         simp only [plainField, Bool.and_eq_true, List.contains_iff_mem, Link.ins, ← htps, hnm] at hs
         exact hs.1.1
@@ -612,7 +618,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
         (Bool.or_eq_true_iff.mpr (.inl (by simpa using hs')))
       have ht := argL_tcva (A' := .admitted O R.program) (P := R.program) (τ := []) (ds := {})
         (fo := fun _ => false) richIn_none
-        hS (by simp) _ (by simpa only [plainField, argL, Bool.false_and, Bool.or_false] using hs)
+        hS (by simp) _ (by simpa only [plainField, argL, Bool.false_and, Bool.or_false] using Bool.and_eq_true_iff.mpr ⟨hs, he⟩)
         ((ofTy_of_has hS h0).1 s rfl hs') hC
       exact perS_foV _ _ _ (Nat.lt_succ_self _) ht.2 hp ht.1
     · cases hT

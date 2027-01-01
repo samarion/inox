@@ -23,6 +23,7 @@ public import Inox.Lowered.Conjuncts
 public import Inox.Lowered.KindLike
 public import Inox.ArgTyping
 public import Inox.Lowered.Split
+public import Inox.Lowered.InvPredMono
 public import Inox.Rules.LamCheck
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
@@ -3327,6 +3328,9 @@ the type has a value (`Link.dfltOk`). -/
 def witOk (R : InputRead) (L : Link) (y : Id) : Bool :=
   adtWitOk R L y || (L.wkeys R).any fun (z, T) => z == y && L.dfltOk R T
 
+/-- The variable `y` of the query is the element or the rest of a set of `L.sw`. -/
+def Link.swPart (L : Link) (y : Id) : Bool := L.sw.any fun t => t.2.2.1 == y || t.2.2.2 == y
+
 /-- Whether the variable `y` of the query is negated in `Qt`. -/
 def negated (Qt : List Expr) (y : Id) : Bool :=
   Qt.any fun | .Not (.Variable z) => z == y | _ => false
@@ -3342,9 +3346,9 @@ the bridge whatever their values. -/
 def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Expr) :
     Expr → Bool
   | .BooleanLiteral true => true
-  | .Variable y => L.pre y == none && (W.lookup y).isNone && Γt.any (·.1 == y) && !negated Qt y &&
-    (Γt.lookup y matches some .BooleanType)
-  | .Not (.Variable y) => L.pre y == none && (W.lookup y).isNone && Γt.any (·.1 == y) &&
+  | .Variable y => L.pre y == none && (W.lookup y).isNone && !L.swPart y && Γt.any (·.1 == y) &&
+    !negated Qt y && (Γt.lookup y matches some .BooleanType)
+  | .Not (.Variable y) => L.pre y == none && (W.lookup y).isNone && !L.swPart y && Γt.any (·.1 == y) &&
     (Γt.lookup y matches some .BooleanType)
   | .Equals (.Variable y) (.Variable y') => y == y' && match Γt.lookup y with
     | some (.SetType (.FunctionType _ _)) | none => false
@@ -5020,6 +5024,9 @@ def openTys : Nat → Bool → Expr → List Ty
     | .PropNot a | .Not a => openTys n (!pos) a
     | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b =>
       openTys n (!pos) a ++ openTys n pos b
+    -- the operands of an equality of propositions or of Booleans hold or don't, either way
+    | .PropEquals a b | .Equals a b =>
+      openTys n true a ++ openTys n false a ++ openTys n true b ++ openTys n false b
     | _ => []
 
 /-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
@@ -5082,6 +5089,28 @@ def sdOf : Nat → Expr → List (Id × Id × Id)
     | .Assume a b => sdOf n a ++ sdOf n b
     | .And es => es.flatMap (sdOf n)
     | _ => []
+
+/-- The unfolded typings of sets in `e`, `n` deep: the variable of the set, and those of its element
+and of its rest. -/
+def setUnfolds : Nat → Expr → List (Id × Id × Id)
+  | 0, _ => []
+  | n + 1, e => (match e with
+    | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
+        (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
+          (.Variable rest))) _) => if q' == q then [(q, e, rest)] else []
+    | _ => []) ++ ((Inox.Halts.subs e).getD []).attach.flatMap fun ⟨a, _⟩ => setUnfolds n a
+
+/-- The parts `L.sw` of the sets that witness parameters of quantifiers (`Link.wkeys`), of the unfolded
+typings `us` of the query, each with the type of the set: the first unfolding of each set, whose parts
+are no set nor part of another. -/
+def swOf (wk : List (Id × Ty)) (us : List (Id × Id × Id)) : List (Id × Ty × Id × Id) :=
+  us.foldl (fun acc (q, e, rest) =>
+    if e == rest || e == q || rest == q || (wk.lookup e).isSome || (wk.lookup rest).isSome ||
+      acc.any (fun t => t.1 == q || t.1 == e || t.1 == rest || t.2.2.1 == q || t.2.2.2 == q ||
+        t.2.2.1 == e || t.2.2.2 == e || t.2.2.1 == rest || t.2.2.2 == rest) then acc else
+    match wk.lookup q with
+    | some (.SetType U) => acc ++ [(q, .SetType U, e, rest)]
+    | _ => acc) []
 
 mutual
 /-- The type of the input that a type of the query stands for: the sorts of the query that `μ`
@@ -6463,6 +6492,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       | _ => false).map fun (x, _) => (x, e, rest)
   let L : Link := { L with sd := sd.foldl (fun acc t =>
       if acc.any (fun u => u.2.1 == t.2.1 || u.2.2 == t.2.2) then acc else acc ++ [t]) [] }
+  -- the element and the rest of the unfolded typings of the sets that witness parameters of
+  -- quantifiers, and of their elements that are sets
+  let L : Link := { L with sw := (swOf (L.wkeys R) ((queryOf r.tuples (appIds r) r.query).flatMap
+    (setUnfolds 40))).filter fun t => !L.sd.any fun u => u.2.1 == t.2.2.1 || u.2.2 == t.2.2.2 }
   -- the functions of the input whose bodies call uninterpreted functions, matched with free
   -- functions of the query: the graph answers the calls of these by the evaluation of the
   -- uninterpreted functions (`gfCheck`), as the query has no code of their interpretations
@@ -8073,7 +8106,7 @@ input, witnessing nothing, standing for the truth of no quantifier (`Link.tv`) a
 in the query, such as the inhabitation of a type parameter of the input (`tp_is_empty`). -/
 def trueVar (R : InputRead) (r : TermSteps) (L : Link) (y : Id) : Bool :=
 ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y matches some .BooleanType) &&
-    L.pre y == none && ((L.wkeys R).lookup y).isNone && (L.tv.lookup y).isNone &&
+    L.pre y == none && ((L.wkeys R).lookup y).isNone && (L.tv.lookup y).isNone && !L.swPart y &&
     !negated (queryOf r.tuples (appIds r) r.query) y
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
@@ -8121,6 +8154,36 @@ def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → B
       | none => false
     | _, _ => false
   | _ => false
+
+/-! ### The parts of the sets that witness parameters of quantifiers -/
+
+/-- The assumption `a` of the query is the typing of a set of the type `T` of the input, of elements
+of any type, that the variable `y` of the query, of the kind `k`, has the value of, unfolded at the
+parts that `L.sw` names for `y`: `(ite (= y ∅) true (assume (= y (∪ {e} rest)) b))`, where each
+conjunct of `b` is a typing of `leafTypingOk` of the type of the elements at `e`, or of `T` at `rest`,
+as variables of the input that are lowered to themselves. The value of `e` is one of those of the set,
+and that of `rest` is the set itself (`swVal`), so that `y` is `{e} ∪ rest`. The three are variables of
+the query (`qv`). -/
+def swTyping (R : InputRead) (L : Link) (tv qv : Id → Bool) (Γ : Id → Option (Expr × LK)) (y : Id)
+    (k : LK) (T : Ty) (a : Expr) : Bool :=
+  match a, k, T with
+  | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
+      (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
+        (.Variable rest))) b), .mset _ ke, .SetType U =>
+    q == y && q' == y && e != rest && e != y && rest != y && qv y && qv e && qv rest &&
+    L.pre e == none && L.pre rest == none && ((L.wkeys R).lookup e).isNone &&
+    ((L.wkeys R).lookup rest).isNone &&
+    L.sw.any (fun t => t.1 == y && t.2.2.1 == e && t.2.2.2 == rest) &&
+    (conjsOf b).all fun c =>
+      leafTypingOk R L tv (bindCtx Γ e (some (.Variable e, ke))) (.Variable e) U c ||
+      leafTypingOk R L tv (bindCtx Γ rest (some (.Variable rest, k))) (.Variable rest) T c
+  | _, _, _ => false
+
+/-- A value of the type `T` of the query: the default of a type of `keptTy`, or a tuple of them. -/
+def qDflt : Ty → Option Value
+  | .TupleType Ts => if Ts.all keptTy then some (.TupleV (Ts.map dflt)) else none
+  | T => if keptTy T then some (dflt T) else none
+
 
 /-- `T` where it mentions no variable (`closedIn`). -/
 def pathClosedTy (T : Ty) : Option Ty := if closedIn 100 [] T then some T else none
@@ -8322,11 +8385,15 @@ def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
         depTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e)
 
 /-- Whether an expression of the query holds where a variable of the input, in a context, has a value
-of a type: it is the typing of the variable, unfolded (`unfTypingOk`), or one that holds of a witness
-of the query (`witTypedAsm`). -/
+of a type: it is the typing of the variable, unfolded (`unfTypingOk`), one that holds of a witness
+of the query (`witTypedAsm`), or the typing of a set that the variable of the query of the variable
+has the value of, unfolded at the parts of the set (`swTyping`). -/
 def typGuards (R : InputRead) (r : TermSteps) (L : Link) : TypGuards :=
   fun Γ x T a => unfTypingOk R L (trueVar R r L) Γ [] 40 (.Variable x) T none a || (match a with
     | .FunctionInvocation g [] [e] => witTypedAsm R L g e
+    | _ => false) || (match Γ x with
+    | some (.Variable y, k) => swTyping R L (trueVar R r L)
+        (fun z => (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == z)) Γ y k T a
     | _ => false)
 
 /-- The typing symbol `g` of the link holds of the variable `q` of the query: `q` is the lowering of
@@ -9127,14 +9194,42 @@ def quantLit : Expr → Bool
   | .Forall _ _ | .PropNot (.Forall _ _) => true
   | _ => false
 
-/-- The leaves of the lowering of a constraint: those of `pqLeaf`, and the quantifiers that hold or fail
+/-- The function `f` of the input has one parameter and a proposition for its body, whose calls
+give that proposition, without getting stuck. -/
+def propBody1 (Ps : List FunDef) (f : Id) : Bool :=
+  match lookup_fun Ps f with
+  | .Ok (.FunDef f0 _ [_] _ _ b) => f0 == f && Inox.FMono.propForm b
+  | _ => false
+
+/-- The invariants of constructors that the link lowers to predicates of the query at the top of the
+query (`adtInvProp`): those whose functions, of one parameter and a proposition for their body
+(`propBody1`), the link pairs with predicates of the query (`Link.predPairs`), with the kind of
+their parameter. -/
+def Link.invPreds (R : InputRead) (L : Link) (c : Id) : Option (Id × LK) :=
+  match (L.sig R).invFn c with
+  | some f =>
+    if propBody1 R.funs f then
+      match (L.predPairs R).find? (·.1 == f) with
+      | some (_, g, [kp]) => some (g, kp)
+      | _ => none
+    else none
+  | none => none
+
+/-- The signature of the link where the invariants of `Link.invPreds` are lowered to the
+predicates of the query that the link pairs them with. The predicates themselves are lowered with
+`Link.sig`, so that their soundness gives that of these invariants. -/
+def Link.sigP (R : InputRead) (L : Link) : LSig := (L.sig R).withInvPred (L.invPreds R)
+
+/-- The leaves of the lowering of a constraint: those of `pqLeaf`, the quantifiers that hold or fail
 at its top, lowered as those of the other constraints are (`plowTo`), such as a quantifier that fails
-at the witnesses that the query names. -/
+at the witnesses that the query names, and the calls of the predicates of the input at its top whose
+arguments are lowered with the invariants of `Link.invPreds` (`Link.sigP`). -/
 def Link.topLeaf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (γ : QCtx) (b : Bool) (e e' : Expr) :
     Bool :=
   pqLeaf ((L.sig R).at []) γ b e e' ||
     γ.1 && b && quantLit e && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e' && plowTo R r L e e'
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e' && plowTo R r L e e' ||
+    γ.1 && predCallLow ((L.sigP R).at []) (L.predPairs R) γ e e'
 
 /-- The lowering of the propositions of the input to propositions of the query of the link, with
 the calls of the predicates of `Link.predPairs`, the quantifiers of the constraints (`Link.topLeaf`), and
@@ -9465,7 +9560,7 @@ model of the query makes true: it is matched with no variable of the input, witn
 the truth of no quantifier (`Link.truth`), and the query doesn't have its negation (`negated`). The
 query has such a variable for whether a type has a value. -/
 def freeTrue (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
-  | .Variable y => L.pre y == none && ((L.wkeys R).lookup y).isNone &&
+  | .Variable y => L.pre y == none && ((L.wkeys R).lookup y).isNone && !L.swPart y &&
     (Γs.lookup y matches some .BooleanType) && (L.truth R r y).isNone &&
       !negated (queryOf r.tuples (appIds r) r.query) y
   | _ => false
@@ -9614,6 +9709,23 @@ def safeFreeOnce (r : TermSteps) (L : Link) (s : Sig) (b : Expr) (nf : Id → Bo
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem safeFree_eq_once : @safeFree = @safeFreeOnce := rfl
 
+/-- The variable `y` of the query, of the type `T`, is a part of a set of `L.sw`: its element, of the
+type of the elements of the set in the query, which the semantics compares by SMT values
+(`eqTyCheck`) and which has a default value (`qDflt`), or its rest, of the type of the set. The set is a
+variable of the query of a witness of `W` that no variable of the input is lowered to, of the type of
+sets of the query that `L.sw` gives it, and no part of a set. The variable `y` names no lambda, stands for the truth of no
+quantifier and is no part of a set of integers of `L.sd`, which give other variables their values. -/
+def Link.swVarOk (L : Link) (D : List Data) (W Γt : List (Id × Ty)) (y : Id) (T : Ty) : Bool :=
+  (L.lc.lookup y).isNone && (L.lm.lookup y).isNone && (L.tv.lookup y).isNone &&
+  L.sd.all (fun u => u.2.1 != y && u.2.2 != y) &&
+  match L.sw.filter (fun t => t.2.2.1 == y || t.2.2.2 == y) with
+  | [(p, Tp, e, rest)] => L.pre p == none && (W.lookup p).isSome && !L.swPart p && match Γt.lookup p with
+    | some (.SetType A) => Inox.Lowered.tyEq 100 Tp (.SetType A) && if y == e then
+        Inox.Lowered.tyEq 100 T A && eqTyCheck D A && (qDflt A).isSome
+      else y == rest && Inox.Lowered.tyEq 100 T (.SetType A)
+    | _ => false
+  | _ => false
+
 /-- `linkCheckWith` where only the variables `Γq` of the query need to come from the input or to be ones
 that the model gives values. The functions of `nf` may be marked to never get stuck, whatever their bodies. -/
 def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link)
@@ -9662,7 +9774,8 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
           | _ => false)
       | none => match W.lookup y with
         | some T' => witTyOk D R L y T' T
-        | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
+        | none => if L.swPart y then L.swVarOk D W Γq y T else
+          if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
           | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)
           | _ => (T matches .BooleanType))) &&
@@ -9761,7 +9874,8 @@ def linkCheckOnO (O : StepsOnce) (Γq : List (Id × Ty)) (qOk : Expr → Bool) (
           | _ => false)
       | none => match W.lookup y with
         | some T' => witTyOk D R L y T' T
-        | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
+        | none => if L.swPart y then L.swVarOk D W Γq y T else
+          if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
           | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)
           | _ => (T matches .BooleanType))) &&

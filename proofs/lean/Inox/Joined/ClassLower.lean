@@ -197,7 +197,8 @@ theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → P
     subst hf hg; simp [Plain] at hp
   | _, _, _, _, .sem _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
-  | _, _, _, _, .clo (hsd := _) .., hp | _, _, _, _, .prop (hsd := _) .., hp | _, _, _, _, .bag (hsd := _) _, hp => by simp [Plain] at hp
+  | _, _, _, _, .clo (hsd := _) .., hp | _, _, _, _, .prop (hsd := _) .., hp | _, _, _, _, .any, hp
+  | _, _, _, _, .bag (hsd := _) _, hp => by simp [Plain] at hp
   | _, _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, _, .adt _ h _ _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, _, .set _ _, hp | _, _, _, _, .map _ _ _, hp => by simp [Plain] at hp
@@ -269,6 +270,7 @@ theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → 
   | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .sem _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .prop (hsd := _) .. => by simp [NoColl]
+  | _, _, _, _, .any => by simp [NoColl]
   | _, _, _, _, .set _ _ | _, _, _, _, .setS .. | _, _, _, _, .bag (hsd := _) _ | _, _, _, _, .map _ _ _
   | _, _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, _, .refine h => noColl_tr h
@@ -454,7 +456,7 @@ theorem lowerT_cstepN
     rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl h2⟩]
   | _, _, _, _, _, .base _, _, _, _, _ => rfl
   | _, _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
-  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hN => by simp [NoColl] at hN
+  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hN | _, _, _, _, _, .any, _, _, _, hN => by simp [NoColl] at hN
   | _, _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, _, .setS .., _, _, _, hN
   | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hN
   | _, _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN

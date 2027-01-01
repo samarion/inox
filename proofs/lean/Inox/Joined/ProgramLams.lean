@@ -209,6 +209,24 @@ theorem lamsOf_body {P : Program} {S : USig} : ∀ {n : Nat} {Γ Δ : List (Id �
       obtain ⟨a, ha, hm⟩ := List.mem_flatMap.1 h
       exact hk ha hm
 
+/-- What the body of a lambda of `lamsOf` assumes, the expression does. -/
+theorem lamsOf_assumed {P : Program} {S : USig} {p : Expr} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr}
+    {ps : List Param} {b : Expr}, (Δ, ps, b) ∈ lamsOf P S n Γ e → Assumed p b → Assumed p e
+  | 0, _, _, _, _, _, h, _ => by cases h
+  | n + 1, Γ, Δ, e, ps, b, h, hb => by
+    cases e
+    case Lambda qs c =>
+      rcases List.mem_cons.1 h with h | h
+      · cases h; exact .lam hb
+      · exact .lam (lamsOf_assumed h hb)
+    case Let y a c =>
+      rcases List.mem_append.1 h with h | h
+      · exact .letA (lamsOf_assumed h hb)
+      · exact .letB (lamsOf_assumed h hb)
+    all_goals
+      obtain ⟨a, ha, hm⟩ := List.mem_flatMap.1 h
+      exact .kid ha (lamsOf_assumed hm hb)
+
 /-- The entry of the list of lambdas for a lambda in a context. -/
 def lamEntry : List (Id × Ty) × List Param × Expr → LambdaEntry
   | (Δ, ps, b) => .LambdaEntry ps b (lamFrees Δ ps b)
@@ -262,6 +280,21 @@ theorem mem_listedLams {P : Program} {S : USig} {x : List (Id × Ty) × List Par
     · next hp =>
       exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
         List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hd, by dsimp only; rw [ite_eq_right hp]; exact hy⟩)⟩
+
+/-- What the body of a listed lambda assumes, the program does. -/
+theorem progAssumes_listed {P : Program} {S : USig} {Δ : List (Id × Ty)} {ps : List Param} {b p : Expr}
+    (h : (Δ, ps, b) ∈ listedLams P S) (hp : Assumed p b) : ProgAssumes P p := by
+  rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
+  · obtain ⟨_, _, _, _, _, _⟩ := d
+    exact .inl ⟨_, _, _, _, _, _, hd, lamsOf_assumed (mem_genLams.1 hm).2 hp⟩
+  · obtain ⟨f, us, qs, pts, r, body⟩ := d
+    dsimp only at hm
+    split at hm
+    · cases hm
+    · have := lamsOf_assumed (mem_genLams.1 hm).2 hp
+      cases this with
+      | kid ha => simp [valKids] at ha
+      | lam h => exact .inr ⟨_, _, _, _, _, _, hd, h⟩
 
 /-- The interpretations of `P` have pure bodies, without quantifiers, and those whose evaluation comes
 to lambdas have parameters of declared types: the closures of these lambdas are admitted as closures
