@@ -54,7 +54,7 @@ theorem closed_start : ({ next := X.k0 } : St).clauses.closed = [] := rfl
 theorem Known.of_outer {s : St} {t : SmtTerm} (h : Outer X t) : Known X s t := by
   refine Free.mono (fun u hu => ?_) h
   rcases hu with hu | hu | ⟨d, T, rfl, hm, -, -, -⟩
-  · exact .inl hu
+  · exact .inl ⟨hu.1, fun ⟨_, _, _, h⟩ => by simp [Clauses.pathNames] at h⟩
   · obtain ⟨h1, h2, d, hn, hm, -⟩ := hu
     exact .inr (.inl ⟨h1, h2, d, hn, hm, by simp [Clauses.closed]⟩)
   · exact .inr (.inl ⟨by simp [argsOf], (fun _ h => by cases h), d, by simp [mentionsName], hm, by simp [Clauses.closed]⟩)
@@ -74,7 +74,7 @@ theorem instP_unclosed (s : St) : InstP X (Unclosed X s) :=
 theorem instP_bad {o : Ops} (hG : Good2 o X) (s : St) : InstP X (Bad X s) :=
   ⟨bad_leaf hG s, fun u hu => by
     rcases hu with hu | ⟨_, _, d, hn, hm, _⟩ | ⟨d, T, rfl, hm, _⟩
-    · exact .inl hu
+    · exact .inl hu.1
     · exact .inr ⟨d, hn, hm⟩
     · exact .inr ⟨d, by simp [mentionsName], hm⟩⟩
 
@@ -83,7 +83,7 @@ theorem known_notMade {s : St} {d : native_String} {T : SmtType} (hb : ∀ T', �
     (hm : X.made d = false) : Known X s (.UConst d T) :=
   free_uconst fun h => by
     rcases h with h | ⟨_, _, d', hn, hm', _⟩ | ⟨d', T', e, hm', _⟩
-    · exact hb T h
+    · exact hb T h.1
     · have := occurs_uconst (d := d') (c := d) (T := T) hn
       subst this; rw [hm] at hm'; cases hm'
     · cases e; rw [hm] at hm'; cases hm'
@@ -118,7 +118,7 @@ end
 a step defines it. -/
 def HeadOK (X : Ctx) (s : St) (r : SmtTerm) : Prop :=
   ∀ c T rhs, r = .eq (.UConst c T) rhs → X.made c = true →
-    (∀ T', ¬ X.isB (.UConst c T')) ∧ c ∈ s.clauses.lhs X.made
+    c ∈ s.clauses.pathNames ∨ ((∀ T', ¬ X.isB (.UConst c T')) ∧ c ∈ s.clauses.lhs X.made)
 
 /-- `H` holds of the term, of the operands of its conjunctions and of the conclusions of its
 implications: of what `andC` and `impliesC` may give of it. -/
@@ -162,7 +162,7 @@ theorem AndOK.mono {H H' : SmtTerm → Prop} (hH : ∀ t, H t → H' t) {t : Smt
   | imp h _ ih => exact .imp (hH _ h) ih
 
 theorem HeadOK.grows {k : Nat} {s s' : St} (g : Grows X k s s') {r : SmtTerm} (h : HeadOK X s r) : HeadOK X s' r :=
-  fun c T rhs e hm => ⟨(h c T rhs e hm).1, g.lhs _ (h c T rhs e hm).2⟩
+  fun c T rhs e hm => (h c T rhs e hm).imp (g.paths _) fun h => ⟨h.1, g.lhs _ h.2⟩
 
 theorem ROK.grows {k : Nat} {s s' : St} (g : Grows X k s s') {r : SmtTerm} (h : ROK X s r) : ROK X s' r :=
   AndOK.mono (fun _ h => h.grows g) h
@@ -245,10 +245,15 @@ theorem rok_impliesC {s : St} : ∀ (n : Nat) (l : SmtTerm) {r : SmtTerm}, ROK X
     · exact rok_impliesC n _ hr.impR
     · exact .mk' (headOK_of fun _ _ _ h => by cases h) (fun _ _ h => by cases h) (fun a b e => by cases e; exact hr)
 
-/-- A known symbol that the instance makes is no blocker, and a step defines it. -/
+/-- A known symbol that the instance makes is the blocker of a path, or no blocker, and a step defines
+it. -/
 theorem known_head {o : Ops} (hG : Good2 o X) {s : St} {c : native_String} {T : SmtType} (hc : Known X s (.UConst c T))
-    (hm : X.made c = true) : (∀ T', ¬ X.isB (.UConst c T')) ∧ c ∈ s.clauses.lhs X.made := by
-  have hb : ∀ T', ¬ X.isB (.UConst c T') := fun T' hb => hc.not (.inl (hG.name c T' T hb))
+    (hm : X.made c = true) : c ∈ s.clauses.pathNames ∨ ((∀ T', ¬ X.isB (.UConst c T')) ∧ c ∈ s.clauses.lhs X.made) := by
+  by_cases hp : c ∈ s.clauses.pathNames
+  · exact .inl hp
+  refine .inr ?_
+  have hb : ∀ T', ¬ X.isB (.UConst c T') := fun T' hb =>
+    hc.not (.inl ⟨hG.name c T' T hb, fun ⟨d, T'', e, hd⟩ => by cases e; exact hp hd⟩)
   refine ⟨hb, ?_⟩
   have hcl : c ∈ s.clauses.closed := by
     by_contra hn
@@ -271,12 +276,14 @@ theorem rok_of_known {o : Ops} (hG : Good2 o X) {s : St} {r : SmtTerm} (h : Know
 /-- A result, a guarded clause of which keeps the steps ranked. -/
 theorem guard_of_rok {s : St} {q : SmtTerm} (hq : Free (Unclosed X s) q) (hh : ROK X s q) :
     Known X s q ∨ (∃ c T rhs, q = .eq (.UConst c T) rhs ∧ (∀ T', ¬ X.isB (.UConst c T')) ∧
-      (c ∈ s.clauses.closed → c ∈ s.clauses.lhs X.made) ∧ Free (Unclosed X s) rhs) ∨ ¬ EqForm X q := by
+      (c ∈ s.clauses.closed → c ∈ s.clauses.lhs X.made) ∧ Free (Unclosed X s) rhs) ∨ ¬ EqForm X q ∨
+      ∃ c T rhs, q = .eq (.UConst c T) rhs ∧ c ∈ s.clauses.pathNames := by
   by_cases h : EqForm X q
   · obtain ⟨c, T, rhs, rfl, hm⟩ := h
-    obtain ⟨hb, hl⟩ := hh.head c T rhs rfl hm
-    exact .inr (.inl ⟨c, T, rhs, rfl, hb, fun _ => hl, hq.arg (by simp [argsOf])⟩)
-  · exact .inr (.inr h)
+    rcases hh.head c T rhs rfl hm with hp | ⟨hb, hl⟩
+    · exact .inr (.inr (.inr ⟨c, T, rhs, rfl, hp⟩))
+    · exact .inr (.inl ⟨c, T, rhs, rfl, hb, fun _ => hl, hq.arg (by simp [argsOf])⟩)
+  · exact .inr (.inr (.inl h))
 
 /-- What a check gives: a result, and a source that mentions no symbol of no stored meaning. -/
 def RK (X : Ctx) (s : St) (k : Check) : Prop :=
@@ -636,7 +643,7 @@ theorem okAt_trecParams {w : SmtTerm} (hwB : X.isB w) : ∀ (ps : List (SmtTerm 
       known_subst hT.good (fun q hq => hσ q hq s1) (Typ.preds_grows g1 hT1)
     refine okAt_bind (okAt_weaken (okAt_typeCheck hT ih .free false false hs1 _ hwB hw1 (hka s1) hT')
       g1.next) fun s2 q hs2 g2 hq => ?_
-    refine okAt_bind (okAt_guarded hT.good hs2 _ (free_unclosed_grows g2 hw1) (guard_of_rok hq.1 hq.2))
+    refine okAt_bind (okAt_guarded' hT.good hs2 _ (free_unclosed_grows g2 hw1) (guard_of_rok hq.1 hq.2))
       fun s3 _ hs3 g3 _ => ?_
     have g13 := g2.trans g3
     have g03 := g1.trans g13
@@ -1582,7 +1589,7 @@ theorem typeClauses_ranked {t : TOps} (hT : TGood2 t X) {g : TGen} {start x : Sm
     {tp : Typ} (hsB : X.isB start) (hs : Free (Unclosed X { next := X.k0 }) start) (hx : Outer X x)
     (htp : tp.Preds (Outer X)) : Ranked X.made (typeClauses t g start tp x X.k0).1 := by
   obtain ⟨hs1, g1, hp⟩ := okAt_typeCheck hT (trecRanked hT typeFuel) g false false (inv2_start X) tp hsB hs hx htp
-  have h2 := (okAt_guarded (k := 0) hT.good hs1 ("typing", "holds") (free_unclosed_grows g1 hs)
+  have h2 := (okAt_guarded' (k := 0) hT.good hs1 ("typing", "holds") (free_unclosed_grows g1 hs)
     (guard_of_rok hp.1 hp.2)).1
   rw [guarded_run] at h2
   exact h2.ranked

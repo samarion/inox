@@ -600,27 +600,28 @@ theorem OrderedBy.sub {r : native_String → Nat} {m : native_String → Bool} {
     (h : OrderedBy r m S) (hs : ∀ x ∈ S', x ∈ S) : OrderedBy r m S' :=
   fun st hst => h st (hs st hst)
 
-/-- **The steps that the checker reads off the guarded clauses of one instance have an order**,
-the order in which the generator stores the meanings of the symbols. -/
+/-- **The steps that the checker reads off the guarded clauses of one instance have an order**, those
+of the symbols of no path (the checker defines the blockers of the paths by rules of their own,
+`E.defined`), by the rank that the generator keeps. -/
 theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
+      ((stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genClauses o start e pol X.k0).1.keeps) := by
   obtain ⟨ρ, B, hB, ho⟩ := (genClauses_ranked hG hs he pol).orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact ho.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- The same of a function body. -/
 theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
+      ((stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genBody o start call e failing X.k0).1.keeps) := by
   obtain ⟨ρ, B, hB, ho⟩ := (genBody_ranked hG hs hc he failing).orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact ho.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- The same of an instance of a quantifier or of a counterexample (`genQuant`), at any matcher and
 blocker. -/
@@ -628,11 +629,11 @@ theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : S
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
     (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
+      ((stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genQuant o start e dom inst failing X.k0).1.keeps) := by
   obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hs he hi failing).1.orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact ho.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- **All the steps of an instance of a quantifier or of a counterexample have an order**: the paths,
 the guarded clauses and the definitions `(= c rhs)` of its symbols, the clauses that the checker reads as

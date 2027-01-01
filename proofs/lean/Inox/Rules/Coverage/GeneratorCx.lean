@@ -374,12 +374,27 @@ theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
   intro p hp
   obtain ⟨hmk, hd, hu⟩ := (cxStepsOf_once mk _).2 p hp
   have hu' : p.2 ∈ guardedAll c ++ c.all.map (·.1) := List.mem_append_right _ hu
-  unfold Clauses.steps
+  -- a symbol of a path: its one defining clause is the path
+  by_cases hpn : p.1 ∈ c.pathNames
+  · obtain ⟨⟨b, g, e, t⟩, hq', hn⟩ := List.mem_filterMap.mp hpn
+    obtain ⟨T, rfl⟩ : ∃ T, b = .UConst p.1 T := by
+      simp only at hn; unfold nameOf at hn; split at hn
+      · next d T => cases hn; exact ⟨T, rfl⟩
+      · cases hn
+    have hmem : SmtTerm.eq (.UConst p.1 T) (andC [g, e]) ∈ guardedAll c ++ c.all.map (·.1) :=
+      List.mem_append_right _ (List.mem_map.mpr ⟨(_, t), List.mem_append_left _ (List.mem_append_right _
+        (List.mem_map.mpr ⟨(_, g, e, t), hq', rfl⟩)), rfl⟩)
+    have he := hon _ hmem _ hu' p.1 hmk (.inr ⟨T, _, rfl⟩) hd
+    refine Clauses.mem_steps.mpr (.inl (List.mem_filterMap.mpr ⟨(.UConst p.1 T, g, e, t), hq', ?_⟩))
+    simp only [nameOf, Option.map_some]
+    exact congrArg some (Prod.ext rfl he)
+  have hk : c.keeps p = true := by simpa [Clauses.keeps] using hpn
+  rw [Clauses.mem_steps]
   simp only [Clauses.all, List.map_append, List.map_map, List.mem_append, List.mem_map, Function.comp,
     List.mem_filter] at hu
   rcases hu with (⟨q, ⟨hq, hqh⟩, hqe⟩ | ⟨q, hq, hqe⟩) | ⟨q, hq, hqe⟩
   · -- a guarded clause
-    refine List.mem_append_left _ (List.mem_append_right _ ?_)
+    refine .inr (.inl ⟨?_, hk⟩)
     obtain ⟨b, e, t⟩ := q
     simp only at hqe hqh hq
     rcases hd with ⟨b', T, r, hb⟩ | ⟨T, r, hb⟩
@@ -395,7 +410,7 @@ theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
         (.inl ⟨b, T, r, rfl⟩)
     · rw [← hqe] at hb; cases hb
   · -- a path
-    refine List.mem_append_left _ (List.mem_append_left _ ?_)
+    refine .inl ?_
     obtain ⟨b, g, e, t⟩ := q
     simp only at hqe
     rcases hd with ⟨b', T, r, hb⟩ | ⟨T, r, hb⟩
@@ -407,7 +422,7 @@ theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
       simp only [nameOf, Option.map_some]
       exact congrArg some (Prod.ext rfl hqe)
   · -- a definition
-    refine List.mem_append_right _ ?_
+    refine .inr (.inr ⟨?_, hk⟩)
     unfold defSteps
     refine List.mem_filterMap.mpr ⟨q, hq, ?_⟩
     rcases hd with ⟨b', T, r, hb⟩ | ⟨T, r, hb⟩
