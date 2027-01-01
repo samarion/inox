@@ -164,4 +164,9 @@ and `stepsLeveledB` checks them against `LoopsLeveled` (`loopsLeveled_of_levelsB
 isn't cut mentions no symbol of a higher level, and one of its own level only where it introduces a
 Boolean and mentions its level positively, `posStepB`). `leveled_of_stepsLeveledB` gives `Leveled`.
 What the model proves stays the reason the levels hold inside an instance; the levels across
-instances are checked, not proved.
+instances are checked, not proved. Ported to `RuleChecker` and run over the 293 regression files
+that reach a refutation, `stepsLeveledB` holds in 291; the 2 others have lambdas with two steps,
+which the steps that `addDefinitions` returns don't have: `addDefinitions_pairwise` shows that they
+are each of their own symbol where the steps of the rules are and each symbol has one sort (the
+premises of `addDefinitions_fresh`), and `leveled_addDefinitions` gives `Leveled` of them from the
+check alone.
