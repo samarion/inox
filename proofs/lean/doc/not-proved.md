@@ -53,17 +53,28 @@ On the interpretations and the values:
   that the input declares (`InterpsDeclared`). Their lambdas capture variables of declared types, and
   the calls and selections in them have declared types (`InterpsWf`). Their bodies may have quantifiers,
   and assume propositions, for total and for partial functions.
-- `BagInterpsPure`. It asks something only of an input whose bags the encoders made datatypes, under
-  partial functions: that the bodies of the interpretations have no quantifiers. The arms for bags next
-  to function values (`varsWhy`, `encodedQuotWhy`) take the interpretations to the encoded input, and
-  guard them where they leave the types of the input. An unknown lambda with a quantifier has no
-  encoding there, since `ValueEncodes` relates the body of such a closure only for the lambdas of the
-  input, and the guards of a quantifier are only shown to keep its truth for the quantifiers of the input.
-  Of this premise, the guarded program (`guardInterps`, [`GuardedProgram.lean`](../Inox/BagInput/GuardedProgram.lean))
-  only asks that the interpretations of the functions that `guardCheck` accepts be pure, and that the bodies of the
-  interpretations come to no assumption (`GuardedInterpsOk`). It doesn't follow for quantified interpretations of
-  guarded functions, because the guarded program lists other lambdas, see
-  [The guards of quantified interpretations](#the-guards-of-quantified-interpretations).
+- `BagInterpsOk` ([`Sound.lean`](../Inox/Certify/Sound.lean)). It asks something only of an input whose bags the
+  encoders made datatypes: that the bodies of the interpretations be pure, or that the interpretations be as
+  `QuantInterpsOk` asks at the coverage of the certificate
+  ([`QuantPremises.lean`](../Inox/BagInput/QuantPremises.lean)). Then the bodies may have quantifiers, where:
+  - the bodies that aren't pure have no lambdas, the encoder of the coverage takes them where they type check
+    (`InterpsQuantOk`: their quantifiers range over types that the encoder takes, the operands of their
+    propositions have truths), they are quantifiers and propositions over pure leaves (`InterpsQSkel`), their
+    parameters are of declared types (`InterpsClosedQ`), and they are the interpretations that the input looks up,
+    without type arguments, for uninterpreted functions of the coverage (`InterpsCovered`);
+  - no interpretation mentions type parameters (`InterpsNoTPs`), and the program with them has no free type
+    parameters (`closedCheck`);
+  - their lambdas declare their types (`InterpsWf`);
+  - the interpretations of the functions whose results the guarded program guards (`guardCheck`) are pure.
+
+  The arms for bags next to function values (`varsWhy`, `encodedQuotWhy`) take the interpretations to the encoded
+  input, where an interpretation with a quantifier encodes to one whose lambda the encoded oracle lists
+  (`nonPureEntries`), and guard them where they leave the types of the input. The last condition is what remains of
+  the guards: the guarded program (`guardInterps`, [`GuardedProgram.lean`](../Inox/BagInput/GuardedProgram.lean))
+  doesn't keep quantified interpretations of guarded functions, because it lists other lambdas, see
+  [The guards of quantified interpretations](#the-guards-of-quantified-interpretations). The conditions on
+  the types say that the interpretations are instances; the certificate can't check them, since it doesn't see the
+  interpretations.
 - For `certifyTotal`, `O.AdmitsListed` of the program of the input with the interpretations. The oracle
   `noAsmOracle` meets it where the functions, the interpretations and the listed lambdas assume nothing.
 - `InputRead.CallsChecked`. It asks something only of an input with total functions

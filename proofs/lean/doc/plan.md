@@ -106,8 +106,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
    with the new statement.
 2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`). `EnablesMeant` is proved for steps whose loops are cut. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
-3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
-   values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
+3. Interpretations of uninterpreted functions may have quantifiers, also for inputs with bags (`BagInterpsOk`), where they are
+   instances of functions of the coverage; the interpretations of guarded functions still have to be pure.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
    type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.

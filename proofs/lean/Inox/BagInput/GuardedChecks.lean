@@ -245,15 +245,15 @@ the queries, of the fields of the constructors and of the classes of the types o
 the variables and of the contracts (`hchk`), with the same oracle: where no function is guarded, the interpretations are their own guarded ones
 (`guardTransfer_of_unused`); otherwise the checks give the rest of `guardTransfer_parts` at `Ask.collsNA` of the
 program of the stand-ins, which the semantics admits closures as, since the bodies of the lambdas of the oracle come
-to no assumption. Only the interpretations of the guarded functions need be pure (`hok`); `hIP` gives the purity of
-the guarded interpretations that `GuardTransfer` still states. -/
+to no assumption. Only the interpretations of the guarded functions need be pure (`hok`); `hIP` gives that the guarded
+interpretations are pure, or as `QuantInterpsOk` asks, as `GuardTransfer` states. -/
 theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTA : O.Answered) (hAA : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
     [hk : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
     (hid : InterpsDeclared { R0 with interps := is })
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program ∨ QuantInterpsOk C R0 Re is)
     (hok : GuardedInterpsOk C R0 Re is)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
@@ -262,7 +262,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       contractsClassOk R0 (queryGT R0) = true) :
     GuardTransfer O C R0 Re is := by
   cases hu : guardsUnused C R0 Re
-  case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid (.inl hIP) hfit hit
+  case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid hIP hfit hit
   case false =>
   obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hok hfit hit
   have htot := guardsRefined_of (C := C) hO hTA (hAA _) hit (unintTyOf_of_decl hud) htot
@@ -317,6 +317,6 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       (gtOk_guarded_agree hO.toSoundRest hok hid (unintTyOf_of_decl hud)) hGT' hadm hfc)
   obtain ⟨hdG, hfG, htG, hsG⟩ := guardTransfer_parts hO hTA hid hok hfit hit hmono hH hAg hGT' hA' hC'
     (unintTyOf_of_decl hud) hcl (admitsChecked_of_all (hAA _)) htot (declared_of_decl hud) hty hq
-  exact ⟨O, hO, hR, hE, hTA, hAA, hLL, hdG, .inl (interpsPure_guardInterps hIP), hfG, htG, hsG⟩
+  exact ⟨O, hO, hR, hE, hTA, hAA, hLL, hdG, hIP.imp interpsPure_guardInterps (fun hq => hq.guardInterps hok), hfG, htG, hsG⟩
 
 end Inox.BagInput
