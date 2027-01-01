@@ -1,0 +1,33 @@
+; The result of a refined call that is a set or a map is decomposed in the instance that makes it: where it
+; isn't empty, it is an element or a key added to a rest. That equation is what picks the parts, and no
+; definition of the result, which is the call, so that the emptiness of the result comes after the call.
+(declare-fun pos (Int) (Set (! Int :var v :restrict (> v 0))))
+(declare-fun posMap (Int) (Array Int (! Int :var v :restrict (> v 0))))
+(define-fun elems ((n Int)) (Set Int) (pos n))
+(define-fun table ((n Int)) (Array Int Int) (posMap n))
+(declare-const n Int)
+(declare-const x Int)
+
+(push 1)
+(assert (not (=> (member x (elems n)) (> x 0))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (=> (member x (elems n)) (> x 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (> (select (table n) x) 0)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (> (select (table n) x) 1)))
+(set-info :status sat)
+(check-sat)
+(pop 1)
