@@ -1711,7 +1711,9 @@ differ.
   [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)), or is made of the variables of the input, whose
   function values, in fields too, do: one that assumes
-  nothing, divides only by numerals other than zero or by what a test or a constraint says isn't zero (`nzK`), selects only fields that exist on
+  nothing, divides only by numerals other than zero or by what the tests and constraints show isn't zero (`nzK`): by a comparison with
+  zero, by the bounds that the inequalities give for sums, products and quotients, by the factors of a product, or in each case
+  of a disjunction (`Known.nzNum` of [`NonZero.lean`](../Inox/Joined/NonZero.lean)), selects only fields that exist on
   the path that it is on, and calls only functions that have a value at the arguments: whose bodies do so
   where the semantics types the parameters as the arguments, or recursive ones that have a value at all arguments of
   their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies

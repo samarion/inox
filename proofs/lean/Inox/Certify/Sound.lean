@@ -1288,7 +1288,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
       have htr : r.trusted = [] := by simpa using htr
       have := quotNegWhy_sound (r := usedSteps _ r) sound hty hO hEC hRsp hTW hLL hAccept
         (by rw [(usedSteps_same _ r).1]; exact hassums) ((usedSteps_same _ r).2.trans htr) LamCheck.interps_none h is
-        (by rw [(usedSteps_same _ r).1]; exact hAs _ ⟨R, is, .inl hR, rfl⟩) hAL hfit.sigs (Inox.Joined.interpsNoClo_of_declared hfit.declared) hfit.wf hA' hit
+        (hAs _ ⟨R, is, .inl hR, rfl⟩) hAL hfit.sigs (Inox.Joined.interpsNoClo_of_declared hfit.declared) hfit.wf hA' hit
       exact fun vs hC => this vs (congruentValues_kinds hC)
     · simp at h
   · simp at h

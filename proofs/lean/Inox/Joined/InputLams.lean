@@ -61,6 +61,12 @@ def inLamOk (R : InputRead) (r : TermSteps) (L : Link) (c h : Id) (T : Ty) : Boo
   inLamAt R r { L with ur := [] } c h T && inLamAt R r (L.withRefs R r) c h T
 
 theorem inLamAt_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
-    inLamAt R r (L.withInBs bs) = inLamAt R r L := rfl
+    inLamAt R r (L.withInBs bs) = inLamAt R r L := by
+  have h (h : Id) (l : Expr) (c : Id) : sideLow R r (L.withInBs bs) h (.code h) l c = sideLow R r L h (.code h) l c := by
+    simpa only [sideLowE] using congrFun (congrFun (sideLowE_inBs (R := R) (r := r) (L := L) (bs := bs) h (.code h)) l) (.Variable c)
+  funext c g T
+  unfold inLamAt
+  simp only [h]
+  rfl
 
 end Inox.Joined
