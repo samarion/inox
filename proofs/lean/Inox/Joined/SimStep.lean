@@ -192,16 +192,12 @@ theorem sim_adt (hI : invsFixed P = true) (W : Two O P S GT σ Γ tys vs vs') {c
                   rw [hnil]
                   simp only [eqTy, eqTys, Bool.false_and, Bool.false_or, Bool.and_true,
                     sortArity, pSs, pCs, hl, List.length_nil, Nat.le_refl, decide_true]
-                  first | exact decide_eq_true hE | exact ⟨hE, trivial⟩ | simpa using hE)
+                  exact decide_eq_true hE)
               cases hyx'
               have h1 := (hO.call true n (max n N') (le_max_left _ _) inv tps tys _).ok hr'
               rw [hg' _ (le_max_right _ _)] at h1
               cases h1
-              cases b <;> (try simp only) <;> first
-                | exact .stuck
-                | exact .ok hA
-                | (rename_i bb; cases bb <;> first | exact .stuck | exact .ok hA)
-                | (repeat' (first | exact .ok hA | exact .stuck | exact .oof | split))
+              repeat' (first | exact .ok hA | exact .stuck | exact .oof | split)
           · cases hni
         · cases hni
       · cases hs
