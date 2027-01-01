@@ -171,6 +171,9 @@ theorem tk_meaning (l r : SmtTerm) : TK p A (G.meaning l r) (fun _ => True) := b
 theorem tk_outside (e : SmtTerm) : TK p A (G.outside e) (fun _ => True) :=
   tk_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
+theorem tk_floor (e : SmtTerm) (T : SmtType) : TK p A (G.floor o e T) (fun _ => True) :=
+  tk_bind (tk_outside e) fun _ _ => by split; exact tk_pure trivial; exact tk_fresh _ _
+
 theorem tk_define (g id c : SmtTerm) (cs role : String) : TK p A (G.define g id c cs role) (fun _ => True) :=
   tk_bind (Q := fun _ => True) (fun _ _ => ⟨⟨⟨Nat.le_refl _, List.prefix_refl _, ⟨[_], rfl⟩, List.prefix_refl _⟩,
     fun _ hx => (nmem_drop_len hx).elim⟩, trivial⟩) fun _ _ => tk_meaning _ _
@@ -538,12 +541,12 @@ theorem tk_levels (o : Ops) : ∀ n : Nat,
   | zero =>
     refine ⟨fun p fs e pol => ?_, fun p fs ms b pol => ?_, fun p fs ps pol => ?_,
       fun r p fs xs pol => ?_, fun p fs ps pol => ?_, fun r p fs xs pol => ?_⟩
-    · rw [rec]; exact tk_bind (tk_outside e) fun _ _ => tk_pure trivial
-    · rw [recLets]; exact tk_bind (tk_outside b) fun _ _ => tk_pure trivial
-    · rw [recAnd]; exact tk_bind (tk_outside _) fun _ _ => tk_pure trivial
-    · rw [andChain]; exact tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
-    · rw [recOr]; exact tk_bind (tk_outside _) fun _ _ => tk_pure trivial
-    · rw [orChain]; exact tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
+    · rw [rec]; exact tk_floor _ _
+    · rw [recLets]; exact tk_floor _ _
+    · rw [recAnd]; exact tk_floor _ _
+    · rw [andChain]; exact tk_bind (tk_floor _ _) fun _ _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
+    · rw [recOr]; exact tk_floor _ _
+    · rw [orChain]; exact tk_bind (tk_floor _ _) fun _ _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
   | succ n ih =>
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := ih
     have R : ∀ {p q : SmtTerm} {A : SmtTerm → Prop} fs e pol, (q = p ∨ A q) →
