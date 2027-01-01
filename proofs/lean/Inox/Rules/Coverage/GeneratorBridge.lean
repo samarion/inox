@@ -1,0 +1,445 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Rules.Coverage.GeneratorLevels
+public import Inox.Rules.Coverage.Introduced
+
+@[expose] public section
+
+/-!
+# The checker reads the generator's steps
+
+The checker reads the clauses of the instances one after the other (`RuleAcc.inst`): a clause
+`(=> g (= c rhs))` is the step of `c` when the instances make `c` (`RuleEnv.own`), no rule introduces
+it, and no earlier clause defines it; any other clause is a fact. Whatever the order of the clauses,
+the steps that the checker adds are those that `stepsOf` reads off their translations
+(`inst_foldl`), which are `guardedSteps` for the guarded clauses of the model (`guardedSteps_eq`). So
+each constant has one step (`inst_once`), and an order of the model's steps is one of the checker's
+(`inst_acyclic`).
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open Eo SmtEval Smtm Inox.Fresh Inox Inox.Extend Inox.Rules.Coverage.Introduced
+
+/-! ## The steps of the translated clauses -/
+
+/-- The step of a clause `(=> b (= c r))` of a symbol of `mk` that no earlier clause defines. -/
+def stepOf (mk : native_String → Bool) (acc : List (native_String × SmtTerm)) (u : SmtTerm) :
+    List (native_String × SmtTerm) :=
+  match u with
+  | .imp _ (.eq (.UConst c _) _) => if mk c && !(acc.any (·.1 == c)) then acc ++ [(c, u)] else acc
+  | _ => acc
+
+/-- The steps of the clauses, in their order. -/
+def stepsOf (mk : native_String → Bool) (us : List SmtTerm) : List (native_String × SmtTerm) :=
+  us.foldl (stepOf mk) []
+
+set_option linter.internalConstructors false in
+theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × SmtTerm))
+    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (.imp x.1 x.2.1) := by
+  obtain ⟨b, e, t⟩ := x
+  cases e with
+  | eq l r => cases l <;> rfl
+  | _ => rfl
+
+/-- The steps of the guarded clauses of the model are those of their translations. -/
+theorem guardedSteps_eq (mk : native_String → Bool) (gs : List (SmtTerm × SmtTerm × Tag)) :
+    guardedSteps mk gs = stepsOf mk (gs.map fun x => .imp x.1 x.2.1) := by
+  unfold guardedSteps stepsOf
+  generalize ([] : List (native_String × SmtTerm)) = acc
+  induction gs generalizing acc with
+  | nil => rfl
+  | cons x gs ih => simp only [List.foldl_cons, List.map_cons, addStep_eq, ih]
+
+theorem stepOf_spec {mk : native_String → Bool} {acc : List (native_String × SmtTerm)} {u : SmtTerm} :
+    stepOf mk acc u = acc ∨ ∃ c, mk c = true ∧ acc.all (·.1 != c) ∧ stepOf mk acc u = acc ++ [(c, u)] := by
+  unfold stepOf
+  split
+  · next c _ _ =>
+    by_cases h : (mk c && !(acc.any (·.1 == c))) = true
+    · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at h
+      have hany : acc.any (·.1 == c) = false := List.any_eq_false.mpr fun p hp => by simpa using h.2 p hp
+      refine .inr ⟨c, h.1, List.all_eq_true.mpr fun p hp => ?_, by simp only [h.1, hany, Bool.not_false, Bool.and_self, ↓reduceIte]⟩
+      have := h.2 p hp
+      simpa using this
+    · exact .inl (by simp only [h, Bool.false_eq_true, ↓reduceIte])
+  · exact .inl rfl
+
+/-- The steps are of symbols of `mk`, each once. -/
+theorem stepsOf_once (mk : native_String → Bool) (us : List SmtTerm) :
+    (stepsOf mk us).Pairwise (fun p q => p.1 ≠ q.1) ∧ ∀ p ∈ stepsOf mk us, mk p.1 = true := by
+  unfold stepsOf
+  suffices ∀ acc : List (native_String × SmtTerm), acc.Pairwise (fun p q => p.1 ≠ q.1) →
+      (∀ p ∈ acc, mk p.1 = true) → (us.foldl (stepOf mk) acc).Pairwise (fun p q => p.1 ≠ q.1) ∧
+        ∀ p ∈ us.foldl (stepOf mk) acc, mk p.1 = true from this [] (by simp) (by simp)
+  induction us with
+  | nil => exact fun acc h1 h2 => ⟨h1, h2⟩
+  | cons u us ih =>
+    intro acc h1 h2
+    refine ih _ ?_ ?_ <;> rcases stepOf_spec (mk := mk) (acc := acc) (u := u) with h | ⟨c, hc, ha, h⟩ <;> rw [h]
+    · exact h1
+    · refine List.pairwise_append.mpr ⟨h1, by simp, fun p hp q hq => ?_⟩
+      rw [List.mem_singleton.mp hq]
+      simpa using List.all_eq_true.mp ha p hp
+    · exact h2
+    · intro p hp
+      rcases List.mem_append.mp hp with hp | hp
+      · exact h2 p hp
+      · rw [List.mem_singleton.mp hp]; exact hc
+
+/-- The steps of a list of clauses mention what those clauses do. -/
+theorem mem_stepsOf {mk : native_String → Bool} {us : List SmtTerm} {p : native_String × SmtTerm}
+    (h : p ∈ stepsOf mk us) : p.2 ∈ us := by
+  unfold stepsOf at h
+  suffices ∀ acc : List (native_String × SmtTerm), (∀ p ∈ acc, p.2 ∈ us) →
+      ∀ p ∈ us.foldl (stepOf mk) acc, p.2 ∈ us from this [] (by simp) p h
+  intro acc hacc
+  have : ∀ vs : List SmtTerm, (∀ v ∈ vs, v ∈ us) → ∀ acc : List (native_String × SmtTerm),
+      (∀ p ∈ acc, p.2 ∈ us) → ∀ p ∈ vs.foldl (stepOf mk) acc, p.2 ∈ us := by
+    intro vs
+    induction vs with
+    | nil => exact fun _ _ h => h
+    | cons v vs ih =>
+      intro hv acc h
+      refine ih (fun w hw => hv w (List.mem_cons_of_mem _ hw)) _ ?_
+      rcases stepOf_spec (mk := mk) (acc := acc) (u := v) with e | ⟨c, _, _, e⟩ <;> rw [e]
+      · exact h
+      · intro p hp
+        rcases List.mem_append.mp hp with hp | hp
+        · exact h p hp
+        · rw [List.mem_singleton.mp hp]; exact hv v (List.mem_cons_self ..)
+  exact this us (fun _ h => h) acc hacc
+
+/-! ## The checker's steps -/
+
+/-- Whether a step of `a` introduces the constant of number `i`. -/
+def hasN (a : RuleAcc) (i : Nat) : Bool := a.fresh.any (constNumber ·.const == some i)
+
+/-- A step of one clause by the name of its constant and the translation of its clause. -/
+def view (st : Step) : native_String × SmtTerm :=
+  ((symName st).getD default, match st.clauses with
+    | [t] => __eo_to_smt t
+    | _ => .Boolean true)
+
+/-- A step that the instances add to `a0`: the definition of a constant that no step of `a0` introduces. -/
+def NewStep (a0 : RuleAcc) (st : Step) : Prop :=
+  ∃ i T g rhs, st = .defineGuarded (.UConst i T) g rhs ∧ hasN a0 i = false
+
+theorem tr_imp_eq (g c rhs : Term) :
+    __eo_to_smt (Extend.mkImp g (Extend.mkEq c rhs)) = .imp (__eo_to_smt g) (.eq (__eo_to_smt c) (__eo_to_smt rhs)) := by
+  rfl
+
+theorem symName_newStep {a0 : RuleAcc} {st : Step} (h : NewStep a0 st) :
+    ∃ i, symName st = some (native_uconst_id i) ∧ constNumber st.const = some i ∧ (view st).1 = native_uconst_id i := by
+  obtain ⟨i, T, g, rhs, rfl, _⟩ := h
+  exact ⟨i, rfl, rfl, rfl⟩
+
+theorem any_congr_mem {α : Type} {l : List α} {p q : α → Bool} (h : ∀ a ∈ l, p a = q a) : l.any p = l.any q := by
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    simp only [List.any_cons]
+    rw [h x (List.mem_cons_self ..), ih fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem hasN_append {a0 a : RuleAcc} {new : List Step} (ha : a.fresh.toList = a0.fresh.toList ++ new)
+    (hn : ∀ st ∈ new, NewStep a0 st) (i : Nat) :
+    hasN a i = (hasN a0 i || (new.map view).any (·.1 == native_uconst_id i)) := by
+  unfold hasN
+  rw [← Array.any_toList, ← Array.any_toList, ha, List.any_append]
+  congr 1
+  rw [List.any_map]
+  refine any_congr_mem fun st hst => ?_
+  obtain ⟨j, _, hc, hv⟩ := symName_newStep (hn st hst)
+  simp only [Function.comp, hc, hv]
+  by_cases hij : j = i
+  · subst hij; simp
+  · have : native_uconst_id j ≠ native_uconst_id i := fun h => hij (uconst_name_inj h)
+    simp [hij, this]
+
+set_option linter.unusedSimpArgs false in
+/-- **One clause of an instance**: the checker adds the step that `stepOf` reads off its
+translation, where the clauses whose translations define a symbol of `mk` are definitions of
+constants. -/
+theorem inst_one {E : RuleEnv} {mk : native_String → Bool} {a0 a : RuleAcc} {new : List Step} {t : Term}
+    (hmk : ∀ i, mk (native_uconst_id i) = (E.own i && !E.defined.contains i && !hasN a0 i))
+    (hshape : ∀ b d T r, __eo_to_smt t = .imp b (.eq (.UConst d T) r) → mk d = true →
+      ∃ g i T' rhs, t = Extend.mkImp g (Extend.mkEq (.UConst i T') rhs))
+    (ha : a.fresh.toList = a0.fresh.toList ++ new) (hn : ∀ st ∈ new, NewStep a0 st) :
+    ∃ new', (a.inst E t).fresh.toList = a0.fresh.toList ++ new' ∧
+      new'.map view = stepOf mk (new.map view) (__eo_to_smt t) ∧ ∀ st ∈ new', NewStep a0 st := by
+  unfold RuleAcc.inst
+  split
+  · next _ g i T rhs =>
+    have htr : __eo_to_smt (Extend.mkImp g (Extend.mkEq (.UConst i T) rhs)) =
+        .imp (__eo_to_smt g) (.eq (.UConst (native_uconst_id i) (__eo_to_smt_type T)) (__eo_to_smt rhs)) := rfl
+    have hhas : a.has (.UConst i T) = hasN a i := rfl
+    have hst : stepOf mk (new.map view) (__eo_to_smt (Extend.mkImp g (Extend.mkEq (.UConst i T) rhs))) =
+        if mk (native_uconst_id i) && !((new.map view).any (·.1 == native_uconst_id i)) then
+          new.map view ++ [(native_uconst_id i, __eo_to_smt (Extend.mkImp g (Extend.mkEq (.UConst i T) rhs)))]
+        else new.map view := by
+      rw [htr]; rfl
+    change ∃ new', (if (E.own i && !E.defined.contains i && !a.has (Term.UConst i T)) = true then
+      a.step (Step.defineGuarded (Term.UConst i T) g rhs) else a.fact (Extend.mkImp g (Extend.mkEq (Term.UConst i T) rhs))).fresh.toList =
+      a0.fresh.toList ++ new' ∧ List.map view new' = stepOf mk (List.map view new)
+        (__eo_to_smt (Extend.mkImp g (Extend.mkEq (Term.UConst i T) rhs))) ∧ ∀ st ∈ new', NewStep a0 st
+    rw [hst, hhas, hasN_append ha hn, hmk]
+    cases h1 : E.own i <;> cases h2 : E.defined.contains i <;> cases h3 : hasN a0 i <;>
+      cases h4 : (new.map view).any (·.1 == native_uconst_id i) <;>
+      simp only [Bool.and_false, Bool.and_true, Bool.false_and, Bool.not_true, Bool.not_false, Bool.or_true,
+        Bool.or_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte, RuleAcc.fact] <;>
+      first
+        | exact ⟨new, ha, rfl, hn⟩
+        | refine ⟨new ++ [.defineGuarded (.UConst i T) g rhs], ?_, ?_, ?_⟩
+          · simp [RuleAcc.step, ha]
+          · simp only [List.map_append, List.map_cons, List.map_nil]; rfl
+          · intro st hst
+            rcases List.mem_append.mp hst with hst | hst
+            · exact hn st hst
+            · rw [List.mem_singleton.mp hst]; exact ⟨i, T, g, rhs, rfl, h3⟩
+  · next hne =>
+    refine ⟨new, ha, ?_, hn⟩
+    unfold stepOf
+    split
+    · next b d T r heq =>
+      cases hm : mk d
+      · simp
+      · obtain ⟨g, i, T', rhs, rfl⟩ := hshape _ _ _ _ heq hm
+        exact absurd rfl (hne g i T' rhs)
+    · rfl
+
+/-- **The steps of the clauses of the instances**, in any order: the checker adds the steps that
+`stepsOf` reads off the translations. -/
+theorem inst_foldl {E : RuleEnv} {mk : native_String → Bool} {a0 : RuleAcc}
+    (hmk : ∀ i, mk (native_uconst_id i) = (E.own i && !E.defined.contains i && !hasN a0 i)) :
+    ∀ (ts : List Term), (∀ t ∈ ts, ∀ b d T r, __eo_to_smt t = .imp b (.eq (.UConst d T) r) → mk d = true →
+      ∃ g i T' rhs, t = Extend.mkImp g (Extend.mkEq (.UConst i T') rhs)) →
+    ∀ (a : RuleAcc) (new : List Step), a.fresh.toList = a0.fresh.toList ++ new → (∀ st ∈ new, NewStep a0 st) →
+    ∃ new', (ts.foldl (RuleAcc.inst E) a).fresh.toList = a0.fresh.toList ++ new' ∧
+      new'.map view = (ts.map __eo_to_smt).foldl (stepOf mk) (new.map view) ∧ ∀ st ∈ new', NewStep a0 st
+  | [], _, _, new, ha, hn => ⟨new, ha, rfl, hn⟩
+  | t :: ts, hs, a, new, ha, hn => by
+    obtain ⟨n1, h1, h2, h3⟩ := inst_one hmk (hs t (List.mem_cons_self ..)) ha hn
+    obtain ⟨n2, h4, h5, h6⟩ := inst_foldl hmk ts (fun t ht => hs t (List.mem_cons_of_mem _ ht)) _ n1 h1 h3
+    refine ⟨n2, h4, ?_, h6⟩
+    rw [h5, h2]
+    rfl
+
+/-- **The steps of the instances**, from `a0`: those of `stepsOf`, each of a constant that `a0` has no
+step of. -/
+theorem inst_steps {E : RuleEnv} {mk : native_String → Bool} {a0 : RuleAcc} {ts : List Term}
+    (hmk : ∀ i, mk (native_uconst_id i) = (E.own i && !E.defined.contains i && !hasN a0 i))
+    (hs : ∀ t ∈ ts, ∀ b d T r, __eo_to_smt t = .imp b (.eq (.UConst d T) r) → mk d = true →
+      ∃ g i T' rhs, t = Extend.mkImp g (Extend.mkEq (.UConst i T') rhs)) :
+    ∃ new, (ts.foldl (RuleAcc.inst E) a0).fresh.toList = a0.fresh.toList ++ new ∧
+      new.map view = stepsOf mk (ts.map __eo_to_smt) ∧ ∀ st ∈ new, NewStep a0 st := by
+  obtain ⟨new, h1, h2, h3⟩ := inst_foldl hmk ts hs a0 [] (by simp) (by simp)
+  exact ⟨new, h1, h2, h3⟩
+
+/-- **Each constant has one step**, where the instances add steps to `a0`. -/
+theorem inst_once {a0 : RuleAcc} {mk : native_String → Bool} {us : List SmtTerm} {new : List Step}
+    (hv : new.map view = stepsOf mk us) (hn : ∀ st ∈ new, NewStep a0 st) :
+    new.Pairwise (fun a b => symName a ≠ symName b) := by
+  have h := (stepsOf_once mk us).1
+  rw [← hv, List.pairwise_map] at h
+  refine List.Pairwise.imp_of_mem (fun {a b} ha hb hab => ?_) h
+  obtain ⟨i, hi, _, hvi⟩ := symName_newStep (hn a ha)
+  obtain ⟨j, hj, _, hvj⟩ := symName_newStep (hn b hb)
+  rw [hi, hj]
+  rw [hvi, hvj] at hab
+  exact fun h => hab (Option.some.inj h)
+
+theorem mentions_view {a0 : RuleAcc} {st : Step} (h : NewStep a0 st) (s : native_String) :
+    Mentions st s ↔ Occurs s (view st).2 := by
+  obtain ⟨i, T, g, rhs, rfl, _⟩ := h
+  simp [Mentions, Occurs, view, Step.clauses]
+
+/-- **An order of the model's steps orders the checker's**. -/
+theorem inst_acyclic {a0 : RuleAcc} {mk : native_String → Bool} {us : List SmtTerm} {new : List Step}
+    {rank : native_String → Nat} (hv : new.map view = stepsOf mk us) (hn : ∀ st ∈ new, NewStep a0 st)
+    (ho : OrderedBy rank mk (stepsOf mk us)) :
+    ∀ st ∈ new, ∀ st' ∈ new, ∀ s s', symName st = some s → symName st' = some s' → s ≠ s' → Mentions st s' →
+      rank s' < rank s := by
+  intro st hst st' hst' s s' hs hs' hne hm
+  have hmem : ∀ x ∈ new, view x ∈ stepsOf mk us := fun x hx => hv ▸ List.mem_map_of_mem hx
+  obtain ⟨i, hi, _, hvi⟩ := symName_newStep (hn st hst)
+  obtain ⟨j, hj, _, hvj⟩ := symName_newStep (hn st' hst')
+  rw [hi] at hs; rw [hj] at hs'
+  cases Option.some.inj hs; cases Option.some.inj hs'
+  have hmk : mk (view st').1 = true := (stepsOf_once mk us).2 _ (hmem st' hst')
+  rw [hvj] at hmk
+  have := ho _ (hmem st hst) _ hmk (by rw [hvi]; exact hne.symm) ((mentions_view (hn st hst) _).mp hm)
+  rwa [hvi] at this
+
+/-- The steps that the instances add have an order, where the model's have one. -/
+theorem inst_acyclic' {a0 : RuleAcc} {mk : native_String → Bool} {us : List SmtTerm} {new : List Step}
+    {rank : native_String → Nat} (hv : new.map view = stepsOf mk us) (hn : ∀ st ∈ new, NewStep a0 st)
+    (ho : OrderedBy rank mk (stepsOf mk us)) : Acyclic new :=
+  ⟨rank, fun st hst st' hst' s s' hs hs' hne hm => inst_acyclic hv hn ho st hst st' hst' s s' hs hs' hne hm⟩
+
+/-! ## The steps of several instances -/
+
+/-- The clause defines the symbol `c`. -/
+def Defines (u : SmtTerm) (c : native_String) : Prop := ∃ b T r, u = .imp b (.eq (.UConst c T) r)
+
+theorem stepOf_acc {m : native_String → Bool} {u : SmtTerm} {acc acc' : List (native_String × SmtTerm)}
+    (h : ∀ c, Defines u c → m c = true → ∀ p ∈ acc, p.1 ≠ c) :
+    stepOf m (acc ++ acc') u = acc ++ stepOf m acc' u := by
+  unfold stepOf
+  split
+  · next b c T r =>
+    cases hm : m c
+    · simp
+    · have hn : acc.any (·.1 == c) = false :=
+        List.any_eq_false.mpr fun p hp => by simpa using h c ⟨b, T, r, rfl⟩ hm p hp
+      rw [List.any_append, hn, Bool.false_or]
+      split <;> simp
+  · rfl
+
+theorem foldl_stepOf_acc {m : native_String → Bool} : ∀ (us : List SmtTerm) (acc acc' : List (native_String × SmtTerm)),
+    (∀ u ∈ us, ∀ c, Defines u c → m c = true → ∀ p ∈ acc, p.1 ≠ c) →
+    us.foldl (stepOf m) (acc ++ acc') = acc ++ us.foldl (stepOf m) acc'
+  | [], _, _, _ => rfl
+  | u :: us, acc, acc', h => by
+    simp only [List.foldl_cons]
+    rw [stepOf_acc (h u (List.mem_cons_self ..))]
+    exact foldl_stepOf_acc us acc _ fun v hv => h v (List.mem_cons_of_mem _ hv)
+
+/-- The steps of clauses one after the other, where those after define no symbol of the steps of those
+before. -/
+theorem stepsOf_append {m : native_String → Bool} {us vs : List SmtTerm}
+    (h : ∀ v ∈ vs, ∀ c, Defines v c → m c = true → ∀ p ∈ stepsOf m us, p.1 ≠ c) :
+    stepsOf m (us ++ vs) = stepsOf m us ++ stepsOf m vs := by
+  unfold stepsOf
+  rw [List.foldl_append]
+  have := foldl_stepOf_acc vs (us.foldl (stepOf m) []) [] h
+  rwa [List.append_nil] at this
+
+theorem stepOf_congr_one {m m' : native_String → Bool} {u : SmtTerm} {acc : List (native_String × SmtTerm)}
+    (h : ∀ c, Defines u c → m c = m' c) : stepOf m acc u = stepOf m' acc u := by
+  unfold stepOf
+  split
+  · next b c T r => rw [h c ⟨b, T, r, rfl⟩]
+  · rfl
+
+/-- The steps depend on the symbols only where the clauses define them. -/
+theorem stepsOf_congr {m m' : native_String → Bool} {us : List SmtTerm}
+    (h : ∀ u ∈ us, ∀ c, Defines u c → m c = m' c) : stepsOf m us = stepsOf m' us := by
+  unfold stepsOf
+  generalize ([] : List (native_String × SmtTerm)) = acc
+  induction us generalizing acc with
+  | nil => rfl
+  | cons u us ih =>
+    simp only [List.foldl_cons]
+    rw [ih (fun v hv => h v (List.mem_cons_of_mem _ hv)), stepOf_congr_one (h u (List.mem_cons_self ..))]
+
+/-- What each instance is to the others: each makes its own symbols and defines none of the others', and
+the steps of one mention none of the symbols that the instances after it make. -/
+def Apart2 (x y : List SmtTerm × (native_String → Bool)) : Prop :=
+  (∀ d, x.2 d = true → y.2 d = false) ∧ (∀ u ∈ y.1, ∀ c, Defines u c → x.2 c = false) ∧
+    (∀ u ∈ x.1, ∀ c, Defines u c → y.2 c = false) ∧ ∀ p ∈ stepsOf x.2 x.1, ∀ d, y.2 d = true → ¬ Occurs d p.2
+
+/-- The instances make the symbol. -/
+def anyMk (L : List (List SmtTerm × (native_String → Bool))) (d : native_String) : Bool := L.any (·.2 d)
+
+/-- **The steps of instances one after the other have an order**, where those of each have one. -/
+theorem orderedBy_join : ∀ L : List (List SmtTerm × (native_String → Bool)),
+    (∀ x ∈ L, ∃ rank B, (∀ d, x.2 d = true → rank d < B) ∧ OrderedBy rank x.2 (stepsOf x.2 x.1)) →
+    L.Pairwise Apart2 → ∃ rank, OrderedBy rank (anyMk L) (stepsOf (anyMk L) (L.flatMap (·.1)))
+  | [], _, _ => ⟨fun _ => 0, fun st h => by simp [stepsOf] at h⟩
+  | x :: L, hx, hp => by
+    obtain ⟨hxL, hL⟩ := List.pairwise_cons.mp hp
+    obtain ⟨r2, h2⟩ := orderedBy_join L (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hL
+    obtain ⟨r1, B, hB, h1⟩ := hx x (List.mem_cons_self ..)
+    have hM : anyMk (x :: L) = fun d => x.2 d || anyMk L d := by
+      funext d; simp [anyMk]
+    have hnot : ∀ d, x.2 d = true → anyMk L d = false := fun d hd => by
+      simp only [anyMk, List.any_eq_false, Bool.not_eq_true]
+      exact fun y hy => (hxL y hy).1 d hd
+    have hdefL : ∀ v ∈ L.flatMap (·.1), ∀ c, Defines v c → x.2 c = false := by
+      intro v hv c hc
+      obtain ⟨y, hy, hvy⟩ := List.mem_flatMap.mp hv
+      exact (hxL y hy).2.1 v hvy c hc
+    have hdefx : ∀ u ∈ x.1, ∀ c, Defines u c → anyMk L c = false := by
+      intro u hu c hc
+      simp only [anyMk, List.any_eq_false, Bool.not_eq_true]
+      exact fun y hy => (hxL y hy).2.2.1 u hu c hc
+    have hS : stepsOf (anyMk (x :: L)) ((x :: L).flatMap (·.1)) = stepsOf x.2 x.1 ++ stepsOf (anyMk L) (L.flatMap (·.1)) := by
+      rw [List.flatMap_cons, stepsOf_append, hM]
+      · congr 1
+        · exact stepsOf_congr fun u hu c hc => by rw [hdefx u hu c hc, Bool.or_false]
+        · exact stepsOf_congr fun v hv c hc => by rw [hdefL v hv c hc, Bool.false_or]
+      · intro v hv c hc _ p hp hpc
+        rw [hM, stepsOf_congr (m' := x.2) fun u hu c hc => by rw [hdefx u hu c hc, Bool.or_false]] at hp
+        have := (stepsOf_once x.2 x.1).2 p hp
+        rw [hpc, hdefL v hv c hc] at this
+        cases this
+    refine ⟨fun d => if anyMk L d then B + r2 d else r1 d, ?_⟩
+    rw [hS, hM]
+    refine OrderedBy.append h1 h2 hnot (stepsOf_once _ _).2 (stepsOf_once _ _).2 (fun p hp d hd => ?_) hB
+    simp only [anyMk, List.any_eq_true] at hd
+    obtain ⟨y, hy, hyd⟩ := hd
+    exact (hxL y hy).2.2.2 p hp d hyd
+
+/-- **The steps that the checker reads off the clauses of instances one after the other have an
+order** (`Acyclic`), and so levels (`Leveled.of_acyclic`), where the model's steps of each instance have one. -/
+theorem inst_leveled {E : RuleEnv} {a0 : RuleAcc} {L : List (List SmtTerm × (native_String → Bool))} {ts : List Term}
+    (htr : ts.map __eo_to_smt = L.flatMap (·.1))
+    (hmk : ∀ i, anyMk L (native_uconst_id i) = (E.own i && !E.defined.contains i && !hasN a0 i))
+    (hs : ∀ t ∈ ts, ∀ b d T r, __eo_to_smt t = .imp b (.eq (.UConst d T) r) → anyMk L d = true →
+      ∃ g i T' rhs, t = Extend.mkImp g (Extend.mkEq (.UConst i T') rhs))
+    (hx : ∀ x ∈ L, ∃ rank B, (∀ d, x.2 d = true → rank d < B) ∧ OrderedBy rank x.2 (stepsOf x.2 x.1))
+    (hp : L.Pairwise Apart2) :
+    ∃ new, (ts.foldl (RuleAcc.inst E) a0).fresh.toList = a0.fresh.toList ++ new ∧
+      (∀ st ∈ new, NewStep a0 st) ∧ new.Pairwise (fun a b => symName a ≠ symName b) ∧ Acyclic new := by
+  obtain ⟨new, h1, h2, h3⟩ := inst_steps hmk hs
+  rw [htr] at h2
+  obtain ⟨rank, ho⟩ := orderedBy_join L hx hp
+  have hac := inst_acyclic' h2 h3 ho
+  exact ⟨new, h1, h3, inst_once h2 h3, hac⟩
+
+/-- The clauses that define no symbol of `m` add no step, wherever they are. -/
+theorem stepsOf_filter {m : native_String → Bool} {us : List SmtTerm} (P : SmtTerm → Bool)
+    (h : ∀ u ∈ us, P u = false → ∀ c, Defines u c → m c = false) : stepsOf m us = stepsOf m (us.filter P) := by
+  unfold stepsOf
+  generalize ([] : List (native_String × SmtTerm)) = acc
+  induction us generalizing acc with
+  | nil => rfl
+  | cons u us ih =>
+    have ih' := fun acc => ih (fun v hv => h v (List.mem_cons_of_mem _ hv)) acc
+    cases hP : P u
+    · rw [List.filter_cons_of_neg (by simp [hP]), List.foldl_cons, ← ih']
+      congr 1
+      unfold stepOf
+      split
+      · next b c T r =>
+        have hm := h _ (List.mem_cons_self ..) hP c ⟨b, T, r, rfl⟩
+        simp [hm]
+      · rfl
+    · rw [List.filter_cons_of_pos hP, List.foldl_cons, List.foldl_cons, ih']
+
+theorem OrderedBy.sub {r : native_String → Nat} {m : native_String → Bool} {S S' : List (native_String × SmtTerm)}
+    (h : OrderedBy r m S) (hs : ∀ x ∈ S', x ∈ S) : OrderedBy r m S' :=
+  fun st hst => h st (hs st hst)
+
+/-- **The steps that the checker reads off the guarded clauses of one instance have an order**,
+the order in which the generator stores the meanings of the symbols. -/
+theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
+    ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
+      (stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
+  refine ⟨(genClauses o start e pol X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+  rw [← guardedSteps_eq]
+  exact (genClauses_ranked hG hs he pol).orderedBy.sub fun x hx => List.mem_append_right _ hx
+
+/-- The same of a function body. -/
+theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
+    (he : Known X { next := X.k0 } e) (failing : Bool) :
+    ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
+      (stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
+  refine ⟨(genBody o start call e failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+  rw [← guardedSteps_eq]
+  exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => List.mem_append_right _ hx
+
+end Inox.Rules.Coverage.Gen
