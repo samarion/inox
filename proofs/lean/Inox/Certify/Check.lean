@@ -219,9 +219,40 @@ theorem kindInputs_all {R0 R : InputRead} {sigsAt : SigsAt} (h : R ∈ kindInput
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
-def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
+def inputReadingsAll (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
   R0 :: { R0 with simps := plain } :: kindInputs R0 sigsAt
+
+/-- The simplifications `a` and `b` are the same steps of the same expressions. -/
+def simpsEqB (a b : List (Expr × List Simplified.Step)) : Bool :=
+  a.length == b.length && (a.zip b).all fun ((e, ss), (e', ss')) => exprBeq e e' && ss.length == ss'.length &&
+    (ss.zip ss').all fun (s, s') => s.rule == s'.rule && s.pos == s'.pos && exprBeq s.result s'.result
+
+/-- No check tells the reading `R` of the input apart from `R0`: the two have the same kinds of functions and the same
+simplifications, and where only one reads the kinds of sets and maps, no function has type parameters, sets or maps. -/
+def sameReading (R0 R : InputRead) : Bool :=
+  sigsEqB R0.sigs R.sigs && simpsEqB R0.simps R.simps && (R0.reading.1 == R.reading.1 ||
+    R.funs.all fun | .FunDef _ tps _ pts u _ => tps.isEmpty && (u :: pts).all fun T => !(Inox.Input.partsTy T).any fun
+      | .SetType _ | .MapType _ _ => true
+      | _ => false)
+
+/-- `inputReadingsAll`, without those that no check tells apart from the default one: each costs as much time. -/
+def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
+    List InputRead :=
+  match inputReadingsAll R0 sigsAt plain with
+  | R :: Rs => R :: Rs.filter (!sameReading R ·)
+  | [] => []
+
+theorem inputReadings_all {R0 R : InputRead} {sigsAt : SigsAt} {plain : List (Expr × List Simplified.Step)}
+    (h : R ∈ inputReadings R0 sigsAt plain) : R ∈ inputReadingsAll R0 sigsAt plain := by
+  unfold inputReadings at h
+  split at h
+  · next hk =>
+    rw [hk]
+    rcases List.mem_cons.mp h with h | h
+    · exact List.mem_cons.mpr (.inl h)
+    · exact List.mem_cons.mpr (.inr (List.mem_filter.mp h).1)
+  · cases h
 
 /-! ## The arms -/
 
@@ -898,23 +929,34 @@ def existsAt [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   else none
 
 /-- The arms of the input `R` with the variables of the quantifiers that its constraints negate (`InputRead.opened`), and with those for
-where the bodies of its other quantifiers fail (`InputRead.failed`) if it has any. -/
+where the bodies of its other quantifiers fail (`InputRead.failed`) if it has any, also in the place of these where functions are
+total. -/
 def existsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (L : Link)
     (caps : Option Bool := none) : Option String :=
   existsAt certificate checked r R L R.opened caps <|>
-    if R.failed.vars.length == R.opened.vars.length then none else existsAt certificate checked r R L R.failed caps
+    if R.failed.vars.length == R.opened.vars.length then none else
+      existsAt certificate checked r R L R.failed caps <|> if R.total then existsAt certificate checked r R L (R.failed true) caps else none
+
+/-- Whether a lambda of the input `R` captures a variable of a quantifier that its constraints negate: the query has a constant for
+the variable, so that only the arm that names it (`existsWhy`) is likely to link the lambda. -/
+def opensCaptured [ByResults] (R : InputRead) : Bool :=
+  let O := R.opened
+  let ids := (O.vars.drop R.vars.length).map (·.1)
+  !ids.isEmpty && O.query.any fun q => (Inox.Joined.lamsIn 1000 q).any fun (_, b) => (Inox.Joined.fvsE b).any ids.contains
 
 /-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
-lets, then each with its lambdas named by variables, and then each with variables for its existential quantifiers. All but the
+lets, then each with its lambdas named by variables, and then each with variables for its existential quantifiers, which are first
+where lambdas capture them (`opensCaptured`). All but the
 second read the link of the input, which is computed once. `caps` says whether these are tried without the constants that
 only lambdas capture, or only with these (`linkedWhy`). -/
 def armsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : Option Bool) (r : TermSteps)
     (Rs : List InputRead) : Option String :=
   let Ls := Rs.map fun R => (R, Thunk.mk fun _ => Link.choose certificate checked R r)
-  (Ls.findSome? fun (R, L) => linkedWhy R.vars.length certificate checked r R (first := some L) (caps := caps)) <|>
+  ((Ls.filter fun (R, _) => opensCaptured R).findSome? fun (R, L) => existsWhy certificate checked r R L.get caps) <|>
+    (Ls.findSome? fun (R, L) => linkedWhy R.vars.length certificate checked r R (first := some L) (caps := caps)) <|>
     Rs.findSome? (fun R => letsWhy R.vars.length certificate checked r R caps) <|>
     (Ls.findSome? fun (R, L) => namedWhy certificate checked r R L.get caps) <|>
-    Ls.findSome? fun (R, L) => existsWhy certificate checked r R L.get caps
+    (Ls.filter fun (R, _) => !opensCaptured R).findSome? fun (R, L) => existsWhy certificate checked r R L.get caps
 
 /-- Whether `t` says of terms that they are themselves, up to nested conjunctions and disjunctions (`flatOps`): an equality
 of a term, or a conjunction of such, as of the fields of a value. -/

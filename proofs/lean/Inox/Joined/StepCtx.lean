@@ -1747,13 +1747,14 @@ def stepsXC1 (cs : List Constructor) (ss : List ADTSort)
   | s :: steps, e => (stepXC1 cs ss gt ev fns fe tot Γ Fs e s).bind (stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps)
 
 /-- `stepXC1`, where the step holds as it is or with the names of `e` for the parameters of its
-lambdas (`ownStep`), where it only renames bound variables (`stepAlpha`), or where the steps in between
+lambdas (`ownStep`), and its own for those of its quantifiers afterwards if they only rename these, where it only renames bound variables (`stepAlpha`), or where the steps in between
 hold (`CallSteps.callSteps`). -/
 def stepXC2 (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   (((stepXC1 cs ss gt ev fns fe tot Γ Fs e s0).or
-    ((ownStep e s0).bind (stepXC1 cs ss gt ev fns fe tot Γ Fs e))).or (stepAlpha e s0)).or
+    ((ownStep e s0).bind fun s => (stepXC1 cs ss gt ev fns fe tot Γ Fs e s).map fun e1 =>
+      if (stepNames s.result s0.result).isEmpty then e1 else (stepAlpha e1 s0).getD e1)).or (stepAlpha e s0)).or
     (match CallSteps.callSteps fns e s0 with
       | [] => none
       | steps => stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps e)
@@ -1825,7 +1826,16 @@ theorem stepXC2_refines (e : Expr) (s0 : Step) (e1 : Expr)
     · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
       · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
       · obtain ⟨s, _, h⟩ := Option.bind_eq_some_iff.mp h
-        exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e1 h
+        obtain ⟨e2, h2, rfl⟩ := Option.map_eq_some_iff.mp h
+        have h2 := stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e2 h2
+        split
+        · exact h2
+        · cases ha : stepAlpha e2 s0 with
+          | none => exact h2
+          | some e3 =>
+            have h3 : RefinesH O P (CtxH O P Γ) Fs e2 e3 :=
+              stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) ha
+            exact refinesH_trans hO h2 h3
     · exact stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) h
   · split at h
     · cases h
