@@ -1,0 +1,33 @@
+; the results of calls that take a lambda are bags, which are read as their representatives
+(declare-const c (Bag Int))
+(declare-const s (Set Int))
+(declare-const x Int)
+(define-fun ap ((h (-> (Bag Int) (Bag Int))) (b (Bag Int))) (Bag Int) (@ h b))
+(define-fun ap2 ((h (-> (Bag Int) (Set Int) (Bag Int))) (b (Bag Int)) (t (Set Int))) (Bag Int) (@ h b t))
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity x (ap2 (lambda ((b (Bag Int)) (t (Set Int))) b) c s)) (bag.multiplicity x c))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b (bag.singleton x 1))) c))
+  (+ 1 (bag.multiplicity x c)))))
+(check-sat)
+(pop 1)
+
+; the lambda captures a bag
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b c)) c))
+  (* 2 (bag.multiplicity x c)))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b c)) c)) (bag.multiplicity x c))))
+(check-sat)
+(pop 1)
