@@ -522,7 +522,9 @@ trait RuleChecker { self: Templates =>
   /** A rule of kind `kind` that may introduce `symbol`, whose other arguments `parts` mention
     * `mentions`. For a [[Rule.Define]], `value` is its value when it has no guard; for an
     * [[Rule.Enables]] rule, `parts` is its blocker. The counterexample of a quantifier is chosen for
-    * all the values of `bound`, itself and the ones of the same quantifier after it. */
+    * all the values of `bound`, itself and the ones of the same quantifier after it. The symbol that
+    * stands for a quantifier is defined by the instance at its counterexample, whose parameters `bound`
+    * are. */
   private[RuleChecker] case class Step(kind: String, symbol: Encoded, parts: Seq[Encoded],
                                        mentions: Set[Encoded], value: Option[Encoded],
                                        bound: Set[Encoded] = OrderedSet.empty)
@@ -549,8 +551,15 @@ trait RuleChecker { self: Templates =>
         case _ => None
       }
     }
+    // the symbol of a quantifier, the first that the instance at its counterexample makes
+    val literal = made.headOption
+    val counterexample: Seq[Encoded] = rule match {
+      case Rule.Instance(_, InstanceOf.Counterexample(skolems, _)) => skolems
+      case _ => Seq.empty
+    }
     for ((symbol, guard, value) <- defined) {
-      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None)
+      val bound: Set[Encoded] = if (literal.contains(symbol)) counterexample.toOrderedSet else OrderedSet.empty
+      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None, bound)
     }
 
     val lambdas = contents.lambdas.filter(l => subst.get(l.ids._2).exists(fresh))
@@ -562,14 +571,9 @@ trait RuleChecker { self: Templates =>
       }
     }
 
-    rule match {
-      case Rule.Instance(_, InstanceOf.Counterexample(skolems, _)) =>
-        // the first symbol that the instance makes is its literal
-        val values = defined.collect { case (symbol, _, value) if made.headOption.contains(symbol) => value }
-        for ((skolem, i) <- skolems.zipWithIndex) {
-          locals += Step("Counterexample", skolem, values, mentions(values), None, skolems.drop(i).toOrderedSet)
-        }
-      case _ =>
+    val values = defined.collect { case (symbol, _, value) if literal.contains(symbol) => value }
+    for ((skolem, i) <- counterexample.zipWithIndex) {
+      locals += Step("Counterexample", skolem, values, mentions(values), None, counterexample.drop(i).toOrderedSet)
     }
   }
 
@@ -656,20 +660,25 @@ trait RuleChecker { self: Templates =>
     * means that its value has its type, whatever the unrolling defines it as. */
   private def inlined(sts: Seq[Step]): Seq[Step] = {
     val definitions = sts.filter(st => st.kind == "Define" || st.kind == "Local" || st.kind == "Lambda")
-      .orderedGroupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).toOrderedSet).toOrderedMap
+      .orderedGroupBy(_.symbol).view.mapValues(sts =>
+        (sts.flatMap(_.mentions).toOrderedSet, sts.flatMap(_.bound).toOrderedSet)).toOrderedMap
     sts.map { st => if (st.kind != "Counterexample") st else {
-      val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
-      val work = scala.collection.mutable.Stack.from(st.mentions)
+      // The symbols to read, each with the counterexamples that are bound where it is mentioned: those
+      // of the same quantifier that come after this one, which are bound in its instance, and those of
+      // the quantifiers in that instance, which are bound in their own
+      val seen = scala.collection.mutable.LinkedHashSet.empty[(Encoded, Set[Encoded])]
+      val work = scala.collection.mutable.Stack.from(st.mentions.toSeq.map(_ -> st.bound))
       var mentions: Set[Encoded] = OrderedSet.empty
       while (work.nonEmpty) {
-        val s = work.pop()
-        if (seen.add(s)) typeResults.get(s).orElse(definitions.get(s)) match {
-          case Some(ms) => work.pushAll(ms)
-          case None => mentions += s
+        val (s, bound) = work.pop()
+        if (!bound(s) && seen.add((s, bound))) {
+          typeResults.get(s).map(ms => (ms, OrderedSet.empty[Encoded]: Set[Encoded])).orElse(definitions.get(s)) match {
+            case Some((ms, inner)) => work.pushAll(ms.toSeq.map(_ -> (bound ++ inner)))
+            case None => mentions += s
+          }
         }
       }
-      // the counterexamples of the same quantifier that come after this one are bound in its instance
-      st.copy(mentions = mentions -- st.bound)
+      st.copy(mentions = mentions)
     }}
   }
 

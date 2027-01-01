@@ -126,6 +126,34 @@ class CertificateSuite extends AnyFunSuite {
     }
   }
 
+  test("The quantifiers of a certificate keep their parameters apart from those around them") {
+    cvc5()
+    // exists n, p. forall m. exists q. k(x => x + n + m + p + q) != k(x => p + m + n + q + x)
+    val k = Variable.fresh("k", (IntegerType() =>: IntegerType()) =>: IntegerType())
+    def sum(es: Expr*): Expr = es.reduceLeft(Plus(_, _))
+    def exists(vds: ValDef*)(body: Seq[Variable] => Expr): Expr = Not(Forall(vds, Not(body(vds.map(_.toVariable)))))
+    val vc = exists("n" :: IntegerType(), "p" :: IntegerType()) { case Seq(n, p) =>
+      forall("m" :: IntegerType()) { m =>
+        exists("q" :: IntegerType()) { case Seq(q) =>
+          Not(k(\("x" :: IntegerType())(x => sum(x, n, m, p, q))) === k(\("x" :: IntegerType())(x => sum(p, m, n, q, x))))
+        }
+      }
+    }
+    check(vc, Proof) match {
+      case UnsatWithProof(Right(certificate: Certificate)) =>
+        val text = certificate.toString
+        // the body of each quantifier over one integer, which has its parameter
+        val quantifiers = """\(forall \(\((\S+) Int\)\) """.r.findAllMatchIn(text).map { m =>
+          val depths = text.iterator.drop(m.end).scanLeft(0) { case (d, '(') => d + 1; case (d, ')') => d - 1; case (d, _) => d }
+          m.group(1) -> text.substring(m.end, m.end + depths.takeWhile(_ >= 0).size - 1)
+        }.toSeq
+        assert(quantifiers.nonEmpty, text)
+        for ((v, body) <- quantifiers) assert(body.split("[\\s()]+").contains(v), s"$v in $body")
+      case UnsatWithProof(Left(why)) if why.startsWith("certificates need cvc5") => cancel(why)
+      case other => fail(s"Unexpected answer: $other")
+    }
+  }
+
   test("The unconstrained symbols of a certificate are symbols of its script that no rule defines") {
     cvc5()
     // app(f) = f(0), where the dispatch of the application of the free function `f` stays open
