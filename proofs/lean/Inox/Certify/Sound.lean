@@ -69,16 +69,18 @@ theorem linkedOpen_isSome [ByResults] {n : Nat} {certificate : Logos.Sexp} {chec
     · obtain rfl := List.mem_singleton.mp hm
       exact ⟨r', ⟨rfl, rfl⟩, h'⟩
 
-/-- `linkedOpen_isSome`, or else the arm with the lambdas that the solver makes renamed by `ren` (`renLams`). -/
+/-- `linkedOpen_isSome`, or else the arm with the lambdas that the solver makes renamed by `ren` (`renLams`), of the steps
+whose lambdas read constants defined as others as these (`withConstDefs`). -/
 theorem linkedOpenRen_isSome [ByResults] {n : Nat} {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {R : InputRead} {ren : List (Id × Id)}
-    (h : (linkedOpen n certificate checked r R <|> linkedWhy n certificate checked r R [] [] [] none none ren).isSome = true) :
+    (h : (linkedOpen n certificate checked r R <|>
+      linkedWhy n certificate checked (withConstDefs r) R [] [] [] none none ren).isSome = true) :
     ∃ r' ren', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
       (linkedWhy n certificate checked r' R [] [] [] none none ren').isSome = true := by
   rcases isSome_orElse h with h | h
   · obtain ⟨r', hs, h⟩ := linkedOpen_isSome h
     exact ⟨r', [], hs, h⟩
-  · exact ⟨r, ren, ⟨rfl, rfl⟩, h⟩
+  · exact ⟨_, ren, withConstDefs_same r, h⟩
 
 theorem isSome_findSome? {α β : Type} {f : α → Option β} :
     ∀ {l : List α}, (l.findSome? f).isSome = true → ∃ x ∈ l, (f x).isSome = true
@@ -786,7 +788,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         (fun hit' _ =>
           have ⟨r', ren', hsame, h⟩ := linkedOpenRen_isSome
             (show (linkedOpen 0 (encodedInput certificate) checked r Re <|>
-              linkedWhy 0 (encodedInput certificate) checked r Re [] [] [] none none
+              linkedWhy 0 (encodedInput certificate) checked (withConstDefs r) Re [] [] [] none none
                 (repRen (encodedInput certificate) checked r Re)).isSome = true by simpa only [Option.isSome_map] using h)
           have ⟨hG, hcl⟩ := genericB_ok
             (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re })

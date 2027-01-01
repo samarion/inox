@@ -74,24 +74,10 @@ def lamIsB (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : La
   conjunctsTrueIn (p.underDefs prem) prem q.guard && lamCodeB D S q && valueSortB q.code &&
     (termEqIn (p.under prem) u q.code || p.defs.contains (u, q.code))
 
-/-- The equations that the literals `K` make known true. -/
-def eqsOfK (K : List (SmtTerm × Bool)) : List (SmtTerm × SmtTerm) :=
-  K.filterMap fun k => match k with
-    | (.eq a b, true) => some (a, b)
-    | _ => none
-
-/-- The terms `t` and `u` are the same with the definitions of `p` in place, and those of the constants that `K` makes
-known equal to terms: a constant that a step defines under a literal of `K` as another one, such as one through which
-the solver reads a variable that a lambda captures, is that one. -/
-def _root_.Inox.Bridge.Paths.sameEqs (p : Paths) (K : List (SmtTerm × Bool)) (t u : SmtTerm) : Bool :=
-  let σ := p.binds ++ bindsOf (eqsOfK K)
-  decide (flatT (normT σ 8 t) = flatT (normT σ 8 u))
-
 /-- The unfolding `(= lhs rhs)` under `prem` of an application `lhs` of the lambda of `q`: `rhs`
 is the body with the terms of its constants in place, or a constant that a definition makes it, or the
 same as the body once the definitions of constants, such as those of the lets around the lambda, are in
-place in both and what `prem` decides is left out (`Paths.same`), or once also the equations of constants that `prem`
-makes known are (`Paths.sameEqs`). -/
+place in both and what `prem` decides is left out (`Paths.same`). -/
 def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem lhs rhs : SmtTerm) (q : LamCode) : Bool :=
   match smtArgs lhs with
@@ -100,8 +86,7 @@ def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
       paramsB q.eq.params (q.code :: us) && noBinder (q.bodyT D S) &&
       (decide (rhs = substSmt (q.subst D us) (q.bodyT D S)) ||
         p.defs.contains (rhs, substSmt (q.subst D us) (q.bodyT D S)) ||
-        p.same (p.under prem) rhs (substSmt (q.subst D us) (q.bodyT D S)) ||
-        p.sameEqs (p.under prem) rhs (substSmt (q.subst D us) (q.bodyT D S))) &&
+        p.same (p.under prem) rhs (substSmt (q.subst D us) (q.bodyT D S))) &&
       (reachedIn p J prem (q.call D (q.code :: us)) || reachedIn p J prem lhs)
   | [] => false
 
@@ -120,8 +105,7 @@ def lamUnfoldAtH (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
       (let b := q.bodyT D S
        noBinder b &&
         (let b' := substSmt (q.subst D us) b
-         decide (rhs = b') || p.defs.contains (rhs, b') || p.same (p.under prem) rhs b' ||
-           p.sameEqs (p.under prem) rhs b')) &&
+         decide (rhs = b') || p.defs.contains (rhs, b') || p.same (p.under prem) rhs b')) &&
       (let c := q.call D (q.code :: us)
        (reachedQuick p J prem lhs || reachedQuick p J prem c) ||
         (reachedBy p.eqs p.base p.alls J (p.under prem) c || reachedBy p.eqs p.base p.alls J (p.under prem) lhs))
@@ -638,43 +622,6 @@ theorem typeof_eq_eq_bool' {b x y : SmtTerm} (h : __smtx_typeof (.eq (.eq x y) b
       at h h1 h2 ⊢
     simp_all)
 
-theorem eqsOfK_sound {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K) :
-    ∀ d ∈ eqsOfK K, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true := by
-  intro d hd
-  obtain ⟨⟨t, b⟩, hk, he⟩ := List.mem_filterMap.mp hd
-  cases t <;> cases b <;> simp at he
-  subst he
-  exact hK _ hk
-
-/-- The constants of true equations `ds` that `bindsOf` keeps have the values of their terms. -/
-theorem bindsOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {ds : List (SmtTerm × SmtTerm)}
-    (hds : ∀ d ∈ ds, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true) :
-    ∀ e ∈ bindsOf ds, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
-      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
-  intro e he
-  obtain ⟨d, hd, he⟩ := List.mem_filterMap.mp he
-  split at he
-  · next s T hs =>
-    split at he
-    · next hc =>
-      cases he
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      have h := hds d hd
-      rw [hs] at h
-      exact ⟨⟨hc.1.1.1, hc.1.2⟩, eval_eq_true_eq h (ne_regLan_of_valueSortB hty hwf hc.2)⟩
-    · cases he
-  · cases he
-
-/-- Terms that `Paths.sameEqs` relates have the same value where `K` holds. -/
-theorem eval_sameEqs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) {t u : SmtTerm} (h : p.sameEqs K t u = true) :
-    __smtx_model_eval M t = __smtx_model_eval M u := by
-  simp only [Paths.sameEqs, decide_eq_true_eq] at h
-  have hσ : ∀ e ∈ p.binds ++ bindsOf (eqsOfK K), (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
-      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := fun e he =>
-    (List.mem_append.mp he).elim (binds_sound hctx hty e) (bindsOf_sound hty hctx.wf (eqsOfK_sound hK) e)
-  rw [← eval_normT hσ 8 t, ← eval_flatT M, h, eval_flatT, eval_normT hσ]
-
 theorem lamUnfoldAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) {q : LamCode} (hq : q.Runs G O P D S M) {prem lhs rhs : SmtTerm}
@@ -701,12 +648,10 @@ theorem lamUnfoldAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : d
   have hl : __smtx_model_eval M lhs = trV D a := by
     rw [← h1, hlhs, LamCode.call, LamCode.head, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
     simp only [List.map_cons, hu]
-  rcases hrhs with ((rfl | hdef) | hn) | hn
+  rcases hrhs with (rfl | hdef) | hn
   · exact eval_eq_of_eq (hl.trans h2.symm)
   rotate_left
   · have := eval_same hctx C.hty (kSound_under_prem C.hty hctx hp) hn
-    exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
-  · have := eval_sameEqs hctx C.hty (kSound_under_prem C.hty hctx hp) hn
     exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
   · have hd := hctx.defs _ (List.contains_iff_mem.mp hdef)
     have := eval_eq_true_eq hd (by rw [LamCode.bodyT, h2]; exact trV_ne_regLanV D a)
