@@ -32,11 +32,27 @@ settup, eight shapes each), two other readings came first:
   is no definition of `c`: `c` stays the counterexample, and the link gives `e` and `r` their values
   from it (`Link.sw`, which `Link.choose` now also fills from the split facts, `splitsOf`).
 
-Results (partial / total functions, of 40 each): 13 / 17 before, 13 / 33 now. Under total functions
-only the setreal cells fail, on facts of the real-valued body that aren't covered. Under partial
-functions the disjunct, fails, named-true, named-false and premise cells are still "not linked": the
-quantifier of the input doesn't lower to the literal of the query that stands for it. The 399
-regression files (581 rows of `measure.sh`) give the same 557 accepted rows as the sixteenth batch.
+Two more changes came after these:
+
+- Under partial functions the guard of the counterexample's typing is `(ite (= c ∅) true (T rest))`,
+  which names only the rest, since the element isn't a variable of the query there. `swTyping` takes
+  it as a second case, and `SwAt` has a clause for it (`setUnfold_eval_plain` in KeySets.lean).
+- The rest takes the witness set itself, so `swVarOk` checks the witness's type only for the
+  element. The input may type the rest otherwise (the setbv cells declare signed bytes where the
+  query has bit vectors).
+
+Results (partial / total functions, of 40 each): 13 / 17 before, 33 / 33 now, on eighteenth-batch.
+The 399 regression files (581 rows of `measure.sh`) give 558 accepted rows against the 557 of the
+eighteenth batch's checker, with none lost.
+
+Only the setreal cells fail, on the instance of the quantifier's body at the counterexample `c` of
+type `Set[Real]` ("facts not covered"). `Paths.instQuery` (Reached/Lambdas.lean) has three ways to
+cover it: `instanceOfW` needs `qNoReal`, which refuses every quantifier over a sort with reals in it;
+`groundInstW` needs a ground term; and `varInstW` takes a variable of the query only of the types of
+`simpleEq` (integers, Booleans, datatypes), whose soundness (`Reached/Sound.lean`, `tyOfD_simple`,
+`flatTy`) relies on the oracle typing their values without the environment. Covering it needs
+`varInst` at variables of any type, or `qNoReal` weakened to quantifiers whose instances are at
+values of Inox. Neither is about sets.
 
 ## What the branch adds
 
