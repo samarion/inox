@@ -183,12 +183,14 @@ structure InterpsFit (R : InputRead) : Prop where
   declared : Inox.BagInput.InterpsDeclared R
   wf : InterpsWf R.program
 
-/-- The interpretations of an input whose bags the encoders of the certificate made datatypes have pure bodies,
-without quantifiers: the arms of these inputs evaluate the bodies in the program of the encoded input too, and in
-that of the guarded interpretations, where a quantifier may range over other values. It asks nothing where
-the input has no bags, or there are no interpretations. -/
-def BagInterpsPure (certificate : Logos.Sexp) (R : InputRead) : Prop :=
-  Inox.BagInput.encoderSymbols certificate "bags" ≠ [] → InterpsPure R.program
+/-- What the arms of inputs whose bags the encoders of the certificate made datatypes ask of the interpretations `is`
+of the input `R0`: pure bodies, or bodies as `QuantInterpsOk` asks at the coverage of the certificate, which may have
+quantifiers. These arms evaluate the bodies in the program of the encoded input too, and in that of the guarded
+interpretations, where a quantifier may range over other values. It asks nothing where the input has no bags. -/
+def BagInterpsOk (certificate : Logos.Sexp) (R0 : InputRead) (is : List Interpretation) : Prop :=
+  Inox.BagInput.encoderSymbols certificate "bags" ≠ [] →
+    InterpsPure ({ R0 with interps := is } : InputRead).program ∨
+      ∀ Re L C, Inox.BagInput.varsOf certificate R0 Re = some (L, C) → Inox.BagInput.QuantInterpsOk C R0 Re is
 
 /-- The encoders made datatypes of the bags of an input that `varsOf` covers. -/
 theorem encoderSymbols_of_varsOf {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -753,7 +755,7 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     {is : List Interpretation} (hAs : AsmsAlike O ({ R0 with interps := is } : InputRead).program)
     (h : (varsWhy certificate checked r R0).isSome = true) :
     InputRead.InterpsTyped O { R0 with interps := is } →
-      InterpsFit { R0 with interps := is } → BagInterpsPure certificate { R0 with interps := is } →
+      InterpsFit { R0 with interps := is } → BagInterpsOk certificate R0 is →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro hit hfit hB
   unfold varsWhy at h
@@ -772,12 +774,14 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0) = true := fun hf => by
           simp only [hf, Bool.false_or, Bool.and_eq_true] at hgu
           exact ⟨hgu.1.1.1.1, hgu.1.1.1.2, hgu.1.1.2, hgu.1.2, hgu.2⟩
-        have hpure := hB (encoderSymbols_of_varsOf hv)
-        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hpure hfit.sigs hit
+        have hP := (hB (encoderSymbols_of_varsOf hv)).imp_right fun h => h Re L C hv
+        have hok : Inox.BagInput.GuardedInterpsOk C R0 Re is :=
+          hP.elim Inox.BagInput.InterpsPure.guardedOk Inox.BagInput.QuantInterpsOk.guardedOk
+        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hok hfit.sigs hit
         have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
           keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.wf hAs
         refine Inox.BagInput.no_solution_of_admCheck_any hO hv hK is hit (Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
-            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hpure hfit.sigs hit hchk)
+            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hP hok hfit.sigs hit hchk)
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 hNO hLs => ?_
         let _ : ByResults := ⟨false, [], []⟩
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
@@ -807,7 +811,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
     (hR0 : readInput certificate = .ok R0) :
     InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
-      (ByResults.on = false → BagInterpsPure certificate { R0 with interps := is }) →
+      (ByResults.on = false → BagInterpsOk certificate R0 is) →
       O.AdmitsListed ({ R0 with interps := is } : InputRead).program → SelfsLaws O R0 is →
       ∀ vs, InputRead.CallsChecked O { R0 with interps := is } vs →
         ¬ InputSolution O { R0 with interps := is } vs := by
@@ -970,7 +974,7 @@ theorem foldsWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hR0 : readInput certificate = .ok R0) :
     InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
-      (ByResults.on = false → BagInterpsPure certificate { R0 with interps := is }) →
+      (ByResults.on = false → BagInterpsOk certificate R0 is) →
       O.AdmitsListed ({ R0 with interps := is } : InputRead).program → SelfsLaws O R0 is →
       ∀ vs, InputRead.CallsChecked O { R0 with interps := is } vs →
         ¬ InputSolution O { R0 with interps := is } vs := by
@@ -997,7 +1001,7 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hR0 : readInput certificate = .ok R0) :
     InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
-      (ByResults.on = false → BagInterpsPure certificate { R0 with interps := is }) →
+      (ByResults.on = false → BagInterpsOk certificate R0 is) →
       O.AdmitsListed ({ R0 with interps := is } : InputRead).program → SelfsLaws O R0 is →
       ∀ vs, InputRead.CallsChecked O { R0 with interps := is } vs →
         ¬ InputSolution O { R0 with interps := is } vs := by
@@ -1334,7 +1338,7 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     {is : List Interpretation} (hAs : AsmsAlike O ({ R0 with interps := is } : InputRead).program)
     {kl : Bool} (h : (encodedQuotWhy certificate checked R0 kl).isSome = true) :
     InputRead.InterpsTyped O { R0 with interps := is } →
-      InterpsFit { R0 with interps := is } → BagInterpsPure certificate { R0 with interps := is } →
+      InterpsFit { R0 with interps := is } → BagInterpsOk certificate R0 is →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro hit hfit hB
   let _ : ByResults := ⟨false, [], []⟩
@@ -1366,12 +1370,14 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
             Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0) = true := fun hf => by
           simp only [hf, Bool.false_or, Bool.and_eq_true] at hgu
           exact ⟨hgu.1.1.1.1, hgu.1.1.1.2, hgu.1.1.2, hgu.1.2, hgu.2⟩
-        have hpure := hB (encoderSymbols_of_varsOf hv)
-        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hpure hfit.sigs hit
+        have hP := (hB (encoderSymbols_of_varsOf hv)).imp_right fun h => h Re L C hv
+        have hok : Inox.BagInput.GuardedInterpsOk C R0 Re is :=
+          hP.elim Inox.BagInput.InterpsPure.guardedOk Inox.BagInput.QuantInterpsOk.guardedOk
+        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hok hfit.sigs hit
         have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
           keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.wf hAs
         refine Inox.BagInput.no_solution_of_admCheck_congruent hO hv hK hx is hit (Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
-            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hpure hfit.sigs hit hchk) hck
+            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hP hok hfit.sigs hit hchk) hck
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 vs hC hS => ?_
         have hs : (quotNegWhy (encodedInput certificate) (keepLetsIf kl (quotientRead (encodedInput certificate) checked))
             (quotSteps (keepLetsIf kl (quotientRead (encodedInput certificate) checked)) r) (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
@@ -1465,7 +1471,7 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     (hR : readInput certificate = .ok R) :
     InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
-      InterpsFit { R with interps := is } → (ByResults.on = false → BagInterpsPure certificate { R with interps := is }) →
+      InterpsFit { R with interps := is } → (ByResults.on = false → BagInterpsOk certificate R is) →
       O.AdmitsListed ({ R with interps := is } : InputRead).program →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
@@ -1549,7 +1555,7 @@ theorem partialWhy_some {certificate : Logos.Sexp} (h : (partialWhy certificate)
 its variables, of their types, make its constraints hold in its program, whatever the
 interpretations of its uninterpreted functions, of their types, which are those that the input
 declares (`InterpsFit`), and with pure bodies where the encoders of the certificate made datatypes of the bags of
-the input (`BagInterpsPure`), where the solver's assumption of its quotients holds, if
+the input (`BagInterpsOk`), where the solver's assumption of its quotients holds, if
 it has some (`InputRead.QuotientsAssumed`). The function values of these values are congruent, if the
 input has quotients (`InputRead.CongruentValues`). Its other hypotheses are the soundness
 of Logos and that its evaluation preserves types, and that the oracle gives the semantics: it is
@@ -1567,7 +1573,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
       InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
-      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
@@ -1636,7 +1642,7 @@ theorem certify_sound_strengthened {O : Oracle} (sound : LogosSound) (hty : Inox
     ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
       InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
-      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ∀ σ, Inox.Polarity.LeafUp (Inox.Polarity.ByS σ) O { R with interps := is }.program →
@@ -1714,7 +1720,7 @@ theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
     ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
       InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
-      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ DecidedSolution O { R with interps := is } vs :=
@@ -1729,7 +1735,7 @@ theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTypi
     ∀ (is : List Interpretation), AssumptionsAlike Oracle.listing certificate is →
       InputRead.InterpsOfTypes Oracle.listing { R with interps := is } →
       InputRead.QuotientsAssumed Oracle.listing { R with interps := is } →
-      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       ∀ vs, InputRead.CongruentValues Oracle.listing { R with interps := is } vs →
         InputRead.CallsChecked Oracle.listing { R with interps := is } vs →
         ¬ InputSolution Oracle.listing { R with interps := is } vs :=
@@ -1744,7 +1750,7 @@ theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.Logos
     ∀ (is : List Interpretation), AssumptionsAlike Oracle.listing certificate is →
       InputRead.InterpsOfTypes Oracle.listing { R with interps := is } →
       InputRead.QuotientsAssumed Oracle.listing { R with interps := is } →
-      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       ∀ vs, InputRead.CongruentValues Oracle.listing { R with interps := is } vs →
         InputRead.CallsChecked Oracle.listing { R with interps := is } vs →
         ¬ DecidedSolution Oracle.listing { R with interps := is } vs :=
