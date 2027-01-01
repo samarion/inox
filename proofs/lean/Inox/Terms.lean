@@ -918,9 +918,11 @@ def markAssumes : Sexp → Sexp
     let xs := bs.filterMap fun
       | .expr [.atom x, _] => some x
       | _ => none
-    -- every let is kept and marked, which Logos reads by substitution: the marks say where the
-    -- generator's template has a symbol of its own for the value (`lt`, see `Let` in `rec`)
-    let keep := !xs.isEmpty && xs.length == bs.length
+    -- the lets of the source expressions (`src.let`) around an assumption are kept, which Logos
+    -- reads by substitution: the others, of the input, are inlined by the lowering, and those of the
+    -- elements of sets and the entries of maps name what the input has in their place
+    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let") &&
+      letsAssumption body
     .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
         match _hm : bnd with
         | .expr [.atom x, v] =>
