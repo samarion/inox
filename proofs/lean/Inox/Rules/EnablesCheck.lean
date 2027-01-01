@@ -563,8 +563,8 @@ def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
           (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c))) ||
         (!(negLits K).isEmpty && reachedNeg s p p.norm J K c (p.normCall c)) ||
         reachedGG s p p.gdefs p.norm J K σ.get kr.get c ||
-        (hasMerge p.mergeDefs && reachedMerged s p p.mergeDefs p.norm J K c) ||
-        reachedInCases s p p.norm J c 12 K
+        reachedInCases s p p.norm J c 12 K ||
+        (hasMerge p.mergeDefs && reachedMerged s p p.mergeDefs p.norm J K c)
 
 /-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
 with them in place. -/
@@ -584,8 +584,8 @@ def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
           (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2)) ||
         (!(negLits K).isEmpty && reachedNeg s p nm J K c.1 c.2) ||
         reachedGG s p p.gdefs nm J K σ.get kr.get c.1 ||
-        (hasMerge p.mergeDefs && reachedMerged s p p.mergeDefs nm J K c.1) ||
-        reachedInCases s p nm J c.1 12 K
+        reachedInCases s p nm J c.1 12 K ||
+        (hasMerge p.mergeDefs && reachedMerged s p p.mergeDefs nm J K c.1)
 
 theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
     (bs : List Term) :
@@ -932,8 +932,8 @@ def enablesSemHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) �
           (cr on' K c.1 || cr on' K c.2)) ||
         (!(negLits K).isEmpty && reachedNegHeld cr p nm held K c.1 c.2) ||
         reachedGGHeld cr p gd nm held K σ.get kr.get c.1 ||
-        (hasMerge md && reachedMergedHeld cr p md under nm held K c.1) ||
-        reachedInHeld cr p under nm held c.1 12 K
+        reachedInHeld cr p under nm held c.1 12 K ||
+        (hasMerge md && reachedMergedHeld cr p md under nm held K c.1)
 
 theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}

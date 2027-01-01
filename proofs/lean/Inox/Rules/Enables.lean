@@ -856,7 +856,7 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
     cases hq'
   · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
     simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with ((((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | h) | ⟨_, h⟩) | h
+    rcases h with ((((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | h) | h) | ⟨_, h⟩
     · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
     · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
     · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
@@ -876,8 +876,8 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
           (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
     · simp only [reachedGG, Bool.and_eq_true] at h
       exact called_of_reachedG hO hTW hty hS hP hEnv hcs hp hM hJ hK h.2
-    · exact called_of_reachedMerged hO hTW hty hS hP hEnv hcs hp hM hJ hK h
     · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs hp hM hJ 12 hK h
+    · exact called_of_reachedMerged hO hTW hty hS hP hEnv hcs hp hM hJ hK h
 
 end
 
