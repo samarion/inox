@@ -722,6 +722,10 @@ theorem nok_bind {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {
     (hm : NOk X pre m Q) (hf : ∀ a, Q a → NOk X pre (f a) R) : NOk X pre (m >>= f) R :=
   fun s hs => hf _ (hm s hs).1 _ (hm s hs).2
 
+theorem nok_run {α : Type} {m : G α} {Q : α → Prop} (hm : NOk X pre m Q) :
+    NOk X pre m (fun r => Q r ∧ ∃ s, (m s).1 = r) :=
+  fun s hs => ⟨⟨(hm s hs).1, s, rfl⟩, (hm s hs).2⟩
+
 theorem nok_mono {α : Type} {m : G α} {Q R : α → Prop} (hm : NOk X pre m Q) (h : ∀ a, Q a → R a) :
     NOk X pre m R :=
   fun s hs => ⟨h _ (hm s hs).1, (hm s hs).2⟩
@@ -792,6 +796,10 @@ theorem nok_mapM' {α : Type} {f : α → G SmtTerm} {Q : SmtTerm → Prop} :
 
 end
 
+/-- The constants that `rec` makes of `v`, from any state, have `Bd`. -/
+def ConstsBd (o : Ops) (Bd : SmtTerm → Prop) (v : SmtTerm) : Prop :=
+  ∀ n p fs st s T, (rec o n p fs v none st).1 = .UConst s T → Bd (.UConst s T)
+
 /-- What the generator needs of a property `X` of terms (`Free X`), with the property `isB` that its outputs
 keep where its inputs have it (`Free isB`, the values of lets): `X` only says conditionals (`IteMarks`), `negate`
 keeps it, a fresh symbol has both, the values of the marks of a term of the property have `isB`, replacing a
@@ -802,13 +810,16 @@ structure Kit (o : Ops) (X isB : SmtTerm → Prop) : Type where
   neg : ∀ n c a b, Free X (.ite c a b) → ¬ X (.ite c (negate n a) (negate n b))
   leafy : Leafy isB
   freshB : ∀ n pfx T, Free isB (o.fresh n pfx T)
-  letB : ∀ m x v, Free X m → letVarOf m = some (x, v) → Free isB v
+  /-- the constants that may replace a subterm -/
+  Bd : SmtTerm → Prop
+  bdB : ∀ b, (∃ s T, b = .UConst s T) → Free isB b → Bd b
+  letB : ∀ m x v, Free X m → letVarOf m = some (x, v) → Free isB v ∨ ConstsBd o Bd v
   /-- the terms that are replaced -/
   A : SmtTerm → Prop
   markA : ∀ m x v, letVarOf m = some (x, v) → A m
   fnA : ∀ t, o.fnCall t = true → A t
   repA : ∀ a b, (∃ s T, b = .UConst s T) → A a → ∀ n t, A t → A (replaceT a b n t)
-  replace : ∀ a b, A a → (∃ s T, b = .UConst s T) → Free isB b → ∀ t, Free X t → Free X (replaceT a b 1000 t)
+  replace : ∀ a b, A a → (∃ s T, b = .UConst s T) → Bd b → ∀ t, Free X t → Free X (replaceT a b 1000 t)
   guard : ∀ e g, o.guard e = some g → Free X e → Free X g
 
 section
@@ -833,14 +844,15 @@ theorem nok_failure (g c : SmtTerm) (cs : String) (hc : Free X c) :
     refine nok_bind (nok_meaning _ _) fun _ _ => ?_
     exact nok_defn _ _
 
-theorem nok_letBound {p re : SmtTerm} (hre : Free X re) (hreB : Free isB re) :
-    NOk X pre (letBound o p re) (fun b => (∃ s T, b = .UConst s T) ∧ Free isB b) := by
+theorem nok_letBound {p re : SmtTerm} (hre : Free X re) (hreB : (∃ s T, re = .UConst s T) → hK.Bd re) :
+    NOk X pre (letBound o p re)
+      (fun b => (∃ s T, b = .UConst s T) ∧ hK.Bd b ∧ (Free isB re → Free isB b)) := by
   unfold letBound
   split
-  · next s T => exact nok_pure ⟨⟨s, T, rfl⟩, hreB⟩
+  · next s T => exact nok_pure ⟨⟨s, T, rfl⟩, hreB ⟨s, T, rfl⟩, id⟩
   · exact nok_bind (nok_freshK hO hK _ _) fun lt hlt =>
       nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hK.marks hlt.1 hre) fun _ _ =>
-        nok_bind (nok_meaning _ _) fun _ _ => nok_pure ⟨hlt.2.2, hlt.2.1⟩
+        nok_bind (nok_meaning _ _) fun _ _ => nok_pure ⟨hlt.2.2, hK.bdB _ hlt.2.2 hlt.2.1, fun _ => hlt.2.1⟩
 
 theorem nok_floor {e : SmtTerm} (T : SmtType) (he : Free X e) :
     NOk X pre (G.floor o e T) (fun r => Free X r ∧ (Free isB e → Free isB r)) := by
@@ -990,12 +1002,12 @@ theorem nok_mergeLoop {r : SmtTerm → SmtTerm → G SmtTerm}
     refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hK.marks hv.1 hcall) fun _ _ => ?_
     refine nok_bind (nok_meaning _ _) fun _ _ => ?_
     refine nok_mergeLoop hr hc ms0 k _ mb' _ _ ?_
-      (printed_replaceCall (hK.replace _ _ htcA hv.2.2 hv.2.1) hT)
-      (printed_replaceCall (hK.replace _ _ hecA hv.2.2 hv.2.1) hE) pre
+      (printed_replaceCall (hK.replace _ _ htcA hv.2.2 (hK.bdB _ hv.2.2 hv.2.1)) hT)
+      (printed_replaceCall (hK.replace _ _ hecA hv.2.2 (hK.bdB _ hv.2.2 hv.2.1)) hE) pre
     intro x hx
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
     obtain ⟨h1, h2, h3, h4⟩ := hms y (List.mem_cons_of_mem _ hy)
-    exact ⟨hK.replace _ _ htcA hv.2.2 hv.2.1 _ h1, hK.replace _ _ hecA hv.2.2 hv.2.1 _ h2,
+    exact ⟨hK.replace _ _ htcA hv.2.2 (hK.bdB _ hv.2.2 hv.2.1) _ h1, hK.replace _ _ hecA hv.2.2 (hK.bdB _ hv.2.2 hv.2.1) _ h2,
       hK.repA _ _ hv.2.2 htcA _ _ h3, hK.repA _ _ hv.2.2 hecA _ _ h4⟩
 
 /-- **The merge of the calls of the branches keeps the property**, where the clauses of the branches, from the
@@ -1051,8 +1063,10 @@ and a body of the property. -/
 theorem gen_kit : ∀ n : Nat,
     (∀ p fs e pol, Free X e → ∀ pre,
       NOk X pre (rec o n p fs e pol) (fun r => Free X r ∧ (Free isB e → Free isB r))) ∧
-    (∀ p fs ms b pol, (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free X v ∧ Free isB v) → Free X b → ∀ pre,
-      NOk X pre (recLets o n p fs ms b pol) (fun r => Free X r ∧ (Free isB b → Free isB r))) ∧
+    (∀ p fs ms b pol, (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free X v ∧ (Free isB v ∨ ConstsBd o hK.Bd v)) →
+      Free X b → ∀ pre,
+      NOk X pre (recLets o n p fs ms b pol) (fun r => Free X r ∧
+        ((∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free isB v) → Free isB b → Free isB r))) ∧
     (∀ p fs ps pol, (∀ x ∈ ps, Free X x) → ∀ pre,
       NOk X pre (recAnd o n p fs ps pol) (fun r => Free X r ∧ ((∀ x ∈ ps, Free isB x) → Free isB r))) ∧
     (∀ r p fs xs pol, Free X r → (∀ x ∈ xs, Free X x) → ∀ pre,
@@ -1067,7 +1081,7 @@ theorem gen_kit : ∀ n : Nat,
     refine ⟨fun p fs e pol he pre => ?_, fun p fs ms b pol _ hb pre => ?_, fun p fs ps pol hps pre => ?_,
       fun r p fs xs pol hr hxs pre => ?_, fun p fs ps pol hps pre => ?_, fun r p fs xs pol hr hxs pre => ?_⟩
     · rw [rec]; exact nok_floor hO hK _ he
-    · rw [recLets]; exact nok_floor hO hK _ hb
+    · rw [recLets]; exact nok_mono (nok_floor hO hK _ hb) fun _ h => ⟨h.1, fun _ => h.2⟩
     · rw [recAnd]; exact nok_mono (nok_floor hO hK _ (freeX_andOf hM hps)) fun _ h => ⟨h.1, fun hb => h.2 (free_andOf hL hb)⟩
     · rw [andChain]
       exact nok_bind (nok_floor hO hK _ (freeX_andOf hM hxs)) fun v hv =>
@@ -1127,7 +1141,8 @@ theorem gen_kit : ∀ n : Nat,
         obtain ⟨hms, hb⟩ := free_letOf hl he
         exact nok_mono (hlets p fs marks b pol (fun m hm x v hv =>
           ⟨free_letVarOf hv (hms m hm), hK.letB m x v (hms m hm) hv⟩) hb pre)
-          fun _ h => ⟨h.1, fun hbe => h.2 (free_letOf hl hbe).2⟩
+          fun _ h => ⟨h.1, fun hbe => h.2 (fun m hm _ _ hv => free_letVarOf hv ((free_letOf hl hbe).1 m hm))
+            (free_letOf hl hbe).2⟩
       | none =>
       dsimp only
       have hq := hO.noQuotEq e
@@ -1179,18 +1194,22 @@ theorem gen_kit : ∀ n : Nat,
             hb1.2 h0.le h1.le) fun _ _ => ?_
           exact nok_bind (nok_meaning _ _) fun _ _ => nok_pure ⟨hr.1, fun _ => hr.2.1⟩
     · cases ms with
-      | nil => rw [recLets]; exact hrec p fs b pol hb pre
+      | nil => rw [recLets]; exact nok_mono (hrec p fs b pol hb pre) fun _ h => ⟨h.1, fun _ => h.2⟩
       | cons m ms =>
         rw [recLets]
         split
-        · exact hlets p fs ms b pol (fun m' h => hms m' (by simp [h])) hb pre
+        · exact nok_mono (hlets p fs ms b pol (fun m' h => hms m' (by simp [h])) hb pre)
+            fun _ h => ⟨h.1, fun hvs => h.2 fun m' h' => hvs m' (by simp [h'])⟩
         · next x v hv =>
           obtain ⟨hvf, hvB⟩ := hms m (by simp) x v hv
-          refine nok_bind (hrec p fs v none hvf pre) fun re hre => ?_
-          refine nok_bind (nok_letBound hO hK hre.1 (hre.2 hvB)) fun bound hbound => ?_
+          refine nok_bind (nok_run (hrec p fs v none hvf pre)) fun re ⟨hre, st, hst⟩ => ?_
+          have hB : (∃ s T, re = .UConst s T) → hK.Bd re := fun ⟨s, T, hu⟩ =>
+            hvB.elim (fun h => hK.bdB re ⟨s, T, hu⟩ (hre.2 h)) (fun h => hu ▸ h _ p fs st s T (hst.trans hu))
+          refine nok_bind (nok_letBound hO hK hre.1 hB) fun bound hbound => ?_
           exact nok_mono (hlets p fs ms _ pol (fun m' h => hms m' (by simp [h]))
-            (hK.replace _ _ (hK.markA m x v hv) hbound.1 hbound.2 _ hb) pre)
-            fun _ h => ⟨h.1, fun hbb => h.2 (free_replaceT hL hbound.2 1000 hbb)⟩
+            (hK.replace _ _ (hK.markA m x v hv) hbound.1 hbound.2.1 _ hb) pre)
+            fun _ h => ⟨h.1, fun hvs hbb => h.2 (fun m' h' => hvs m' (by simp [h']))
+              (free_replaceT hL (hbound.2.2 (hre.2 (hvs m (by simp) x v hv))) 1000 hbb)⟩
     · rw [recAnd]
       have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Free X x := by
         intro x hx
@@ -1308,7 +1327,9 @@ def kit_noLets {o : Ops} (hG : GuardKeeps o) : Kit o LetMark (fun _ => False) wh
     unfold LetMark; rw [this]; simp
   leafy _ h := h.elim
   freshB _ _ _ := free_bot _
-  letB _ _ _ _ _ := free_bot _
+  Bd _ := True
+  bdB _ _ _ := trivial
+  letB _ _ _ _ _ := .inl (free_bot _)
   A _ := True
   markA _ _ _ _ := trivial
   fnA _ _ := trivial
@@ -1329,7 +1350,7 @@ theorem gen_noLets {o : Ops} (hO : Hyp o) (hG : GuardKeeps o) (n : Nat) :
     (∀ r p fs xs pol, NoLets r → (∀ x ∈ xs, NoLets x) → ∀ pre, NOk LetMark pre (orChain o n r p fs xs pol) NoLets) := by
   obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_noLets hG) n
   exact ⟨fun p fs e pol he pre => nok_mono (h1 p fs e pol he pre) fun _ h => h.1,
-    fun p fs ms b pol hms hb pre => nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨hms m hm x v hv, free_bot _⟩) hb pre)
+    fun p fs ms b pol hms hb pre => nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨hms m hm x v hv, .inl (free_bot _)⟩) hb pre)
       fun _ h => h.1,
     fun p fs ps pol hps pre => nok_mono (h3 p fs ps pol hps pre) fun _ h => h.1,
     fun r p fs xs pol hr hxs pre => nok_mono (h4 r p fs xs pol hr hxs pre) fun _ h => h.1,
@@ -1552,7 +1573,9 @@ def kit_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCall
   neg := badLet_neg hO
   leafy := leafy_bare hO
   freshB := bare_fresh hO
-  letB m x v hm hv := Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩)
+  Bd := Bare o
+  bdB _ _ h := h
+  letB m x v hm hv := .inl (Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩))
   A := NotAE
   markA m x v hv := by
     unfold letVarOf at hv
@@ -1585,8 +1608,11 @@ theorem gen_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : Fn
       NOk (BadLet o) pre (recOr o n p fs ps pol) (fun r => Free (BadLet o) r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
     (∀ r p fs xs pol, Free (BadLet o) r → (∀ x ∈ xs, Free (BadLet o) x) → ∀ pre,
       NOk (BadLet o) pre (orChain o n r p fs xs pol)
-        (fun r' => Free (BadLet o) r' ∧ ((∀ x ∈ xs, Bare o x) → Bare o r'))) :=
-  gen_kit hO (kit_letsCallFree hO hG hF) n
+        (fun r' => Free (BadLet o) r' ∧ ((∀ x ∈ xs, Bare o x) → Bare o r'))) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_letsCallFree hO hG hF) n
+  exact ⟨h1, fun p fs ms b pol hms hb pre =>
+    nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨(hms m hm x v hv).1, .inl (hms m hm x v hv).2⟩) hb pre)
+      fun _ h => ⟨h.1, h.2 fun m hm x v hv => (hms m hm x v hv).2⟩, h3, h4, h5, h6⟩
 
 /-- `gen_letsCallFree` of `rec`, from any state, with the property spelled out: on an input whose let forms have
 no calls and whose let values are `Bare`, the result is so too, and so are the printed clauses that the run adds
@@ -1607,5 +1633,137 @@ theorem badLet_of_tame {o : Ops} {st : Bool} {e : SmtTerm} (h : TameS o st e) : 
 
 theorem badLet_of_noCall {o : Ops} {e : SmtTerm} (h : NoCall o e) (hl : LetsOk o e) : Free (BadLet o) e :=
   badLet_iff.mpr ⟨letsCallFree_of_noCall h, hl⟩
+
+
+/-! ## Lets whose values may have calls
+
+The statements above take let values that are `Bare`, which a tame term has only without calls. Here the values
+of lets only need a property `V` that `negate` and the replacements keep and under which every constant that `rec`
+makes of a value is `Bare` (`ConstsBd o (Bare o)`): fresh symbols are, and so is a `Headless` constant. -/
+
+/-- A mark of a let whose value is not of `V`. -/
+def ValBad (V : SmtTerm → Prop) (s : SmtTerm) : Prop := ∃ x v, letVarOf s = some (x, v) ∧ ¬ V v
+
+/-- The values of the lets in `t` are of `V` (`LetsOk o` is `LetsV (Bare o)`). -/
+def LetsV (V : SmtTerm → Prop) (t : SmtTerm) : Prop := Free (ValBad V) t
+
+/-- A let form with a call, or a mark of a let whose value is not of `V`. -/
+def CallLet (o : Ops) (V : SmtTerm → Prop) (s : SmtTerm) : Prop := LetCall o s ∨ ValBad V s
+
+/-- What `V` needs: `negate` and the replacements by `Bare` constants keep it, and the constants that `rec`
+makes of a value of `V` are `Bare`. -/
+structure ValsOk (o : Ops) (V : SmtTerm → Prop) : Prop where
+  neg : ∀ n v, V v → V (negate n v)
+  rep : ∀ a b, NotAE a → (∃ s T, b = .UConst s T) → Bare o b → ∀ n v, V v → V (replaceT a b n v)
+  consts : ∀ v, V v → ConstsBd o (Bare o) v
+
+section
+variable {o : Ops} {V : SmtTerm → Prop}
+
+theorem callLet_iff {t : SmtTerm} : Free (CallLet o V) t ↔ LetsCallFree o t ∧ LetsV V t := free_or_iff
+
+theorem letsOk_iff_letsV {t : SmtTerm} : LetsOk o t ↔ LetsV (Bare o) t := Iff.rfl
+
+theorem iteMarks_callLet : IteMarks (CallLet o V) := by
+  rintro s (h | ⟨x, v, h, -⟩)
+  · exact iteMarks_letCall s h
+  · exact iteMarks_letMark s (by simp [LetMark, h])
+
+theorem LetsV.replaceT {a b : SmtTerm} (hb : ∃ s T, b = .UConst s T)
+    (hV : ∀ n v, V v → V (Gen.replaceT a b n v)) :
+    ∀ (n : Nat) {t : SmtTerm}, LetsV V t → LetsV V (Gen.replaceT a b n t)
+  | 0, _, h => h
+  | n + 1, t, h => by
+    unfold Gen.replaceT
+    split
+    · obtain ⟨s, T, rfl⟩ := hb
+      exact ⟨fun ⟨_, _, h, _⟩ => (by simp [letVarOf] at h), by simp [argsOf], by simp [bodiesOf]⟩
+    · rw [run_mapArgsM_pure]
+      refine ⟨fun ⟨x, w, hw, hnb⟩ => ?_, fun y hy => ?_,
+        fun b hb => h.bodies b (bodies_withArgsOf (by simp) hb)⟩
+      · obtain ⟨v, hv, rfl⟩ := letVarOf_replaceT hb hw
+        have hvb : V v := Classical.byContradiction fun hn => h.not ⟨x, v, hv, hn⟩
+        exact hnb (hV n v hvb)
+      · rw [argsOf_withArgsOf t _ (by simp)] at hy
+        obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
+        exact LetsV.replaceT hb hV n (h.arg hz)
+
+theorem callLet_neg (hO : Hyp o) (hV : ∀ n v, V v → V (negate n v)) :
+    ∀ n c a b, Free (CallLet o V) (.ite c a b) → ¬ CallLet o V (.ite c (negate n a) (negate n b)) := by
+  intro n c a b h hb
+  rcases hb with hb | ⟨x, v, hv, hnV⟩
+  · exact letCall_neg hO n c a b (callLet_iff.mp h).1 hb
+  · obtain ⟨rfl, hv'⟩ := letVarOf_ite_some hv
+    exact Free.not h (.inr ⟨x, a, hv' a b, fun hVa => hnV (hV n a hVa)⟩)
+
+end
+
+/-- The guard of a partial operation keeps the let forms without calls and the values of lets of `V`. -/
+def GuardKeepsV (o : Ops) (V : SmtTerm → Prop) : Prop :=
+  ∀ e g, o.guard e = some g → Free (CallLet o V) e → Free (CallLet o V) g
+
+def kit_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk o V) (hG : GuardKeepsV o V)
+    (hF : FnCallsShaped o) : Kit o (CallLet o V) (fun s => ¬ Headless o s) where
+  marks := iteMarks_callLet
+  neg := callLet_neg hO hV.neg
+  leafy := leafy_bare hO
+  freshB := bare_fresh hO
+  Bd := Bare o
+  bdB _ _ h := h
+  letB m x v hm hv := .inr (hV.consts v (Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩)))
+  A := NotAE
+  markA m x v hv := by
+    unfold letVarOf at hv
+    split at hv
+    · exact ⟨fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
+    · cases hv
+  fnA := hF
+  repA a b hb ha n t ht := notAE_rep hb ha n t ht
+  replace a b ha hb hbB t ht := by
+    obtain ⟨h1, h2⟩ := callLet_iff.mp ht
+    exact callLet_iff.mpr ⟨letsCallFree_replaceT hO ha hb hbB 1000 h1, LetsV.replaceT hb (hV.rep a b ha hb hbB) 1000 h2⟩
+  guard := hG
+
+/-- **The let forms that the generator keeps have no calls, for let values that may have calls**: on inputs
+whose let forms have no calls and whose let values are of `V` (`ValsOk`), what each case makes is so too, and so
+are the bodies of the printed clauses that it adds after those of `pre`; what it makes of a `Bare` input is
+`Bare`. `recLets` is given values of `V` without let forms with calls. -/
+theorem gen_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk o V) (hG : GuardKeepsV o V)
+    (hF : FnCallsShaped o) (n : Nat) :
+    (∀ p fs e pol, Free (CallLet o V) e → ∀ pre,
+      NOk (CallLet o V) pre (rec o n p fs e pol) (fun r => Free (CallLet o V) r ∧ (Bare o e → Bare o r))) ∧
+    (∀ p fs ms b pol, (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free (CallLet o V) v ∧ V v) →
+      Free (CallLet o V) b → ∀ pre,
+      NOk (CallLet o V) pre (recLets o n p fs ms b pol) (fun r => Free (CallLet o V) r)) ∧
+    (∀ p fs ps pol, (∀ x ∈ ps, Free (CallLet o V) x) → ∀ pre,
+      NOk (CallLet o V) pre (recAnd o n p fs ps pol)
+        (fun r => Free (CallLet o V) r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
+    (∀ r p fs xs pol, Free (CallLet o V) r → (∀ x ∈ xs, Free (CallLet o V) x) → ∀ pre,
+      NOk (CallLet o V) pre (andChain o n r p fs xs pol)
+        (fun r' => Free (CallLet o V) r' ∧ ((∀ x ∈ xs, Bare o x) → Bare o r'))) ∧
+    (∀ p fs ps pol, (∀ x ∈ ps, Free (CallLet o V) x) → ∀ pre,
+      NOk (CallLet o V) pre (recOr o n p fs ps pol)
+        (fun r => Free (CallLet o V) r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
+    (∀ r p fs xs pol, Free (CallLet o V) r → (∀ x ∈ xs, Free (CallLet o V) x) → ∀ pre,
+      NOk (CallLet o V) pre (orChain o n r p fs xs pol)
+        (fun r' => Free (CallLet o V) r' ∧ ((∀ x ∈ xs, Bare o x) → Bare o r'))) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_callLets hO hV hG hF) n
+  exact ⟨h1, fun p fs ms b pol hms hb pre =>
+    nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨(hms m hm x v hv).1, .inr (hV.consts v (hms m hm x v hv).2)⟩)
+      hb pre) fun _ h => h.1, h3, h4, h5, h6⟩
+
+/-- `gen_callLets` of `rec`, from any state: on an input whose let forms have no calls and whose let values are
+of `V`, the result is so too, and so are the printed clauses that the run adds after those of the state. -/
+theorem rec_adds_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk o V) (hG : GuardKeepsV o V)
+    (hF : FnCallsShaped o) (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool)
+    (he : LetsCallFree o e) (hle : LetsV V e) :
+    AddsK (CallLet o V) (rec o n p fs e pol) (fun r => LetsCallFree o r ∧ LetsV V r) :=
+  adds_of_nok fun pre => nok_mono ((gen_callLets hO hV hG hF n).1 p fs e pol (callLet_iff.mpr ⟨he, hle⟩) pre)
+    fun _ h => callLet_iff.mp h.1
+
+theorem Printed.callLets {o : Ops} {V : SmtTerm → Prop} {gs : List (SmtTerm × SmtTerm × Tag)}
+    (h : Printed (CallLet o V) gs) :
+    ∀ q ∈ gs, hiddenTag q.2.2 = false → LetsCallFree o q.2.1 ∧ LetsV V q.2.1 :=
+  fun q hq hh => callLet_iff.mp (h q hq hh)
 
 end Inox.Rules.Coverage.Gen
