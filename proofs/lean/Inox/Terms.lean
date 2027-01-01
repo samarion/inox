@@ -1226,6 +1226,10 @@ structure FnHints where
   /-- the functions of the script that give the constant maps, as Logos reads them (`constFunNames`):
   functions of the query also where only the steps have such maps -/
   consts : List String := []
+  /-- functions of their own names that say where the calls of functions that the equations define have
+  no value, each with the one of these: where the bodies of lambdas call them, whether an application has
+  a value depends on it (`noValSigs`) -/
+  noVals : List (String × String) := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for

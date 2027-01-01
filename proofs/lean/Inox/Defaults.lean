@@ -151,9 +151,9 @@ def NoVal (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) (ws :
     ws.map (trV D) = ws'.map (trV D) → ¬ SRes G O P n s ws' v
 
 theorem interpP_noVal (hS : SigOk D S) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) (hf : s.fail = false)
-    {ws : List Value} (h : NoVal G O P D s ws) :
+    (hc : s.noVal = none) {ws : List Value} (h : NoVal G O P D s ws) :
     interpP G O P D S (s.toDef D) (ws.map (trV D)) = .NotValue := by
-  rw [interpP, predInterp_other hS hs hp, interpOf, failInterp_other hS hs hf]
+  rw [interpP, predInterp_other hS hs hp, interpOf, failInterp_other hS hs hf fun _ h => by rw [h.1] at hc; cases hc]
   split
   · next hv =>
     obtain ⟨v, s', hs', n, ws', hd, hws', he, hr⟩ := hv
@@ -166,7 +166,7 @@ theorem interpP_noVal (hS : SigOk D S) {s : Sig} (hs : s ∈ S) (hp : s.prop = f
 of their results. -/
 def DefaultsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (g : Id → Option Value)
     (M : SmtModel) : Prop :=
-  ∀ s ∈ S, s.prop = false → s.fail = false → s.params ≠ [] → ∀ v, g s.name = some v → HasV D v s.ret →
+  ∀ s ∈ S, s.prop = false → s.fail = false → s.noVal = none → s.params ≠ [] → ∀ v, g s.name = some v → HasV D v s.ret →
     ∀ ws, List.Forall₂ (HasV D) ws (s.params.map Prod.snd) → NoVal G O P D s ws →
       applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (ws.map (trV D)) = trV D v
 
@@ -189,15 +189,15 @@ theorem defaultOf_eq (hS : SigOk D S) {g : Id → Option Value} {s : Sig} (hs : 
 theorem defaultsOk_star (hS : SigOk D S) (g : Id → Option Value) (M0 N : SmtModel) (cd : Codes) :
     DefaultsOk G O P D S g (Model.star (defs D S) (interpP G O P D S)
       (withDefaults (defs D S) (defaultOf D S g) M0 cd) cd N) :=
-  fun _ hs hp hf hne _ hg hv _ hws hn =>
-    star_default hS _ _ M0 N cd hs hne hws hv (defaultOf_eq hS hs hg) (interpP_noVal hS hs hp hf hn)
+  fun _ hs hp hf hc hne _ hg hv _ hws hn =>
+    star_default hS _ _ M0 N cd hs hne hws hv (defaultOf_eq hS hs hg) (interpP_noVal hS hs hp hf hc hn)
 
 /-- Reinterpreting a constant that is no function of `S` keeps the defaults. -/
 theorem defaults_keeps (g : Id → Option Value) {s : native_String} {T : SmtType}
     (h : ∀ s' ∈ S, ¬(nm s'.name = s ∧ (s'.toDef D).ty = T)) : Keeps (DefaultsOk G O P D S g) s T := by
-  intro M v hM s' hs' hp hf hne w hg hw ws hws hn
+  intro M v hM s' hs' hp hf hc hne w hg hw ws hws hn
   rw [applyAll_setConst, eval_uconst_setConst M v (h s' hs')]
-  exact hM s' hs' hp hf hne w hg hw ws hws hn
+  exact hM s' hs' hp hf hc hne w hg hw ws hws hn
 
 /-- Reinterpreting a fresh symbol keeps the defaults, when the fresh symbols are apart from the functions. -/
 theorem keeps_defaults {Γ : List (Id × Ty)} {r : TermSteps} (g : Id → Option Value)

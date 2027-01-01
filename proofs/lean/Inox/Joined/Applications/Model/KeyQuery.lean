@@ -956,7 +956,13 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         obtain ⟨N, hN⟩ := hCallLow _ B1 c.Γ _ false e e' _ hE2 hq hh
         exact ⟨N, fun m hm => nf_of_false (hN m hm)⟩
       simp only [Bool.or_eq_true] at hq
-      rcases hq with (hq | hq) | hq
+      rcases hq with ((hq | hq) | hq) | hq
+      · -- a quantifier or its body, which fail
+        rw [Bool.and_eq_true] at hq
+        obtain rfl := ht hq.1
+        obtain ⟨b, h1, h2⟩ := openedFails_ok hq.2 hh
+        obtain ⟨N, hN⟩ := hHB f0 (.PropNot b) (.Not e') h1 h2
+        exact ⟨N, fun m hm => nf_of_false (feval_of_not (hN m hm))⟩
       · -- a Boolean expression that doesn't hold, lowered as the other constraints
         obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ false (le_max_right _ _) hE2 hq hh
         exact ⟨max B' 1, fun m hm' => nf_of_false (hσ _ _ _ (le_trans (le_max_right _ _) hm')

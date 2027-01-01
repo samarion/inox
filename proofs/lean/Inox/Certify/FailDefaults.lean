@@ -260,13 +260,16 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
     ⟨g, hg, h⟩ | ⟨ws', hws', -, hca⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), h⟩
   obtain ⟨w, hdw, hwA, v, hv, hvk, -⟩ := dfltV_of hO hRsp hTW InterpsOk.noOpaque hty hS hP hL hfp.memH hfp.propH hd hps' hws' hca
-  have hfl : p.2.fail = false := by
+  have hfl : p.2.fail = false ∧ p.2.noVal = none := by
     unfold dfltTy at hd
     split at hd
     swap
     · cases hd
     split at hd
-    · next hc => simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.1.1.2
+    · next hc =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff, Option.isSome_eq_false_iff,
+        Option.isNone_iff_eq_none] at hc
+      exact hc.1.1.1.2
     · cases hd
   have hev : (u :: us').map (__smtx_model_eval M) = (w0 :: ws).map (trV (dataOf r)) := by
     simp only [List.map_cons, hus.1, hus.2]
@@ -277,7 +280,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
     have := hbi.mpr ⟨n, v1, h3⟩
     subst this
     cases hb
-  have := hdf p.2 hfp.memH hfp.propH hfl (fun h => by rw [h] at hps'; cases hps') w hdw hwA _ hvs0 hno
+  have := hdf p.2 hfp.memH hfp.propH hfl.1 hfl.2 (fun h => by rw [h] at hps'; cases hps') w hdw hwA _ hvs0 hno
   refine .inr ⟨[], ?_, v, w, ?_, hA ▸ hwA, ⟨?_, ?_⟩, hk ▸ hvk⟩
   · rw [hcx]; trivial
   · rw [hz, callT, eval_spine _ _ _ rfl, hev]; exact this
@@ -315,7 +318,7 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [Interps
       dfltV_of hO hRsp hTW InterpsOk.noOpaque hty hS hP hL hs hp hd hps hws (.inr ⟨ks, k, vs, hr, hHas, hvks⟩)
     rw [hr] at hk'
     cases hk'
-    have hfl : s.fail = false ∧ k0 = k := by
+    have hfl : (s.fail = false ∧ s.noVal = none) ∧ k0 = k := by
       unfold dfltTy at hd
       split at hd
       swap
@@ -323,14 +326,15 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [Interps
       next hap _ =>
       split at hd
       · next hc =>
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+        simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff, Option.isSome_eq_false_iff,
+          Option.isNone_iff_eq_none] at hc
         rw [hr] at hap
         cases hap
         cases hd
         exact ⟨hc.1.1.1.2, rfl⟩
       · cases hd
     obtain ⟨hfl, rfl⟩ := hfl
-    exact ⟨w, hwA, hdf s hs hp hfl (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,
+    exact ⟨w, hwA, hdf s hs hp hfl.1 hfl.2 (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,
       f, i, B', xs, xs', n, h1, h2, h3, h4, h5, h6⟩
   · unfold NoVal at hno
     push Not at hno

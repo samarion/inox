@@ -1981,7 +1981,9 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                   callLow R r L c.Γ true e e' ||
                 condsLow S c.Γ e e')
             (fun c e e' =>
-              (lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
+              (c.top && openedFails (fun e e' => holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) e e' ||
+              lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
                   c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
                       falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000
                         (L.ctx R) R.declTys e e' &&
@@ -2023,7 +2025,9 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                 callLow R r L c.Γ true e e' ||
               condsLow S c.Γ e e')
           (fun c e e' =>
-            (lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
+            (c.top && openedFails (fun e e' => holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) e e' ||
+              lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
                 c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
                     falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R)
                       R.declTys e e' &&

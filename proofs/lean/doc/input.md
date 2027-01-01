@@ -1579,9 +1579,12 @@ differ.
 - The lambdas may capture the variable of an existential quantifier, as `n` in `∃ n. k(x => x + n) != k(x => n + x)`.
   The query has a constant for it, so the input gets `n` as one of its variables, and what the quantifier says of it
   as the constraint (`InputRead.opened` of [`NamedExists.lean`](../Inox/Joined/NamedExists.lean), `existsWhy` of
-  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or is the conclusion of an
-  implication (`posNegs`), the variable has any value where the quantifier doesn't hold, so its type must have one. The body
-  may get stuck at that value, so under `PartialFunctions` the quantifier must be the last of the disjuncts. The lets of the
+  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or an
+  implication, the variable has any value where the quantifier doesn't hold, so its type must have one. The quantifier may be anywhere
+  under the connectives (`negQs`), as in `(c > 1 ∧ ∃ n. …) ∨ c < 0` or `(∀ n. …) → c < 1`. Where functions are total, the body has at
+  that value the truth of the quantifier, and takes its place. The body may get stuck at the value under `PartialFunctions`, where it
+  takes the place of the quantifier where nothing else is evaluated after it, and otherwise follows the quantifier: `¬∀ n. φ ∧ ¬φ`, or
+  `(∀ n. φ) ∨ φ` (`openQs`). The lets of the
   body get variables as well, as above.
 - The query has a variable for the truth of a quantifier that is part of a disjunction, an equality, or the condition of a
   conditional, as of `∀ n. k(x => x + n) = k(x => n + x)` in `(∀ n. …) ∨ c < 0` (`Link.truth`). The lambdas of its instances
@@ -1652,6 +1655,13 @@ differ.
   [`Structural.lean`](../Inox/Joined/Structural.lean), [`Bounds.lean`](../Inox/Joined/Bounds.lean)). So has one that gives a
   function, as `map(f)` whose result a lambda captures, whose body fails nowhere given that (`recTotals` of
   [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
+- Where functions are partial, a lambda may call a function that calls itself, as `x => f(x)`, whose calls needn't have a value. The
+  check then has a function of Booleans of its own that says where these calls have none (`noValHints` of
+  [`Check.lean`](../Inox/Certify/Check.lean), `CallFails` of [`Translation.lean`](../Inox/Bridge/Translation.lean)): the
+  application of the lambda fails where it holds, it holds of a call exactly where the body of the call has no value, and the
+  call is equal to its body where it doesn't (`callFailClauses` of [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)). The
+  solver has a constant without a definition for the failure of each call that it didn't unfold, which the check defines
+  as the function says of that call (`noValDefs`).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
   such lambdas not assumed to give results, at the instances of the functions that take them too, and
