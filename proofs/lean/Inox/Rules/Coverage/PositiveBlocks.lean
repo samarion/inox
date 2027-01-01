@@ -112,6 +112,21 @@ theorem PosStep.mono {cs : List native_String} {st : Step} (h : PosStep cs st) (
   | defineGuarded hg h => exact Bool.and_eq_true_iff.mpr ⟨(pos_neg_of_noneIn _ hg).2, h.pos⟩
   | enables h => exact Bool.or_eq_true_iff.mpr (.inr (List.all_eq_true.mpr fun b hb => (h b hb).pos))
 
+theorem PosTerm.subset {cs cs' : List native_String} (h : ∀ s ∈ cs', s ∈ cs) {t : SmtTerm} (ht : PosTerm cs t) :
+    PosTerm cs' t := by
+  induction ht with
+  | const s => exact .const s
+  | apart ht => exact .apart (List.all_eq_true.mpr fun s hs => List.all_eq_true.mp ht s (h s hs))
+  | and _ _ ha hb => exact .and ha hb
+  | or _ _ ha hb => exact .or ha hb
+
+theorem PosStep.subset {cs cs' : List native_String} (h : ∀ s ∈ cs', s ∈ cs) {st : Step} (ht : PosStep cs st) :
+    PosStep cs' st := by
+  cases ht with
+  | define ht => exact .define (ht.subset h)
+  | defineGuarded hg ht => exact .defineGuarded (List.all_eq_true.mpr fun s hs => List.all_eq_true.mp hg s (h s hs)) (ht.subset h)
+  | enables ht => exact .enables fun b hb => (ht b hb).subset h
+
 /-- The constant of a positive step that introduces a Boolean. -/
 theorem PosStep.cycleConst {cs : List native_String} {st : Step} (h : PosStep cs st) {s : native_String}
     (hc : __eo_to_smt st.const = .UConst s .Bool) : cycleStepConst st = some s := by

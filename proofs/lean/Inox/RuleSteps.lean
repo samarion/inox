@@ -491,17 +491,4 @@ theorem no_good_model_of_accept (sound : LogosSound) (hty : LogosTyping)
   no_good_model_of_accept_only sound hty Good hAccept hr hcheck htrust hkeep
     (factsHold_mono (fun _ h => h.1) hfacts)
 
-theorem filterMap_range_getElem? {α : Type} (l : List α) :
-    (List.range l.length).filterMap (l.toArray[·]?) = l := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    rw [List.length_cons, List.range_succ_eq_map, List.filterMap_cons_some (by simp : (a :: l).toArray[0]? = some a),
-      List.filterMap_map]
-    congr 1
-    conv_rhs => rw [← ih]
-    congr 1
-    funext i
-    simp
-
 end Inox

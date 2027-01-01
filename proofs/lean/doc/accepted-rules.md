@@ -227,8 +227,10 @@ where the steps depend on each other, `arranged` leaves out of the blockers of t
 constants of the loops (`cutLoops`), and has their clauses as facts. `acyclic_cutLoops` and `cutLoops_fresh`
 prove that the steps then have an order, and that the checker finds it; `intendedCheck_cut`, that the check of the intended model
 accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules.
-`enablesMeant_cut` ([`Coverage/CutMeant.lean`](../Inox/Rules/Coverage/CutMeant.lean)) proves `EnablesMeant` from the shape of the steps before the cut,
-whatever the cut leaves out: each target has blockers, and the constants of these and of the definitions are those of base clauses or of steps (`ConstsGiven`).
+`intendedCheck_arranged_of_leveled` ([`Coverage/Levels.lean`](../Inox/Rules/Coverage/Levels.lean)) asks for less than an order, with or without the cut: that the symbols have levels
+(`Leveled`), where a step mentions no symbol of a higher level than its own, and those of its own level only positively, as a Boolean (`PosStep`).
+Such symbols have a least fixed point. `Leveled.of_acyclic` and `Leveled.of_loopsCut` say that `InOrder` and `LoopsCut` are cases of it. The other premises are on the shape of the steps (`StepsGiven`): each symbol is new and
+introduced once, each target has blockers, and the constants of these and of the definitions are those of base clauses or of steps (`ConstsGiven`).
 The checker chooses the targets that mean their calls after the cut. One whose blockers don't reach its calls any more means that one of its blockers holds,
 and what the blockers said before the cut is left as facts.
 
@@ -274,8 +276,7 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   Where the steps have no order, `intendedCheck_of_fresh` asks of each block only that it is fresh after those before it, and of a target
   on its own that doesn't mean its calls that its blockers are about what comes before.
 
-The first four are syntactic, and `RuleChecker` checks `hl`. `intendedCheck_cut_of_shape` and `intendedCheck_arranged_of_shape` have
-`hne` (each target has blockers) and `hg` (`ConstsGiven`) in the place of `hm`, so that all the hypotheses are on the shape of the steps.
+The first four are syntactic, and `RuleChecker` checks `hl`. `intendedCheck_cut_of_positive` needs no `hm`, as it follows from the shape of the steps (`StepsGiven`).
 
 The cut may leave out any conjunct. In the regression certificates it is the `b_free` above, which `LambdaTemplates.registerFunction` defines under the
 blocker of the call. In the loops that `RuleChecker` counts, which are wider, it is also the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`).

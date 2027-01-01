@@ -3291,8 +3291,8 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
       ∃ n, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok (.BoolV true) := by
     intro q hq
-    rcases mem_queryEv hq with ⟨hq, hf⟩ | ⟨q0, hq0, ha, hi⟩
-    swap
+    rcases mem_queryEv hq with ⟨hq, hf⟩ | ⟨q0, hq0, ha, hi⟩ | hq
+    rotate_left
     · obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp hi
       refine ⟨⟨q', inferQ_sound hD hF _ _ _ _ hq'⟩, ?_⟩
       rcases hq0 with hq0 | ⟨hq0, hni, -⟩
@@ -3300,6 +3300,9 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
         exact ⟨n, atomsQ_qh hn q ha⟩
       · have := (List.mem_filter.mp (hqP_all q0 hq0)).2
         rw [this] at hni; cases hni
+    · obtain ⟨q0, hq0, hni, -⟩ := hq
+      have := (List.mem_filter.mp (hqP_all q0 hq0)).2
+      rw [this] at hni; cases hni
     obtain ⟨hq0, q', hq'⟩ := query_ty_of_check hD hF q hq
     obtain ⟨n, hn⟩ := hsol' q hq0
     rcases hn with hn | ⟨hf', _, _⟩
@@ -3383,6 +3386,53 @@ theorem cx_of_all {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : TermSteps
     exact eval_allForallAs hO hTQ hty hS_sig hP hEnv hwf hM.1.1 hM.1.2.1 hT hB hRT hb hsb
       halls.1 hasm hp
   · cases hq
+
+/-- The expressions that `propAtoms` gives of a proposition that holds, and that are of `QTy`,
+evaluate to `true`: the operands of its conjunctions and the bodies of its assumptions hold, and the
+operands of its negations fail, so they evaluate to `false`. -/
+theorem propAtoms_eval [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)}
+    {env : Env} (hE : EnvTy D Γ env) {n : Int} :
+    ∀ (k : Nat) (q : Expr), sizeOf q < k → ftruth G O P n env q = .Ok true →
+      ∀ a ∈ propAtoms q, ∀ {a' : Expr}, QTy D S Γ a a' → feval G O P n env a = .Ok (.BoolV true)
+  | 0, _, hk, _, _, _, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h, a, ha, a', hq => by
+    cases q
+    case PropAnd es =>
+      simp only [propAtoms, List.mem_flatMap] at ha
+      simp only [Expr.PropAnd.sizeOf_spec] at hk
+      obtain ⟨⟨e, he⟩, _, hae⟩ := ha
+      have := List.sizeOf_lt_of_mem he
+      rw [ftruthA] at h
+      exact propAtoms_eval hO hty hS hP hE k e (by omega) (ftruth_allA_true h e he) a hae hq
+    case PropAssume p b =>
+      simp only [propAtoms] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
+      exact propAtoms_eval hO hty hS hP hE k b (by omega)
+        (Inox.Bridge.ftruth_propAssume hO h).2 a ha hq
+    case PropNot y =>
+      simp only [propAtoms, List.mem_singleton] at ha
+      subst ha
+      have hy : ∃ y', QTy D S Γ y y' := by
+        cases hq with
+        | not hy => exact ⟨_, hy⟩
+        | leaf ht => cases ht with | not hy => exact ⟨_, .leaf hy⟩
+      obtain ⟨y', hy⟩ := hy
+      rw [ftruthA] at h
+      cases hb : ftruthA (asmC G O P) G O P n env y with
+      | Ok b =>
+        rw [hb] at h
+        cases b
+        · have hf := feval_of_truth_q hO hty hS hP hy hE hb
+          rw [fevalA, Semantics.feval_boolA, hf]
+          rfl
+        · cases h
+      | Stuck => rw [hb] at h; cases h
+      | OutOfFuel => rw [hb] at h; cases h
+    all_goals
+      simp only [propAtoms, List.mem_singleton] at ha
+      subst ha
+      exact feval_of_truth_q hO hty hS hP hq hE h
 
 theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
@@ -3523,8 +3573,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
       ∃ n, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok (.BoolV true) := by
     intro q hq
-    rcases mem_queryEv hq with ⟨hq, hf⟩ | ⟨q0, hq0, ha, hi⟩
-    swap
+    rcases mem_queryEv hq with ⟨hq, hf⟩ | ⟨q0, hq0, ha, hi⟩ | ⟨q0, hq0, hni, ha, hi⟩
+    rotate_left
     · obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp hi
       refine ⟨⟨q', inferQ_sound hD hF _ _ _ _ hq'⟩, ?_⟩
       rcases hq0 with hq0 | ⟨hq0, hni, hand⟩
@@ -3533,6 +3583,12 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       · obtain ⟨n, hn⟩ := hsolPq q0 hq0 (((predsCheckP_parts hplain).2.1 q0 hq0).resolve_left
           fun h => by rw [h] at hni; cases hni)
         exact ⟨n, atomsQ_eval_lt _ q0 (Nat.lt_succ_self _) (endsAnd_eval hand hn) q ha⟩
+    · obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp hi
+      have hqq := inferQ_sound hD hF _ _ _ _ hq'
+      refine ⟨⟨q', hqq⟩, ?_⟩
+      obtain ⟨n, hn⟩ := hsolPq q0 hq0 (((predsCheckP_parts hplain).2.1 q0 hq0).resolve_left
+        fun h => by rw [h] at hni; cases hni)
+      exact ⟨n, propAtoms_eval hO hty hS_sig hP hEnv _ q0 (Nat.lt_succ_self _) hn q ha hqq⟩
     obtain ⟨hq0, q', hq'⟩ := query_ty_of_check hD hF q hq
     obtain ⟨n, hn⟩ := hsol' q hq0
     rcases hn with hn | ⟨hf', _, _⟩
