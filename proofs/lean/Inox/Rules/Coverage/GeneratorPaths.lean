@@ -535,6 +535,10 @@ theorem ok_fresh_free {o : Ops} (hG : Good o isB isC) {pfx : String} (T : SmtTyp
     Ok isB isC (G.fresh o pfx T) (Free isC) :=
   ok_mono (ok_fresh o pfx T) fun _ ⟨n, h⟩ => h ▸ hG.freshFree n pfx T
 
+theorem ok_floor {o : Ops} (hG : Good o isB isC) {e : SmtTerm} (he : Free isC e) (T : SmtType) :
+    Ok isB isC (G.floor o e T) (Free isC) :=
+  ok_bind (ok_outside e) fun _ _ => by split; exact ok_pure he; exact ok_fresh_free hG T
+
 theorem ok_recOp {o : Ops} (hG : Good o isB isC) {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm}
     {e : SmtTerm} (hL : Leafy isC) (hr : ∀ a ∈ argsOf e, Ok isB isC (r a) (Free isC))
     (he : Free isC e) : Ok isB isC (recOp o r p fs e) (Free isC) := by
@@ -962,12 +966,12 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
   | 0 => by
     refine ⟨fun p fs e pol _ he => ?_, fun p fs ms b pol _ _ hb => ?_, fun p fs ps pol _ hps => ?_,
       fun r p fs xs pol _ hr hxs => ?_, fun p fs ps pol _ hps => ?_, fun r p fs xs pol _ hr hxs => ?_⟩
-    · rw [rec]; exact ok_bind (ok_outside e) fun _ _ => ok_pure he
-    · rw [recLets]; exact ok_bind (ok_outside b) fun _ _ => ok_pure hb
-    · rw [recAnd]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_andOf (Leafy.of_uconst fun u h => hG.leaf u (hG.sub u h)) hps)
-    · rw [andChain]; exact ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hr (free_andOf hG.leafy hxs)) fun _ _ => ok_pure (free_andOf hG.leafy hxs)
-    · rw [recOr]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_orOf (Leafy.of_uconst fun u h => hG.leaf u (hG.sub u h)) hps)
-    · rw [orChain]; exact ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hr (free_orOf hG.leafy hxs)) fun _ _ => ok_pure (free_orOf hG.leafy hxs)
+    · rw [rec]; exact ok_floor hG he _
+    · rw [recLets]; exact ok_floor hG hb _
+    · rw [recAnd]; exact ok_floor hG (free_andOf hG.leafy hps) _
+    · rw [andChain]; exact ok_bind (ok_floor hG (free_andOf hG.leafy hxs) _) fun _ hv => ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hr hv) fun _ _ => ok_pure hv
+    · rw [recOr]; exact ok_floor hG (free_orOf hG.leafy hps) _
+    · rw [orChain]; exact ok_bind (ok_floor hG (free_orOf hG.leafy hxs) _) fun _ hv => ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hr hv) fun _ _ => ok_pure hv
   | n + 1 => by
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := ok_gen hG n
     have hL := Leafy.of_uconst fun u h => hG.leaf u (hG.sub u h)

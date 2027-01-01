@@ -380,7 +380,7 @@ def Ctx.made (X : Ctx) (d : native_String) : Bool :=
 /-- The prefixes of the free symbols of the type clauses (`Ctx.free`). -/
 def freePfx (pfx : String) : Bool :=
   pfx ∈ ["choice", "x", "key", "elem", "mapKey", "mapValue", "mapDefault", "mapRest", "setElem", "setRest",
-    "bagElem", "bagMult", "bagRest"]
+    "bagElem", "bagMult", "bagRest", "floor"]
 
 variable (X : Ctx)
 
@@ -1395,6 +1395,43 @@ theorem okAt_define {k : Nat} {s : St} (hs : Inv2 X s) {g id cond : SmtTerm} {b 
 theorem notB_fresh {o : Ops} (hG : Good2 o X) {n : Nat} {pfx : String} {T : SmtType} (hp : pfx ≠ "b")
     {d : native_String} (he : o.fresh n pfx T = .UConst d T) : ∀ T', ¬ X.isB (.UConst d T') :=
   fun T' h => hG.freshNotB n pfx T hp (he ▸ hG.name d T' T h)
+
+/-- A symbol that the instance doesn't make and that is no blocker is known. -/
+theorem known_notMade {s : St} {d : native_String} {T : SmtType} (hb : ∀ T', ¬ X.isB (.UConst d T'))
+    (hm : X.made d = false) : Known X s (.UConst d T) :=
+  free_uconst fun h => by
+    rcases h with h | ⟨_, _, d', hn, hm', _⟩ | ⟨d', T', e, hm', _⟩
+    · exact hb T h.1
+    · have := occurs_uconst (d := d') (c := d) (T := T) hn
+      subst this; rw [hm] at hm'; cases hm'
+    · cases e; rw [hm] at hm'; cases hm'
+
+/-- **A fresh free symbol keeps the state**: no symbol of the instance, it is known. -/
+theorem okAt_freshFree {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (pfx : String) (T : SmtType)
+    (hb : pfx ≠ "b") (hpfx : freePfx pfx = true) :
+    OkAt X k s (G.fresh o pfx T) (fun s' r => (∀ s'', Known X s'' r) ∧ s'.next = s.next + 1 ∧
+      s'.clauses = s.clauses ∧ ∃ d, r = .UConst d T ∧ X.made d = false ∧ ∀ T', ¬ X.isB (.UConst d T')) := by
+  obtain ⟨d, hd, hi⟩ := hG.fresh s.next pfx T
+  have hmk : X.made d = false := by simp [Ctx.made, hi, hG.kind _ _ _ _ hd, hpfx]
+  have hnb := notB_fresh hG hb hd
+  rw [OkAt, fresh_run]
+  refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
+      fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
+      hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
+      hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
+      fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
+      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn), hs.guards⟩,
+    grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
+    fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hnb⟩
+
+/-- **The floor keeps the state**: its symbol is free, so it is known. -/
+theorem okAt_floor {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) {e : SmtTerm} (he : Known X s e)
+    (T : SmtType) : OkAt X k s (G.floor o e T) (fun s' r => Known X s' r) :=
+  okAt_bind (okAt_outside hs e) fun _ _ hs1 g1 _ => by
+    split
+    · exact okAt_pure hs1 (he.grows g1)
+    · exact okAt_mono (okAt_freshFree hG hs1 "floor" T (by decide) (by decide)) fun _ _ h => h.1 _
+
 
 /-- **A failure keeps the state**, on a path and of a condition that mention no symbol of no stored
 meaning. -/
