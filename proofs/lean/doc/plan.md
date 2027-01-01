@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 16:09 (Zurich).
+Last update: January 1, 2027, 16:10 (Zurich).
 
 ## The goal
 
