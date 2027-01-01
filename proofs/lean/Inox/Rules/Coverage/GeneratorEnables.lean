@@ -91,10 +91,24 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
             (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
             q.2 = substSmt (I.σ j) fi
 
+/-- **The merged sites of the instances are accepted**: for each `Enables` step of a target that means its calls,
+each blocker `b`, each candidate call `q` and each site of an instance, the merged site (`MSite`, what
+`bodySites_msite` gives) is a site of the paths (`Site`), or the check of merged calls accepts `q` under the
+literals of `b` (`MergedAt`). What is left on the check's side: that the check of merged calls (`reachedMerged`)
+follows the merged sites that the generator makes, and that a site through let values (`SiteA`, up to `Repl`) is
+one of the paths (`Site`, `SiteA.site` where no let value is replaced). -/
+def MergedSitesOk (r : TermSteps) (Is : List PrintedInstance) : Prop :=
+  ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
+    ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ I ∈ Is, ∀ g fi, (g, fi) ∈ I.sites →
+      let p := pathsSemP (pathsOf r) (semTargets r) pre
+      MSite I.o I.start I.e₀ I.run.2.clauses g fi → Site I.o I.start I.e₀ I.run.2.clauses.paths g fi ∨
+        MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b))) q.2
+
 /-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates**, where
-the conditions and calls of the bodies of its instances are kept. -/
+the conditions and calls of the bodies of its instances are kept, and their merged sites accepted. -/
 theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp : PrintedThroughViews r Is)
-    (hk : ∀ I ∈ Is, KeptConds I.o I.e₀ ∧ KeptCalls I.o I.e₀) :
+    (hk : ∀ I ∈ Is, KeptConds I.o I.e₀ ∧ KeptCalls I.o I.e₀) (hm : MergedSitesOk r Is)
+    (hR : ∀ I ∈ Is, ∀ n, ArgRun I.o (fun q a => rec I.o n q [] a none)) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true := by
   intro pre c bs post he hc
@@ -104,7 +118,7 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
   · exact .inl h
   have ok := hp.1 I hI
   exact .inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
-    ok.tame, ok.printed, hsts, hs, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
+    hR I hI, ok.tame, ok.printed, hsts, hs, hm pre c bs post he hc b hb q hq hqc I hI g fi hs, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
     (hk I hI).1, (hk I hI).2⟩
 
 end Sites

@@ -151,6 +151,9 @@ theorem keeps_meaning (l r : SmtTerm) : Keeps o A (G.meaning l r) (fun _ => True
 theorem keeps_outside (e : SmtTerm) : Keeps o A (G.outside e) (fun _ => True) :=
   keeps_modifyC fun _ => rfl
 
+theorem keeps_floor (e : SmtTerm) (T : SmtType) : Keeps o A (G.floor o e T) (fun _ => True) :=
+  keeps_bind (keeps_outside e) fun _ _ => by split; exact keeps_pure trivial; exact keeps_fresh _ _
+
 theorem keeps_define (g id c : SmtTerm) (cs role : String) :
     Keeps o A (G.define g id c cs role) (fun _ => True) :=
   keeps_bind (keeps_modifyC fun _ => rfl) fun _ _ => keeps_meaning _ _
@@ -445,12 +448,12 @@ theorem keeps_levels (o : Ops) : ∀ n : Nat,
   | 0 => by
     refine ⟨fun p fs e pol => ?_, fun p fs ms b pol => ?_, fun p fs ps pol => ?_,
       fun r p fs xs pol => ?_, fun p fs ps pol => ?_, fun r p fs xs pol => ?_⟩
-    · rw [rec]; exact keeps_bind (keeps_outside e) fun _ _ => keeps_pure trivial
-    · rw [recLets]; exact keeps_bind (keeps_outside b) fun _ _ => keeps_pure trivial
-    · rw [recAnd]; exact keeps_bind (keeps_outside _) fun _ _ => keeps_pure trivial
-    · rw [andChain]; exact keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_pure trivial
-    · rw [recOr]; exact keeps_bind (keeps_outside _) fun _ _ => keeps_pure trivial
-    · rw [orChain]; exact keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_pure trivial
+    · rw [rec]; exact keeps_floor _ _
+    · rw [recLets]; exact keeps_floor _ _
+    · rw [recAnd]; exact keeps_floor _ _
+    · rw [andChain]; exact keeps_bind (keeps_floor _ _) fun _ _ => keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_pure trivial
+    · rw [recOr]; exact keeps_floor _ _
+    · rw [orChain]; exact keeps_bind (keeps_floor _ _) fun _ _ => keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_pure trivial
   | n + 1 => by
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := keeps_levels o n
     refine ⟨fun p fs e pol => ?_, fun p fs ms b pol => ?_, fun p fs ps pol => ?_,
