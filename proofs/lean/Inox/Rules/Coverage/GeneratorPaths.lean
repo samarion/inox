@@ -135,29 +135,46 @@ end
 
 theorem Free.arg {t a : SmtTerm} (h : Free isB t) (ha : a ∈ argsOf t) : Free isB a := h.args a ha
 
-theorem free_andParts : ∀ {e : SmtTerm}, Free isB e → ∀ x ∈ andParts e, Free isB x := by
+/-- A property of terms that their arguments inherit, such as `Free` or having no call outside
+quantifiers. -/
+def ArgClosed (P : SmtTerm → Prop) : Prop := ∀ {t a : SmtTerm}, P t → a ∈ argsOf t → P a
+
+theorem argClosed_free : ArgClosed (Free isB) := fun h ha => h.arg ha
+
+section
+variable {P : SmtTerm → Prop} (hP : ArgClosed P)
+include hP
+
+theorem andParts_closed : ∀ {e : SmtTerm}, P e → ∀ x ∈ andParts e, P x := by
   intro e
   fun_induction andParts e with
   | case1 x y ih =>
     intro h z hz
     simp only [List.mem_cons] at hz
     rcases hz with rfl | hz
-    · exact h.arg (by simp [argsOf])
-    · exact ih (h.arg (by simp [argsOf])) z hz
+    · exact hP h (by simp [argsOf])
+    · exact ih (hP h (by simp [argsOf])) z hz
   | case2 => intro _ z hz; simp at hz
   | case3 t _ _ => intro h z hz; simp only [List.mem_singleton] at hz; subst hz; exact h
 
-theorem free_orParts : ∀ {e : SmtTerm}, Free isB e → ∀ x ∈ orParts e, Free isB x := by
+theorem orParts_closed : ∀ {e : SmtTerm}, P e → ∀ x ∈ orParts e, P x := by
   intro e
   fun_induction orParts e with
   | case1 x y ih =>
     intro h z hz
     simp only [List.mem_cons] at hz
     rcases hz with rfl | hz
-    · exact h.arg (by simp [argsOf])
-    · exact ih (h.arg (by simp [argsOf])) z hz
+    · exact hP h (by simp [argsOf])
+    · exact ih (hP h (by simp [argsOf])) z hz
   | case2 => intro _ z hz; simp at hz
   | case3 t _ _ => intro h z hz; simp only [List.mem_singleton] at hz; subst hz; exact h
+end
+
+theorem free_andParts {e : SmtTerm} (h : Free isB e) : ∀ x ∈ andParts e, Free isB x :=
+  andParts_closed argClosed_free h
+
+theorem free_orParts {e : SmtTerm} (h : Free isB e) : ∀ x ∈ orParts e, Free isB x :=
+  orParts_closed argClosed_free h
 
 theorem mem_simpler {u st x : SmtTerm} {es : List SmtTerm} (h : x ∈ simpler u st es) : x ∈ es := by
   unfold simpler at h
@@ -274,47 +291,62 @@ theorem free_replaceT {a b : SmtTerm} (hb : Free isB b) :
         exact free_replaceT hb n (h.arg hy)) (by simp)
 end
 
-theorem free_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : Free isB e) :
-    Free isB c ∧ Free isB b := by
+section
+variable {P : SmtTerm → Prop} (hP : ArgClosed P)
+include hP
+
+theorem assumeOf_closed {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : P e) : P c ∧ P b := by
   unfold assumeOf at h
   split at h
   · cases h
-    have hx := he.arg (a := .xor c (.Boolean false)) (by simp [argsOf])
-    exact ⟨hx.arg (by simp [argsOf]), he.arg (by simp [argsOf])⟩
+    have hx := hP he (a := .xor c (.Boolean false)) (by simp [argsOf])
+    exact ⟨hP hx (by simp [argsOf]), hP he (by simp [argsOf])⟩
   · cases h
 
-theorem free_letVarOf {m v : SmtTerm} {x : native_String} (h : letVarOf m = some (x, v)) (hm : Free isB m) :
-    Free isB v := by
+theorem letVarOf_closed {m v : SmtTerm} {x : native_String} (h : letVarOf m = some (x, v)) (hm : P m) : P v := by
   unfold letVarOf at h
   split at h
-  · cases h; exact hm.arg (by simp [argsOf])
+  · cases h; exact hP hm (by simp [argsOf])
   · cases h
 
-theorem free_letMarks {c : SmtTerm} (hc : Free isB c) : ∀ m ∈ letMarks c, Free isB m := by
+theorem letMarks_closed {c : SmtTerm} (hc : P c) : ∀ m ∈ letMarks c, P m := by
   intro m hm
   unfold letMarks at hm
   split at hm
   · simp only [List.mem_singleton] at hm; subst hm
-    exact hc.arg (by simp [argsOf])
+    exact hP hc (by simp [argsOf])
   · obtain ⟨y, hy, hym⟩ := List.mem_filterMap.mp hm
     split at hym
-    · cases hym; exact (free_andParts hc _ hy).arg (by simp [argsOf])
+    · cases hym; exact hP (andParts_closed hP hc _ hy) (by simp [argsOf])
     · cases hym
 
-theorem free_letOf {e b : SmtTerm} {marks : List SmtTerm} (h : letOf e = some (marks, b)) (he : Free isB e) :
-    (∀ m ∈ marks, Free isB m) ∧ Free isB b := by
+theorem letOf_closed {e b : SmtTerm} {marks : List SmtTerm} (h : letOf e = some (marks, b)) (he : P e) :
+    (∀ m ∈ marks, P m) ∧ P b := by
   unfold letOf at h
   split at h
   · next _ c b' _ =>
-    have hc := he.arg (a := .xor c (.Boolean true)) (by simp [argsOf])
-    have hc' : Free isB c := hc.arg (by simp [argsOf])
+    have hc := hP he (a := .xor c (.Boolean true)) (by simp [argsOf])
+    have hc' : P c := hP hc (by simp [argsOf])
     split at h
     · cases h
     · split at h
       · cases h
       · cases h
-        exact ⟨free_letMarks hc', he.arg (by simp [argsOf])⟩
+        exact ⟨letMarks_closed hP hc', hP he (by simp [argsOf])⟩
   · cases h
+end
+
+theorem free_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : Free isB e) :
+    Free isB c ∧ Free isB b := assumeOf_closed argClosed_free h he
+
+theorem free_letVarOf {m v : SmtTerm} {x : native_String} (h : letVarOf m = some (x, v)) (hm : Free isB m) :
+    Free isB v := letVarOf_closed argClosed_free h hm
+
+theorem free_letMarks {c : SmtTerm} (hc : Free isB c) : ∀ m ∈ letMarks c, Free isB m :=
+  letMarks_closed argClosed_free hc
+
+theorem free_letOf {e b : SmtTerm} {marks : List SmtTerm} (h : letOf e = some (marks, b)) (he : Free isB e) :
+    (∀ m ∈ marks, Free isB m) ∧ Free isB b := letOf_closed argClosed_free h he
 
 /-! ## What the generator keeps of the paths -/
 

@@ -338,6 +338,11 @@ the checker looks less far than the generator:
    read representatives stored in the state of the generator (`quotRep`), so their sites are not the source's.
    The branches of a conditional, which the generator runs with builds and reads of their own (`G.own`), keep
    what the clauses do (`spec_own`), as `Inv` is about the clauses alone.
+9. a call in the body of a quantifier (`Tame.bodies`): evaluation doesn't reach it, and its clauses are those
+   of the quantifier's own template, at its instances. The calls of a term (`CallIn`) include those in the bodies
+   of its quantifiers, so a body whose only calls are there goes the way of a body without calls (`spec_free`,
+   `spec_recForall`), and the clauses of hidden tags (`hiddenTag`, the meanings of instance and failure literals),
+   which are not printed, have no sites (`bodySites`, `spec_guardedHidden`).
 
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.

@@ -873,9 +873,10 @@ def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
 
 /-- The calls that evaluating a body reaches, with the blockers of their paths (`bodySites` of
 `FunctionTemplates`): those of each guarded clause and of each path under its guard, and those of
-the result under the start. -/
+the result under the start. The clauses of hidden tags (`hiddenTag`), which are not printed, have none:
+the calls in a quantifier are those of its own template. -/
 def bodySites (o : Ops) (start p : SmtTerm) (c : Clauses) : List (SmtTerm × SmtTerm) :=
-  (c.guarded.flatMap (fun x => (invocations o 1000 x.2.1).map (x.1, ·)) ++
+  ((c.guarded.filter (!hiddenTag ·.2.2)).flatMap (fun x => (invocations o 1000 x.2.1).map (x.1, ·)) ++
     c.paths.flatMap (fun x => (invocations o 1000 x.2.2.1).map (x.2.1, ·)) ++
     (invocations o 1000 p).map (start, ·)).eraseDups
 
