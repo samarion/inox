@@ -256,6 +256,9 @@ theorem rk_hidden {β : Type} {p l r : SmtTerm} {t : Tag} {k : G β} {R : β →
 theorem rk_outside (e : SmtTerm) : RK o I D L (G.outside e) (fun _ => True) :=
   rk_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
+theorem rk_floor (e : SmtTerm) (T : SmtType) : RK o I D L (G.floor o e T) (fun _ => True) :=
+  rk_bind (rk_outside e) fun _ _ => by split; exact rk_pure trivial; exact rk_fresh _ _
+
 theorem rk_define (g id c : SmtTerm) (cs role : String) (hid : I id) :
     RK o I D L (G.define g id c cs role) (fun _ => True) :=
   rk_bind (rk_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)) fun _ _ => rk_meaning _ hid
@@ -750,12 +753,12 @@ theorem rk_levels : ∀ n : Nat,
   | 0 => by
     refine ⟨fun p fs e pol => ?_, fun p fs ms b pol => ?_, fun p fs ps pol => ?_,
       fun r p fs xs pol => ?_, fun p fs ps pol => ?_, fun r p fs xs pol => ?_⟩
-    · rw [rec]; exact rk_bind (rk_outside e) fun _ _ => rk_pure trivial
-    · rw [recLets]; exact rk_bind (rk_outside b) fun _ _ => rk_pure trivial
-    · rw [recAnd]; exact rk_bind (rk_outside _) fun _ _ => rk_pure trivial
-    · rw [andChain]; exact rk_bind (rk_guarded (hiddenTag_false (by decide) (by decide))) fun _ _ => rk_pure trivial
-    · rw [recOr]; exact rk_bind (rk_outside _) fun _ _ => rk_pure trivial
-    · rw [orChain]; exact rk_bind (rk_guarded (hiddenTag_false (by decide) (by decide))) fun _ _ => rk_pure trivial
+    · rw [rec]; exact rk_floor _ _
+    · rw [recLets]; exact rk_floor _ _
+    · rw [recAnd]; exact rk_floor _ _
+    · rw [andChain]; exact rk_bind (rk_floor _ _) fun _ _ => rk_bind (rk_guarded (hiddenTag_false (by decide) (by decide))) fun _ _ => rk_pure trivial
+    · rw [recOr]; exact rk_floor _ _
+    · rw [orChain]; exact rk_bind (rk_floor _ _) fun _ _ => rk_bind (rk_guarded (hiddenTag_false (by decide) (by decide))) fun _ _ => rk_pure trivial
   | n + 1 => by
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := rk_levels n
     have hg : ∀ {cs r : String}, r ≠ "representative" → r ≠ "meaning" → ∀ {I D : SmtTerm → Prop} {L : Nat} {b e : SmtTerm},

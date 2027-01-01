@@ -78,16 +78,6 @@ theorem instP_bad {o : Ops} (hG : Good2 o X) (s : St) : InstP X (Bad X s) :=
     · exact .inr ⟨d, hn, hm⟩
     · exact .inr ⟨d, by simp [mentionsName], hm⟩⟩
 
-/-- A symbol that the instance doesn't make and that is no blocker is known. -/
-theorem known_notMade {s : St} {d : native_String} {T : SmtType} (hb : ∀ T', ¬ X.isB (.UConst d T'))
-    (hm : X.made d = false) : Known X s (.UConst d T) :=
-  free_uconst fun h => by
-    rcases h with h | ⟨_, _, d', hn, hm', _⟩ | ⟨d', T', e, hm', _⟩
-    · exact hb T h.1
-    · have := occurs_uconst (d := d') (c := d) (T := T) hn
-      subst this; rw [hm] at hm'; cases hm'
-    · cases e; rw [hm] at hm'; cases hm'
-
 /-! ## The predicates of the types -/
 
 mutual
@@ -357,24 +347,6 @@ structure TGood2 (t : TOps) (X : Ctx) : Prop where
     ∀ c ∈ d.cons, Outer X c.tester ∧ ∀ f ∈ c.fields, Outer X f.2.1 ∧ f.2.2.Preds (Outer X)
 
 /-! ## Fresh symbols -/
-
-/-- **A fresh free symbol keeps the state**: no symbol of the instance, it is known. -/
-theorem okAt_freshFree {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (pfx : String) (T : SmtType)
-    (hb : pfx ≠ "b") (hpfx : freePfx pfx = true) :
-    OkAt X k s (G.fresh o pfx T) (fun s' r => (∀ s'', Known X s'' r) ∧ s'.next = s.next + 1 ∧
-      s'.clauses = s.clauses ∧ ∃ d, r = .UConst d T ∧ X.made d = false ∧ ∀ T', ¬ X.isB (.UConst d T')) := by
-  obtain ⟨d, hd, hi⟩ := hG.fresh s.next pfx T
-  have hmk : X.made d = false := by simp [Ctx.made, hi, hG.kind _ _ _ _ hd, hpfx]
-  have hnb := notB_fresh hG hb hd
-  rw [OkAt, fresh_run]
-  refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
-      fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
-      hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
-      hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
-      fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
-      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn), hs.guards⟩,
-    grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
-    fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hnb⟩
 
 /-- The facts of a fresh symbol that the instance makes, at its frame `k`. -/
 theorem FreshAt.frame {s s' : St} {r : SmtTerm} {d : native_String} {T : SmtType} (h : FreshAt X s r d T) {k : Nat}
