@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 20:57 (Zurich).
+Last update: January 1, 2027, 22:39 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,11 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 22:39.** First build of the twenty-second batch (`76db3c4ce`): it passes, 10,278 jobs, no `sorry`. Against the twenty-first, no regression certificate is lost
+  (`Formulas-1` takes about 67 seconds alone with both, so it falls on either side of the limit of a minute), and all 42 with quotients and the 7 extra ones are accepted.
+  But 24 of the 144 inputs with nested quantifiers are lost, most likely by the strict definitions that `trueElses` adds (`bst-certificate`), which are being repaired. The batch is
+  not released before that. Joined: merged calls reached through the cases of their blocker (`template-calls-reach`). Also in the batch since the last note: the quantifier
+  steps for bags (`bag-quantifier-steps`), and tuples with refined components next to bags (`functions-on-bags`).
 - **January 1, 2027, 20:57.** Joined the twenty-second batch: a second reading of the clauses marks every let, for the rules of the templates only, so that the
   link reads what it read before (`lets-marked-for-templates`, `markLets`). Its thread measured the same verdicts on all 509 certificates. The one
   build of the batch has started; the quantifier steps for bags (`bag-quantifier-steps`) join while it runs.
