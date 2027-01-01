@@ -77,6 +77,60 @@ def unfoldFacts (es : List FnDef) (T : List Id) (C : List SmtTerm) : List SmtTer
     callFacts D S es true (.Boolean true, c)
   F ++ F.map selAll
 
+/-! ### The unfolded equations, simplified
+
+`callFacts` gives the equations of the calls with the bodies as they are: a tester of a construction, or of a term that
+a hypothesis says is a nullary constructor, isn't decided, and `+ 0` stays. `factsH` adds the equations with their
+right-hand sides reduced (`red`) under the testers that the hypotheses make known (`testLit`), without the zeros of
+sums (`zT`), and then with the calls that these give a number or a constructor (`repOf`) replaced by it (`replT`),
+twice. -/
+
+/-- `t` without the operands `0` of its sums of integers, inside conditionals, equalities and implications. -/
+def zT : SmtTerm → SmtTerm
+  | .plus a b =>
+    if decide (zT b = .Numeral 0) && decide (__smtx_typeof (zT a) = .Int) then zT a
+    else if decide (zT a = .Numeral 0) && decide (__smtx_typeof (zT b) = .Int) then zT b
+    else .plus (zT a) (zT b)
+  | .ite c a b => .ite (zT c) (zT a) (zT b)
+  | .eq a b => .eq (zT a) (zT b)
+  | .imp a b => .imp (zT a) (zT b)
+  | t => t
+
+/-- The term and the number or the nullary constructor that an equality says it is. -/
+def repOf1 : SmtTerm → Option (SmtTerm × SmtTerm)
+  | .eq l (.Numeral n) => some (l, .Numeral n)
+  | .eq l (.DtCons s d i) => some (l, .DtCons s d i)
+  | _ => none
+
+/-- `repOf1`, also under a premise `true`. -/
+def repOf : SmtTerm → Option (SmtTerm × SmtTerm)
+  | .imp (.Boolean true) t => repOf1 t
+  | t => repOf1 t
+
+/-- The tester that an equality of a term with a nullary constructor makes true. -/
+def testLit : SmtTerm → Option (SmtTerm × Bool)
+  | .eq l (.DtCons s d i) => some (.Apply (.DtTester s d i) l, true)
+  | _ => none
+
+/-- `r` with the terms of `ρ` replaced, reduced under `K`, without the zeros of its sums. -/
+def simpR (K : List (SmtTerm × Bool)) (ρ : List (SmtTerm × SmtTerm)) (r : SmtTerm) : SmtTerm :=
+  zT (red K (replT ρ r))
+
+/-- An equation, maybe under a premise, with its premise reduced and its right-hand side simplified (`simpR`). -/
+def simpF (K : List (SmtTerm × Bool)) (ρ : List (SmtTerm × SmtTerm)) : SmtTerm → SmtTerm
+  | .imp c (.eq l r) => .imp (red K c) (.eq l (simpR K ρ r))
+  | .eq l r => .eq l (simpR K ρ r)
+  | f => f
+
+/-- The equations `F`, and their simplifications under the hypotheses `H` (`simpF`), as the module says. -/
+def factsH (F H : List SmtTerm) : List SmtTerm :=
+  let K := H.filterMap testLit
+  let F1 := F.map (simpF K [])
+  let ρ1 := F1.filterMap repOf
+  let F2 := F.map (simpF K ρ1)
+  let ρ2 := ρ1 ++ F2.filterMap repOf
+  F ++ F1 ++ F2 ++ F.map (simpF K ρ2)
+
 /-- The call of the function of `s` at the fresh point, of the type `U`, and `a`. -/
 def unfoldAt (s : Sig) (U : Ty) (a : SmtTerm) : SmtTerm :=
   .Apply (.Apply (ClassShape.head D s) (.Var unfoldName (trT D U))) a
@@ -87,7 +141,7 @@ def unfoldEqB (es : List FnDef) (T : List Id) (s : Sig) (U : Ty) (H : List SmtTe
   let ta := unfoldAt D s U a
   let tb := unfoldAt D s U b
   noVarB a && noVarB b && H.all (fun h => noVarB h && decide (__smtx_typeof h = .Bool)) &&
-    entailedBy [] (H ++ unfoldFacts D S es T [ta, tb]) [] (.eq ta tb)
+    entailedBy [] (H ++ factsH (unfoldFacts D S es T [ta, tb]) H) [] (.eq ta tb)
 
 /-- The pairs that `unfoldEqB` tries, of terms among `ts` of the sort `A`: a construction and one of its fields of
 the sort `A`, where the other fields of that sort are one of the nullary constructors among `ts`. -/
@@ -205,6 +259,114 @@ theorem called_of_totalCallB (hty : LogosTyping) (hD : dataCheck D = true) {T : 
   obtain ⟨vs, hvs, hus⟩ := vals_of_typedArgs hty hD hw (smtArgs c) (s.params.map Prod.snd) (by simpa using hl) ha
   exact Inox.Joined.called_of_vals hs hc hus (hT s hs hn vs hvs)
 
+omit [FunTyping] in
+omit [FunTyping] in
+/-- Dropping the zeros of sums keeps the value of a term. -/
+theorem eval_zT (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (t : SmtTerm) :
+    __smtx_model_eval M (zT t) = __smtx_model_eval M t := by
+  fun_induction zT t with
+  | case1 a b h iha ihb =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨n, hn⟩ := eval_int hty hw h.2
+    simp only [__smtx_model_eval]
+    rw [← iha, ← ihb, h.1, hn]
+    simp [__smtx_model_eval, __smtx_model_eval_plus, native_zplus]
+  | case2 a b _ h iha ihb =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨n, hn⟩ := eval_int hty hw h.2
+    simp only [__smtx_model_eval]
+    rw [← iha, ← ihb, h.1, hn]
+    simp [__smtx_model_eval, __smtx_model_eval_plus, native_zplus]
+  | case3 => simp only [__smtx_model_eval, *]
+  | case4 => simp only [__smtx_model_eval, *]
+  | case5 => simp only [__smtx_model_eval, *]
+  | case6 => simp only [__smtx_model_eval, *]
+  | case7 => rfl
+
+omit [FunTyping] in
+theorem repOf1_sound {M : SmtModel} {t : SmtTerm} {p : SmtTerm × SmtTerm}
+    (ht : __smtx_model_eval M t = .Boolean true) (h : repOf1 t = some p) :
+    __smtx_model_eval M p.2 = __smtx_model_eval M p.1 := by
+  unfold repOf1 at h
+  split at h <;> cases h
+  · exact (eval_eq_true_eq ht (fun r hr => by simp [__smtx_model_eval] at hr)).symm
+  · exact (eval_eq_true_eq ht (fun r hr => by simp [__smtx_model_eval] at hr)).symm
+
+omit [FunTyping] in
+/-- What `repOf` reads off a true equation holds. -/
+theorem repOf_sound {M : SmtModel} {t : SmtTerm} {p : SmtTerm × SmtTerm}
+    (ht : __smtx_model_eval M t = .Boolean true) (h : repOf t = some p) :
+    __smtx_model_eval M p.2 = __smtx_model_eval M p.1 := by
+  unfold repOf at h
+  split at h
+  · next u =>
+    refine repOf1_sound ?_ h
+    simp only [__smtx_model_eval, __smtx_model_eval_imp, __smtx_model_eval_not, native_not] at ht
+    revert ht
+    cases __smtx_model_eval M u <;> simp [__smtx_model_eval_or, native_or]
+  · exact repOf1_sound ht h
+
+omit [FunTyping] in
+/-- What `testLit` reads off a true equation holds. -/
+theorem testLit_sound {M : SmtModel} {t : SmtTerm} {p : SmtTerm × Bool}
+    (ht : __smtx_model_eval M t = .Boolean true) (h : testLit t = some p) :
+    __smtx_model_eval M p.1 = .Boolean p.2 := by
+  unfold testLit at h
+  split at h
+  · next l s d i =>
+    cases h
+    have he := eval_eq_true_eq ht (fun r hr => by simp [__smtx_model_eval] at hr)
+    simp only [__smtx_model_eval] at he ⊢
+    simp [__smtx_model_eval_dt_tester, he, __smtx_apply_head_value, native_veq]
+  · cases h
+
+omit [FunTyping] in
+theorem eval_simpR (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) {ρ : List (SmtTerm × SmtTerm)} (hρ : ∀ p ∈ ρ, __smtx_model_eval M p.2 = __smtx_model_eval M p.1)
+    (r : SmtTerm) : __smtx_model_eval M (simpR K ρ r) = __smtx_model_eval M r := by
+  simp only [simpR]
+  rw [eval_zT hty hw, eval_red hty hw hK, eval_replT hρ]
+
+omit [FunTyping] in
+theorem eval_simpF (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) {ρ : List (SmtTerm × SmtTerm)} (hρ : ∀ p ∈ ρ, __smtx_model_eval M p.2 = __smtx_model_eval M p.1)
+    (f : SmtTerm) : __smtx_model_eval M (simpF K ρ f) = __smtx_model_eval M f := by
+  unfold simpF
+  split
+  · simp only [__smtx_model_eval, eval_red hty hw hK, eval_simpR hty hw hK hρ]
+  · simp only [__smtx_model_eval, eval_simpR hty hw hK hρ]
+  · rfl
+
+omit [FunTyping] in
+/-- **The simplified equations hold** where the equations and the hypotheses do. -/
+theorem factsH_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {F H : List SmtTerm}
+    (hF : ∀ f ∈ F, __smtx_model_eval M f = .Boolean true) (hH : ∀ h ∈ H, __smtx_model_eval M h = .Boolean true) :
+    ∀ f ∈ factsH F H, __smtx_model_eval M f = .Boolean true := by
+  have hK : KSound M (H.filterMap testLit) := fun p hp => by
+    obtain ⟨h, hh, e⟩ := List.mem_filterMap.mp hp
+    exact testLit_sound (hH h hh) e
+  have hρ : ∀ {G : List SmtTerm}, (∀ g ∈ G, __smtx_model_eval M g = .Boolean true) →
+      ∀ p ∈ G.filterMap repOf, __smtx_model_eval M p.2 = __smtx_model_eval M p.1 := fun hG p hp => by
+    obtain ⟨g, hg, e⟩ := List.mem_filterMap.mp hp
+    exact repOf_sound (hG g hg) e
+  have hS : ∀ {ρ : List (SmtTerm × SmtTerm)}, (∀ p ∈ ρ, __smtx_model_eval M p.2 = __smtx_model_eval M p.1) →
+      ∀ f ∈ F.map (simpF (H.filterMap testLit) ρ), __smtx_model_eval M f = .Boolean true := fun hr f hf => by
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
+    rw [eval_simpF hty hw hK hr]
+    exact hF g hg
+  have h1 := hS (ρ := []) (fun _ h => absurd h List.not_mem_nil)
+  have h2 := hS (hρ h1)
+  have h3 := hS (ρ := ((F.map (simpF (H.filterMap testLit) [])).filterMap repOf ++
+    (F.map (simpF (H.filterMap testLit) ((F.map (simpF (H.filterMap testLit) [])).filterMap repOf))).filterMap repOf))
+    (fun p hp => (List.mem_append.mp hp).elim (hρ h1 p) (hρ h2 p))
+  intro f hf
+  simp only [factsH, List.mem_append] at hf
+  rcases hf with ((hf | hf) | hf) | hf
+  · exact hF f hf
+  · exact h1 f hf
+  · exact h2 f hf
+  · exact h3 f hf
+
 /-- The value of the call of `unfoldAt` in the model where the fresh point is `x`. -/
 theorem eval_unfoldAt {s : Sig} (hs : s ∈ S) (hsp : s.prop = false) {U T' : Ty}
     (hps : s.params.map Prod.snd = [U, T']) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
@@ -263,7 +425,7 @@ theorem unfoldEqB_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataC
       rw [eval_selAll hty hwN]
       exact hF c' (by simpa [List.flatMap_map] using hc')
   have he := entailedBy_sound hty (eqs := []) (M := N) (fun _ he => absurd he List.not_mem_nil) hwN
-    (Inox.Joined.holds_append hHN hF') (fun _ h => absurd h List.not_mem_nil) hent
+    (Inox.Joined.holds_append hHN (factsH_hold hty hwN hF' hHN)) (fun _ h => absurd h List.not_mem_nil) hent
   rw [evalEq, eval_unfoldAt hs hsp hps hC hx ha na hea hu, eval_unfoldAt hs hsp hps hC hx hb nb heb hv,
     eval_eq_trV'] at he
   simpa using he
