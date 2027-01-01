@@ -749,14 +749,15 @@ abstract class AbstractUnrollingSolver private
           forall(nparams, rec(
             exprOps.replaceFromSymbols((params zip nparams.map(_.toVariable)).toOrderedMap, body), to))
         case (Tuple(es), SigmaType(nparams, to)) =>
-          andJoin(
-            (es.init zip nparams).map(p => rec(p._1, p._2.tpe)) ++ (rec(es.last, to) match {
+          // the type of each component refers to the earlier components
+          andJoin((es zip (nparams.map(_.tpe) :+ to)).zipWithIndex.flatMap { case ((e, tpe), i) =>
+            rec(e, tpe) match {
               case BooleanLiteral(true) => None
-              case p => Some((nparams zip es.init).foldRight(p) {
+              case p => Some((nparams zip es).take(i).foldRight(p) {
                 case ((vd, e), p) => Let(vd, e, p).copiedFrom(p)
               })
-            })
-          )
+            }
+          })
         // The closures of models call the functions that the model gives (see `uniquateClosure`)
         case (UninterpretedCall(id, Seq(), args, _), tpe) if !expanding(id) => model.interpretations.get(id -> Seq()) match {
           case Some(l: Lambda) if l.params.size == args.size =>
@@ -955,10 +956,12 @@ abstract class AbstractUnrollingSolver private
             rec(v, vd.tpe)
 
           case SigmaType(params, to) =>
-            // The type of the last element depends on the previous ones, which are substituted in its value
+            // The type of each element depends on the previous ones, which are substituted in its value
             val (functions, recons) = rec(v, TupleType(params.map(_.tpe) :+ to))
             (functions, es => recons(es) match {
-              case Tuple(es) => Tuple(es.init :+ exprOps.replaceFromSymbols((params zip es.init).toOrderedMap, es.last))
+              case Tuple(es) => Tuple(es.foldLeft(Seq.empty[Expr]) { (prev, e) =>
+                prev :+ exprOps.replaceFromSymbols((params zip prev).toOrderedMap, e)
+              })
               case e => e
             })
 

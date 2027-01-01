@@ -1893,22 +1893,31 @@ trait TemplateGenerator { self: Templates =>
         }
 
       case SigmaType(params, to) =>
-        val (newExprs, recParams) = params.zipWithIndex.map { case (vd, i) =>
-          val newExpr: Variable = Variable.fresh("lt", vd.getType, true)
-          storeExpr(newExpr)
+        // The type of each component refers to the earlier components, which are the components
+        // of `expr`. Similarly to refinements, a component whose type depends on earlier ones is
+        // only checked when they belong to their types.
+        val (subst, recParams) = params.zipWithIndex.foldLeft((OrderedMap.empty[ValDef, Expr], Seq.empty[Check])) {
+          case ((subst, recParams), (vd, i)) =>
+            val newExpr: Variable = Variable.fresh("lt", vd.getType, true)
+            storeExpr(newExpr)
 
-          storeGuarded(pathVar, Equals(newExpr, TupleSelect(expr, i + 1)))
-          storeMeaning(newExpr, TupleSelect(expr, i + 1))
-          (newExpr, rec(pathVar, vd.tpe, newExpr, state))
-        }.unzip
+            storeGuarded(pathVar, Equals(newExpr, TupleSelect(expr, i + 1)))
+            storeMeaning(newExpr, TupleSelect(expr, i + 1))
 
-        // Similarly to refinements, the (dependent) last component is only checked
-        // when the first components belong to their types.
+            val dependent = typeOps.variablesOf(vd.tpe).exists(v => subst.keys.exists(_.id == v.id))
+            val recParam = if (!dependent) rec(pathVar, vd.tpe, TupleSelect(expr, i + 1), state) else {
+              val cond = Check.and(recParams*).result
+              val paramVar = guardedBy(pathVar, cond, mayFalsifyPath(vd.tpe), "sp")
+              val recParam = rec(paramVar, typeOps.replaceFromSymbols(subst, vd.tpe), TupleSelect(expr, i + 1), state)
+              recParam.copy(result = guardedResult(pathVar, paramVar, cond, recParam.result, "sr"))
+            }
+            (subst + (vd -> newExpr), recParams :+ recParam)
+        }
+
+        // The (dependent) last component is only checked when the first components belong to their types.
         val toVar = guardedBy(pathVar, Check.and(recParams*).result, mayFalsifyPath(to), "sp")
 
-        val recTo = rec(toVar,
-          typeOps.replaceFromSymbols((params zip newExprs).toOrderedMap, to),
-          TupleSelect(expr, params.size + 1), state)
+        val recTo = rec(toVar, typeOps.replaceFromSymbols(subst, to), TupleSelect(expr, params.size + 1), state)
 
         Check.and(recParams :+ recTo.copy(result = guardedResult(pathVar, toVar, Check.and(recParams*).result, recTo.result, "sr"))*)
 
