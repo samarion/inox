@@ -33,10 +33,14 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
+/-- How many selections deep the terms whose typings are concluded from the constructors of their values may be:
+those below them are concluded from the typing symbols of their types only. -/
+def topDepth : Nat := 64
+
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
 def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
-  altsClauses c (buildStep c (build c 12)) ks
+  altsClauses c (buildStepAt c (build c 12) topDepth) ks
 
 /-- The calls of the typing symbol `g` of the type `T` and of the kind `k`, a function of `S`, on the terms of
 those variables of `vs` that are of `T`, up to the names of the variables that it binds, and of a kind that
@@ -196,7 +200,7 @@ of those that mention no variable (`typsX`) and of those that mention variables 
 functions of the link). -/
 def typsXD [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   typsX c ks ++ (((depTys R r L).flatMap fun (g, k, T, ctx) =>
-    symClauses c (buildStep c (build c 12)) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
+    symClauses c (buildStepAt c (build c 12) topDepth) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
 
 /-- The clauses of `typsXD` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
@@ -232,7 +236,7 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (h
   have halts := buildStep_ok (c := knownBuild R r L V Y) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl
     (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
     (build_ok hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
-      fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)
+      fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12) (lim := topDepth)
   intro t ht
   rcases List.mem_append.mp ht with ht | ht
   · exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY hG
