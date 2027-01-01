@@ -6016,7 +6016,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     match ψ.find? fun (x, _) => (coded.any (·.1 == x) || (L.fieldFnTy R x).isSome) &&
         (L.xTy R x).any fun U => tyEq 100 (erase U) (erase T) with
     | some (_, g) => ψ ++ [(f, g)]
-    | none => ψ ++ [(f, "app$" ++ f)]) ψ
+    -- the query may apply such a field only where it checks the type of its results
+    | none => match stated.find? fun (g, U) => tyEq 100 (erase U) (erase T) && O.free.any (·.name == g) with
+      | some (g, _) => ψ ++ [(f, g)]
+      | none => ψ ++ [(f, "app$" ++ f)]) ψ
   -- a parameter of a quantifier that a variable of the query witnesses is no function variable of
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
@@ -9050,7 +9053,7 @@ No instance is skipped: functions are total, or none gets stuck (`nsQ`). The ins
 typings of the parameters (`typedGuardsOk`). -/
 def instHeld (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :=
   match e with
-  | .Forall ps b => (Link.exs R).any (exprEq 1000 (.Forall ps b)) && (R.total || nsQ R ps b) && L.instPs R ps &&
+  | .Forall ps b => (Link.exs R).any (exprEq 1000 (.Forall ps b)) && (R.total || (nsQ R).ok ps b) && L.instPs R ps &&
       [wctx (L.ctx R) (L.wits R) L.ω ps, wctxD (L.sig R) (L.ctx R) (L.wits R) L.ω ps].any (fun Γ' =>
        let low := fun b' => lowersCheck (L.sig R) 1000 Γ' b (lamSub L b') .prim
        low e' || match e' with
@@ -10199,13 +10202,29 @@ def Link.withResultCodes (L : Link) (R : InputRead) : Link :=
       | some (_, g) => (p.1, g)
       | none => p }
 
+/-- The datatypes `Ts`, and those in the types of their fields, `n` fields deep: each with the refinements of its
+type arguments (`typeDatasClosure` has one for all those that are the same without them). -/
+def fieldDatas (R : InputRead) : Nat → List Ty → List Ty
+  | 0, Ts => Ts
+  | n + 1, Ts =>
+    let more := Ts.flatMap fun
+      | .ADTType s tps => match lookup_sort R.sorts s with
+        | .Ok (.Sort _ tparams _ _) => R.ctors.flatMap fun
+          | .Constructor _ s1 fs => if s1 != s then [] else
+            (param_types (Inox.Simplified.substParams (tparams.zip tps) fs)).flatMap (typeDatas 100)
+        | _ => []
+      | _ => []
+    let all := more.foldl (fun acc T => if acc.any (tyEq 100 T) then acc else acc ++ [T]) Ts
+    if all.length == Ts.length then Ts else fieldDatas R n all
+
 /-- The link where the datatypes of the typing symbols that differ from those of `Link.kf` only in the names
 of the variables of the refinements of their type arguments are lowered as these are, along the types
 of their fields: the symbols that guard the parameters of quantifiers have names of their own there. So
-are the datatypes that the sets, maps and tuples of these types hold. -/
+are the datatypes that the sets, maps and tuples of these types hold, and those of the fields of these
+datatypes (`fieldDatas`). -/
 def Link.withAlphaTys (L : Link) (R : InputRead) : Link :=
   let datas (T : Ty) : List Ty := if isFnTy T then [] else typeDatas 100 T
-  let new := ((L.tys.flatMap fun (_, _, T) => datas T).filterMap fun T => match T with
+  let new := ((fieldDatas R 10 (L.tys.flatMap fun (_, _, T) => datas T)).filterMap fun T => match T with
     | .ADTType s tps => if L.kf.any fun q => tyEq 100 (.ADTType q.1 q.2) T then none else
         (L.kf.find? fun q => tyAlpha T (.ADTType q.1 q.2)).bind fun q =>
           (L.μ.find? fun p => tyEq 100 p.1 (richTy (.ADTType q.1 q.2))).map fun p =>
@@ -10245,21 +10264,6 @@ def usedInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × Lis
     let S' := new.foldl (fun acc p =>
       if acc.any fun q => q.1 == p.1 && Inox.Lowered.tysEqB q.2 p.2 then acc else acc ++ [p]) S
     if S'.length == S.length then S else usedInsts R n S'
-
-/-- The datatypes `Ts`, and those in the types of their fields, `n` fields deep: each with the refinements of its
-type arguments (`typeDatasClosure` has one for all those that are the same without them). -/
-def fieldDatas (R : InputRead) : Nat → List Ty → List Ty
-  | 0, Ts => Ts
-  | n + 1, Ts =>
-    let more := Ts.flatMap fun
-      | .ADTType s tps => match lookup_sort R.sorts s with
-        | .Ok (.Sort _ tparams _ _) => R.ctors.flatMap fun
-          | .Constructor _ s1 fs => if s1 != s then [] else
-            (param_types (Inox.Simplified.substParams (tparams.zip tps) fs)).flatMap (typeDatas 100)
-        | _ => []
-      | _ => []
-    let all := more.foldl (fun acc T => if acc.any (tyEq 100 T) then acc else acc ++ [T]) Ts
-    if all.length == Ts.length then Ts else fieldDatas R n all
 
 /-- The instances of the invariants and of the equalities of the datatypes in `Ts` and in their fields. -/
 def invInsts (R : InputRead) (Ts : List Ty) : List (Id × List Ty) :=

@@ -69,8 +69,8 @@ theorem instQ_sound {O : Oracle} (hO : O.Sound) {Gs G : Graph} {Ps P : Program} 
     (hV : ∀ x U, .Param x U ∈ ps → closedIn 100 [] U = true ∧ ∃ v, O.has_type Ps (.Env [] []) v U = true ∧
       ∀ y k, witVar cg ω x U = some (y, k) → WitL S.cmap C env' (y, v) cg ω CT (witInst S cg.dk))
     (hK : KeysIn CT cg (keysOf cg ω ps))
-    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O Ps (.Env [] bs))
-    (hs : partialFns Ps = false ∨ nx ps b = true)
+    {nx : QInsts} (hNx : NoStuckAt nx Gs O Ps (.Env [] bs))
+    (hs : partialFns Ps = false ∨ nx.ok ps b = true)
     {f : Int} (hq : ftruth Gs O Ps f (.Env [] bs) (.Forall ps b) = .Ok true) :
     ∃ vars : List Binding, (∃ m : Int, 0 ≤ m ∧ ftruth Gs O Ps m (.Env [] vars) b = .Ok true) ∧
       ∀ Γ' ∈ [wctx Γ cg ω ps, wctxD S Γ cg ω ps],
@@ -84,7 +84,7 @@ theorem instQ_sound {O : Oracle} (hO : O.Sound) {Gs G : Graph} {Ps P : Program} 
     fun hp _ hst => by
       rcases hs with hs | hs
       · rw [hs] at hp; cases hp
-      · exact hNx ps b vs hs (by simp only [capture]; exact hvs _) hst
+      · exact hNx.1 ps b vs hs (by simp only [capture]; exact hvs _) hst
   simp only [ftinstanceA] at hm
   split at hm
   · next bw hbw =>

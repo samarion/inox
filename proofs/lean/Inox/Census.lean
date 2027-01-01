@@ -368,10 +368,7 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.ds R) p.2).isSome || isTupTy p.2 || isConvTy p.2 || (L.fk R p.2).isSome)),
-   ("each expression of the query is what a constraint is lowered to",
-    Qt.all (fun q' => Inox.Joined.truthDefOk R r L q' || Inox.Joined.letDefOk R r L q' || litOk L W Γt Qt q' ||
-      (R.final.any fun q => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
-      R.queryProps.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowTo R r L q q')),
+   ("each expression of the query is what a constraint is lowered to", Qt.all (Inox.Joined.qArms R r L)),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs (L.fn f) (L.θs.lookup f) with
       | some (g, ks, k) => funCheck S R
@@ -645,10 +642,10 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"
   -- the quantifiers that may fail whose parameters have no default values at their witnesses
   let noDefault := (Link.exs R).filterMap fun
-    | .Forall ps b => if (R.total || Inox.Joined.nsQ R ps b) && L.instPs R ps then none else
+    | .Forall ps b => if (R.total || (Inox.Joined.nsQ R).ok ps b) && L.instPs R ps then none else
       some s!"no default witnesses: {ps.map fun p => let (x, U) := Inox.Joined.pparam p
         (ppT 4 U, (Inox.Joined.witVar (L.wits R) L.ω x U).map fun (q : Id × Inox.Lowered.LK) =>
-          (Inox.Joined.closedIn 100 [] U, L.dfltOk R U, L.instKey R q.1 U))} total {R.total} {Inox.Joined.nsQ R ps b}: {ppE 6 b}"
+          (Inox.Joined.closedIn 100 [] U, L.dfltOk R U, L.instKey R q.1 U))} total {R.total} {(Inox.Joined.nsQ R).ok ps b}: {ppE 6 b}"
     | _ => none
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"] ++

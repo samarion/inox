@@ -301,7 +301,7 @@ theorem fn_csame [EvalAdmits (.admitted O R.program) R.program] {cd : Ty → Val
 
 /-- Function values at a kind of `Link.fnAt` that are lowered at the codes of the link to values of the same normal
 form are of one class. -/
-theorem fnAt_csame {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {k : LK} {Ts : List Ty} {U : Ty}
+theorem fnAt_csame [EvalAdmits (.admitted O R.program) R.program] {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {k : LK} {Ts : List Ty} {U : Ty}
     {x y a b : Value} (hf : L.fnAt R k (.FunctionType Ts U) = true) (tx : CVal O R.program (.FunctionType Ts U) x)
     (ty : CVal O R.program (.FunctionType Ts U) y)
     (h1 : VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L))

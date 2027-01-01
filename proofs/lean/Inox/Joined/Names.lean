@@ -1016,12 +1016,12 @@ def typeDatas : Nat → Ty → List Ty
     | .PiType ps U | .SigmaType ps U => (U :: param_types ps).flatMap (typeDatas n)
     | _ => []
 
-/-- The parameters of the quantifiers of the input that are datatypes at refined type arguments, or sets,
-maps or tuples that hold datatypes at type arguments, whose names of constructors alone don't give their
+/-- The parameters of the quantifiers of the input that are datatypes at refined type arguments, refinements
+of datatypes at type arguments, or sets, maps or tuples that hold datatypes at type arguments, whose names of constructors alone don't give their
 kinds. -/
 def richQTys (R : InputRead) : List (Id × Ty) :=
   (R.final.flatMap (qParams 1000)).filter fun (_, T) => match baseTy T with
-    | .ADTType _ tps => !tysEqB tps (erase_all tps)
+    | .ADTType _ tps => !tysEqB tps (erase_all tps) || (T matches .RefinementType _ _ _) && !tps.isEmpty
     | T => (typeDatas 100 T).any (· matches .ADTType _ (_ :: _)) && !isFnTy T
 
 /-- A datatype at type arguments with refinements. -/
@@ -3763,7 +3763,8 @@ end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
-a type parameter that is a datatype or a tuple at the instance, of datatypes of type parameters, and of types that
+a type parameter that is a datatype or a tuple at the instance, of datatypes at type arguments, whose fields are given
+to functions at the same arguments, and of types that
 hold datatypes whose values are lowered along the types of their fields, of datatypes that hold function
 values, and next to quotients, all of them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
@@ -3774,7 +3775,7 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
     let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
     let atData : Ty → Bool := fun
       | .TypeParameter a => (σ a).any (· matches .ADTType _ _ | .TupleType _)
-      | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
+      | .ADTType _ Ts => !Ts.isEmpty
       | _ => false
     -- (and those that hold datatypes whose values are lowered along the types of their fields)
     let holdsRich (T : Ty) : Bool := (typeDatas 100 (esubst σ T)).any fun

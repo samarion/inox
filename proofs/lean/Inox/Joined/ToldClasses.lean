@@ -148,7 +148,7 @@ theorem ckT_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
         exact csame_adt hF (ckTSort_noEq hsc) hfo
           (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx' ty' r1 r2 hc)
       · obtain rfl := low_eq hK (hTd _ hk) tx.1 ty.1 ((vk_own hr).mp h1) ((vk_own hr).mp h2) hc
-        exact .step ⟨tx.selfT, tx.selfT, .inl (.tr none leafOks_none (tcv_tr tx.1) (tcv_tr tx.1))⟩
+        exact .step ⟨tx.selfT, tx.selfT, .inl (.tr _ leafOks_self (tcv_tr tx.1) (tcv_tr tx.1))⟩
       · exact ck_csame hD hO hr hK hKF hG hFn _ (Nat.lt_succ_self _) hk tx ty h1 h2 hc
     · exact ck_csame hD hO hr hK hKF hG hFn _ (Nat.lt_succ_self _) hk tx ty h1 h2 hc
 
