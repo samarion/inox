@@ -190,6 +190,15 @@ theorem out_keep {o : Ops} {x c : SmtTerm} (h : ∀ fs, Keep o fs x) (ho : Out o
 def Linked (K : List (SmtTerm × Bool)) (w : SmtTerm → SmtTerm) (c : SmtTerm) (extra : List (SmtTerm × Bool)) : Prop :=
   Holds K (w c) → ∀ l ∈ extra, Dec K (w (plainOf l.1)) l.2
 
+/-- `Linked`, for the source conditions among `L` only. -/
+def LinkedIn (K : List (SmtTerm × Bool)) (w : SmtTerm → SmtTerm) (L : List (SmtTerm × Bool)) (c : SmtTerm)
+    (extra : List (SmtTerm × Bool)) : Prop :=
+  Holds K (w c) → ∀ l ∈ extra, l ∈ L → Dec K (w (plainOf l.1)) l.2
+
+theorem Linked.linkedIn {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm} {c : SmtTerm}
+    {extra : List (SmtTerm × Bool)} (h : Linked K w c extra) (L : List (SmtTerm × Bool)) : LinkedIn K w L c extra :=
+  fun hc l hl _ => h hc l hl
+
 section
 variable {o : Ops} {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm}
 
@@ -459,8 +468,9 @@ theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List
     {defs : List (SmtTerm × SmtTerm)}
     (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
     (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
-    (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → Linked K w c extra)
-    {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
+    {g : SmtTerm} {L : List (SmtTerm × Bool)}
+    (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → LinkedIn K w L c extra)
+    (hp : PathLits o start P g L) :
     ∀ N X, defs.length ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) →
       ∀ l ∈ L, Dec K (w (plainOf l.1)) l.2 := by
   intro N X hN hg hX l hl
@@ -478,14 +488,15 @@ theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List
   obtain ⟨Y, hY, hYK⟩ := closeK_walk hF hw' (n + 1) X hg hX
   have hin : ∀ q ∈ lits (w (andC [g', c])) true, q ∈ K := fun q hq =>
     hYK q (closeK_def defs hY (hrow _ _ _ _ hr) n q (closeK_sub defs n q hq))
-  exact hlink _ _ _ _ _ hr hor (holds_path hF hw (.lits hin)).2 l hle
+  exact hlink _ _ _ _ _ hr hor (holds_path hF hw (.lits hin)).2 l hle hl
 
 /-- The same, under the literals that the check makes of the blocker (`Paths.under`, `Paths.withNorm`). -/
 theorem dec_of_under (p : Paths) {g : SmtTerm} (hF : NoFalse (p.withNorm (p.under (w g)))) (hw : Homo w)
     {start : SmtTerm} {P : List PathRow} (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ p.defs)
     (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
-    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
-    {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
+    {L : List (SmtTerm × Bool)}
+    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → LinkedIn (p.withNorm (p.under (w g))) w L c extra)
+    (hp : PathLits o start P g L) :
     ∀ l ∈ L, Dec (p.withNorm (p.under (w g))) (w (plainOf l.1)) l.2 :=
   dec_of_closeK hF hw (fun b g c t h => List.mem_append_left _ (hrow b g c t h)) hconst hlink hp _ _
     (by simp) (by unfold lits; exact List.mem_cons_self)
@@ -528,15 +539,17 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
     (hH : NoHiddenClash (p.withNorm (p.under (w g))))
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w b = .UConst s T)
-    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
+    (hlink : ∀ L s, Within L true e₀ s → ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
+      LinkedIn (p.withNorm (p.under (w g))) w L c extra)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
   have hF := noFalse_of_clashK hcl
-  obtain ⟨L, s, hL, hr, hc, as, has, hfi⟩ := hs.reach hO
-  refine ⟨L, s, fun x v hx => red_of_dec_clash hC hcl hH (dec_of_under p hF hw hrow hconst hlink hL (x, v) hx),
-    hr, hc, fun hk hu => ?_⟩
+  obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
+  obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
+  refine ⟨L, _, fun x v hx => red_of_dec_clash hC hcl hH
+    (dec_of_under p hF hw hrow hconst (hlink L _ hwi) hL (x, v) hx), hwi.reach hf, hc, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 
 end Sites
