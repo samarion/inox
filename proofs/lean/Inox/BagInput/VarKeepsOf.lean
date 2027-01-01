@@ -64,22 +64,22 @@ theorem varOracle_admits_in (t : Ty) (v : Value) :
 where `O` lists the lambdas of the input. -/
 theorem keeps_varOracle_in {S : USig} (hLL : LamsListed O R0.program S)
     (hG : GenericWith R0.program S) (hcl : closedTC R0.program = true)
-    (hIP : InterpsPure R0.program) (hF : HasTyFields R0.program) :
+    (hW : InterpsWf R0.program) (hF : HasTyFields R0.program) :
     Keeps (varOracle O C R0 Re Ls) R0.program (fun t => HasTyOk (pSs R0.program) t = true ∧ EqCov R0.program (erase t)) :=
   keeps_lamsListed (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne)
-    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP.wf hF
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hW hF
 
 /-- `InKeeps`, where the types of functions of the coverage are of `HasTyOk`. -/
 theorem inKeeps_of_plain {S : USig}
     (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S) (hcl : closedTC R0.program = true)
-    (hIP : InterpsPure R0.program) (hF : HasTyFields R0.program)
+    (hW : InterpsWf R0.program) (hF : HasTyFields R0.program)
     (hP : ∀ t k, FnsTyAt (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls) R0.program
       Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (sigOf C) (TeOf C.elems))
       (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
       (fun b s args k => (b, s, args, k) ∈ argSorts C) false t k → erase t = t →
       HasTyOk (pSs R0.program) t = true ∧ EqCov R0.program (erase t)) :
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t => HasTyOk (pSs R0.program) t = true ∧ EqCov R0.program (erase t)) :=
-  ⟨keeps_varOracle_in hO hTA hR hne hLL hG hcl hIP hF, hP⟩
+  ⟨keeps_varOracle_in hO hTA hR hne hLL hG hcl hW hF, hP⟩
 
 omit hO hTA hR hne in
 /-- The oracle of the encoded input lists its lambdas where `lamsListedB` accepts `Ls`. -/
@@ -169,7 +169,7 @@ include hO hTA hR hne
 /-- `keeps_varOracle_in` for a predicate closed under the unfolding of the semantics. -/
 theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop}
     (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S)
-    (hcl : closedTC R0.program = true) (hIP : InterpsPure R0.program) (hQ : TyClosed R0.program Q) :
+    (hcl : closedTC R0.program = true) (hW : InterpsWf R0.program) (hQ : TyClosed R0.program Q) :
     Keeps (varOracle O C R0 Re Ls) R0.program Q :=
   have hV := varOracle_sound (C := C) (Ls := Ls) hO hTA hR hne
   have hTA' := encOracle_answered (P := Re.program) (N := C.names) (R := relAt O C R0 Re)
@@ -177,7 +177,7 @@ theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop}
   have hD : DistinctEv (varOracle O C R0 Re Ls) R0.program :=
     distinctEv_of_respecting hV.toSoundRest hTA'.respecting
   have := evalAdmits_lamsListed hV.toSoundRest hD
-    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP.wf
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hW
   keeps_of_admissible_cl hV hTA' hD hQ
 
 /-- `evalAdmits_varOracle` gives `Keeps` for a predicate closed under the unfolding of the
