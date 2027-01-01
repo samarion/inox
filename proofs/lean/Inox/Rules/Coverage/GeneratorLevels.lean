@@ -311,17 +311,24 @@ theorem RankOk.meaning {mk : native_String → Bool} {c : Clauses} {ρ : native_
 of the instance: it makes the symbols of the numbers from `k0` on. Of these, the free ones (`free`)
 have neither a meaning nor a step: the symbols that the type clauses pick freely, as the arguments
 at which a function is checked or the parts of a collection, which the steps mention without a
-rank. -/
+rank. Within the merge of calls, the symbols of the branches whose steps come after the merged
+clauses are set apart (`res`: not made here), and the others may not be read (`hid`: read as symbols
+whose meaning isn't stored). -/
 structure Ctx where
   isB : SmtTerm → Prop
   idx : native_String → Option Nat
   k0 : Nat
   free : native_String → Bool := fun _ => false
+  res : native_String → Bool := fun _ => false
+  hid : native_String → Bool := fun _ => false
+
+/-- No symbol is set apart or hidden: the context of a whole instance. -/
+def Ctx.Plain (X : Ctx) : Prop := ∀ d, X.res d = false ∧ X.hid d = false
 
 /-- The instance makes the symbol, and it isn't free: the symbols whose steps are ranked. -/
 def Ctx.made (X : Ctx) (d : native_String) : Bool :=
   match X.idx d with
-  | some n => decide (X.k0 ≤ n) && !X.free d
+  | some n => decide (X.k0 ≤ n) && !X.free d && !X.res d
   | none => false
 
 /-- The prefixes of the free symbols of the type clauses (`Ctx.free`). -/
@@ -334,7 +341,8 @@ variable (X : Ctx)
 /-- A term without arguments (`argsOf`), such as a constant or a binder, that mentions a symbol
 that the instance makes whose meaning isn't stored yet. -/
 def Unclosed (s : St) (u : SmtTerm) : Prop :=
-  argsOf u = [] ∧ (∀ b, u ≠ .Boolean b) ∧ ∃ d, mentionsName d u = true ∧ X.made d = true ∧ d ∉ s.clauses.closed
+  argsOf u = [] ∧ (∀ b, u ≠ .Boolean b) ∧ ∃ d, mentionsName d u = true ∧ X.made d = true ∧
+    (d ∉ s.clauses.closed ∨ X.hid d = true)
 
 /-- A constant that the instance makes, no blocker, whose meaning is stored but that no step
 defines (yet): the typings that other templates define, the check of an ADT none of whose
@@ -390,6 +398,8 @@ structure Inv2 (s : St) : Prop where
   builds : ∀ x ∈ s.builds, Known X s x.2
   /-- the representatives read are known -/
   reads : ∀ x ∈ s.reads, Known X s x.2
+  /-- the symbols set apart or hidden are older than the fresh ones -/
+  young : ∀ d n, X.idx d = some n → s.next ≤ n → X.res d = false ∧ X.hid d = false
 
 /-- A rank of `s'` that extends one of `s`: the symbols whose meaning `s` stores keep their ranks, and
 those whose meaning `s'` stores after are ranked above them. -/
@@ -471,18 +481,21 @@ theorem Grows.not_closed {k : Nat} {s s' : St} (h : Grows X k s s') {d : native_
 theorem Unclosed.of_grows {k : Nat} {s s' : St} (h : Grows X k s s') {u : SmtTerm} (hu : Unclosed X s' u) :
     Unclosed X s u := by
   obtain ⟨h1, h2, d, hn, hm, hc⟩ := hu
-  exact ⟨h1, h2, d, hn, hm, fun h' => hc (h.mem_closed h')⟩
+  exact ⟨h1, h2, d, hn, hm, hc.imp_left fun hc h' => hc (h.mem_closed h')⟩
 
 theorem unclosed_uconst {s : St} {d : native_String} {T : SmtType} (hm : X.made d = true) (hc : d ∉ s.clauses.closed) :
     Unclosed X s (.UConst d T) :=
-  ⟨by simp [argsOf], (fun _ h => nomatch h), d, by simp [mentionsName], hm, hc⟩
+  ⟨by simp [argsOf], (fun _ h => nomatch h), d, by simp [mentionsName], hm, .inl hc⟩
 
-theorem not_unclosed_uconst {s : St} {d : native_String} {T : SmtType} (hc : X.made d = true → d ∈ s.clauses.closed) :
+theorem not_unclosed_uconst {s : St} {d : native_String} {T : SmtType}
+    (hc : X.made d = true → d ∈ s.clauses.closed ∧ X.hid d = false) :
     ¬ Unclosed X s (.UConst d T) := by
   rintro ⟨_, _, d', hn, hm, hnc⟩
   simp only [mentionsName, beq_iff_eq] at hn
   subst hn
-  exact hnc (hc hm)
+  rcases hnc with hnc | hnc
+  · exact hnc (hc hm).1
+  · rw [(hc hm).2] at hnc; cases hnc
 
 /-- A sealed constant was sealed before, or its meaning wasn't stored yet. -/
 theorem Sealed.back {s s' : St} (hl : ∀ d ∈ s.clauses.lhs X.made, d ∈ s'.clauses.lhs X.made) {u : SmtTerm} (hu : Sealed X s' u) :
@@ -497,7 +510,8 @@ theorem Known.of_closed {s s' : St} (h : ∀ d ∈ s.clauses.closed, d ∈ s'.cl
     (hp : ∀ d ∈ s.clauses.pathNames, d ∈ s'.clauses.pathNames) {t : SmtTerm}
     (ht : Known X s t) : Known X s' t :=
   Free.mono (fun _ hu => hu.imp (fun ⟨hb, hnp⟩ => ⟨hb, fun ⟨d, T, e, hd⟩ => hnp ⟨d, T, e, hp d hd⟩⟩) fun hu => hu.elim
-    (fun ⟨h1, h2, d, hn, hm, hc⟩ => .inl ⟨h1, h2, d, hn, hm, fun h' => hc (h d h')⟩) (Sealed.back hl)) ht
+    (fun ⟨h1, h2, d, hn, hm, hc⟩ => .inl ⟨h1, h2, d, hn, hm, hc.imp_left fun hc h' => hc (h d h')⟩)
+    (Sealed.back hl)) ht
 
 theorem Known.grows {k : Nat} {s s' : St} (h : Grows X k s s') {t : SmtTerm} (ht : Known X s t) : Known X s' t :=
   Known.of_closed (fun _ hd => h.mem_closed hd) h.lhs h.paths ht
@@ -511,15 +525,27 @@ theorem Known.unclosed {s : St} {t : SmtTerm} (ht : Known X s t) : Free (Unclose
 
 theorem unclosed_leaf (s : St) : Leafy (Unclosed X s) := fun _ h => ⟨h.1, h.2.1⟩
 
-theorem mem_closed_of_occurs {s : St} {d : native_String} (hm : X.made d = true) :
-    ∀ {t : SmtTerm}, Free (Unclosed X s) t → Occurs d t → d ∈ s.clauses.closed
+/-- A symbol that a term of no symbol of no stored meaning mentions has a stored meaning, and isn't
+hidden. -/
+theorem seen_of_occurs {s : St} {d : native_String} (hm : X.made d = true) :
+    ∀ {t : SmtTerm}, Free (Unclosed X s) t → Occurs d t → d ∈ s.clauses.closed ∧ X.hid d = false
   | t, .mk hn ha _, ho => by
     by_cases h0 : argsOf t = []
     · by_cases hb : ∃ b, t = .Boolean b
       · obtain ⟨b, rfl⟩ := hb; simp [Occurs, mentionsName] at ho
-      · exact Classical.byContradiction fun hc => hn ⟨h0, fun b e => hb ⟨b, e⟩, d, ho, hm, hc⟩
+      · refine Classical.byContradiction fun hc => hn ⟨h0, fun b e => hb ⟨b, e⟩, d, ho, hm, ?_⟩
+        by_cases hd : d ∈ s.clauses.closed
+        · right
+          cases h : X.hid d
+          · exact absurd ⟨hd, h⟩ hc
+          · rfl
+        · exact .inl hd
     · obtain ⟨a, haa, hoa⟩ := mentionsName_args h0 ho
-      exact mem_closed_of_occurs hm (ha a haa) hoa
+      exact seen_of_occurs hm (ha a haa) hoa
+
+theorem mem_closed_of_occurs {s : St} {d : native_String} (hm : X.made d = true) {t : SmtTerm}
+    (ht : Free (Unclosed X s) t) (ho : Occurs d t) : d ∈ s.clauses.closed :=
+  (seen_of_occurs hm ht ho).1
 
 theorem okAt_pure {α : Type} {k : Nat} {s : St} {Q : St → α → Prop} {a : α} (hs : Inv2 X s) (h : Q s a) :
     OkAt X k s (pure a : G α) Q :=
@@ -568,7 +594,8 @@ theorem inv2_of_steps {s s' : St} (hs : Inv2 X s) (hn : s.next ≤ s'.next) (hm 
   have hcl : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed := fun _ h => by rw [hc]; exact h
   exact ⟨Nat.le_trans hs.start hn, hs.ranked.of_steps hm hst,
     fun d hd n hi hf => Nat.lt_of_lt_of_le (hs.below d (hc ▸ hd) n hi hf) hn, hs.mranked.of_meanings hm,
-    fun x hx => Known.of_closed hcl hl hp (hb x hx), fun x hx => Known.of_closed hcl hl hp (hr x hx)⟩
+    fun x hx => Known.of_closed hcl hl hp (hb x hx), fun x hx => Known.of_closed hcl hl hp (hr x hx),
+    fun d m hd hle => hs.young d m hd (Nat.le_trans hn hle)⟩
 
 /-- The same clauses. -/
 theorem grows_of_clauses {k : Nat} {s s' : St} (hn : s.next ≤ s'.next) (hc : s'.clauses = s.clauses) : Grows X k s s' :=
@@ -710,6 +737,7 @@ structure FreshAt (X : Ctx) (s : St) (r : SmtTerm) (d : native_String) (T : SmtT
   idx : X.idx d = some s.next
   made : X.made d = true
   notClosed : d ∉ s.clauses.closed
+  vis : X.hid d = false
 
 theorem fresh_run (o : Ops) (pfx : String) (T : SmtType) (s : St) :
     G.fresh o pfx T s = (o.fresh s.next pfx T, { s with next := s.next + 1 }) := rfl
@@ -719,13 +747,15 @@ theorem okAt_fresh {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s)
     OkAt X k s (G.fresh o pfx T)
       (fun s' r => ∃ d, FreshAt X s r d T ∧ s'.next = s.next + 1 ∧ s'.clauses = s.clauses ∧ r = o.fresh s.next pfx T) := by
   obtain ⟨d, hd, hi⟩ := hG.fresh s.next pfx T
-  have hmk : X.made d = true := by simp [Ctx.made, hi, hs.start, hG.kind _ _ _ _ hd, hpfx]
+  have hy := hs.young d _ hi (Nat.le_refl _)
+  have hmk : X.made d = true := by simp [Ctx.made, hi, hs.start, hG.kind _ _ _ _ hd, hpfx, hy.1]
   rw [OkAt, fresh_run]
   refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
       fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
-      hs.builds, hs.reads⟩,
+      hs.builds, hs.reads, fun d' m hm hle => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega)⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
-    d, ⟨hd, hi, hmk, fun h => by have := hs.below d h _ hi (by rw [hG.kind _ _ _ _ hd, hpfx]); omega⟩, rfl, rfl, rfl⟩
+    d, ⟨hd, hi, hmk, fun h => by have := hs.below d h _ hi (by rw [hG.kind _ _ _ _ hd, hpfx]); omega, hy.2⟩,
+    rfl, rfl, rfl⟩
 
 theorem guarded_run (b e : SmtTerm) (t : Tag) (s : St) :
     G.guarded b e t s = ((), { s with clauses := { s.clauses with guarded := s.clauses.guarded ++ [(b, e, t)] } }) := rfl
@@ -823,9 +853,9 @@ theorem meaning_run (l r : SmtTerm) (s : St) :
       ((), { s with clauses := { s.clauses with meanings := s.clauses.meanings ++ [(l, r)] } }) := by
   unfold G.meaning; split <;> rfl
 
-theorem lt_of_not_made {d : native_String} (hd : X.made d = false) (hf : X.free d = false) {n : Nat}
-    (hn : X.idx d = some n) : n < X.k0 := by
-  simp only [Ctx.made, hn, hf, Bool.not_false, Bool.and_true, decide_eq_false_iff_not, Nat.not_le] at hd
+theorem lt_of_not_made {d : native_String} (hd : X.made d = false) (hf : X.free d = false)
+    (hr : X.res d = false) {n : Nat} (hn : X.idx d = some n) : n < X.k0 := by
+  simp only [Ctx.made, hn, hf, hr, Bool.not_false, Bool.and_true, decide_eq_false_iff_not, Nat.not_le] at hd
   exact hd
 
 /-- **Storing a meaning keeps the state**, of a symbol made before, from the number `k` on, whether or
@@ -856,7 +886,7 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
       fun x hx => Known.of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h) (by exact fun _ h => h)
         (by exact fun _ h => h) (hs.builds x hx),
       fun x hx => Known.of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h) (by exact fun _ h => h)
-        (by exact fun _ h => h) (hs.reads x hx)⟩,
+        (by exact fun _ h => h) (hs.reads x hx), hs.young⟩,
       ⟨Nat.le_refl _, ⟨_, hc, fun d hd hm n hn => ?_⟩, fun _ h => h, List.prefix_refl _, fun _ h _ _ => h,
         fun ρ B h => ⟨_, _, h.meaning _ hm, Nat.le_succ _, fun d hd => by simp [bumpRank, hd],
           fun d _ hd => by simp only [bumpRank, hd, ↓reduceIte]; split <;> omega⟩, fun _ h => h⟩, fun _ d T e => ?_, fun _ => hc⟩
@@ -865,7 +895,10 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
       · exact hs.below d hd n hn hf
       · obtain ⟨T, e⟩ := hnew d hd
         cases hm : X.made d
-        · have := lt_of_not_made hm hf hn; have := hs.start; exact Nat.lt_of_lt_of_le ‹_› this
+        · by_cases hr : X.res d = true
+          · exact Classical.byContradiction fun hlt => by
+              have := (hs.young d n hn (Nat.le_of_not_lt hlt)).1; rw [hr] at this; cases this
+          · have := lt_of_not_made hm hf (by simpa using hr) hn; have := hs.start; exact Nat.lt_of_lt_of_le ‹_› this
         · exact (hl d T e hm n hn).1
     · obtain ⟨T, e⟩ := hnew d hd
       exact (hl d T e hm n hn).2
@@ -973,8 +1006,9 @@ theorem okAt_failure {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X 
     exact ⟨by omega, hk⟩
 
 theorem known_uconst {s : St} {d : native_String} {T : SmtType} (hb : ∀ T', ¬ X.isB (.UConst d T'))
-    (hc : d ∈ s.clauses.closed) (hl : X.made d = true → d ∈ s.clauses.lhs X.made) : Known X s (.UConst d T) :=
-  free_uconst fun h => h.elim (fun h => hb T h.1) fun h => h.elim (not_unclosed_uconst fun _ => hc)
+    (hc : d ∈ s.clauses.closed) (hh : X.hid d = false) (hl : X.made d = true → d ∈ s.clauses.lhs X.made) :
+    Known X s (.UConst d T) :=
+  free_uconst fun h => h.elim (fun h => hb T h.1) fun h => h.elim (not_unclosed_uconst fun _ => ⟨hc, hh⟩)
     fun ⟨_, _, e, hm, _, hnl, _⟩ => by cases e; exact hnl (hl hm)
 
 /-- **A let value keeps the state.** -/
@@ -999,7 +1033,7 @@ theorem okAt_letBound {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X
       exact ⟨by omega, hk⟩
     · have hne : lt ≠ re := fun e => hn d _ (by rw [← e, hf.eq])
       rw [hf.eq] at h3 ⊢
-      exact okAt_pure hs3 (known_uconst hnb (h3.1 (hf.eq ▸ hne) d _ rfl)
+      exact okAt_pure hs3 (known_uconst hnb (h3.1 (hf.eq ▸ hne) d _ rfl) hf.vis
         fun _ => g3.lhs _ (hl2 d _ _ (by rw [hf.eq]) hf.made))
 
 theorem okAt_mapM {k : Nat} {f : SmtTerm → G SmtTerm} :
@@ -1037,8 +1071,12 @@ theorem okAt_mapMα {α : Type} {k : Nat} {f : α → G SmtTerm} :
 /-- A quantifier over a term that mentions no symbol of no stored meaning mentions none either. -/
 theorem free_unclosed_forall {s : St} {x : native_String} {T : SmtType} {b : SmtTerm}
     (hb : Free (Unclosed X s) b) : Free (Unclosed X s) (.forall x T b) := by
-  refine ⟨fun ⟨_, _, d, hn, hm, hc⟩ => hc (mem_closed_of_occurs hm hb (by simpa [Occurs, mentionsName] using hn)),
-    by simp [argsOf], fun c hc => ?_⟩
+  have hn : ¬ Unclosed X s (.forall x T b) := fun ⟨_, _, d, hn, hm, hc⟩ => by
+    have := seen_of_occurs hm hb (by simpa [Occurs, mentionsName] using hn)
+    rcases hc with hc | hc
+    · exact hc this.1
+    · rw [this.2] at hc; cases hc
+  refine ⟨hn, by simp [argsOf], fun c hc => ?_⟩
   simp only [bodiesOf, List.mem_singleton] at hc; subst hc; exact hb
 
 theorem free_unclosed_mkForall {s : St} {b : SmtTerm} (hb : Free (Unclosed X s) b) :
@@ -1094,10 +1132,10 @@ theorem okAt_defineFresh {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv
     have hk : Known X s v := h ▸ hre
     rw [hf'.eq] at hk
     obtain ⟨hk, _⟩ := hk
-    exact hk (.inr (.inl ⟨by simp [argsOf], (fun b h => by cases h), d, by simp [mentionsName], hf'.made, hf'.notClosed⟩))
+    exact hk (.inr (.inl ⟨by simp [argsOf], (fun b h => by cases h), d, by simp [mentionsName], hf'.made, .inl hf'.notClosed⟩))
   have hv : Known X s4 v := by
     rw [hf'.eq] at h4 ⊢
-    exact known_uconst hnb (h4.1 (hf'.eq ▸ hne) d _ rfl) fun _ => g4.lhs _ (hl3 d _ _ (by rw [hf'.eq]) hf'.made)
+    exact known_uconst hnb (h4.1 (hf'.eq ▸ hne) d _ rfl) hf'.vis fun _ => g4.lhs _ (hl3 d _ _ (by rw [hf'.eq]) hf'.made)
   exact hf s4 v hs4 ((g2.trans g3).trans g4) hv
 
 /-- `okAt_defineFresh`, of a definition and a meaning that may mention blockers. -/
@@ -1124,17 +1162,17 @@ theorem okAt_defineFreshU {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : In
   have hne : v ≠ re := fun h => by
     have hk : Free (Unclosed X s) v := h ▸ hre
     rw [hf'.eq] at hk
-    exact hk.not ⟨by simp [argsOf], (fun b h => by cases h), d, by simp [mentionsName], hf'.made, hf'.notClosed⟩
+    exact hk.not ⟨by simp [argsOf], (fun b h => by cases h), d, by simp [mentionsName], hf'.made, .inl hf'.notClosed⟩
   have hv : Known X s4 v := by
     rw [hf'.eq] at h4 ⊢
-    exact known_uconst hnb (h4.1 (hf'.eq ▸ hne) d _ rfl) fun _ => g4.lhs _ (hl3 d _ _ (by rw [hf'.eq]) hf'.made)
+    exact known_uconst hnb (h4.1 (hf'.eq ▸ hne) d _ rfl) hf'.vis fun _ => g4.lhs _ (hl3 d _ _ (by rw [hf'.eq]) hf'.made)
   exact hf s4 v hs4 ((g2.trans g3).trans g4) hv
 
 theorem okAt_noteBuild {k : Nat} {s : St} (hs : Inv2 X s) (cls : Option SmtTerm) (v : SmtTerm) {res : SmtTerm}
     (hr : Known X s res) : OkAt X k s (G.noteBuild cls v res) (fun _ _ => True) := by
   unfold G.noteBuild
   split
-  · refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, fun x hx => ?_, hs.reads⟩,
+  · refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, fun x hx => ?_, hs.reads, hs.young⟩,
       grows_of_clauses (Nat.le_refl _) rfl, trivial⟩
     change x ∈ s.builds ++ [(v, res)] at hx
     simp only [List.mem_append, List.mem_singleton] at hx
@@ -1145,7 +1183,7 @@ theorem okAt_noteBuild {k : Nat} {s : St} (hs : Inv2 X s) (cls : Option SmtTerm)
 
 theorem okAt_noteRead {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) {rep : SmtTerm}
     (hr : Known X s rep) : OkAt X k s (G.noteRead p re rep) (fun _ _ => True) := by
-  refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, hs.builds, fun x hx => ?_⟩,
+  refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, hs.builds, fun x hx => ?_, hs.young⟩,
     grows_of_clauses (Nat.le_refl _) rfl, trivial⟩
   change x ∈ s.reads ++ [((p, re), rep)] at hx
   simp only [List.mem_append, List.mem_singleton] at hx
@@ -1160,7 +1198,7 @@ theorem okAt_get_bind {α : Type} {k : Nat} {s : St} {f : St → G α} {R : St �
     OkAt X k s (get >>= f) R := h
 
 theorem inv2_clear {s : St} (hs : Inv2 X s) : Inv2 X { s with builds := [], reads := [] } :=
-  ⟨hs.start, hs.ranked, hs.below, hs.mranked, (fun _ h => by cases h), (fun _ h => by cases h)⟩
+  ⟨hs.start, hs.ranked, hs.below, hs.mranked, (fun _ h => by cases h), (fun _ h => by cases h), hs.young⟩
 
 theorem own_run {α : Type} (m : G α) (s : St) : G.own m s =
     ((m { s with builds := [], reads := [] }).1,
@@ -1177,7 +1215,7 @@ theorem okAt_own {k : Nat} {s : St} (hs : Inv2 X s) {m : G SmtTerm}
     fun d h => hg.mem_closed h
   exact ⟨⟨hi.start, hi.ranked, hi.below, hi.mranked,
     fun x hx => Known.of_closed hcl hg.lhs hg.paths (hs.builds x hx),
-    fun x hx => Known.of_closed hcl hg.lhs hg.paths (hs.reads x hx)⟩,
+    fun x hx => Known.of_closed hcl hg.lhs hg.paths (hs.reads x hx), hi.young⟩,
     ⟨hg.next, hg.closed, hg.lhs, hg.guarded, hg.lhsClosed, hg.rank, hg.paths⟩,
     Known.of_closed (by exact fun _ h => h) (by exact fun _ h => h) (by exact fun _ h => h) hq⟩
 
@@ -1247,9 +1285,9 @@ theorem shortAnd_imp (a : native_String) (A : SmtType) (c : native_String) (C : 
 theorem shortOr_imp (a : native_String) (A : SmtType) (c : native_String) (C : SmtType) :
     impliesC 1000 (notC (.UConst a A)) (.UConst c C) = .imp (.not (.UConst a A)) (.UConst c C) := rfl
 
-theorem free_closed_uconst {s : St} {d : native_String} {T : SmtType} (hc : d ∈ s.clauses.closed) :
-    Free (Unclosed X s) (.UConst d T) :=
-  free_uconst (not_unclosed_uconst fun _ => hc)
+theorem free_closed_uconst {s : St} {d : native_String} {T : SmtType} (hh : X.hid d = false)
+    (hc : d ∈ s.clauses.closed) : Free (Unclosed X s) (.UConst d T) :=
+  free_uconst (not_unclosed_uconst fun _ => ⟨hc, hh⟩)
 
 /-- The symbol `r` of a conjunction or a disjunction: a constant of no blocker. -/
 def Result (X : Ctx) (s : St) (r : SmtTerm) : Prop := ∃ d T, r = .UConst d T ∧ (∀ T', ¬ X.isB (.UConst d T')) ∧
@@ -1403,7 +1441,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
               (fun n' hn => by rw [fh.idx] at hn; cases hn; have := g3.next; exact ⟨by omega, by omega⟩)
               (eh ▸ hG.freshB _) (free_unclosed_grows (g3.trans g4) hp)
               (free_not (unclosed_leaf s4) (hf.grows g4).unclosed)) fun s5 _ hs5 g5 h5 => ?_
-            have hh : Free (Unclosed X s5) h := by rw [fh.eq]; refine free_closed_uconst ?_; rw [h5]; simp
+            have hh : Free (Unclosed X s5) h := by rw [fh.eq]; refine free_closed_uconst fh.vis ?_; rw [h5]; simp
             have g05 := (g3.trans g4).trans g5
             refine okAt_bind (sub (hrec h fs c _ s5 hs5 hh (Known.grows g05 hc)) g05.next) fun s6 c' hs6 g6 hc' => ?_
             refine okAt_bind (okAt_guarded hG hs6 _ (free_unclosed_grows g6 hh) (.inl hc')) fun s7 _ hs7 g7 _ => ?_
@@ -1432,8 +1470,8 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
                 (fun n' hn => by rw [fl.idx] at hn; cases hn; have := g3.next; have := g5.next; exact ⟨by omega, by omega⟩)
                 (el ▸ hG.freshB _) (free_unclosed_grows ((g3.trans g34).trans g5) hp)
                 ((hf.grows (g34.trans g5)).unclosed)) fun s6 _ hs6 g6 h6 => ?_
-              have hh : Free (Unclosed X s6) h := by rw [fh.eq]; refine free_closed_uconst ?_; rw [h6, h5]; simp
-              have hl : Free (Unclosed X s6) l := by rw [fl.eq]; refine free_closed_uconst ?_; rw [h6]; simp
+              have hh : Free (Unclosed X s6) h := by rw [fh.eq]; refine free_closed_uconst fh.vis ?_; rw [h6, h5]; simp
+              have hl : Free (Unclosed X s6) l := by rw [fl.eq]; refine free_closed_uconst fl.vis ?_; rw [h6]; simp
               have g06 := ((g3.trans g34).trans g5).trans g6
               refine okAt_bind (sub (hrec h fs c _ s6 hs6 hh (Known.grows g06 hc)) g06.next) fun s7 c' hs7 g7 hc' => ?_
               refine okAt_bind (okAt_guarded hG hs7 _ (free_unclosed_grows g7 hh) (.inl hc')) fun s8 _ hs8 g8 _ => ?_
@@ -1562,9 +1600,9 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
             (free_notC (unclosed_leaf s5) (free_unclosed_grows g5 hc'.unclosed))) fun s6 _ hs6 g6 h6 => ?_
           have g06 := (g04.trans g5).trans g6
           have hb1 : Free (Unclosed X s6) b1 := by
-            rw [f1.eq]; refine free_closed_uconst ?_; rw [h6, h5]; simp
+            rw [f1.eq]; refine free_closed_uconst f1.vis ?_; rw [h6, h5]; simp
           have hb2 : Free (Unclosed X s6) b2 := by
-            rw [f2.eq]; refine free_closed_uconst ?_; rw [h6]; simp
+            rw [f2.eq]; refine free_closed_uconst f2.vis ?_; rw [h6]; simp
           have hd31 : d3 ≠ d1 := fun h => by
             have := f1.idx; rw [← h, f3.idx, n2, n1] at this; have := Option.some.inj this; omega
           have hd32 : d3 ≠ d2 := fun h => by
@@ -1608,7 +1646,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
             have := g9.next; have := g10.next
             exact ⟨by omega, by omega⟩
           · rw [f3.eq] at h11 ⊢
-            exact okAt_pure hs11 (known_uconst hnb3 (h11.1 (fun h => by cases h) d3 _ rfl) fun _ => g11.lhs _ hlhs)
+            exact okAt_pure hs11 (known_uconst hnb3 (h11.1 (fun h => by cases h) d3 _ rfl) f3.vis fun _ => g11.lhs _ hlhs)
     · cases ms with
       | nil => rw [recLets]; exact hrec p fs b pol s hs hp hb
       | cons m ms =>
@@ -1640,7 +1678,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
           have := g2.next; exact ⟨by omega, Nat.le_refl _⟩
         · refine okAt_pure hs3 ?_
           rw [f.eq]
-          refine known_uconst hnb ?_ fun _ => g3.lhs _ (hdef d _ f.eq f.made)
+          refine known_uconst hnb ?_ f.vis fun _ => g3.lhs _ (hdef d _ f.eq f.made)
           by_cases hrm : r = m
           · refine g3.mem_closed (Classical.byContradiction fun hc => ?_)
             have := hm.not; rw [← hrm, f.eq] at this
@@ -1675,7 +1713,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
           refine okAt_bind (okAt_define hs2 _ _ fb.eq fb.made (by rw [show s2.clauses = s1.clauses from ‹_›]; exact fb.notClosed)
             (fun n' h => by rw [fb.idx] at h; cases h; exact ⟨by omega, g1.next⟩) (eb ▸ hG.freshB _)
             (free_unclosed_grows g02 hp) (hx'.grows g2).unclosed) fun s3 _ hs3 g3 h3 => ?_
-          have hbc : Free (Unclosed X s3) b := by rw [fb.eq]; exact free_closed_uconst (by rw [h3]; simp)
+          have hbc : Free (Unclosed X s3) b := by rw [fb.eq]; exact free_closed_uconst fb.vis (by rw [h3]; simp)
           refine okAt_bind (okAt_guarded hG hs3 _ (free_unclosed_grows (g02.trans g3) hp)
             (.inr (.inr (by rw [fb.eq, shortAnd_imp]; exact not_eqForm_imp)))) fun s4 _ hs4 g4 _ => ?_
           have g04 := (g02.trans g3).trans g4
@@ -1700,7 +1738,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
           have := g2.next; exact ⟨by omega, Nat.le_refl _⟩
         · refine okAt_pure hs3 ?_
           rw [f.eq]
-          refine known_uconst hnb ?_ fun _ => g3.lhs _ (hdef d _ f.eq f.made)
+          refine known_uconst hnb ?_ f.vis fun _ => g3.lhs _ (hdef d _ f.eq f.made)
           by_cases hrm : r = m
           · refine g3.mem_closed (Classical.byContradiction fun hc => ?_)
             have := hm.not; rw [← hrm, f.eq] at this
@@ -1735,7 +1773,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
           refine okAt_bind (okAt_define hs2 _ _ fb.eq fb.made (by rw [show s2.clauses = s1.clauses from ‹_›]; exact fb.notClosed)
             (fun n' h => by rw [fb.idx] at h; cases h; exact ⟨by omega, g1.next⟩) (eb ▸ hG.freshB _)
             (free_unclosed_grows g02 hp) (free_notC (unclosed_leaf s2) (hx'.grows g2).unclosed)) fun s3 _ hs3 g3 h3 => ?_
-          have hbc : Free (Unclosed X s3) b := by rw [fb.eq]; exact free_closed_uconst (by rw [h3]; simp)
+          have hbc : Free (Unclosed X s3) b := by rw [fb.eq]; exact free_closed_uconst fb.vis (by rw [h3]; simp)
           refine okAt_bind (okAt_guarded hG hs3 _ (free_unclosed_grows (g02.trans g3) hp)
             (.inr (.inr (by rw [fb.eq, shortOr_imp]; exact not_eqForm_imp)))) fun s4 _ hs4 g4 _ => ?_
           have g04 := (g02.trans g3).trans g4
@@ -1745,11 +1783,11 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
 
 /-! ## The clauses of an instance -/
 
-theorem inv2_start (X : Ctx) : Inv2 X { next := X.k0 } :=
+theorem inv2_start (X : Ctx) (hX : X.Plain) : Inv2 X { next := X.k0 } :=
   ⟨Nat.le_refl _, ⟨fun _ => 0, 0, fun d h => by simp [Clauses.closed] at h, fun _ _ => rfl,
       fun st h => by simp [Clauses.steps, pathSteps, guardedSteps, defSteps] at h, fun i h => by simp at h⟩,
     fun d h => by simp [Clauses.closed] at h,
-    fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h⟩
+    fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h, fun d _ _ _ => hX d⟩
 
 /-- Other definitions, with no more steps, keep the steps ranked. -/
 theorem Ranked.of_defs {mk : native_String → Bool} {c c' : Clauses} (h : Ranked mk c) (hg : c'.guarded = c.guarded)
@@ -1775,10 +1813,10 @@ theorem defSteps_nots (mk : native_String → Bool) (ds : List (SmtTerm × Tag))
 mention no symbol that the instance makes, and of an expression that mentions no blocker, the step of
 each symbol that its clauses define mentions another symbol that the instance makes only if that
 symbol's meaning is stored before. -/
-theorem genClauses_ranked {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
+theorem genClauses_ranked {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     Ranked X.made (genClauses o start e pol X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X hX) hs he
   have h2 := (okAt_guarded (k := 0) hG hs1 ("root", "holds") (free_unclosed_grows g1 hs) (.inl hp)).1
   rw [guarded_run] at h2
   refine h2.ranked.of_defs rfl rfl rfl fun st h => ?_
@@ -1791,11 +1829,11 @@ theorem genClauses_ranked {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
 
 /-- **The steps of a function body are ranked** (`genBody`), where its call mentions no blocker and no
 symbol that the instance makes. -/
-theorem genBody_ranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
+theorem genBody_ranked {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     Ranked X.made (genBody o start call e failing X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X hX) hs he
   have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o (genFuel e) start [] e none { next := X.k0 }).1 →
       Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
         (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) ∨
@@ -1812,20 +1850,20 @@ theorem genBody_ranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
 
 /-- **The meanings of an instance are ranked** (`genClauses`): the meaning stored for a symbol
 mentions another symbol that the instance makes only if one of that symbol was stored before. -/
-theorem genClauses_mranked {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
+theorem genClauses_mranked {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     MRanked X.made (genClauses o start e pol X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X hX) hs he
   have h2 := (okAt_guarded (k := 0) hG hs1 ("root", "holds") (free_unclosed_grows g1 hs) (.inl hp)).1
   rw [guarded_run] at h2
   exact h2.mranked
 
 /-- The meanings of a function body are ranked (`genBody`). -/
-theorem genBody_mranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
+theorem genBody_mranked {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     MRanked X.made (genBody o start call e failing X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X hX) hs he
   have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o (genFuel e) start [] e none { next := X.k0 }).1 →
       Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
         (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) ∨
@@ -1842,7 +1880,7 @@ theorem genBody_mranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
 
 /-- The clauses of an instance with one more guarded clause under its start, of no symbol of the
 instance, are ranked, and so are their meanings. -/
-theorem ranked_root {o : Ops} (hG : Good2 o X) {start e : SmtTerm} (pol : Option Bool)
+theorem ranked_root {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm} (pol : Option Bool)
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) {x : SmtTerm} {t : Tag}
     (hx : ¬ EqForm X x) (d : List (SmtTerm × Tag))
     (hd : ∀ st ∈ defSteps X.made d,
@@ -1850,7 +1888,7 @@ theorem ranked_root {o : Ops} (hG : Good2 o X) {start e : SmtTerm} (pol : Option
     let c := (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses
     Ranked X.made { c with guarded := c.guarded ++ [(start, x, t)], defs := d } ∧
       MRanked X.made { c with guarded := c.guarded ++ [(start, x, t)], defs := d } := by
-  obtain ⟨hs1, g1, _⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, _⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X hX) hs he
   have h2 := (okAt_guarded (k := 0) hG hs1 t (free_unclosed_grows g1 hs) (.inr (.inr hx))).1
   rw [guarded_run] at h2
   exact ⟨h2.ranked.of_defs rfl rfl rfl hd, h2.mranked⟩
@@ -1858,7 +1896,7 @@ theorem ranked_root {o : Ops} (hG : Good2 o X) {start e : SmtTerm} (pol : Option
 /-- **The steps of an instance of a quantifier are ranked, and so are its meanings** (`genQuant`), at
 any matcher and blocker: its body is the template's at the arguments of the matcher, under the blocker
 `start`, and the literal of its instances, where negative, is the template's. -/
-theorem genQuant_ranked {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm} {inst : Option SmtTerm}
+theorem genQuant_ranked {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm} {inst : Option SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
     (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
     Ranked X.made (genQuant o start e dom inst failing X.k0).1 ∧
@@ -1866,7 +1904,7 @@ theorem genQuant_ranked {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm} {inst
   unfold genQuant
   cases inst with
   | none =>
-    refine ranked_root hG none hs he not_eqForm_imp _ fun st h => ?_
+    refine ranked_root hG hX none hs he not_eqForm_imp _ fun st h => ?_
     revert h; cases failing <;> intro h <;> simp only [Bool.false_eq_true, ↓reduceIte, defSteps_nots] at h <;> exact h
   | some i =>
     have hd : ∀ st ∈ defSteps X.made (if failing then (rec o (genFuel e) start [] e none { next := X.k0 }).2.clauses.defs
@@ -1876,7 +1914,7 @@ theorem genQuant_ranked {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm} {inst
         st ∈ defSteps X.made (rec o (genFuel e) start [] e none { next := X.k0 }).2.clauses.defs := by
       intro st h
       revert h; cases failing <;> intro h <;> simp only [Bool.false_eq_true, ↓reduceIte, defSteps_nots] at h <;> exact h
-    refine ranked_root hG none hs he (fun ⟨c, T, rhs, h, hm⟩ => ?_) _ hd
+    refine ranked_root hG hX none hs he (fun ⟨c, T, rhs, h, hm⟩ => ?_) _ hd
     cases h
     rw [hi _ c T rfl rfl] at hm; cases hm
 
