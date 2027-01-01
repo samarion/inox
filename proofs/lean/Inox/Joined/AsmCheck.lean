@@ -325,35 +325,100 @@ theorem noAsm_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsm n e = fal
     | zero => rfl
     | succ n => simp [noAsm, ih]
 
-theorem bodyTable_sig {R : InputRead} {S : USig} (hS : R.SigAgree S) (is : List Interpretation) (Γ : List (Id × Ty)) (e : Expr) :
-    ∀ n, GTSig { R with interps := is }.program S (bodyTable R Γ e n)
-  | 0 => sigTable_ok (R := { R with interps := is }) hS e
+/-- `GTSig` depends on the functions of the program only. -/
+theorem GTSig.reP {P P' : Program} (hf : progFuns P = progFuns P') {S : USig} {GT : List TInst} (h : GTSig P S GT) : GTSig P' S GT := by
+  unfold GTSig at h ⊢; rwa [← hf]
+
+theorem bodyTable_sig {R : InputRead} {S : USig} {P : Program} (Γ : List (Id × Ty)) {e : Expr} (hT : GTSig P S (sigTable R e)) :
+    ∀ n, GTSig P S (bodyTable R Γ e n)
+  | 0 => hT
   | n + 1 => fun q hq => by
     rcases List.mem_append.1 hq with hq | hq
-    · exact sigTable_ok (R := { R with interps := is }) hS e q hq
+    · exact hT q hq
     · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hq
       rfl
 
 /-- **What `bodyB` accepts type checks once, and so does what it assumes**, whatever the interpretations, where they cover the
 uninterpreted functions that the assumptions call. -/
 theorem bodyB_ok {R : InputRead} {okU : List TInst → Bool} {is : List Interpretation} {S : USig}
-    (hS : SigsOk { R with interps := is }.program S) (hR : R.SigAgree S)
+    (hS : SigsOk { R with interps := is }.program S)
     (hU : ∀ U, okU U = true → ∃ D, Covers { R with interps := is }.program U D) {Γ : List (Id × Ty)} {e : Expr}
-    (h : bodyB R okU Γ e = true) : BodyOk { R with interps := is }.program S Γ e := by
+    (hT : GTSig { R with interps := is }.program S (sigTable R e)) (h : bodyB R okU Γ e = true) :
+    BodyOk { R with interps := is }.program S Γ e := by
   simp only [bodyB, Bool.and_eq_true] at h
-  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 h.1
-  refine ⟨_, T, bodyTable_sig hR is Γ e 4, hT, fun Δ p hp => ?_⟩
+  obtain ⟨T, hT'⟩ := Option.isSome_iff_exists.1 h.1
+  refine ⟨_, T, bodyTable_sig Γ hT 4, hT', fun Δ p hp => ?_⟩
   have := asmsAll_ok (P := R.program) (AsmOf.reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl hp) h.2
   simp only [asmB, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at this
   refine this.imp id fun ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ => ?_
   obtain ⟨D, hD⟩ := hU _ h1
   exact ⟨_, tabOk_of_inst hS h2 hD, opT_mono (instAgree_app hD.2)
-    ((opT_reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl _ p (Nat.lt_succ_self _)).trans h3), Inox.Input.exprEq_eq h4⟩
+    ((opT_reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl _ p (Nat.lt_succ_self _)).trans h3),
+    Inox.Input.exprEq_eq h4⟩
+
+/-! ## The types of the uninterpreted functions -/
+
+/-- `S` gives the uninterpreted functions of `f` the types that the input declares, in the instances at their type arguments. -/
+def SigLike (R : InputRead) (S : USig) (f : Id) : Prop :=
+  (sigFits R.declSig f = true → sigFits S f = true) ∧ ∀ us : List Ty, (R.declSig f).1.length = us.length →
+    (S f).1.length = us.length ∧
+      erase_all ((R.declSig f).2.1.map (esubst fun x => ((R.declSig f).1.zip us).lookup x)) =
+        erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip us).lookup x)) ∧
+      erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x) (R.declSig f).2.2) =
+        erase (esubst (fun x => ((S f).1.zip us).lookup x) (S f).2.2)
+
+/-- The declared types are the declared types. -/
+theorem sigLike_of_eq {R : InputRead} {S : USig} {f : Id} (h : S f = R.declSig f) : SigLike R S f :=
+  ⟨fun hf => by simpa only [sigFits, h] using hf, fun _ hl => by rw [h]; exact ⟨hl, rfl, rfl⟩⟩
+
+/-- **The interpretations of a function without type parameters have the types that it is given**, so all that are consistent
+with them give it the same ones. -/
+theorem sigLike_of_interp {R : InputRead} {P : Program} {S S' : USig} (hS : SigsOk P S) (hS' : SigsOk P S') {f : Id}
+    (hd : S' f = R.declSig f) {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+    (hm : Interpretation.Interpretation f [] qs pts r body ∈ pIs P) : SigLike R S f := by
+  obtain ⟨l1, a1, r1⟩ := hS.2 f [] qs pts r body hm
+  obtain ⟨l2, a2, r2⟩ := hS'.2 f [] qs pts r body hm
+  have n1 := List.eq_nil_of_length_eq_zero l1
+  have n2 := List.eq_nil_of_length_eq_zero l2
+  rw [hd] at n2 a2 r2
+  rw [n1] at a1 r1
+  rw [n2] at a2 r2
+  rw [List.zip_nil_left, esubsts_nil] at a1 a2
+  rw [List.zip_nil_left, esubst_nil, erase_erase] at r1 r2
+  refine ⟨fun h => ?_, fun us hl => ?_⟩
+  · simp only [sigFits, n1, n2] at h ⊢
+    rwa [← r1, r2]
+  · rw [n2] at hl
+    obtain rfl := List.eq_nil_of_length_eq_zero hl.symm
+    rw [n1, n2, List.zip_nil_left, esubsts_nil, esubsts_nil, esubst_nil, esubst_nil, erase_erase, erase_erase]
+    exact ⟨rfl, a2.symm.trans a1, r2.symm.trans r1⟩
+
+/-- The table of a body has the types of `S`, where the uninterpreted functions that it calls have. -/
+theorem sigTable_like {R : InputRead} {S : USig} {e : Expr} (h : ∀ c ∈ unintCallsE e, R.unintTys.any (·.1 == c.1) = true → SigLike R S c.1) :
+    GTSig R.program S (sigTable R e) := by
+  intro q hq
+  rcases List.mem_append.1 hq with hq' | hq'
+  · exact sigTable_ok (S := R.declSig) (.of_eq fun _ _ => rfl) e q hq |> fun h => by
+      obtain ⟨c, -, hc⟩ := List.mem_filterMap.1 hq'
+      unfold sigFn at hc
+      split at hc
+      · split at hc
+        · cases hc; exact h
+        · cases hc
+      · cases hc
+  · obtain ⟨c, hm, hc⟩ := List.mem_filterMap.1 hq'
+    unfold sigUnint at hc
+    split at hc
+    · next hlen =>
+      cases hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
+      exact (h c hm hlen.1).2 _ hlen.2
+    · cases hc
 
 /-- **The check of the functions of an input gives what is asked of its programs**, whatever the interpretations, where what they
 assume type checks too. -/
 theorem bodiesB_ok {R : InputRead} {okU : List TInst → Bool} (h : bodiesB R okU = true) {is : List Interpretation} {S : USig}
-    (hS : SigsOk { R with interps := is }.program S) (hR : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f)
+    (hS : SigsOk { R with interps := is }.program S) (hR : ∀ f, R.unintTys.any (·.1 == f) = true → SigLike R S f)
     (hU : ∀ U, okU U = true → ∃ D, Covers { R with interps := is }.program U D) (hc : closedTC R.program = true)
     (hI : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ is → (∃ p, Assumed p body) →
       opsE (fnFits R.program) (sigFits S) (selFits R.program) body = true ∧
@@ -366,9 +431,10 @@ theorem bodiesB_ok {R : InputRead} {okU : List TInst → Bool} (h : bodiesB R ok
     have := List.all_eq_true.1 h _ hm
     obtain ⟨p, ha⟩ := ha
     simp only [noAsm_ok ha, Bool.false_or, Bool.and_eq_true] at this
-    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1, bodyB_ok hS (.of_eq hR) hU this.2⟩
+    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1,
+      bodyB_ok hS hU ((sigTable_like fun c _ hc => hR _ hc).reP rfl) this.2⟩
     rw [Bool.and_eq_true] at hf
-    simpa only [sigFits, hR f hf.1] using hf.2
+    exact (hR f hf.1).1 hf.2
 end
 
 end Inox.Joined
