@@ -28,7 +28,7 @@ def sigInterp (R : InputRead) (f : Id) : Bool :=
 
 /-- **The check of what the functions of an input assume about function values.** No recursion reaches an assumption, in the
 interpretations neither, and the propositions that are assumed type check. The interpretations assume nothing, and the
-uninterpreted functions called where the functions of the input assume something have one, and no type parameters. With partial functions, no sort has an equality of its own. -/
+uninterpreted functions called in bodies with lambdas that assume something have one, and no type parameters. With partial functions, no sort has an equality of its own. -/
 def asmsChecked (R : InputRead) : Bool :=
   (!progPartial R.program || Inox.Halts.noEqB R.program) && ranked R.program && genericB R &&
     bodiesB R (sigInterp R) (·.isEmpty) && R.interps.all fun | .Interpretation _ _ _ _ _ body => noAsmIn 1000 body
@@ -64,7 +64,9 @@ theorem asmsAlike_of_checked {O : Oracle} {R : InputRead} (hO : O.Sound) (hR : O
   obtain ⟨⟨⟨⟨hpp, hr⟩, hG⟩, hB⟩, hNa⟩ := h
   obtain ⟨hG, hcl⟩ := genericB_ok hG hS hI
   have hSO := (genSig_spec hG).1
-  refine asmsAlike_of_bodies hO hR hT hP (fun h => Inox.Halts.noEqB_sound (hpp.resolve_left (by simp [h]))) hN hLL (bodiesB_ok (R := R) (is := R.interps) hB hSO (fun f hf => sigInterp_like hSO hf)
+  obtain ⟨S0, hS0, hd, -⟩ := hS
+  refine asmsAlike_of_bodies hO hR hT hP (fun h => Inox.Halts.noEqB_sound (hpp.resolve_left (by simp [h]))) hN hLL (bodiesB_ok (R := R) (is := R.interps) hB hS0
+    (fun f hf => sigLike_of_eq (hd f hf)) hSO (fun f hf => sigInterp_like hSO hf)
     (fun U hU => ?_) hcl fun f us qs pts r body hm ⟨p, ha⟩ => ?_) hr
   · obtain rfl := List.isEmpty_iff.1 hU
     exact ⟨[], covers_nil⟩

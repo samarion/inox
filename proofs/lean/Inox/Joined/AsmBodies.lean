@@ -191,16 +191,52 @@ theorem opsE_lamsOf {S : USig} {dF dU dS : Id → Bool} : ∀ (n : Nat) {Γ : Li
       obtain ⟨a, ha, h⟩ := List.mem_flatMap.1 h
       exact opsE_lamsOf n (opsE_kid ho ha) h
 
+/-- A lambda that evaluating the expression comes to assumes `p`. -/
+inductive LamAssumed (p : Expr) : Expr → Prop
+  | lam {ps : List Param} {b : Expr} (h : Assumed p b) : LamAssumed p (.Lambda ps b)
+  | kid {e a : Expr} (ha : a ∈ valKids e) (h : LamAssumed p a) : LamAssumed p e
+  | letA {y : Id} {a c : Expr} (h : LamAssumed p a) : LamAssumed p (.Let y a c)
+  | letB {y : Id} {a c : Expr} (h : LamAssumed p c) : LamAssumed p (.Let y a c)
+
+theorem LamAssumed.assumed {p e : Expr} (h : LamAssumed p e) : Assumed p e := by
+  induction h with
+  | lam h => exact .lam h
+  | kid ha _ ih => exact .kid ha ih
+  | letA _ ih => exact .letA ih
+  | letB _ ih => exact .letB ih
+
+theorem lamsOf_lamAssumed {S : USig} {p : Expr} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr}
+    {ps : List Param} {b : Expr}, (Δ, ps, b) ∈ lamsOf P S n Γ e → Assumed p b → LamAssumed p e
+  | 0, _, _, _, _, _, h, _ => by cases h
+  | n + 1, Γ, Δ, e, ps, b, h, hb => by
+    cases e
+    case Lambda qs c =>
+      rcases List.mem_cons.1 h with h | h
+      · cases h; exact .lam hb
+      · exact .lam (lamsOf_assumed h hb)
+    case Let y a c =>
+      rcases List.mem_append.1 h with h | h
+      · exact .letA (lamsOf_lamAssumed h hb)
+      · exact .letB (lamsOf_lamAssumed h hb)
+    all_goals
+      obtain ⟨a, ha, hm⟩ := List.mem_flatMap.1 h
+      exact .kid ha (lamsOf_lamAssumed hm hb)
+
 /-- What is asked of a program, of the bodies of its functions and of its interpretations that assume something: that they, and
 what they assume, type check once, and that the functions that they call have results that mention only their own type
-parameters. -/
-structure BodiesOk (P : Program) (S : USig) : Prop where
+parameters. The bodies type check with types `S0` of the uninterpreted functions, and those with lambdas that assume something also with
+the types `S` with which the lambdas are listed. -/
+structure BodiesOk (P : Program) (S0 S : USig) : Prop where
+  sigs0 : SigsOk P S0
   sigs : SigsOk P S
   closed : closedTC P = true
   fn : ∀ f tparams ids pts r body, FunDef.FunDef f tparams ids pts r body ∈ progFuns P → (∃ p, Assumed p body) →
+    BodyOk P S0 (ids.zip (erase_all pts)) body
+  fnLam : ∀ f tparams ids pts r body, FunDef.FunDef f tparams ids pts r body ∈ progFuns P → (∃ p, LamAssumed p body) →
     opsE (fnFits P) (sigFits S) (selFits P) body = true ∧ BodyOk P S (ids.zip (erase_all pts)) body
   it : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P → (∃ p, Assumed p body) →
-    opsE (fnFits P) (sigFits S) (selFits P) body = true ∧ BodyOk P S (qs.zip (erase_all pts)) body
+    BodyOk P S0 (qs.zip (erase_all pts)) body ∧ opsE (fnFits P) (sigFits S) (selFits P) body = true ∧
+      BodyOk P S (qs.zip (erase_all pts)) body
 
 theorem BodyOk.root (hcl : closedTC P = true) {S : USig} {Γ : List (Id × Ty)} {e : Expr} (h : BodyOk P S Γ e) : RootOk P S Γ e := by
   obtain ⟨GT, T, hGT, hT, hA⟩ := h
@@ -222,11 +258,12 @@ theorem not_error_of_assumed {p e : Expr} (h : Assumed p e) : isError e = false 
   cases e <;> first | rfl | (cases h; simp [valKids] at *)
 
 /-- **The listed lambdas are checked where the bodies of the program are.** -/
-theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) {S : USig} (h : BodiesOk P S) : RootsOk P S where
+theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) {S0 S : USig} (h : BodiesOk P S0 S) : RootsOk P S0 S where
+  sigs0 := h.sigs0
   sigs := h.sigs
   closed := h.closed
-  fn f tparams ids pts r body hm ha := (h.fn f tparams ids pts r body hm ha).2.root h.closed
-  it f us qs pts r body hm ha := (h.it f us qs pts r body hm ha).2.root h.closed
+  fn f tparams ids pts r body hm ha := (h.fn f tparams ids pts r body hm ha).root h.closed
+  it f us qs pts r body hm ha := (h.it f us qs pts r body hm ha).1.root h.closed
   lams Δ ps b hm ha := by
     have hz : ∀ (ids : List Id) (pts : List Ty) x U, ibVarTy (ids.zip (erase_all pts)) x = some U → erase U = U :=
       fun ids pts x U hx => by
@@ -238,7 +275,7 @@ theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) {S : USig} (h : Bodies
     · obtain ⟨f, tparams, ids, pts, r, body⟩ := d
       have hm := (mem_genLams.1 hm).2
       have hb := lamsOf_assumed hm ha
-      obtain ⟨ho, hB⟩ := h.fn _ _ _ _ _ _ hd ⟨p, hb⟩
+      obtain ⟨ho, hB⟩ := h.fnLam _ _ _ _ _ _ hd ⟨p, lamsOf_lamAssumed hm ha⟩
       exact ⟨opsE_lamsOf _ ho hm, (bodyOk_lamsOf hO _ hB (hz ids pts) hm (not_error_of_assumed hb)).root h.closed⟩
     · obtain ⟨f, us, qs, pts, r, body⟩ := d
       dsimp only at hm
@@ -249,7 +286,7 @@ theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) {S : USig} (h : Bodies
           cases lamsOf_assumed hm ha with
           | kid ha => simp [valKids] at ha
           | lam h => exact h
-        obtain ⟨ho, hB⟩ := h.it _ _ _ _ _ _ hd ⟨p, hb⟩
+        obtain ⟨-, ho, hB⟩ := h.it _ _ _ _ _ _ hd ⟨p, hb⟩
         have hc : paramCtx [] (zip_params qs (erase_all pts)) ++ [] = qs.zip (erase_all pts) := by
           have := lamCtx_zip [] qs pts
           rw [List.append_nil] at this

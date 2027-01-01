@@ -302,12 +302,20 @@ def noAsmIn : Nat → Expr → Bool
     | .Lambda _ b => noAsmIn n b
     | _ => true
 
+/-- Whether the lambdas of `e` assume nothing, and isn't too deep for the number. -/
+def noLamAsm : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => (valKids e).all (noLamAsm n) && match e with
+    | .Let _ a c => noLamAsm n a && noLamAsm n c
+    | .Lambda _ b => noAsmIn n b
+    | _ => true
+
 /-- **Whether the functions of the input that assume something, and what they assume, type check once with their type parameters**,
-where they call only uninterpreted functions of `okF`. -/
+and the uninterpreted functions that those with lambdas that assume something call are of `okF`. -/
 def bodiesB (R : InputRead) (okF : Id → Bool) (okU : List TInst → Bool) : Bool :=
-  R.funs.all fun | .FunDef _ _ ids pts _ body => noAsmIn 1000 body ||
-    (opsE (fnFits R.program) (fun f => okF f && sigFits R.declSig f) (selFits R.program) body &&
-      (unintCallsE body).all (fun c => okF c.1) && bodyB R okU (ids.zip (erase_all pts)) body)
+  R.funs.all fun | .FunDef _ _ ids pts _ body => noAsmIn 1000 body || bodyB R okU (ids.zip (erase_all pts)) body &&
+    (noLamAsm 1000 body || opsE (fnFits R.program) (fun f => okF f && sigFits R.declSig f) (selFits R.program) body &&
+      (unintCallsE body).all fun c => okF c.1)
 
 theorem noAsmIn_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsmIn n e = false := by
   induction h with
@@ -326,6 +334,26 @@ theorem noAsmIn_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsmIn n e =
     cases n with
     | zero => rfl
     | succ n => simp [noAsmIn, ih]
+
+theorem noLamAsm_ok {p e : Expr} (h : LamAssumed p e) : ∀ {n : Nat}, noLamAsm n e = false := by
+  induction h with
+  | kid ha _ ih =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      simp only [noLamAsm, Bool.and_eq_false_iff]
+      exact .inl (List.all_eq_false.2 ⟨_, ha, by simp [ih]⟩)
+  | lam h =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n => simp [noLamAsm, noAsmIn_ok h]
+  | letA _ ih | letB _ ih =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n => simp [noLamAsm, ih]
 
 /-- `GTSig` depends on the functions of the program only. -/
 theorem GTSig.reP {P P' : Program} (hf : progFuns P = progFuns P') {S : USig} {GT : List TInst} (h : GTSig P S GT) : GTSig P' S GT := by
@@ -419,13 +447,16 @@ theorem sigTable_like {R : InputRead} {S : USig} {e : Expr} (h : ∀ c ∈ unint
 
 /-- **The check of the functions of an input gives what is asked of its programs**, whatever the interpretations, where what they
 assume type checks too. -/
-theorem bodiesB_ok {R : InputRead} {okF : Id → Bool} {okU : List TInst → Bool} (h : bodiesB R okF okU = true) {is : List Interpretation} {S : USig}
+theorem bodiesB_ok {R : InputRead} {okF : Id → Bool} {okU : List TInst → Bool} (h : bodiesB R okF okU = true) {is : List Interpretation} {S0 S : USig}
+    (hS0 : SigsOk { R with interps := is }.program S0) (hR0 : ∀ f, R.unintTys.any (·.1 == f) = true → SigLike R S0 f)
     (hS : SigsOk { R with interps := is }.program S) (hR : ∀ f, okF f = true → SigLike R S f)
     (hU : ∀ U, okU U = true → ∃ D, Covers { R with interps := is }.program U D) (hc : closedTC R.program = true)
     (hI : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ is → (∃ p, Assumed p body) →
-      opsE (fnFits R.program) (sigFits S) (selFits R.program) body = true ∧
-        BodyOk { R with interps := is }.program S (qs.zip (erase_all pts)) body) :
-    BodiesOk { R with interps := is }.program S where
+      BodyOk { R with interps := is }.program S0 (qs.zip (erase_all pts)) body ∧
+        opsE (fnFits R.program) (sigFits S) (selFits R.program) body = true ∧
+          BodyOk { R with interps := is }.program S (qs.zip (erase_all pts)) body) :
+    BodiesOk { R with interps := is }.program S0 S where
+  sigs0 := hS0
   sigs := hS
   closed := hc
   it := hI
@@ -433,8 +464,13 @@ theorem bodiesB_ok {R : InputRead} {okF : Id → Bool} {okU : List TInst → Boo
     have := List.all_eq_true.1 h _ hm
     obtain ⟨p, ha⟩ := ha
     simp only [noAsmIn_ok ha, Bool.false_or, Bool.and_eq_true] at this
-    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1.1,
-      bodyB_ok hS hU ((sigTable_like fun c hc _ => hR _ (List.all_eq_true.1 this.1.2 c hc)).reP rfl) this.2⟩
+    exact bodyB_ok hS0 hU ((sigTable_like fun c _ hc => hR0 _ hc).reP rfl) this.1
+  fnLam f tparams ids pts r body hm ha := by
+    have := List.all_eq_true.1 h _ hm
+    obtain ⟨p, ha⟩ := ha
+    simp only [noAsmIn_ok ha.assumed, noLamAsm_ok ha, Bool.false_or, Bool.and_eq_true] at this
+    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.2.1,
+      bodyB_ok hS hU ((sigTable_like fun c hc _ => hR _ (List.all_eq_true.1 this.2.2 c hc)).reP rfl) this.1⟩
     rw [Bool.and_eq_true] at hf
     exact (hR f hf.1).1 hf.2
 end
