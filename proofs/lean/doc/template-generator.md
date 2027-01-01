@@ -141,5 +141,12 @@ The steps themselves have an order in all but 2 of them. So the check is of the 
 `stepOrder` sorts them in rounds, each round the steps that mention no symbol of the rest (or are
 `Enables` steps of calls, which the cut takes out), and `stepsInOrderB` checks that the rounds take
 them all and that the result is in order as groups of one. `leveled_of_stepsInOrderB` gives
-`Leveled` from it, with no premise on groups. What the model proves stays the reason the order
-holds inside an instance; the order across instances is checked.
+`Leveled` from it, with no premise on groups. Since the steps of 2 of these files have loops that
+no order breaks (steps that depend on each other positively), the check that the checker runs is of
+levels: `stepLevels` gives the steps levels in rounds (the steps that mention none of the rest, or
+else the block that one step reaches, of the fewest steps, which mentions no other step of the rest),
+and `stepsLeveledB` checks them against `LoopsLeveled` (`loopsLeveled_of_levelsB`: each step that
+isn't cut mentions no symbol of a higher level, and one of its own level only where it introduces a
+Boolean and mentions its level positively, `posStepB`). `leveled_of_stepsLeveledB` gives `Leveled`.
+What the model proves stays the reason the levels hold inside an instance; the levels across
+instances are checked, not proved.
