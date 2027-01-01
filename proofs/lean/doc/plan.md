@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 07:23 (Zurich).
+Last update: January 1, 2027, 07:39 (Zurich).
 
 ## The goal
 
@@ -105,8 +105,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
-2. Prove that the template generator only gives blocks of steps that are positive (`PosBlock`), the premise of the `Enables` rules whose blocker joins its own
-   step. That such blocks have an intended model is proved, with and without the cut of the loops (`intendedCheck_arranged_of_positive`, eighteenth batch). The premises of the other
+2. Prove that the symbols of Inox have levels (`Leveled`): each step mentions no symbol of a higher level than its own, and those of its own level only positively. This is all that the
+   check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
@@ -132,7 +132,8 @@ the parts depend on each other:
    it where a function has to differ from a lambda that calling it makes, and the theorems need less: `LoopsCut` ([`Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
    leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
    `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
-   It is not proved of Inox. What the steps mean once the loops are cut (`EnablesMeant`) follows from their shape (`enablesMeant_cut`, in the seventeenth batch).
+   It is not proved of Inox. Since the eighteenth batch the theorems
+   need less again: levels instead of an order (`Leveled`, [`Levels.lean`](../Inox/Rules/Coverage/Levels.lean)), which a model of the template generator can give by when it makes each symbol.
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
@@ -192,6 +193,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 07:39.** The symbols of the steps need no order any more, only levels. The checker finds the blocks of steps that depend on each other by a
+  shorter algorithm, which is proved right and gives the same blocks on all certificates. The typings of datatype values at any depth are merged.
 - **January 1, 2027, 07:23.** The full build of the seventeenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: functions may assume propositions about
   function values, measures of any shape, quantifiers over sets (three more of the samples), erased evaluation of closures, comparisons of bags under lets, and bodies that assume negated quantifiers.
   The eighteenth batch is being collected on `eighteenth-batch`.
