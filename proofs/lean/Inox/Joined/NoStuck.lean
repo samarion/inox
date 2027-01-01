@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.NeverStuck
-public import Inox.Joined.SideTyping
+public import Inox.Joined.Decided
 public import Inox.Joined.LamInstances
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -20,7 +20,7 @@ import all Inox.Semantics
 # Quantifiers of the input whose instances never get stuck
 
 The bodies of the quantifiers of `nsQ` are expressions of `noStuck` that call functions whose bodies are so
-too (`Inox.Joined.NeverStuck`).
+too (`Inox.Joined.NeverStuck`), or have a value whatever the parameters are (`Inox.Joined.Decided`).
 -/
 
 namespace Inox.Joined
@@ -51,8 +51,9 @@ structure QInsts where
   ok : List Param → Expr → Bool
   fns : Bool
 
-/-- What the input knows of the instances of its quantifiers: those of `nsOk` don't get stuck, and the oracle admits
+/-- What the input knows of the instances of its quantifiers: those of `nsOk` or
+`InputRead.decided` don't get stuck, and the oracle admits
 each admissible function value but where the input says otherwise (`InputRead.exact`). -/
-def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact⟩
+def nsQ (R : InputRead) : QInsts := ⟨fun ps b => nsOk R ps b || R.decided (.Forall ps b), !R.exact⟩
 
 end Inox.Joined

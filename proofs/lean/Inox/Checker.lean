@@ -708,6 +708,15 @@ def statements (tables : Lowering.Tables) (source : Lowering.Source) : List Sexp
       else none
     | _, _ => none
 
+/-- The statements, among those `ss` of the template of a quantifier's instance (`statements`), of the quantifiers in its body that
+hold or fail where the body fails, and not only fail (`undetermined`), and whose own bodies have lambdas: the template of the instance at a counterexample
+states the instances of these only where the solver makes them, with the lambdas that it makes for them. -/
+def belowStatements : List Sexp → List Sexp
+  | .expr [.atom "=", _, b] :: ss => ss.filter fun
+    | .expr [.atom "=>", .atom x, q] => undetermined x false b && (atomsS q).contains "lambda"
+    | _ => false
+  | _ => []
+
 /-- The head of the definition `(inox.lambda l ((x a) ..))` of the value of the lambda `l` of a
 template, in an instance that gives the values `a` to its parameters `x`: Logos doesn't read the
 binder of `l`, so that a call of a function of what `l` captures stands for it
@@ -968,6 +977,10 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       -- the statements after the expression are those of the literals of its quantifiers
       let truths := state.truths ++
         (((List.range stated.length).drop 1).map (state.expressions.size + ·)).toArray
+      -- and those of the quantifiers below one at its counterexample, as in `∃ n. ∀ m. φ`
+      let below := if isCx then (belowStatements (sources[ti]?.getD [])).map (testers ∘ substitute values terms) else []
+      let truths := truths ++ ((List.range below.length).map (expressions.size + ·)).toArray
+      let expressions := expressions ++ below.toArray
       -- the start of the instance, its blocker, and the call that its source is, instantiated
       let starts := match kind, (givens[ti]?.getD ([], none)).2, arguments.byName.lookup "blocker" with
         | "Unfold", some call, some [b] => state.starts.push (testers b, testers (substitute values terms call))

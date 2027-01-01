@@ -1592,10 +1592,13 @@ differ.
   [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or an
   implication, the variable has any value where the quantifier doesn't hold, so its type must have one. The quantifier may be anywhere
   under the connectives and in the branches of conditionals (`negQs`), as in `(c > 1 ∧ ∃ n. …) ∨ c < 0`,
-  `(∀ n. …) → c < 1` or `if c < 0 then true else ∃ n. …`. Where functions are total, the body has at
-  that value the truth of the quantifier, and takes its place. The body may get stuck at the value under `PartialFunctions`, where it
-  takes the place of the quantifier where nothing else is evaluated after it, and otherwise follows the quantifier: `¬∀ n. φ ∧ ¬φ`, or
-  `(∀ n. φ) ∨ φ` (`openQs`). The lets of the
+  `(∀ n. …) → c < 1` or `if c < 0 then true else ∃ n. …`. Where functions are total, or the body holds or fails whatever
+  the variables are (`bodyOk`), the body has at that value the truth of the quantifier, and takes its place. Under `PartialFunctions`
+  the body may get stuck at the value where the quantifier holds. It then takes the place of the quantifier where nothing else is
+  evaluated after it, and elsewhere as the quantifier over no variables, `∀. φ`, which holds where `φ` gets stuck as well (`openQs`,
+  `forall_nil`). The query of a quantifier whose body applies a function variable of the input has no term for where that application
+  fails: the link doesn't accept such a quantifier before another operand, as in `(c > 1 ∧ ¬∀ n. k(x => x + n) = k(x => n + x)) ∨ c < 0`,
+  and can't, as `∀ n. k(x => x + n) != k(x => n + x)` has a solution where `k` always fails, but the solver finds none. The lets of the
   body get variables as well, as above.
 - The query has a variable for the truth of a quantifier that is part of a disjunction, an equality, or the condition of a
   conditional, as of `∀ n. k(x => x + n) = k(x => n + x)` in `(∀ n. …) ∨ c < 0` (`Link.truth`). The lambdas of its instances
@@ -1606,15 +1609,20 @@ differ.
   that are met left out (`trueDefs`, `premFacts`). The constraints must determine whether the quantifier holds
   (`InputRead.dets`), or the query must only say what follows from it in one direction (`truthPos`), or the quantifier must hold
   or fail whatever the constraints evaluate, as where it is behind another conjunct inside of a disjunction
-  (`InputRead.decided` of [`Decided.lean`](../Inox/Joined/Decided.lean)).
+  (`InputRead.decided` of [`Decided.lean`](../Inox/Joined/Decided.lean)). The body may apply defined functions to lambdas: a
+  function whose parameters aren't functions, or are functions that have values at all arguments, has one where its body does
+  (`defdE_sound` of [`DefinedFns.lean`](../Inox/Joined/DefinedFns.lean)).
 - The steps may compare the lambdas of the instance of such a quantifier at its counterexample, the constant at which its body
   fails if it does. The input is then read with the counterexample as a variable, and with a constraint more: the
   quantifier holds, or its body fails at the variable (`InputRead.failed` of
   [`NamedFails.lean`](../Inox/Joined/NamedFails.lean)). The variable has any value where the quantifier holds, so its type must have
   one. The link takes what the query says of the failure of the quantifier from this constraint (`InputRead.failsOf`).
   Below a quantifier that the constraints negate, as in `∃ n. ∀ m. φ`, the query has the instance at the counterexample in the
-  place of the quantifier itself. Where functions are total, the two have the same truth, so the input is also read with the
-  instance in the other constraints (`atFail`).
+  place of the quantifier itself. The two have the same truth, so the input is also read with the instance in the other
+  constraints (`atFail`), under `∀.` where functions are partial. The query names the quantifier itself by a variable which no
+  constraint has, so the link looks for it below the quantifiers that fail (`belowTruths` of
+  [`Names.lean`](../Inox/Joined/Names.lean)). Where the body has lambdas, the steps also state that the literal of the
+  inner quantifier is its truth (`belowStatements` of [`Checker.lean`](../Inox/Checker.lean)).
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of

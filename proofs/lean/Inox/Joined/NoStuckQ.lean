@@ -79,14 +79,18 @@ theorem tcvl_of_params_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {p
 
 /-- The instances of a quantifier of `nsQ` never get stuck, wherever the variables of the input
 have the values of a solution. -/
-theorem nsQ_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+theorem nsQ_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) {vs : List Value}
     (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     NoStuckAt (nsQ R) noGraph O R.program (.Env [] bs) := by
   refine ⟨?_, fun h => hNF (by simpa [nsQ] using h)⟩
   rintro ps b ws hq hp ⟨m, hm⟩
-  simp only [nsQ, nsOk, Bool.and_eq_true] at hq
+  simp only [nsQ, Bool.or_eq_true] at hq
+  rcases hq with hq | hq
+  swap
+  · exact decided_inst hO hRsp hTW h hbs hq hp m hm
+  simp only [nsOk, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨hsv, htc⟩, hns⟩, hbod⟩ := hq
   obtain ⟨hCV, hCB⟩ := sideCtx_ok hO hTW h hbs hsv
   have hx : TCWL O R.program (erase_params ps) ws := by

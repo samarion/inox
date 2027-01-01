@@ -52,7 +52,7 @@ theorem answers_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRea
 /-- The quantifiers of the constraints whose bodies have lambdas. -/
 def InputRead.failQuants (R : InputRead) : List Expr :=
   ((R.query.flatMap (propQs 1000)).filter fun
-    | .Forall _ b => !(lamsIn 1000 b).isEmpty
+    | .Forall (_ :: _) b => !(lamsIn 1000 b).isEmpty
     | _ => false).foldl (fun acc e => if acc.any (exprEq 1000 · e) then acc else acc ++ [e]) []
 
 /-- The constraint `q` with `b` in the places of the quantifier `t` under its connectives, `n` deep. -/
@@ -120,15 +120,17 @@ theorem atFail_ok {G : Graph} {O : Oracle} {P : Program} {env : Env} (hO : O.Sou
     · exact up h
 
 /-- The input `R` with variables for where the body of the quantifier `e` fails, if it does, and with the constraint that says so,
-if they can be ones of the input (`posOk`). With `op`, where functions are total, the body at the variables takes the place of the
-quantifier in the other constraints: it holds if the quantifier does. -/
+if they can be ones of the input (`posOk`). With `op`, the body at the variables takes the place of the quantifier in the other
+constraints, which holds if the quantifier does: under a quantifier over no variables where functions are partial, as the body may
+get stuck then. -/
 def InputRead.addFail (R : InputRead) (e : Expr) (op : Bool := false) : InputRead :=
   match failsAt e with
   | .Forall ps b =>
     if posOk R ps b && R.answers e && sameBound e (.Forall ps b) &&
         (param_ids ps).all (fun w => !occurs_free w e) then
       { R.addVars (param_ids ps) (param_types ps) with
-        query := (if op && R.total then R.query.map fun q => if (failOf q).isSome then q else atFail e b 100 q else R.query) ++
+        query := (if op then R.query.map fun q => if (failOf q).isSome then q else atFail e (if R.total then b else .Forall [] b) 100 q
+          else R.query) ++
           [.PropOr [e, .PropNot b, .BooleanLiteral false]] }
     else R
   | _ => R
@@ -172,9 +174,11 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
   -- the quantifier holds or fails
   obtain ⟨c, f1, hc0⟩ := answers_ok hO hRsp hTW hsol hbs hdet
   -- the values, at which the body fails if the quantifier does
-  obtain ⟨xs, hxs, m1, hm1, hm2⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧ ∃ m1,
+  obtain ⟨xs, hxs, m1, hm1, hm2, hm3⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧ ∃ m1,
       (c = true ∨ ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false) ∧
-        (R.total = true → c = true → ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok true) := by
+        (R.total = true → c = true → ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok true) ∧
+        (c = true → (∀ m, finstance noGraph O R.program m (.Env [] bs) ps xs b ≠ .Stuck) →
+          ∃ m, ftruth noGraph O R.program m (extEnv (.Env [] bs) ps xs) b = .Ok true) := by
     obtain ⟨m, hf⟩ := matchCheck_truth (t := e) (t' := .Forall ps b) (n := f1) hO hRsp hTW
       (by
         have h0 : alphaLets [] e (.Forall ps b) = true := by unfold alphaLets; exact Bool.or_eq_true_iff.mpr (.inl hsame)
@@ -183,30 +187,25 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
     cases c
     · obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
       rw [hc] at hxs
-      exact ⟨xs, params_closed hO hTW he hxs, m1, .inr (finst_ok hm1).1, fun _ h => by cases h⟩
+      exact ⟨xs, params_closed hO hTW he hxs, m1, .inr (finst_ok hm1).1, (fun _ h => by cases h), fun h => by cases h⟩
     · obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
+      have hT := forall_true hO hf xs (by rw [hc]; exact params_opened hO hTW _ he hxs)
+      have hT' : (∀ m, finstance noGraph O R.program m (.Env [] bs) ps xs b ≠ .Stuck) →
+          ∃ m, ftruth noGraph O R.program m (extEnv (.Env [] bs) ps xs) b = .Ok true := fun hs => by
+        obtain ⟨m, hm⟩ := hT fun _ _ ⟨k, hk⟩ => hs k hk
+        exact ⟨m, (finst_ok hm).1⟩
       cases htot : R.total with
-      | false => exact ⟨xs, hxs, 0, .inl rfl, fun h => by cases h⟩
+      | false => exact ⟨xs, hxs, 0, .inl rfl, (fun h => by cases h), fun _ => hT'⟩
       | true =>
-        obtain ⟨m1, hm1⟩ := forall_true hO hf xs (by rw [hc]; exact params_opened hO hTW _ he hxs) fun hp => by
+        obtain ⟨m1, hm1⟩ := hT fun hp => by
           rw [show partialFns R.program = false by simp [InputRead.program, partialFns, htot]] at hp; cases hp
-        exact ⟨xs, hxs, m1, .inl rfl, fun _ _ => (finst_ok hm1).1⟩
+        exact ⟨xs, hxs, m1, .inl rfl, (fun _ _ => (finst_ok hm1).1), fun _ => hT'⟩
   have hxl : (param_ids ps).length = xs.length :=
     hlen.trans ((Inox.Lowered.have_types_iff hO hTW).1 hxs).length_eq.symm
   obtain ⟨⟨h1, bs', hbs', hq'⟩, hb'⟩ :=
     inputSolution_addVars hO hTW hR hsol (fun T hT => (hTs T hT).1) hlen hxs hfr hbs
   cases hbs'.symm.trans hb'
-  have hbf : ∀ m, ftruth noGraph O R.program m (.Env [] (bs ++ zipBinds (param_ids ps) xs)) b =
-      ftruth noGraph O R.program m (extEnv (.Env [] bs) ps xs) b := fun m => by
-    rw [show extEnv (.Env [] bs) ps xs = .Env [] (append_env (zipBinds (param_ids ps) xs) bs) by
-      simp [extEnv, bind_all_zip hxl]]
-    refine ((Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 b (Nat.lt_succ_self _) m [] _ _ fun z _ => ?_).symm
-    rw [append_env_eq]
-    by_cases hz : z ∈ param_ids ps
-    · obtain ⟨v, hv⟩ := lookup_bind_all_mem (bind_all_zip hxl) z hz
-      have hn : z ∉ R.vars.map Prod.fst := (hfr z hz).1
-      rw [lookup_append_of_ok hv, lookup_append_of_ne (keys_bind_all hbs z hn), hv]
-    · rw [lookup_append_fresh hbs (lookup_zipBinds_not hz), lookup_append_of_ne (keys_bind_all (bind_all_zip hxl) z hz)]
+  have hbf := opened_truth (G := noGraph) (O := O) (P := R.program) (b := b) hbs hxl fun z hz => (hfr z hz).1
   have htf : ∀ m, ftruth noGraph O R.program m (.Env [] (bs ++ zipBinds (param_ids ps) xs)) e =
       ftruth noGraph O R.program m (.Env [] bs) e := fun m => by
     refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 _ (Nat.lt_succ_self _) m [] _ _ fun z hz => ?_
@@ -225,10 +224,19 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
     have hn := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (Int.le_max_left n (max m1 0)) _ _).ok hn
     refine ⟨max n (max m1 0) + 100, atFail_ok hO (Int.le_max_right m1 0) (fun r k M hM h => ?_) (Int.le_max_right _ _) (by simp) hn⟩
     cases Inox.FMono.ftruth_detA hO ((htf k).symm.trans h) hc0
-    refine (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega : m1 ≤ M) _ _).ok ((hbf m1).trans ?_)
+    split
+    swap
+    · next htot =>
+      refine forall_nil hO hTW (by simp [InputRead.program, partialFns, htot]) fun hs => ?_
+      cases c
+      · exact ⟨m1, ((hbf m1).1).trans (hm1.resolve_left (by simp))⟩
+      · obtain ⟨m, hm⟩ := hm3 rfl fun k hk => hs rfl k ((hbf k).2.trans hk)
+        exact ⟨m, (hbf m).1.trans hm⟩
+    next htot =>
+    refine (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega : m1 ≤ M) _ _).ok ((hbf m1).1.trans ?_)
     cases c
     · exact hm1.resolve_left (by simp)
-    · exact hm2 (Bool.and_eq_true_iff.mp hot).2 rfl
+    · exact hm2 htot rfl
   · cases List.mem_singleton.mp hqm
     have up := fun {r n} (hn : n ≤ max f1 m1) {e : Expr} {E : Env} (h : ftruth noGraph O R.program n E e = .Ok r) =>
       (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) hn _ _).ok h
@@ -237,7 +245,7 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
     show ftruth noGraph O R.program (max f1 m1) (.Env [] (bs ++ zipBinds (param_ids ps) xs)) _ = .Ok true
     rw [ftruthA, ftruth_anyA, h2]
     cases c
-    · have h3 := up (le_max_right f1 m1) ((hbf m1).trans (hm1.resolve_left (by simp)))
+    · have h3 := up (le_max_right f1 m1) ((hbf m1).1.trans (hm1.resolve_left (by simp)))
       simp only [Bool.false_eq_true, dite_false]
       rw [ftruth_anyA, propNot_ok h3]
       rfl
