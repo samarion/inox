@@ -476,4 +476,351 @@ theorem assumed_rdB {p : Expr} {Φ Φ' : List (Expr × Bool)} (hΦ : FactsReadB 
 
 end Facts
 
+/-! ## The cases -/
+
+section Cases
+variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
+  {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)}
+
+set_option hygiene false in
+/-- The second part of `SafeRd` of an expression that is no Boolean. -/
+macro "nb_tac" : tactic => `(tactic| (
+  intro hb
+  simp only [infer] at hb
+  repeat' (first | (split at hb) | (split_ifs at hb))
+  all_goals first | (cases hb; done) | (simp at hb; done) | (simp_all; done)))
+
+set_option hygiene false in
+/-- The second part of `SafeRd` of a Boolean whose facts are itself, and whose reading `hrd`
+computes. -/
+macro "bf_tac" : tactic => `(tactic| (
+  intro hb r
+  rw [hrd]
+  exact bf_one hp hb hrd (by cases r <;> rfl) (by cases r <;> simp [boolFacts])))
+
+set_option hygiene false in
+/-- The kinds of the two operands of an operation of the fragment. -/
+macro "args2_tac" : tactic => `(tactic| (
+  simp only [infer] at h
+  repeat' (first | (split at h) | (split_ifs at h))
+  all_goals first | (cases h; done) | exact ⟨⟨_, by assumption⟩, ⟨_, by assumption⟩⟩))
+
+set_option hygiene false in
+macro "args1_tac" : tactic => `(tactic| (
+  simp only [infer] at h
+  repeat' (first | (split at h) | (split_ifs at h))
+  all_goals first | (cases h; done) | exact ⟨_, by assumption⟩ | (exact ⟨_, (by assumption : _ ∧ _).1⟩)))
+
+theorem sr_variable (hR : ReadsBack tl al D S Γ) {x : Id}
+    (hp : Printable tl al D S Γ bk (.Variable x)) {k : K} (h : infer D S Γ (.Variable x) = some k) :
+    SafeRd tl al D S Γ bk (.Variable x) := by
+  simp only [infer] at h
+  cases hx : Γ.lookup x with
+  | none => simp [hx] at h
+  | some T =>
+    have hc := hR.varNotCall x T hx
+    have hrd : rdB tl al D S Γ bk (.Variable x) = .Variable x := by
+      simp only [rdB, back, trM, hx, substSmt]
+      rcases substConst_bound bk (nm x) (trT D T) with he | he <;> rw [he] <;>
+        simp only [backG, hc, Bool.false_eq_true, ↓reduceIte, idOf_nm]
+    exact ⟨sa_true fun Φ => by rw [hrd]; simp [safeP, safeE], by bf_tac⟩
+
+theorem sr_integerLiteral {i : Int} : SafeRd tl al D S Γ bk (.IntegerLiteral i) :=
+  ⟨sa_true fun Φ => by rw [rdB_integerLiteral]; simp [safeP, safeE], by nb_tac⟩
+
+theorem sr_booleanLiteral {b : Bool} (hp : Printable tl al D S Γ bk (.BooleanLiteral b)) :
+    SafeRd tl al D S Γ bk (.BooleanLiteral b) := by
+  have hrd : rdB tl al D S Γ bk (.BooleanLiteral b) = .BooleanLiteral b := by
+    simp only [rdB, back, trM, substSmt, backG]
+  exact ⟨sa_true fun Φ => by rw [hrd]; simp [safeP, safeE], by bf_tac⟩
+
+theorem sr_bvLiteral {s : Bool} {w x : Int} : SafeRd tl al D S Γ bk (.BVLiteral s w x) := by
+  have hrd : rdB tl al D S Γ bk (.BVLiteral s w x) = .BVLiteral false w x := by
+    simp only [rdB, back, trM, substSmt, backG]
+  exact ⟨sa_true fun Φ => by rw [hrd]; simp [safeP, safeE], by nb_tac⟩
+
+theorem sr_stringLiteral {cs : List Int} : SafeRd tl al D S Γ bk (.StringLiteral cs) := by
+  have hrd : ∃ cs', rdB tl al D S Γ bk (.StringLiteral cs) = .StringLiteral cs' := by
+    simp only [rdB, back, trM, substSmt, backG]; exact ⟨_, rfl⟩
+  obtain ⟨cs', hrd⟩ := hrd
+  exact ⟨sa_true fun Φ => by rw [hrd]; simp [safeP, safeE], by nb_tac⟩
+
+theorem sr_fractionLiteral {n d : Int} {k : K} (h : infer D S Γ (.FractionLiteral n d) = some k) :
+    SafeRd tl al D S Γ bk (.FractionLiteral n d) := by
+  have hd : d ≠ 0 := by
+    simp only [infer] at h; split at h
+    · assumption
+    · cases h
+  obtain ⟨n', d', hrd, -⟩ := rdB_fraction (tl := tl) (al := al) (D := D) (S := S) (Γ := Γ)
+    (bk := bk) (n := n) hd
+  exact ⟨sa_true fun Φ => by rw [hrd]; simp [safeP, safeE], by nb_tac⟩
+
+theorem sr_ifExpr (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {c a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.IfExpr c a b)))
+    (hp : Printable tl al D S Γ bk (.IfExpr c a b)) {k : K}
+    (h : infer D S Γ (.IfExpr c a b) = some k) : SafeRd tl al D S Γ bk (.IfExpr c a b) := by
+  simp only [infer] at h
+  split at h
+  · rename_i ka kb hc ha hb
+    split at h
+    · rename_i hk; subst hk
+      have ihc := ih c (by size_tac) (hp.sub c (by simp [readSubs])) _ hc
+      have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+      have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+      obtain ⟨-, -, pc, qc, -⟩ := readsAs hR hB (hp.sub c (by simp [readSubs])) hc
+      obtain ⟨-, -, pa, -⟩ := readsAs hR hB (hp.sub a (by simp [readSubs])) ha
+      obtain ⟨-, -, pb, -⟩ := readsAs hR hB (hp.sub b (by simp [readSubs])) hb
+      have hrd : rdB tl al D S Γ bk (.IfExpr c a b) =
+          .IfExpr (rdB tl al D S Γ bk c) (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+        simp only [rdB, back] at pc qc pa pb ⊢
+        simp only [trM, substSmt, backG_ite_plain _ qc, pc, pa, pb, Bool.or_false,
+          Bool.false_eq_true, ↓reduceIte]
+      refine ⟨?_, by bf_tac⟩
+      intro Φ Φ' hΦ hs
+      rw [hrd]
+      simp only [safeP, safeE, Bool.and_eq_true] at hs ⊢
+      obtain ⟨⟨h1, h2⟩, h3⟩ := hs
+      exact ⟨⟨ihc.1 Φ Φ' hΦ h1, iha.1 _ _ ((ihc.2 hc true).append hΦ) h2⟩,
+        ihb.1 _ _ ((ihc.2 hc false).append hΦ) h3⟩
+    · cases h
+  · cases h
+
+theorem sr_not (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Not a)))
+    (hp : Printable tl al D S Γ bk (.Not a)) {k : K}
+    (h : infer D S Γ (.Not a) = some k) : SafeRd tl al D S Γ bk (.Not a) := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha
+    have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+    obtain ⟨-, -, pa, qa, -⟩ := readsAs hR hB (hp.sub a (by simp [readSubs])) ha
+    have hrd : rdB tl al D S Γ bk (.Not a) = .Not (rdB tl al D S Γ bk a) := by
+      simp only [rdB, back] at pa qa ⊢
+      simp only [trM, substSmt, backG_not_plain _ qa, pa, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨sa_un (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+      iha.1, fun hb r => ?_⟩
+    rw [hrd]
+    simp only [boolFacts]
+    intro p hp'
+    rcases List.mem_cons.mp hp' with rfl | hp'
+    · exact ⟨hp, hb, by rw [hrd]; exact List.mem_cons_self⟩
+    · exact ((iha.2 ha (!r)).mono (List.subset_cons_self _ _)) p hp'
+  · cases h
+
+theorem sr_implies (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Implies a b)))
+    (hp : Printable tl al D S Γ bk (.Implies a b)) {k : K}
+    (h : infer D S Γ (.Implies a b) = some k) : SafeRd tl al D S Γ bk (.Implies a b) := by
+  simp only [infer] at h
+  split at h
+  · rename_i hab
+    obtain ⟨ha, hb⟩ := hab
+    have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+    have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+    obtain ⟨-, -, pa, -⟩ := readsAs hR hB (hp.sub a (by simp [readSubs])) ha
+    obtain ⟨-, -, pb, -⟩ := readsAs hR hB (hp.sub b (by simp [readSubs])) hb
+    have hrd : rdB tl al D S Γ bk (.Implies a b) =
+        .Implies (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+      simp only [rdB, back] at pa pb ⊢
+      simp only [trM, substSmt, backG, pa, pb, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨?_, fun hk r => ?_⟩
+    · intro Φ Φ' hΦ hs
+      rw [hrd]
+      simp only [safeP, safeE, Bool.and_eq_true] at hs ⊢
+      exact ⟨iha.1 Φ Φ' hΦ hs.1, ihb.1 _ _ ((iha.2 ha true).append hΦ) hs.2⟩
+    · cases r
+      · rw [hrd]
+        simp only [boolFacts]
+        exact (iha.2 ha true).append (ihb.2 hb false)
+      · rw [hrd]; exact bf_one hp hk hrd rfl (by simp [boolFacts])
+  · cases h
+
+theorem rdB_andT (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {es : List Expr}
+    (hne : es ≠ []) (hp : ∀ e ∈ es, Printable tl al D S Γ bk e)
+    (hk : ∀ e ∈ es, ∃ k, infer D S Γ e = some k) (isOr : Bool) :
+    back tl al (substSmt (boundSubst bk) (if isOr then orT (trsM D S Γ es) else andT (trsM D S Γ es))) =
+      if isOr then .Or (es.map (rdB tl al D S Γ bk)) else .And (es.map (rdB tl al D S Γ bk)) := by
+  have hq : ∀ e ∈ es, al.propE (rdB tl al D S Γ bk e) = false := fun e he => by
+    obtain ⟨k, hk⟩ := hk e he
+    exact (readsAs hR hB (hp e he) hk).2.2.1
+  cases es with
+  | nil => exact absurd rfl hne
+  | cons e es =>
+    have hm : ((trsM D S Γ es).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
+        es.map fun x => back tl al (substSmt (boundSubst bk) (trM D S Γ x)) := by
+      rw [trsM_eq, List.map_map, List.map_map]; rfl
+    have hq2 : (backG tl al al.calls (substSmt (boundSubst bk) (trM D S Γ e)) ::
+        es.map (fun x => backG tl al al.calls (substSmt (boundSubst bk) (trM D S Γ x)))).any
+          al.propE = false := by
+      simp only [List.any_cons, List.any_map, Bool.or_eq_false_iff, List.any_eq_false,
+        Function.comp, Bool.not_eq_true]
+      exact ⟨hq e List.mem_cons_self, fun x hx => hq x (List.mem_cons_of_mem _ hx)⟩
+    cases isOr
+    · simp only [back, trsM, substSmt, substSmt_andT, List.map_cons, andT, backG, backAndG_andT, hm,
+        hq2, Bool.false_eq_true, ↓reduceIte]
+      rfl
+    · simp only [back, trsM, substSmt, substSmt_orT, List.map_cons, orT, backG, backOrG_orT, hm,
+        hq2, Bool.false_eq_true, ↓reduceIte]
+      rfl
+
+theorem sr_andOr (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {es : List Expr}
+    (isOr : Bool) (ih : ∀ e ∈ es, SafeRd tl al D S Γ bk e)
+    (hp : Printable tl al D S Γ bk (if isOr then .Or es else .And es))
+    (hall : inferAll D S Γ es = true) :
+    SafeRd tl al D S Γ bk (if isOr then .Or es else .And es) := by
+  have hk := (inferAll_iff es).mp hall
+  have hps : ∀ e ∈ es, Printable tl al D S Γ bk e := fun e he =>
+    hp.sub e (by cases isOr <;> simpa [readSubs] using he)
+  have hL : ∀ r, FactsReadB tl al D S Γ bk (boolFactsL es r)
+      (boolFactsL (es.map (rdB tl al D S Γ bk)) r) := fun r p hp' => by
+    obtain ⟨x, hx, hpx⟩ := mem_boolFactsL.mp hp'
+    have hix := (ih x hx).2 (hk x hx) r p hpx
+    exact ⟨hix.1, hix.2.1, mem_boolFactsL.mpr ⟨_, List.mem_map_of_mem hx, hix.2.2⟩⟩
+  by_cases hne : es = []
+  · subst hne
+    have hrd : rdB tl al D S Γ bk (if isOr then .Or [] else .And []) = .BooleanLiteral (!isOr) := by
+      cases isOr <;> simp only [rdB, back, trM, trsM, andT, orT, substSmt, backG] <;> rfl
+    refine ⟨sa_true fun Φ => by rw [hrd]; simp [safeP, safeE], fun hb r => ?_⟩
+    cases isOr <;> cases r
+    all_goals simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false] at hp hb hrd ⊢
+    all_goals first
+      | (simp only [boolFacts, boolFactsL]; exact FactsReadB.nil _)
+      | (rw [hrd]; exact bf_one hp hb hrd (by simp [boolFacts]) (by simp [boolFacts]))
+  · have hrd0 := rdB_andT hR hB hne hps (fun e he => ⟨_, hk e he⟩) isOr
+    have hrd : rdB tl al D S Γ bk (if isOr then .Or es else .And es) =
+        if isOr then .Or (es.map (rdB tl al D S Γ bk)) else .And (es.map (rdB tl al D S Γ bk)) := by
+      cases isOr <;> exact hrd0
+    refine ⟨fun Φ Φ' hΦ hs => ?_, fun hb r => ?_⟩
+    · rw [hrd]
+      cases isOr <;> simp only [safeP, safeE, Bool.false_eq_true, ↓reduceIte] at hs ⊢ <;>
+        exact safeSeq_map ih (fun e he => hk e he) hΦ hs
+    · cases isOr <;> cases r
+      all_goals simp only [Bool.false_eq_true, ↓reduceIte] at hp hb hrd ⊢
+      all_goals first
+        | (rw [hrd]; simp only [boolFacts]; exact hL _)
+        | (rw [hrd]; exact bf_one hp hb hrd (by simp [boolFacts]) (by simp [boolFacts]))
+
+theorem sr_equals (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Equals a b)))
+    (hp : Printable tl al D S Γ bk (.Equals a b)) {k : K}
+    (h : infer D S Γ (.Equals a b) = some k) : SafeRd tl al D S Γ bk (.Equals a b) := by
+  have hrd := rdB_equals hR hB hp ⟨_, h⟩
+  have h0 := h
+  simp only [infer] at h
+  split at h
+  · rename_i ka kb ha hb
+    have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+    have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+    have hty := tyE_rdB hR hB (hp.sub a (by simp [readSubs])) ha
+    refine ⟨fun Φ Φ' hΦ hs => ?_, by bf_tac⟩
+    rw [hrd]
+    simp only [safeP, safeE, Bool.and_eq_true] at hs ⊢
+    exact ⟨⟨iha.1 Φ Φ' hΦ hs.1.1, ihb.1 Φ Φ' hΦ hs.1.2⟩, by rw [hty, eqTyCheck_tyU]; exact hs.2⟩
+  · cases h
+
+set_option hygiene false in
+/-- A binary operation read back as the same operation of the readings. -/
+macro "bin_tac" : tactic => `(tactic| (
+  obtain ⟨⟨ka, ha⟩, ⟨kb, hb⟩⟩ : (∃ ka, infer D S Γ a = some ka) ∧ (∃ kb, infer D S Γ b = some kb) := by
+    args2_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+  refine ⟨sa_bin (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+    iha.1 ihb.1, by nb_tac⟩))
+
+theorem sr_plus {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Plus a b)))
+    (hp : Printable tl al D S Γ bk (.Plus a b)) {k : K} (h : infer D S Γ (.Plus a b) = some k) :
+    SafeRd tl al D S Γ bk (.Plus a b) := by
+  have hrd : rdB tl al D S Γ bk (.Plus a b) = .Plus (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG]
+  bin_tac
+
+theorem sr_minus {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Minus a b)))
+    (hp : Printable tl al D S Γ bk (.Minus a b)) {k : K} (h : infer D S Γ (.Minus a b) = some k) :
+    SafeRd tl al D S Γ bk (.Minus a b) := by
+  have hrd : rdB tl al D S Γ bk (.Minus a b) = .Minus (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG]
+  bin_tac
+
+theorem sr_times {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Times a b)))
+    (hp : Printable tl al D S Γ bk (.Times a b)) {k : K} (h : infer D S Γ (.Times a b) = some k) :
+    SafeRd tl al D S Γ bk (.Times a b) := by
+  have hrd : rdB tl al D S Γ bk (.Times a b) = .Times (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM]; split_ifs <;> simp only [substSmt, backG]
+  bin_tac
+
+theorem sr_bvAnd {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVAnd a b)))
+    (hp : Printable tl al D S Γ bk (.BVAnd a b)) {k : K} (h : infer D S Γ (.BVAnd a b) = some k) :
+    SafeRd tl al D S Γ bk (.BVAnd a b) := by
+  have hrd : rdB tl al D S Γ bk (.BVAnd a b) = .BVAnd (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  bin_tac
+
+theorem sr_bvOr {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVOr a b)))
+    (hp : Printable tl al D S Γ bk (.BVOr a b)) {k : K} (h : infer D S Γ (.BVOr a b) = some k) :
+    SafeRd tl al D S Γ bk (.BVOr a b) := by
+  have hrd : rdB tl al D S Γ bk (.BVOr a b) = .BVOr (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  bin_tac
+
+theorem sr_bvXor {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVXor a b)))
+    (hp : Printable tl al D S Γ bk (.BVXor a b)) {k : K} (h : infer D S Γ (.BVXor a b) = some k) :
+    SafeRd tl al D S Γ bk (.BVXor a b) := by
+  have hrd : rdB tl al D S Γ bk (.BVXor a b) = .BVXor (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  bin_tac
+
+theorem sr_bvShiftLeft {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVShiftLeft a b)))
+    (hp : Printable tl al D S Γ bk (.BVShiftLeft a b)) {k : K}
+    (h : infer D S Γ (.BVShiftLeft a b) = some k) : SafeRd tl al D S Γ bk (.BVShiftLeft a b) := by
+  have hrd : rdB tl al D S Γ bk (.BVShiftLeft a b) =
+      .BVShiftLeft (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  bin_tac
+
+theorem sr_bvAShiftRight {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVAShiftRight a b)))
+    (hp : Printable tl al D S Γ bk (.BVAShiftRight a b)) {k : K}
+    (h : infer D S Γ (.BVAShiftRight a b) = some k) : SafeRd tl al D S Γ bk (.BVAShiftRight a b) := by
+  have hrd : rdB tl al D S Γ bk (.BVAShiftRight a b) =
+      .BVAShiftRight (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  bin_tac
+
+theorem sr_bvLShiftRight {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.BVLShiftRight a b)))
+    (hp : Printable tl al D S Γ bk (.BVLShiftRight a b)) {k : K}
+    (h : infer D S Γ (.BVLShiftRight a b) = some k) : SafeRd tl al D S Γ bk (.BVLShiftRight a b) := by
+  have hrd : rdB tl al D S Γ bk (.BVLShiftRight a b) =
+      .BVLShiftRight (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  bin_tac
+
+theorem sr_stringConcat {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.StringConcat a b)))
+    (hp : Printable tl al D S Γ bk (.StringConcat a b)) {k : K}
+    (h : infer D S Γ (.StringConcat a b) = some k) : SafeRd tl al D S Γ bk (.StringConcat a b) := by
+  have hrd : rdB tl al D S Γ bk (.StringConcat a b) =
+      .StringConcat (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  obtain ⟨ha, hb⟩ : infer D S Γ a = some .str ∧ infer D S Γ b = some .str := by
+    simp only [infer] at h; split at h
+    · assumption
+    · cases h
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+  exact ⟨sa_bin (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+    iha.1 ihb.1, by nb_tac⟩
+
+theorem sr_mapApply {a b : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.MapApply a b)))
+    (hp : Printable tl al D S Γ bk (.MapApply a b)) {k : K} (h : infer D S Γ (.MapApply a b) = some k) :
+    SafeRd tl al D S Γ bk (.MapApply a b) := by
+  have hrd : rdB tl al D S Γ bk (.MapApply a b) = .MapApply (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  obtain ⟨⟨ka, ha⟩, ⟨kb, hb⟩⟩ : (∃ ka, infer D S Γ a = some ka) ∧ (∃ kb, infer D S Γ b = some kb) := by
+    args2_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+  exact ⟨sa_bin (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+    iha.1 ihb.1, by bf_tac⟩
+
+end Cases
+
 end Inox.Bridge
