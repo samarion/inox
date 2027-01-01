@@ -303,7 +303,7 @@ variables of the quantifiers that its constraints negate. -/
 theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     (h : negCheck R = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : HasQuotients R.program → R.QuotientsOk O C) {vs : List Value}
+    {pc : Bool} (hA : HasQuotients R.program → R.QuotientsOk O C pc) {vs : List Value}
     (hC : HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) (hsol : InputSolution O R vs) :
     R.negated.program = R.program ∧ ∃ vs', InputSolution O R.negated vs' ∧ ∀ v ∈ vs', R.negated.Congruent O v := by
   simp only [negCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h

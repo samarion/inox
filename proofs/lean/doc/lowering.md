@@ -428,8 +428,16 @@ that needs this assumption of one says nothing of the input.
 
 The result of a call of a function is read as the representation that the call builds, which the solver names
 by a function of its own. `quotientRead` (`QuotientRead.lean`) defines that function by the body of the
-function, with the representations that it builds in the place of their classes, so that its clauses are
-those of any other function. What the clauses say of two classes then holds of two calls that give them
+function, with the representations that it builds in the place of their classes, and with the representations
+of the results of the calls in it, where it reads these, so that its clauses are
+those of any other function. Where a call of the input's function has a value, that of the other one builds
+a representation of the class of this value (`repFns_ok`, `Certify/RepFns.lean`): by induction on the
+evaluation, the representations of the inner results are of their classes, and a body has equal results with
+any of these. The function may build its result from the results of calls in some of its branches only, so
+that each branch needs equal conditions and results on its own (`branches`, `Joined/Pieces.lean`). The checker
+proves this of the quotients that it encodes bags by (`builts_of_encB`, `Certify/EncodedQuots.lean`). Of the
+quotients of an input, whose reads are only assumed to give equal results in the whole body of a function,
+it takes the body as one piece. What the clauses say of two classes then holds of two calls that give them
 (`eqClauses`, `Certify/DefClauses.lean`), and where the bodies of these have branches, in each of them
 (`caseClauses`, `Certify/CaseClauses.lean`).
 

@@ -29,7 +29,7 @@ same results at all own points `x` of its first parameter (`ExtOk`). `extX` (`In
 unfolded once or a few times (`unfoldCalls`, with the equations and the refinements of `callFacts`), and these
 equations, with hypotheses `H` about the ground subterms of `a` and `b`, entail `g x a = g x b` (`unfoldEqB`). The
 clause is then `(=> H (= c d))` for the classes `c` and `d` whose representations are `a` and `b`, found as `extX`
-finds them (`repItems`).
+finds them (`classDefItems`).
 
 The rule holds of any quotient and any function `g` that `ExtOk` is about: nothing in it is about bags. The pairs
 that it tries (`unfoldCands`) are the constructions of the representations among the terms of the steps, each with
@@ -171,14 +171,14 @@ def unfoldPairs (es : List FnDef) (T : List Id) (ts : List SmtTerm) (keep : SmtT
 
 variable (qs : List ClassSig)
 
-/-- Whether the terms `a` and `b` are representations of items of the quotient of the entry `e` (`repItems`), so that
+/-- Whether the terms `a` and `b` are representations of items of the quotient of the entry `e` (`classDefItems`), so that
 its clauses for the pair are not empty. -/
 def unfoldKeep (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id)
     (e : ExtSig) (a b : SmtTerm) : Bool :=
   match classShape D S e.q with
   | some k =>
-    let I := repItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
+    let I := classDefItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
     I.any (fun i => decide (i.2.2 = a)) && I.any (fun i => decide (i.2.2 = b))
   | none => false
 
@@ -191,7 +191,7 @@ def unfoldClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) 
   | some k =>
     if qs.contains e.q then
       prs.flatMap fun (H, a, b) =>
-        let I := repItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
+        let I := classDefItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
         (I.filter fun i => decide (i.2.2 = a)).flatMap fun i =>
           (I.filter fun j => decide (j.2.2 = b)).filterMap fun j =>
             let t := SmtTerm.eq i.2.1 j.2.1
@@ -510,7 +510,7 @@ theorem unfoldX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermStep
   · cases hc
   next het =>
   cases hc
-  have hbase : ∀ ts, ∀ it ∈ baseItems (dataOf r) (sigsR r) qs
+  have hbase : ∀ ts, ∀ it ∈ classRepItems (dataOf r) (sigsR r) qs
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (freeFineData (dataOf r) qs
         (ns.flatMap (·.bad)).eraseDups) (ns.flatMap (·.bad)).eraseDups ns (normCall (Inox.Rules.pathsI r))
         (leastGuards J) (defCases r) ps e.q k ts, TestedOk G O P (dataOf r) e.q M it := by
@@ -529,7 +529,7 @@ theorem unfoldX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermStep
         obtain ⟨v', h1, -, h2⟩ := hvars _ hqe x hx
         cases hv.symm.trans h1
         exact h2) (fun y hy T v w a b c => hparts _ hqe y hy T v w a b c) hw hC hV hk _ h
-  have hit : ∀ {t it}, it ∈ (repItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k [ta, tb]).filter
+  have hit : ∀ {t it}, it ∈ (classDefItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k [ta, tb]).filter
       (fun i => decide (i.2.2 = t)) → TestedOk G O P (dataOf r) e.q M it ∧ it.2.2 = t := fun h => by
     obtain ⟨h, ht⟩ := List.mem_filter.mp h
     refine ⟨?_, of_decide_eq_true ht⟩

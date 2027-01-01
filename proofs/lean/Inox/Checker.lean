@@ -1431,7 +1431,8 @@ def check (certificate : Sexp) : Check Checked := do
     -- bodies have lambdas, from their definitions in the input: the functions that lift these
     -- lambdas are named by the equations (`Inox.liftSources`), while a function without them has
     -- the body that its definition is lowered to. So have those that templates define at some
-    -- arguments only, such as the literals that a call was evaluated at, which the facts unfold.
+    -- arguments only, such as the literals that a call was evaluated at, which the facts unfold, and
+    -- those that take or give values of quotients, as the link lowers no definition to classes of these.
     -- A function whose result is refined, or whose body can't be lowered, has none
     let params : Std.HashSet String := Std.HashSet.ofList (templates.toList.flatMap fun (ps, _) =>
       ps.filterMap fun
@@ -1443,6 +1444,16 @@ def check (certificate : Sexp) : Check Checked := do
       | .expr [_, .atom f, _] => some (f, true)
       | _ => none
     let stated := heads.filterMap fun (f, whole) => if whole then some f else none
+    let equalities := sourceDefinitions.filterMap fun
+      | .expr [.atom "datatype-equality", .atom s, _] => some s
+      | _ => none
+    let quotients : List Sexp := tables.session.toList.filterMap fun e => match e.sort with
+      | some (.atom s) | some (.expr (.atom s :: _)) =>
+        if e.kind == "sort" && equalities.contains s then some (.atom e.name) else none
+      | _ => none
+    let ofQuotients (f : String) : Bool := !quotients.isEmpty && script.any fun
+      | .expr [.atom "declare-fun", .atom g, .expr ss, S] => g == f && (S :: ss).any quotients.contains
+      | _ => false
     for e in tables.session.toList do
       if e.kind == "function" && !stated.contains e.name then
         let sorts := match e.sort with
@@ -1451,7 +1462,7 @@ def check (certificate : Sexp) : Check Checked := do
         let found := tables.definitions.toList.filter fun (f, d) =>
           (tables.source f "function").any (·.descriptions == e.descriptions) &&
             d.params.length == sorts.length &&
-            (heads.any (·.1 == e.name) || !(lambdasOf 1000 d.body).isEmpty)
+            (heads.any (·.1 == e.name) || !(lambdasOf 1000 d.body).isEmpty || ofQuotients e.name)
         let params := (script.findSome? fun
           | .expr [.atom "declare-fun", .atom f, .expr ss, _] => if f == e.name then some ss else none
           | _ => none).map fun ss => ss.zipIdx.map fun (s, k) => (s!"inox.param.{e.name}.{k}", s)
