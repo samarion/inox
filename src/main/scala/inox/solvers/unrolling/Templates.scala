@@ -853,10 +853,12 @@ trait Templates
     def failures(exprVars: Map[Variable, Encoded]): Seq[Encoded] =
       exprVars.toSeq.collect { case (v, vT) if failureSymbols(v) => vT }
 
-    /** The encodings of the symbols of a template. */
+    /** The encodings of the symbols of a template. Its arguments shadow the variables of `substMap`:
+      * the parameters of a quantifier or lambda have normalized names (see [[mkExprStructure]]), which
+      * are also those of the parameters of the quantifiers and lambdas around it. */
     def symbols(pathVar: (Variable, Encoded), arguments: Seq[(Variable, Encoded)], tmplClauses: TemplateClauses,
                 substMap: Map[Variable, Encoded]): Map[Variable, Encoded] =
-      tmplClauses.condVars ++ tmplClauses.exprVars + pathVar ++ arguments ++ substMap ++
+      tmplClauses.condVars ++ tmplClauses.exprVars + pathVar ++ substMap ++ arguments ++
         tmplClauses.lambdas.map(_.ids) ++ tmplClauses.quantifications.flatMap(_.mapping) ++
         typeCaches.tpSubst ++ uninterpretedSubst
 
