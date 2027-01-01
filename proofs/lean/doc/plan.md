@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 16:00 (Zurich).
+Last update: January 1, 2027, 16:08 (Zurich).
 
 ## The goal
 
@@ -204,6 +204,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 16:08.** Joined the twenty-first batch: for certificates with lambdas, the checker tries the first way to link each reading
+  before all the others (`first-way-first`, `Certify/Quick.lean`), and accepts exactly what `certify` accepts (`isSome_certifyFirst`).
+  Its thread measured `Instantiation-0` at 2.2 s instead of 83 s, and no changed verdict on 100 other certificates with lambdas.
+  Still to join before the one build: marks on all lets, functions on bags, and the quantifier steps for bags and exact sums.
 - **January 1, 2027, 16:00.** Joined the twenty-first batch: the calls of the branches of a conditional are merged only where that makes no
   cycle of definitions (`generator-merge-calls`), in the model (`coneOk`) and in Scala (`TemplateGenerator.withoutCycle`). Before, such
   a cycle left an instance without levels, and the checker refused the certificate. The two Scala changes to the template generator run on CI alone in the
@@ -212,7 +216,7 @@ equal arguments.
   not (`query-predicate-calls`). The link accepts them too, where a proposition of the input is lowered to them (`pqOk` with `qchain`).
   Also the simplification of unfolded quotient equations under their hypotheses (`quot-eqv-unfold`).
   Not built yet. Still to join before the one build: marks on all lets, functions on bags, the quantifier steps for bags and exact
-  sums, and the time of `Instantiation-0`.
+  sums, and the time of `Instantiation-0` (see the later entries).
 - **January 1, 2027, 15:14.** Joined the twenty-first batch: the equations of the query and the safety of its quantifiers read back (`eqCheckP_of`, `safeB_reads`, `quantSafe`), and classes of quotients
   that are equal by one unfolding of their equivalence (`EqvUnfold`). Also in: the model of quantifiers in templates
   (`genQuant`), a check on certificates that their rows are the ones of the model (`printedCheck`), and the order of the symbols of typing clauses (`typeClauses_ranked`), for which Inox now defines the
