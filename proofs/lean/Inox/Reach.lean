@@ -501,17 +501,20 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
 
 /-- `assumesCall`, into `n` nested `let` bodies, where `τ` puts the values of the variables of the `let`s
 around `e` in place (`e` is in the body of those `let`s, under their variables `Γ`): evaluating `e` goes
-through an assumption whose condition, with these values in place, reaches `c`, or through a `let` whose body
-does, with its value in place too. The conditions are seen through `w` once `τ` puts the values in place. -/
+through an assumption whose condition, with these values in place, reaches `c`, or through a `let` whose value
+does, which is evaluated, or whose body does, with its value in place too. The conditions are seen through `w`
+once `τ` puts the values in place. -/
 def assumesCallN (D : List Data) (S : List Sig) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
     Nat → List (Id × Ty) → (SmtTerm → SmtTerm) → (SmtTerm → SmtTerm) → Expr → Bool
   | 0, Γ, w, τ, e => goesW D S Γ (fun t => w (τ t)) K (fun
     | .Assume p _ => reachesW w K c true (τ (tr D S Γ p))
+    | .Let _ v _ => reachesW w K c true (τ (tr D S Γ v))
     | _ => false) e
   | n + 1, Γ, w, τ, e => goesW D S Γ (fun t => w (τ t)) K (fun
     | .Assume p _ => reachesW w K c true (τ (tr D S Γ p))
-    | .Let x v b => assumesCallN D S K c n ((x, tyE D S Γ v) :: Γ) w
-        (fun t => τ (substSmt [(nm x, trT D (tyE D S Γ v), tr D S Γ v)] t)) b
+    | .Let x v b => reachesW w K c true (τ (tr D S Γ v)) ||
+        assumesCallN D S K c n ((x, tyE D S Γ v) :: Γ) w
+          (fun t => τ (substSmt [(nm x, trT D (tyE D S Γ v), tr D S Γ v)] t)) b
     | _ => false) e
 
 /-- Evaluating `e` goes through an assumption whose condition reaches the call `c` (`reachesW`), which the
@@ -3089,6 +3092,15 @@ theorem called_of_assumesCallN [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS 
         rw [hτ p] at hr'
         exact called_of_reachesW hO hty hS hP hct (hcT p _ htp) _ _ hE₀ (hcE p _ (eval_bool_ok hx)) M₀ hw₀ hc₀
           hV₀ N w₀ hN hT₀ K hK c hr'
+    · next x a b =>
+      cases h' with
+      | letIn _ _ ha _ =>
+        rw [fevalA] at he'
+        ok_split he'
+        rename_i u hu'
+        rw [hτ a] at hr'
+        exact called_of_reachesW hO hty hS hP hct (hcT a _ ha) _ _ hE₀ (hcE a _ hu') M₀ hw₀ hc₀
+          hV₀ N w₀ hN hT₀ K hK c hr'
     · cases hr'
   | succ k ih =>
     intro Γ τ ctx e T env v M h hE he hw hc hV hT hτ hcT hcE hr
@@ -3113,25 +3125,30 @@ theorem called_of_assumesCallN [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS 
         rw [fevalA] at he'
         ok_split he'
         rename_i u hu'
-        obtain ⟨huT, huM⟩ := ev hO hty hS hP.data hct ha env u hE hu'
-        obtain ⟨hw', hc', hV'⟩ := letIn_model hS hx huT hw hc hV (huM M hw hc hV)
-        have hsub : ∀ q, substSmt [(nm x, trT D T0, tr D S Γ a)] (tr D S ((x, T0) :: Γ) q) =
-            tr D S Γ (.Let x a q) := fun q => by simp only [tr, tyE_eq ha]
-        have hT' : Through D S ((x, T0) :: Γ) (fun t => w₀ (τ (substSmt [(nm x, trT D T0, tr D S Γ a)] t))) N
-            (setConsts M (bindingValues M [(nm x, trT D T0, tr D S Γ a)])) := by
-          intro e U' he''
-          have h1 := hT _ _ (HasTy.letIn hx hu ha he'')
-          rw [eval_tr_let hu ha he''] at h1
-          simp only [hsub]
-          exact h1
-        rw [tyE_eq ha] at hr'
-        refine ih (ctx := fun q => ctx (.Let x a q)) hb (envTy_bind hE huT) he' hw' hc' hV' hT' ?_ ?_ ?_ hr'
-        · intro q; simp only [hsub]; exact hτ _
-        · intro q U hq; exact hcT _ _ (HasTy.letIn hx hu ha hq)
-        · intro q u' hq
-          refine hcE _ _ ?_
-          rw [fevalA, hu']
-          exact hq
+        rw [Bool.or_eq_true] at hr'
+        rcases hr' with hr' | hr'
+        · rw [hτ a] at hr'
+          exact called_of_reachesW hO hty hS hP hct (hcT a _ ha) _ _ hE₀ (hcE a _ hu') M₀ hw₀ hc₀
+            hV₀ N w₀ hN hT₀ K hK c hr'
+        · obtain ⟨huT, huM⟩ := ev hO hty hS hP.data hct ha env u hE hu'
+          obtain ⟨hw', hc', hV'⟩ := letIn_model hS hx huT hw hc hV (huM M hw hc hV)
+          have hsub : ∀ q, substSmt [(nm x, trT D T0, tr D S Γ a)] (tr D S ((x, T0) :: Γ) q) =
+              tr D S Γ (.Let x a q) := fun q => by simp only [tr, tyE_eq ha]
+          have hT' : Through D S ((x, T0) :: Γ) (fun t => w₀ (τ (substSmt [(nm x, trT D T0, tr D S Γ a)] t))) N
+              (setConsts M (bindingValues M [(nm x, trT D T0, tr D S Γ a)])) := by
+            intro e U' he''
+            have h1 := hT _ _ (HasTy.letIn hx hu ha he'')
+            rw [eval_tr_let hu ha he''] at h1
+            simp only [hsub]
+            exact h1
+          rw [tyE_eq ha] at hr'
+          refine ih (ctx := fun q => ctx (.Let x a q)) hb (envTy_bind hE huT) he' hw' hc' hV' hT' ?_ ?_ ?_ hr'
+          · intro q; simp only [hsub]; exact hτ _
+          · intro q U hq; exact hcT _ _ (HasTy.letIn hx hu ha hq)
+          · intro q u' hq
+            refine hcE _ _ ?_
+            rw [fevalA, hu']
+            exact hq
     · cases hr'
 
 /-- The calls that the conditions of the assumptions of an expression reach give values, where the
