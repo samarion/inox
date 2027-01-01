@@ -109,6 +109,9 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
   gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
   stuck under the facts of the path to it, and `safeE` checks that no others can.
+  An instance also holds where the query shows that the calls of its body have values (`altInstClauses`), which
+  needs no body: in `x = h(G, c) ∧ ∀F. h(F, c) < x` the call `h(G, c)` has one, as the conjunction
+  does (`quantHeads`).
 - `nestedInstClauses`: an instance of a quantifier whose body has other quantifiers, at any place under
   connectives, at any depth and in either polarity. The body is read as a term that is true where it holds
   (`lit`, `lit_ok` in [`Joined/PropLit.lean`](../Inox/Joined/PropLit.lean)): a nested quantifier that has to
