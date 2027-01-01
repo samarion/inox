@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 20:19 (Zurich).
+Last update: January 1, 2027, 20:28 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 20:28.** Joined the twenty-second batch: calls in the conditions of assumptions and under lets are reached (`lets-asm-reach`,
+  `GeneratorConds`), and guarded definitions are read once for each blocker (`template-calls-reach`). The quantifier steps for bags (`bag-quantifier-steps`) are
+  ready, and are being put on the other work on bags.
 - **January 1, 2027, 20:19.** Joined the twenty-second batch: the instances of quantifiers whose calls the query shows to have values (`quantHeads`,
   `functions-on-bags`).
 - **January 1, 2027, 19:36.** Joined the twenty-second batch: typing symbols whose type is one of the link up to renamed bound variables, at scalar and
