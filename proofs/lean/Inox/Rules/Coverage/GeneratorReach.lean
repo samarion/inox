@@ -44,23 +44,19 @@ the body as the equation of the function has it, where a condition is read by it
 These are the cases of `rec` that `Reach` has no constructor for, or whose conditions `Dec` doesn't give; the
 check of a call there rests on other parts of the checker, or fails:
 
-- the condition of an assumption, `(ite (xor c false) b b)`: `reachesW` doesn't enter `xor`, and the equation's
-  term has no assumptions. Only `condReached` (`bodyCondCalls`, on the expression of the body) finds these
-  calls;
+- the condition of an assumption, `(ite (xor c false) b b)`: the equation's term has no assumptions. Only
+  `condReached` (`bodyCondCalls`, on the expression of the body) finds these calls;
 - the value of a let variable (`recLets`): the generator evaluates it at the let, under the path of the let, where
   the plain term has it only where the variable is used, under the conditions of these places. A call in a value
   whose variable is only used under a condition, or only in the condition of an assumption, is not reached there;
-- the operands of the operators that `reachesW` doesn't enter, which `recOp` walks (`entered` against
-  `argsOf`): `xor`, `_at_purify`, `to_real`, `to_int`, `is_int`, `abs`, `divisible`, `int_pow2`, `int_log2`,
-  `div_total`, `mod_total`, `qdiv_total`, `map_diff`, `concat`, `repeat`, `bvnand`, `bvnor`, `bvxnor`,
-  `bvcomp`, the string operators other than `str.len`, `str.++` and `str.substr`, and `seq.nth`;
-- a path under a disjunction: the else branch of an `ite` whose condition is a conjunction, the then branch of
-  one whose condition is a disjunction, an operand of a disjunction after a conjunction. The blocker's
-  definition makes the disjunction true, which gives neither of its sides a value (`red` can't decide the
-  conjunction), so `reachedBy` doesn't reach the call. The checker splits these disjunctions
-  (`reachedInCases`, `openOr`), which is not proved here to find the call;
-- the else branch of an `ite` whose condition is an `ite` (`negate` keeps it an `ite`, which `lits` doesn't
-  split);
+- a path under a disjunction: the then branch of an `ite` whose condition is a disjunction, an operand of a
+  disjunction after a conjunction. The blocker's definition makes the disjunction true, which gives neither of
+  its sides a value, so `reachedBy` doesn't reach the call. The checker splits these disjunctions
+  (`reachedInCases`, `openOr`), which is not proved here to find the call. The else branch of an `ite` whose
+  condition is a conjunction or an `ite` is one only where `negate` doesn't build a negation that `unneg` reads
+  back (`negBack`): the check also reads the literals under the negations of the disjunctions and `ite` that
+  they make known (`withNeg`), which give such a condition the value false (`dec_of_holds_notC_withNeg`), and
+  `enablesSemBQ_of_reached_neg` takes `reachedBy` under them to the check;
 - a conjunction or a disjunction of one operand that isn't simple: `recAnd` and `recOr` keep it as it is, so its
   calls are under the path of the whole, without the conditions inside it.
 
@@ -155,23 +151,24 @@ theorem isCall_plainOf : ∀ {f : SmtTerm}, isCall f = true → isCall (plainOf 
 
 /-! ## Evaluation reaches a call -/
 
-/-- The operands of `t` that `reachesW` enters, for the operators other than applications, `ite`, `and`, `or`
-and `=>`: those that it evaluates in any case. `recOp` walks `argsOf t`, which has more (see the module's notes). -/
-def entered : SmtTerm → List SmtTerm
-  | .not x | .uneg x | .bvneg x | .bvnot x | .extract _ _ x | .zero_extend _ x | .sign_extend _ x
-  | .ubv_to_int x | .sbv_to_int x | .int_to_bv _ x | .str_len x | .set_singleton x => [x]
-  | .eq x y | .plus x y | .neg x y | .mult x y | .div x y | .qdiv x y | .mod x y | .lt x y | .gt x y
-  | .leq x y | .geq x y | .bvadd x y | .bvsub x y | .bvmul x y | .bvudiv x y | .bvurem x y | .bvult x y
-  | .bvugt x y | .bvule x y | .bvuge x y | .bvsdiv x y | .bvsrem x y | .bvsmod x y | .bvslt x y
-  | .bvsgt x y | .bvsle x y | .bvsge x y | .bvand x y | .bvor x y | .bvxor x y | .bvshl x y | .bvashr x y
-  | .bvlshr x y | .str_concat x y | .set_union x y | .set_inter x y | .set_minus x y | .set_member x y
-  | .set_subset x y | .select x y => [x, y]
-  | .str_substr x y z | .store x y z => [x, y, z]
-  | _ => []
+/-- The operands of `t` that `reachesW` enters by its rule for the terms without a rule of their own (`ownRule`,
+that is other than applications, `ite`, `and`, `or` and `=>`): all those that `recOp` walks (`argsOf`). -/
+def entered (t : SmtTerm) : List SmtTerm := if ownRule t then [] else argsOf t
+
+theorem ownRule_of_entered {t a : SmtTerm} (h : a ∈ entered t) : ownRule t = false := by
+  unfold entered at h
+  split at h
+  · simp at h
+  · rename_i hn; simpa using hn
 
 theorem entered_sub_argsOf {t a : SmtTerm} (h : a ∈ entered t) : a ∈ argsOf t := by
-  cases t <;> simp_all [entered, argsOf]
+  unfold entered at h
+  split at h
+  · simp at h
+  · exact h
 
+theorem mem_entered {t a : SmtTerm} (ho : ownRule t = false) (ha : a ∈ argsOf t) : a ∈ entered t := by
+  simpa [entered, ho] using ha
 /-- Evaluating the source `e`, where the conditions `L` have the values that they have with it, goes through
 the call `c` (in its plain form, `plainOf`), following the cases of `rec`: a call that `recOp` keeps and the
 arguments that it walks, the bodies of assumptions and of lets and the values of let variables where they are
@@ -217,15 +214,20 @@ theorem Reach.mono {L L' : List (SmtTerm × Bool)} (hL : ∀ l ∈ L, l ∈ L') 
   | op ha _ ih => exact .op ha ih
 
 theorem markOf_of_entered {e a : SmtTerm} (h : a ∈ entered e) : markOf e = none := by
-  cases e <;> simp_all [entered, markOf]
+  have ho := ownRule_of_entered h
+  cases e <;> simp_all [ownRule, markOf]
+
+theorem ownRule_withArgsOf (t : SmtTerm) (as : List SmtTerm) : ownRule (withArgsOf t as) = ownRule t := by
+  cases t <;> rfl
 
 /-- `reachesW` enters the operands of `entered`. -/
 theorem reachesW_entered (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) (top : Bool)
     {e a : SmtTerm} (ha : a ∈ entered e) (h : reachesW w K c true (plainOf a) = true) :
     reachesW w K c top (plainOf e) = true := by
-  rw [plainOf_none (markOf_of_entered ha)]
-  cases e <;> simp only [entered, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
-    rcases ha with rfl | rfl | rfl <;> simp [argsOf, withArgsOf, reachesW, h]
+  have ho := ownRule_of_entered ha
+  rw [plainOf_none (markOf_of_entered ha), reachesW_args (by rw [ownRule_withArgsOf]; exact ho),
+    argsOf_withArgsOf _ _ (by simp)]
+  exact List.any_eq_true.mpr ⟨plainOf a, List.mem_map_of_mem (entered_sub_argsOf ha), h⟩
 
 /-- **Where `red` gives the conditions of `L` their values under the literals `K`, `reachesW` finds the
 call in the plain term**, as the terms are seen through `w`: the substitution of the arguments of a call for
@@ -311,6 +313,33 @@ theorem enablesSemBQ_of_reached (s : CondSrc) (p : Paths) (J cands : List (SmtTe
     unfold reachedInCases
     simp [h]
   · simp [h]
+
+/-- **The check of an `Enables` step accepts** where, under each blocker, for each call that the target guards,
+the literals clash, or `reachedBy` finds the call under the literals and the conditions that their negations give
+(`withNeg`): the conditions of the paths under a disjunction that the blockers state by their negations. -/
+theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term)
+    (bs : List Eo.Term)
+    (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
+      clashK (p.withNorm (p.under (__eo_to_smt b))) = true ∨
+        reachedBy p.eqs p.base p.alls (J ++ J.map fun j => (j.1, p.normCall j.2))
+          (withNeg (p.withNorm (p.under (__eo_to_smt b)))) q.2 = true) :
+    enablesSemBQ s p J cands c bs = true := by
+  unfold enablesSemBQ
+  simp only [Bool.or_eq_true, List.all_eq_true]
+  refine .inr fun b hb c' hc' => ?_
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
+  have hq' := List.mem_filter.mp hq
+  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h
+  · refine .inr ?_
+    unfold reachedInCases
+    simp [h]
+  · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
+    · simp only [Paths.normCall] at h
+      simp [reachedNeg, h, Paths.normCall]
+    · have he : withNeg (p.withNorm (p.under (__eo_to_smt b))) = p.withNorm (p.under (__eo_to_smt b)) := by
+        rw [withNeg, List.isEmpty_iff.mp hn, List.append_nil]
+      rw [he] at h
+      simp [h]
 
 /-- **A call that a template puts under the blocker `b` of a path passes the check**, where the target guards
 it with the call `j` of `J` whose guard holds under `b`: the body of the function of `j`, the plain term of the
@@ -567,13 +596,14 @@ structure Homo (w : SmtTerm → SmtTerm) : Prop where
   leq : ∀ x y, w (.leq x y) = .leq (w x) (w y)
   gt : ∀ x y, w (.gt x y) = .gt (w x) (w y)
   geq : ∀ x y, w (.geq x y) = .geq (w x) (w y)
+  ite : ∀ c a b, w (.ite c a b) = .ite (w c) (w a) (w b)
 
 theorem homo_id : Homo id := ⟨fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-  fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+  fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem homo_substSmt (σ : List (native_String × SmtType × SmtTerm)) : Homo (substSmt σ) :=
   ⟨fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-    fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+    fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem Homo.foldr_and {w : SmtTerm → SmtTerm} (hw : Homo w) : ∀ xs : List SmtTerm,
     w (xs.foldr .and (.Boolean true)) = (xs.map w).foldr .and (.Boolean true)
@@ -810,6 +840,170 @@ theorem dec_of_fails_orC_parts (hT : NoTrue K) {w : SmtTerm → SmtTerm} (hw : H
     (h : Fails K (w (orC (orParts x)))) : Dec K (w x) false :=
   of_orParts (P := fun t => Dec K (w t) false) (fun a b ha hb => by rw [hw.or]; exact .orF ha hb)
     (by rw [hw.bool]; exact .lit false) fun e he => (fails_orC hT hw h e he).dec
+
+/-! ### The negations that the blockers state, read back
+
+The blocker of the path where the condition `e` doesn't hold is defined by `notC e`: for a conjunction, the
+disjunction of the negations of its operands, of which the literals give neither side a value, and for an `ite`,
+the `ite` of the negations of its branches, which `lits` doesn't split. The check reads the condition back from
+such a negation (`negLits`, `unneg`): where the reading gives `e`, `e` is false under `withNeg K`. The lemmas
+after `dec_of_holds_negate_back` say when it gives `e`. -/
+
+theorem withNeg_sub (K : List (SmtTerm × Bool)) : ∀ l ∈ K, l ∈ withNeg K := fun _ h => List.mem_append_left _ h
+
+theorem mem_withNeg_or {K : List (SmtTerm × Bool)} {x y : SmtTerm} {v : Bool} (h : (.or x y, v) ∈ K) :
+    (unneg (.or x y), !v) ∈ withNeg K :=
+  List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+
+theorem mem_withNeg_ite {K : List (SmtTerm × Bool)} {c a b : SmtTerm} {v : Bool} (h : (.ite c a b, v) ∈ K) :
+    (unneg (.ite c a b), !v) ∈ withNeg K :=
+  List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+
+/-- **Where the negation that the generator builds of `e` holds, and is a disjunction or an `ite` whose reading
+back (`unneg`) is `e`, `e` is false** under the literals and the conditions that their negations give. -/
+theorem dec_of_holds_negate_back {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm} (hw : Homo w) {t e : SmtTerm}
+    (ht : (∃ x y, t = .or x y) ∨ ∃ c a b, t = .ite c a b) (h : Holds K (w t)) (hb : unneg (w t) = w e) :
+    Dec (withNeg K) (w e) false := by
+  rcases ht with ⟨x, y, rfl⟩ | ⟨c, a, b, rfl⟩
+  · rw [hw.or] at h hb
+    cases h with
+    | lits h => rw [← hb]; exact .mem (mem_withNeg_or h.self)
+  · rw [hw.ite] at h hb
+    cases h with
+    | lits h => rw [← hb]; exact .mem (mem_withNeg_ite h.self)
+
+/-- The negation of a term that `negate` has no case for, read back, is the term. -/
+theorem unneg_negate_other {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {e : SmtTerm}
+    (h : negate n e = .not e) : unneg (w (negate n e)) = w e := by
+  rw [h, hw.not, unneg]
+
+/-- The negation of a comparison, read back, is the comparison. -/
+theorem unneg_negate_lt {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.lt a b))) = w (.lt a b) := by
+  simp only [negate, hw.geq, hw.lt, unneg]
+
+theorem unneg_negate_leq {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.leq a b))) = w (.leq a b) := by
+  simp only [negate, hw.gt, hw.leq, unneg]
+
+theorem unneg_negate_gt {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.gt a b))) = w (.gt a b) := by
+  simp only [negate, hw.leq, hw.gt, unneg]
+
+theorem unneg_negate_geq {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.geq a b))) = w (.geq a b) := by
+  simp only [negate, hw.lt, hw.geq, unneg]
+
+/-- **The negation of an `ite`, read back, is the `ite`**, where those of its branches are their branches. -/
+theorem unneg_negate_ite {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {c a b : SmtTerm}
+    (ha : unneg (w (negate n a)) = w a) (hb : unneg (w (negate n b)) = w b) :
+    unneg (w (negate (n + 1) (.ite c a b))) = w (.ite c a b) := by
+  simp only [negate, hw.ite, unneg, ha, hb]
+
+theorem unneg_foldr_or {w : SmtTerm → SmtTerm} (hw : Homo w) : ∀ (qs : List SmtTerm),
+    unneg (w (qs.foldr .or (.Boolean false))) = (qs.map fun q => unneg (w q)).foldr .and (.Boolean true)
+  | [] => by simp only [List.foldr_nil, List.map_nil, hw.bool, unneg]; rfl
+  | q :: qs => by simp only [List.foldr_cons, List.map_cons, hw.or, unneg, unneg_foldr_or hw qs]
+
+/-- **The negation of a conjunction, read back, is the conjunction**, where those of its operands (as Logos reads
+them, `andParts`) are their operands, the conjunction is the one that Logos reads of them, and `orC` keeps their
+negations as they are. -/
+theorem unneg_negate_and {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {x y : SmtTerm}
+    (he : andOf (andParts (.and x y)) = .and x y)
+    (hor : orC ((andParts (.and x y)).map (negate n)) = orOf ((andParts (.and x y)).map (negate n)))
+    (hp : ∀ q ∈ andParts (.and x y), unneg (w (negate n q)) = w q) :
+    unneg (w (negate (n + 1) (.and x y))) = w (.and x y) := by
+  have hne : andParts (.and x y) ≠ [] := by simp [andParts]
+  have hof : ∀ {xs : List SmtTerm}, xs ≠ [] → orOf xs = xs.foldr .or (.Boolean false) := by
+    intro xs h; cases xs with
+    | nil => exact absurd rfl h
+    | cons _ _ => rfl
+  have haf : ∀ {xs : List SmtTerm}, xs ≠ [] → andOf xs = xs.foldr .and (.Boolean true) := by
+    intro xs h; cases xs with
+    | nil => exact absurd rfl h
+    | cons _ _ => rfl
+  rw [negate, hor, hof (by simpa using hne), unneg_foldr_or hw, List.map_map]
+  conv => rhs; rw [← he, haf hne, hw.foldr_and]
+  exact congrArg (List.foldr _ _) (List.map_congr_left fun q hq => hp q hq)
+
+/-- `negate n e`, read back by `unneg`, is `e`: it negates comparisons, Booleans and the terms that it has no case
+for, conjunctions whose operands are so (where `orC` keeps their negations as they are and the conjunction is the
+one that Logos reads of its operands) and `ite` whose branches are so, but not negations, implications or
+disjunctions, which it rebuilds. -/
+def unnegClear : Nat → SmtTerm → Bool
+  | 0, _ => true
+  | n + 1, e => match e with
+    | .not _ | .imp _ _ | .or _ _ => false
+    | .and _ _ => decide (andOf (andParts e) = e) &&
+        decide (orC ((andParts e).map (negate n)) = orOf ((andParts e).map (negate n))) &&
+        (andParts e).all (unnegClear n)
+    | .ite _ a b => unnegClear n a && unnegClear n b
+    | _ => true
+
+/-- **`unneg` reads back the negations that `negate` builds** of the terms of `unnegClear`, through any view. -/
+theorem unneg_negate_of_clear {w : SmtTerm → SmtTerm} (hw : Homo w) : ∀ (n : Nat) (e : SmtTerm),
+    unnegClear n e = true → unneg (w (negate n e)) = w e
+  | 0, e, _ => by rw [negate, hw.not, unneg]
+  | n + 1, e, hc => by
+    unfold negate
+    split
+    · simp [unnegClear] at hc
+    · simp [unnegClear] at hc
+    · simp [unnegClear] at hc
+    · next x y =>
+      simp only [unnegClear, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hc
+      have h := unneg_negate_and hw (n := n) hc.1.1 hc.1.2 fun q hq => unneg_negate_of_clear hw n q (hc.2 q hq)
+      rwa [negate] at h
+    · simp only [hw.geq, hw.lt, unneg]
+    · simp only [hw.gt, hw.leq, unneg]
+    · simp only [hw.leq, hw.gt, unneg]
+    · simp only [hw.lt, hw.geq, unneg]
+    · next c a b =>
+      simp only [unnegClear, Bool.and_eq_true] at hc
+      simp only [hw.ite, unneg, unneg_negate_of_clear hw n a hc.1, unneg_negate_of_clear hw n b hc.2]
+    · simp only [hw.bool, unneg, Bool.not_not]
+    · rw [hw.not, unneg]
+
+/-- A disjunction or an `ite`: the literals of which `negLits` adds the negations. -/
+def orIte : SmtTerm → Bool
+  | .or _ _ | .ite _ _ _ => true
+  | _ => false
+
+/-- The conditions whose negation by `notC` the check reads back from the literals (`withNeg`): those that `unneg`
+reads back, where the negation is a disjunction or an `ite`. -/
+def negBack (e : SmtTerm) : Bool := unnegClear 1000 e && orIte (notC e)
+
+/-- **Where the negation that the generator builds of a condition of `negBack` holds, the condition is false**
+under the literals and the conditions that their negations give. -/
+theorem dec_of_holds_notC_back {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm} (hw : Homo w) {e : SmtTerm}
+    (hc : negBack e = true) (h : Holds K (w (notC e))) : Dec (withNeg K) (w e) false := by
+  simp only [negBack, Bool.and_eq_true] at hc
+  refine dec_of_holds_negate_back hw ?_ h (unneg_negate_of_clear hw 1000 e hc.1)
+  generalize notC e = t at hc
+  cases t <;> simp_all [orIte]
+
+theorem Dec.mono {K K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ K, l ∈ K') {t : SmtTerm} {v : Bool}
+    (h : Dec K t v) : Dec K' t v := by
+  induction h with
+  | mem hm => exact .mem (hK _ hm)
+  | lit v => exact .lit v
+  | not _ ih => exact .not ih
+  | andT _ _ ihx ihy => exact .andT ihx ihy
+  | andF _ _ hv ihx ihy => exact .andF ihx ihy hv
+  | orT _ _ hv ihx ihy => exact .orT ihx ihy hv
+  | orF _ _ ihx ihy => exact .orF ihx ihy
+  | impT _ _ hv ihx ihy => exact .impT ihx ihy hv
+  | impF _ _ ihx ihy => exact .impF ihx ihy
+
+/-- **Where the negation that the generator builds of a condition holds, the condition is false** under the
+literals and the conditions that their negations give, where `negate` doesn't build a disjunction of which neither
+side has a value (`negClear`), or builds one that the check reads back (`negBack`). -/
+theorem dec_of_holds_notC_withNeg {K : List (SmtTerm × Bool)} (hF : NoFalse K) {w : SmtTerm → SmtTerm}
+    (hw : Homo w) {e : SmtTerm} (hc : (negClear 1000 e || negBack e) = true) (h : Holds K (w (notC e))) :
+    Dec (withNeg K) (w e) false := by
+  rcases Bool.or_eq_true_iff.mp hc with hc | hc
+  · exact (dec_of_holds_notC hF hw hc h).mono (withNeg_sub K)
+  · exact dec_of_holds_notC_back hw hc h
 
 /-- Literals that don't clash (`clashK`) say neither that `false` holds nor that `true` fails. -/
 theorem noFalse_of_clashK (h : clashK K = false) : NoFalse K := by
@@ -1499,20 +1693,14 @@ namespace Sites
 
 `Tame o e`: the source is in the part of the model where the checker looks as far as the generator (see the
 module's notes): no construct that the model doesn't cover, no call in the condition of an assumption, no
-let, a call in no operand that `reachesW` doesn't enter, no call as the function of an application or under a
+let, no call as the function of an application or under a
 mark there, conjunctions and disjunctions of at least two operands that `andC` and `orC` keep as they are. -/
-
-/-- The terms that `rec` has a case of its own for, or whose operands `reachesW` enters by a rule of its own. -/
-def structural : SmtTerm → Bool
-  | .Apply _ _ | .ite _ _ _ | .and _ _ | .or _ _ | .imp _ _ => true
-  | _ => false
 
 inductive Tame (o : Ops) : SmtTerm → Prop
   | mk {e : SmtTerm} : o.special e = false →
       (∀ c b, assumeOf e = some (c, b) → Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false) →
       letOf e = none → letVarOf e = none →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
-      (structural e = false → ∀ a ∈ argsOf e, a ∉ entered e → Free (fun t => o.call t = true) a) →
       (∀ x y, e = .and x y → 2 ≤ (andParts e).length ∧ ∀ q ∈ andParts e, andC [q] = q) →
       (∀ x y, e = .or x y → 2 ≤ (orParts e).length ∧ ∀ q ∈ orParts e, orC [q] = q) →
       (∀ x y, e = .imp x y → orC [y] = y) →
@@ -1522,30 +1710,27 @@ section
 variable {o : Ops}
 
 theorem Tame.arg {e a : SmtTerm} (h : Tame o e) (ha : a ∈ argsOf e) : Tame o a := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h10 a ha
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h9 a ha
 
 theorem Tame.special {e : SmtTerm} (h : Tame o e) : o.special e = false := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h1
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h1
 theorem Tame.assume {e c b : SmtTerm} (h : Tame o e) (hab : assumeOf e = some (c, b)) :
     Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h2 c b hab
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h2 c b hab
 theorem Tame.letOf {e : SmtTerm} (h : Tame o e) : letOf e = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h3
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h3
 theorem Tame.letVarOf {e : SmtTerm} (h : Tame o e) : letVarOf e = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h4
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h4
 theorem Tame.app {f a : SmtTerm} (h : Tame o (.Apply f a)) : o.call f = false ∧ markOf f = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h5 f a rfl
-theorem Tame.op {e : SmtTerm} (h : Tame o e) (hs : structural e = false) {a : SmtTerm} (ha : a ∈ argsOf e)
-    (hn : a ∉ entered e) : Free (fun t => o.call t = true) a := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h6 hs a ha hn
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h5 f a rfl
 theorem Tame.and {x y : SmtTerm} (h : Tame o (.and x y)) :
     2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), andC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h7 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h6 x y rfl
 theorem Tame.or {x y : SmtTerm} (h : Tame o (.or x y)) :
     2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), orC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h8 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h7 x y rfl
 theorem Tame.imp {x y : SmtTerm} (h : Tame o (.imp x y)) : orC [y] = y := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h9 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact h8 x y rfl
 
 theorem andParts_cases (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
   cases y
@@ -2163,7 +2348,7 @@ theorem within_not {o : Ops} (hO : Hyp o) {L' : List (SmtTerm × Bool)} {x s : S
   cases h with
   | here => rw [hO.not_call (by intro _ _ h; cases h)] at hs; cases hs
   | mark hm _ => simp [markOf] at hm
-  | op ha h => simp [entered] at ha; subst ha; exact h
+  | op ha h => simp [entered, ownRule, argsOf] at ha; subst ha; exact h
 
 theorem orC_single_not (l : SmtTerm) : orC [.not l] = .not l := by
   simp [orC, simpler, List.eraseDups]; rfl
@@ -2241,7 +2426,7 @@ theorem calls_notC {P : List PathRow} {g x : SmtTerm} (h : Calls o start e₀ P 
 
 theorem tame_not {x : SmtTerm} (h : Tame o x) : Tame o (.not x) := by
   refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (by simp [letOf]) (by simp [letVarOf])
-    (fun f a h => by cases h) (fun _ a ha hn => by simp [argsOf, entered] at ha hn; exact absurd ha hn)
+    (fun f a h => by cases h)
     (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun a ha => ?_)
   simp [argsOf] at ha; subst ha; exact h
 
@@ -2357,13 +2542,10 @@ theorem spec_rec : ∀ n : Nat,
         cases top with
         | false => rw [(htop rfl).1] at hc; cases hc
         | true => simpa using hctx [] e hc .here
-      have hargs : structural e = false → ∀ a ∈ argsOf e, Spec o start e₀ (rec o n p fs a none)
-          (fun P => PathLits o start P p L) (fun P r => Calls o start e₀ P p r) := by
-        intro hs a ha
-        by_cases hen : a ∈ entered e
-        · exact hrec p fs a none L true (.inr ⟨ht.arg ha, hsub a ha, fun L' s hs hw => hctx L' s hs (.op hen hw),
-            fun h => by cases h⟩)
-        · exact hrec p fs a none L true (.inl (noCall_of_free (ht.op hs ha hen)))
+      have hargs : ownRule e = false → ∀ a ∈ argsOf e, Spec o start e₀ (rec o n p fs a none)
+          (fun P => PathLits o start P p L) (fun P r => Calls o start e₀ P p r) := fun hs a ha =>
+        hrec p fs a none L true (.inr ⟨ht.arg ha, hsub a ha,
+          fun L' s hs' hw => hctx L' s hs' (.op (mem_entered hs ha) hw), fun h => by cases h⟩)
       unfold rec
       simp only [ht.special, Bool.false_eq_true, ↓reduceIte]
       cases hab : assumeOf e with
@@ -2406,7 +2588,7 @@ theorem spec_rec : ∀ n : Nat,
             fun L' s hs hw => hctx L' s hs (.arg hw), fun h => by cases h⟩)
       case not x =>
         exact spec_bind mono_pathLits (hrec p fs x _ L true (.inr ⟨ht.arg (by simp [argsOf]), hsub _ (by simp [argsOf]),
-          fun L' s hs hw => hctx L' s hs (.op (by simp [entered]) hw), fun h => by cases h⟩)) fun x' =>
+          fun L' s hs hw => hctx L' s hs (.op (by simp [entered, ownRule, argsOf]) hw), fun h => by cases h⟩)) fun x' =>
           spec_pure fun P hp => calls_not hO hp.2
       case imp l r =>
         split
