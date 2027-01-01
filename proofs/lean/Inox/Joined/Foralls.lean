@@ -9336,6 +9336,14 @@ theorem witKeys_noWits {cg : Wits} {ω : List (Id × Id)} {e : Expr} (h : noWits
   unfold witKeys
   split <;> first | rfl | simp [noWits] at h
 
+/-- `h` of `e` and `e'`, or, of a conjunction of propositions and one of the query, `h` of each pair of their
+operands, `n` deep: where each operand holds, the conjunction of the query is true. -/
+def andLow (h : Expr → Expr → Bool) : Nat → Expr → Expr → Bool
+  | 0, e, e' => h e e'
+  | n + 1, e, e' => h e e' || match e, e' with
+    | .PropAnd ps, .And ps' => ps.length == ps'.length && (ps.zip ps').all fun q => andLow h n q.1 q.2
+    | _, _ => false
+
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
@@ -9350,12 +9358,12 @@ def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) :
   let D := dataOf r
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let Fk := fun neg (c : LetCtx) a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k
-  plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => (trueLit e' || if c.top then
+  plowP S (letCtx S D (sigsR r) Γt) (fun c => andLow (fun e e' => (trueLit e' || if c.top then
         holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
           L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
           truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' || instHeld R r L e e'
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
-      callLow R r L c.Γ true e e' || condsLow S c.Γ e e')
+      callLow R r L c.Γ true e e' || condsLow S c.Γ e e') 4)
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
       c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
