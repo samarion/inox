@@ -88,12 +88,13 @@ def whyStart [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
     TermSteps × InputRead × Link × List Expr :=
   let r := oneEach r
   let tys := solverVarTys certificate checked
-  let lams := madeLams certificate checked { r with query := r.query.filter (!(letLamClauses []).contains ·) }
+  let lams := (madeLams certificate checked { r with query := r.query.filter (!(letLamClauses []).contains ·) }).map
+    (renLams [])
   let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
   let R := R.addMade (letLamConstraints [] ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)
   let late := lateMade certificate checked r R own0 us late
-  let r := withNamed r (us.map (·.1))
+  let r := withNamed r (undefinedOf r (us.map (·.1)))
   let L := Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
     (own0 ++ [] ++ us.map fun (w, _) => (w, w))
   (r, R, match first with

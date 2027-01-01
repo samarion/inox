@@ -29,9 +29,29 @@ def failsAt : Expr → Expr
       (renVars 1000 (fun z => if (param_ids ps).contains z then failName z else z) b)
   | e => e
 
-/-- The quantifiers of the constraints that hold or fail where these hold (`dets`), and whose bodies have lambdas. -/
+/-- Whether the quantifier `e` holds or fails where the constraints hold, as these do (`dets`), or anyway (`decided`). -/
+def InputRead.answers (R : InputRead) (e : Expr) : Bool :=
+  (R.query.flatMap (Inox.Joined.dets 1000 (some true))).any (exprEq 1000 e) || R.decided e
+
+omit [ByResults] in
+theorem answers_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (hsol : InputSolution O R vs)
+    {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (h : R.answers e = true) :
+    ∃ c m, ftruth noGraph O R.program m (.Env [] bs) e = .Ok c := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp h
+    cases exprEq_eq _ _ _ hee
+    obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
+    obtain ⟨-, bs', hbs', hqs⟩ := hsol
+    cases hbs.symm.trans hbs'
+    obtain ⟨f1, hf1⟩ := hqs q hq
+    obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true (fun c hc => by cases hc; rfl) hf1 e hd
+    exact ⟨c, f1, hc⟩
+  · exact decided_ok hO hRsp hTW hsol hbs h
+
+/-- The quantifiers of the constraints whose bodies have lambdas. -/
 def InputRead.failQuants (R : InputRead) : List Expr :=
-  ((R.query.flatMap (Inox.Joined.dets 1000 (some true))).filter fun
+  ((R.query.flatMap (propQs 1000)).filter fun
     | .Forall _ b => !(lamsIn 1000 b).isEmpty
     | _ => false).foldl (fun acc e => if acc.any (exprEq 1000 · e) then acc else acc ++ [e]) []
 
@@ -40,7 +60,7 @@ if they can be ones of the input (`posOk`). -/
 def InputRead.addFail (R : InputRead) (e : Expr) : InputRead :=
   match failsAt e with
   | .Forall ps b =>
-    if posOk R ps b && (R.query.flatMap (Inox.Joined.dets 1000 (some true))).any (exprEq 1000 e) && sameBound e (.Forall ps b) &&
+    if posOk R ps b && R.answers e && sameBound e (.Forall ps b) &&
         (param_ids ps).all (fun w => !occurs_free w e) then
       { R.addVars (param_ids ps) (param_types ps) with
         query := R.query ++ [.PropOr [e, .PropNot b, .BooleanLiteral false]] }
@@ -84,11 +104,7 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
     | nil => rfl
     | cons p ps ih => cases p; simp [param_ids, param_types, ih]
   -- the quantifier holds or fails
-  obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp hdet
-  cases exprEq_eq _ _ _ hee
-  obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
-  obtain ⟨f1, hf1⟩ := hqs q hq
-  obtain ⟨c, hc0⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true (fun c hc => by cases hc; rfl) hf1 e hd
+  obtain ⟨c, f1, hc0⟩ := answers_ok hO hRsp hTW hsol hbs hdet
   -- the values, at which the body fails if the quantifier does
   obtain ⟨xs, hxs, m1, hm1⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧ ∃ m1,
       c = true ∨ ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false := by
@@ -165,7 +181,9 @@ theorem addFail_interps (is : List Interpretation) (R : InputRead) (e : Expr) :
   split
   · next ps b _ =>
     have h : posOk { R with interps := is } ps b = posOk R ps b := rfl
-    simp only [h]
+    have h' : ({ R with interps := is } : InputRead).answers e = R.answers e := by
+      unfold InputRead.answers; rw [decided_interps]
+    simp only [h, h']
     split <;> rfl
   · rfl
 

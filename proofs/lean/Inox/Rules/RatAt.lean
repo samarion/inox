@@ -76,14 +76,24 @@ theorem ratAt_onto (q : ℚ) : ∃ y : ℝ, ratOfReal y = q := by
   rw [mul_div_mul_left _ _ two_ne_zero]
   exact_mod_cast Rat.num_div_den q
 
-/-- `t` with the constants of `ρ` in the places of the quotients that they are equal to, outside of its binders. -/
+/-- Is this term the selector of a field or the test of a constructor? -/
+def fieldHead : SmtTerm → Bool
+  | .DtSel .. | .DtTester .. => true
+  | _ => false
+
+/-- `t` with the constants of `ρ` in the places of the quotients and the applications that they are equal to, outside
+of its binders. -/
 def foldQuots (ρ : List (SmtTerm × SmtTerm)) : SmtTerm → SmtTerm
   | .qdiv_total a b => match ρ.find? fun q => decide (q.1 = .qdiv_total a b) with
     | some q => q.2
     | none => .qdiv_total (foldQuots ρ a) (foldQuots ρ b)
-  | .Apply f a => if plainHead f then .Apply (match f with
-      | .Apply _ _ => foldQuots ρ f
-      | f => f) (foldQuots ρ a) else .Apply f a
+  | .Apply f a => match ρ.find? fun q => decide (q.1 = .Apply f a) with
+    | some q => q.2
+    | none =>
+      let g := match f with
+        | .Apply _ _ => foldQuots ρ f
+        | f => f
+      if plainHead f && plainHead g then .Apply g (foldQuots ρ a) else if fieldHead f then .Apply f (foldQuots ρ a) else .Apply f a
   | .plus a b => .plus (foldQuots ρ a) (foldQuots ρ b)
   | .neg a b => .neg (foldQuots ρ a) (foldQuots ρ b)
   | .mult a b => .mult (foldQuots ρ a) (foldQuots ρ b)
@@ -122,13 +132,25 @@ theorem eval_foldQuots {M : SmtModel} {ρ : List (SmtTerm × SmtTerm)}
     have ihf := ih f (by simp; omega)
     unfold foldQuots
     split
-    · next hp =>
-      rw [eval_apply_plain M hp]
+    · next q hf =>
+      have he := List.find?_some hf
+      rw [h q (List.mem_of_find?_eq_some hf), of_decide_eq_true he]
+    have key : ∀ g, __smtx_model_eval M g = __smtx_model_eval M f → __smtx_model_eval M
+        (if (plainHead f && plainHead g) = true then .Apply g (foldQuots ρ a) else if fieldHead f = true then
+          .Apply f (foldQuots ρ a) else .Apply f a) =
+          __smtx_model_eval M (.Apply f a) := by
+      intro g hg
       split
-      · next f1 f2 =>
-        rw [eval_apply_plain M (by unfold foldQuots; split <;> rfl), iha, ihf]
-      · rw [eval_apply_plain M hp, iha]
-    · rfl
+      · next hp =>
+        obtain ⟨hp, hq⟩ := Bool.and_eq_true_iff.mp hp
+        rw [eval_apply_plain M hp, eval_apply_plain M hq, iha, hg]
+      · split
+        · next hs => cases f <;> simp only [fieldHead, reduceCtorEq] at hs <;> simp only [__smtx_model_eval, iha]
+        · rfl
+    dsimp only
+    split
+    · exact key _ ihf
+    · exact key _ rfl
   case ite a b c | store a b c =>
     simp only [foldQuots, __smtx_model_eval, ih a (by simp; omega), ih b (by simp; omega), ih c (by simp)]
   case plus a b | neg a b | mult a b | eq a b | lt a b | leq a b | gt a b | geq a b | and a b | or a b |

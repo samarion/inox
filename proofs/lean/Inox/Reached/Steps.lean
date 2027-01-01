@@ -494,7 +494,7 @@ theorem appOkClause_sound {Γ : List (Id × Ty)} {env : Env} {S : List Sig}
     induction a.2.2 with
     | nil => exact .nil
     | cons c cs ih => exact .cons (by simp [HasV]) ih
-  have hF := (hA.1 0).2.2 a.1 hs hf cf (a.2.2.map Value.BoolV) hargs
+  have hF := (hA.1 0).2.2.1 a.1 hs hf cf (a.2.2.map Value.BoolV) hargs
   have hnf : decide (Fails G O P cf (a.2.2.map Value.BoolV)) = false :=
     decide_eq_false fun hfl => hfl n x hx
   simp only [appOkClause, __smtx_model_eval]
@@ -652,7 +652,7 @@ theorem witClauseF_sound {Γ : List (Id × Ty)} {env : Env}
     have hcv : List.Forall₂ (HasV D) (c :: cs) (w.1.params.map Prod.snd) := by
       rw [hs.tys]; exact .cons hc hcs2
     rcases hb with ⟨hfail, hb⟩ | ⟨n, tenv, hb⟩
-    · refine ((hA.1 0).2.2 w.1 hs.sig hfail c cs hcv).trans ?_
+    · refine ((hA.1 0).2.2.1 w.1 hs.sig hfail c cs hcv).trans ?_
       rw [show decide (Fails G O P c cs) = b by simp only [hb, Bool.decide_eq_true]]
     · exact (hA.1 n).1 w.1 hs.sig hs.noPropS tenv (c :: cs) (.BoolV b) hcv hb
   have hap : ∀ (q : Id × Ty) c x, __smtx_model_eval M (gconst D q) = trV D c →
@@ -957,7 +957,7 @@ theorem closFailClause_sound [G.Reads] [G.Unfolds] (hO : O.Sound) (hty : LogosTy
       ((sigOf e).params.map Prod.snd) := by
     rw [hps]
     exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
-  have hcF := (hA.1 1).2.2 sF hsF hfail (.ClosureV (lamParams xs) (bodyOf e) enve) ws
+  have hcF := (hA.1 1).2.2.1 sF hsF hfail (.ClosureV (lamParams xs) (bodyOf e) enve) ws
     (by rw [hFp, ← hps]; exact hvs')
   rw [hb] at hcF
   have hlhs : __smtx_model_eval M (spine (smtHead t) (.UConst (nm c) (trT D C) :: us)) =

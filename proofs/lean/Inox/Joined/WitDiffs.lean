@@ -35,19 +35,29 @@ def solverVarTys (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) 
   let names := logosNames checked (vars.map (·.1)).eraseDups
   vars.filterMap fun (x, T) => (names.lookup x).map (·, T)
 
+/-- The constants that steps of `r` define, as the variables of its query that stand for them: such as the value of a let in
+the body of a function, which has such a definition where the function is called. -/
+def definedIds (r : Inox.TermSteps) : List Id := r.fresh.filterMap fun
+  | .define c _ | .defineGuarded c _ _ | .defineGuardedR c _ _ => (asConst (__eo_to_smt c)).map (idOf ·.1)
+  | _ => none
+
 /-- The variables that the query of `r` assumes `true` of the typings of, or of those of their parts, or that
 it only compares with themselves, or that lambdas capture, those of its clauses `true ∨ l = l` and of the
 expressions `es` that its witnesses compare or the solver makes, as the constant at which the solver takes an
-instance of a quantifier, and that the link `L` matches with no variable of the input, no witness of a quantifier and no lambda of it, with their
+instance of a quantifier, if no step defines it, and that the link `L` matches with no variable of the input, no witness of a quantifier and no lambda of it, with their
 types, which `tys` gives: values that the solver only names. -/
 def freeArgs (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) (es : List Expr) : List (Id × Ty) :=
-  let asms := es ++ (queryOf r.tuples (appIds r) r.query).filterMap fun
-    | .Assume a (.BooleanLiteral true) => some a
-    | .Equals (.Variable w) (.Variable w') => if w == w' then some (.Variable w) else none
+  let qs := queryOf r.tuples (appIds r) r.query
+  let es := es ++ qs.filterMap fun
     | .Or (.BooleanLiteral true :: .Equals e@(.FunctionInvocation _ [] (_ :: _)) _ :: _) => some e
     | _ => none
-  if asms.isEmpty then [] else
-  tys.filter fun (w, _) => asms.any (occurs_free w ·) && !L.ω.any (fun p => p.2 == w && p.1 != w) && match L.pre w with
+  let asms := qs.filterMap fun
+    | .Assume a (.BooleanLiteral true) => some a
+    | .Equals (.Variable w) (.Variable w') => if w == w' then some (.Variable w) else none
+    | _ => none
+  if asms.isEmpty && es.isEmpty then [] else
+  let defined := if es.isEmpty then [] else definedIds r
+  tys.filter fun (w, _) => (asms.any (occurs_free w ·) || es.any (occurs_free w ·) && !defined.contains w) && !L.ω.any (fun p => p.2 == w && p.1 != w) && match L.pre w with
     | none => (L.sideOf w).isNone
     -- a constant that the link names as itself is no variable of the input yet
     | some x => x == w && !R.vars.any (·.1 == w)

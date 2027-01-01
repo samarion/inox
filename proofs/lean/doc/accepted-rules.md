@@ -326,12 +326,17 @@ the checker looks less far than the generator:
 1. a call in the condition of an assumption, which only `condReached` finds;
 2. a call in the value of a let, which the generator evaluates at the let and the equation only where the
    variable is used;
-3. a call in an operand of an operator that `reachesW` doesn't enter (`entered`);
-4. a path under a disjunction (the else branch of an `ite` whose condition is a conjunction, and their kin),
-   which only the case split of `reachedInCases` finds;
-5. the else branch of an `ite` whose condition is an `ite`;
-6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
-7. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
+3. a path under a disjunction (the then branch of an `ite` whose condition is a disjunction, an operand of a
+   disjunction after a conjunction), which only the case split of `reachedInCases` finds. The else branch of an
+   `ite` whose condition is a conjunction or an `ite` is not one where the condition is of `negBack` (`negate`
+   makes its negation a disjunction or an `ite` that `unneg` reads back: comparisons, Booleans and other atoms,
+   conjunctions of such operands that Logos reads as built and `orC` keeps, `ite` of such branches): the check
+   also reads the literals under the negations of the disjunctions and `ite` that they make known (`negLits`,
+   `withNeg`, sound by `eval_unneg`), where `dec_of_holds_notC_withNeg` gives the condition the value false and
+   `enablesSemBQ_of_reached_neg` accepts the call. What is left is to take `linked_neg` and `site_red` to these
+   literals (`linked_neg` asks `negClear`);
+4. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
+5. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
    or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
    `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
    it, so `red` can't give the source condition a value;
