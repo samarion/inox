@@ -3145,6 +3145,11 @@ def cxDefsAt (applied : List (String × Nat)) (terms : List Term) :
     | i, (k, n) :: rest, ts =>
       if k == "Counterexample" then
         ((ts.take n).filterMap fun t => match t with
+          -- the split of a set that the typing of the counterexample unfolds, `(=> g (= c
+          -- (set.union (set.insert e empty) r)))`, says what its element and its rest are where it
+          -- is not empty, not what `c` is: `c` stays the counterexample
+          | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) _)
+              (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _)) => none
           | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c) u) =>
             if (asConst (__eo_to_smt c)).isSome then some (i, c, u, g) else none
           | _ => none) ++ go (i + 1) rest (ts.drop n)

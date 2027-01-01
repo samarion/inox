@@ -212,6 +212,25 @@ theorem fevalA_ifExpr_inv {n : Int} {env : Env} {c a d : Expr} {v : Value}
       cases t <;> simpa using h
     | _ => cases h
 
+/-- An assumption that evaluates to `v` has a condition that is `true` and a body that evaluates
+to `v`. -/
+theorem fevalA_assume_inv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
+    {env : Env} {a b : Expr} {v : Value} (h : fevalA A G O P n env (.Assume a b) = .Ok v) :
+    fevalA A G O P n env a = .Ok (.BoolV true) ∧ fevalA A G O P n env b = .Ok v := by
+  simp only [fevalA] at h
+  unfold feval_boolA at h
+  cases ha : fevalA A G O P n env a with
+  | Ok va =>
+    rw [ha] at h
+    cases va with
+    | BoolV ba =>
+      cases ba with
+      | true => simp only [↓reduceDIte] at h; exact ⟨rfl, h⟩
+      | false => simp at h
+    | _ => simp at h
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
 /-- A call that evaluates to a value has positive fuel, and its arguments evaluate to values. -/
 theorem fevalA_call_inv {n : Int} {env : Env} {f : Id} {tps : List Ty} {args : List Expr}
     {v : Value} (h : fevalA A G O P n env (.FunctionInvocation f tps args) = .Ok v) :
@@ -417,7 +436,7 @@ def lows (K : PolLow C) : Nat → C → Bool → List Expr → List Expr → Boo
 /-- Whether the body `e` of a predicate, where its value holds (`b`) or fails (`!b`), is lowered to
 the proposition `e'` of the query, which does so too, in the context `γ`: a proposition under
 assumptions lowered by `low`, a leaf of `L`, a call of `Lc` or that `U` unfolds, a Boolean literal
-lowered to the same literal, an assumption, also lowered to a conjunction, a binding whose body is its variable
+lowered to the same literal, an assumption of a proposition or of a Boolean, also lowered to a conjunction, a binding whose body is its variable
 or doesn't read it, a conditional lowered to a
 form of the query read as a conditional (`qIf`), whose condition is lowered at both polarities and
 branches at that of the conditional, or under an assumption or a binding of the query, or, where the
@@ -434,6 +453,10 @@ def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
         | .BooleanLiteral l' => l == l'
         | _ => false)
       | .PropAssume p c => (match e' with
+        | .PropAssume p' c' => (low K n γ true p p' || K.Gq γ p') && blow K n γ b c c'
+        | .PropAnd [p', c'] => low K n γ true p p' && blow K n γ b c c'
+        | _ => false) || (K.Di γ p && blow K n γ b c e')
+      | .Assume p c => (match e' with
         | .PropAssume p' c' => (low K n γ true p p' || K.Gq γ p') && blow K n γ b c c'
         | .PropAnd [p', c'] => low K n γ true p p' && blow K n γ b c c'
         | _ => false) || (K.Di γ p && blow K n γ b c e')
@@ -1030,6 +1053,26 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
           · rename_i p' c'
             simp only [Bool.and_eq_true] at hm
             exact evAt_and hO (hAs N γ env env' hI p p' hm.1 has) (ihn hI hm.2 hjb hc hvc hr)
+          · cases hm
+        · simp only [Bool.and_eq_true] at hm
+          exact ihn hI hm.2 hjb hc hvc hr
+      · -- an assumption of a Boolean of the input, whose condition holds where it is evaluated
+        rename_i p c
+        obtain ⟨hp, hvc⟩ := fevalA_assume_inv hv
+        have hpt := ftruthA_of_bool hp
+        simp only [Bool.or_eq_true] at hm
+        rcases hm with hm | hm
+        · split at hm
+          · rename_i p' c'
+            simp only [Bool.and_eq_true, Bool.or_eq_true] at hm
+            have hpq : EvAt (fun m => ftruth G O Pq m env' p') true :=
+              hm.1.elim (fun h => ih N γ env env' hI true p p' jb h hjb hpt)
+                (hK.condOk γ env env' hI p')
+            exact evAt_assume hO hpq (ihn hI hm.2 hjb hc hvc hr)
+          · rename_i p' c'
+            simp only [Bool.and_eq_true] at hm
+            exact evAt_and hO (ih N γ env env' hI true p p' jb hm.1 hjb hpt)
+              (ihn hI hm.2 hjb hc hvc hr)
           · cases hm
         · simp only [Bool.and_eq_true] at hm
           exact ihn hI hm.2 hjb hc hvc hr

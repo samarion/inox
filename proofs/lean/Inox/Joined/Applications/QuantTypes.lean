@@ -189,7 +189,7 @@ theorem qk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   rcases hc.2 with hf | ⟨he, hT⟩
   · exact (val_fo (P := R.program) hf.1 hf.2 htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
-    exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
+    exact (((PerLink.res (L := L) on).told.1 _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
 
 /-- `refPos` and `refSelf` of a constructor whose fields the query doesn't refine. -/
 theorem refPos_none {F : List FunDef} {Rf : List Refinement} {I : Id → Option Id} {c' : Id}
