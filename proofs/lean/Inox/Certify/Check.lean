@@ -6,6 +6,7 @@ public import Inox.Certify.OpReadings
 public import Inox.Certify.TermLets
 public import Inox.Certify.MissingDefs
 public import Inox.Certify.Trust
+public import Inox.Certify.Used
 public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
@@ -817,9 +818,14 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r none)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r.used none)
     | .error _ => none
   | .error _ => none
+
+/-- `quotientWhy` of the certificate with only the facts that its proof uses (`usedFirst`), or else with all. -/
+def quotientsWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
+  if (quotientSyms certificate).ctors.isEmpty then none else
+  (usedFirst certificate checked).findSome? (quotientWhy certificate)
 
 /-- The checks of the quotients of an encoded input `Re` for the arm of quotients (`quotNegWhy`): their laws are
 those of the bags, in `Re` and in the input with the variables of the quantifiers that its constraints negate
@@ -857,7 +863,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
               Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-          (quotNegWhy encoded checked r (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+          (quotNegWhy encoded checked r.used (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
@@ -887,16 +893,20 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
             (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
             encodedQuotsOk L Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
-          (quotNegWhy encoded checked r (some (encodedLams L)) Re).map fun _ =>
+          (quotNegWhy encoded checked r.used (some (encodedLams L)) Re).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
   | .error _ => none
 
-/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate. -/
+/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate, where it has bags, with only the facts that
+its proof uses (`usedFirst`), or else with all. -/
 def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
-  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
+  | .ok (R0, _, _) =>
+    if (Inox.BagInput.encoderSymbols certificate "bags").isEmpty then none else
+    (usedFirst certificate checked).findSome? fun checked =>
+      encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
@@ -906,7 +916,7 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
   inputWhy certificate <|> match accept certificate with
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
-      quotientWhy certificate checked <|>
+      quotientsWhy certificate checked <|>
         ((hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h) <|>
         -- the arm of the bags that the constraints compare, whose encoding has quotients: it reads the
         -- script again, with the hints of these

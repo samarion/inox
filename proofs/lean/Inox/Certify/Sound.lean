@@ -1125,8 +1125,8 @@ set_option maxHeartbeats 1000000 in
 input of `bagsWhy` has no solution by the arm of quotients, whose laws are those of the bags. -/
 theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
-    (hAccept : accept certificate = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
+    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate accepted : Logos.Sexp} {checked : Checked}
+    (hAccept : accept accepted = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
     (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
     (h : (encodedBagsWhy certificate checked R0).isSome = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
@@ -1141,12 +1141,12 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     split at h
     · simp at h
     next htr =>
-    have htr : r.trusted = [] := by simpa using htr
+    have htr : r.used.trusted = [] := by simpa [r.used_same.2] using htr
     have hassums := termSteps_parse hr
     have hp : (quotientRead (encodedInput certificate) checked).proof = checked.proof := by
       simp only [quotientRead, quotientReadWith]
       split <;> rfl
-    rw [hp] at hassums
+    rw [hp, ← r.used_same.1] at hassums
     obtain ⟨Re, hmem, h⟩ := List.findSome?_isSome_iff.mp h
     obtain ⟨Rd, hRd, hsigs⟩ := encodedReadings_read hmem
     have hAs' : ∀ is : List Interpretation,
@@ -1158,7 +1158,7 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
       split at h
       · next hK =>
         obtain ⟨⟨⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hD⟩, hq⟩, hck⟩ := by simpa only [Bool.and_eq_true] using hK
-        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
+        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r.used
             (some (encodedLams L)) Re).isSome = true := by simpa using h
         obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok hO hRsp hTW hq (Inox.BagInput.encodedInterps certificate R0 Re)
         exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
@@ -1180,8 +1180,8 @@ set_option maxHeartbeats 1000000 in
 arm of quotients, whose laws are those of the bags. -/
 theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
-    (hAccept : accept certificate = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
+    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate accepted : Logos.Sexp} {checked : Checked}
+    (hAccept : accept accepted = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
     (hAs : ∀ js : List Interpretation, AsmsAlike O ({ R0 with interps := js } : InputRead).program)
     (h : (encodedQuotWhy certificate checked R0).isSome = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
@@ -1196,12 +1196,12 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     split at h
     · simp at h
     next htr =>
-    have htr : r.trusted = [] := by simpa using htr
+    have htr : r.used.trusted = [] := by simpa [r.used_same.2] using htr
     have hassums := termSteps_parse hr
     have hp : (quotientRead (encodedInput certificate) checked).proof = checked.proof := by
       simp only [quotientRead, quotientReadWith]
       split <;> rfl
-    rw [hp] at hassums
+    rw [hp, ← r.used_same.1] at hassums
     obtain ⟨Re, -, h⟩ := List.findSome?_isSome_iff.mp h
     generalize ({ Re with contracts := Inox.BagInput.varsContracts certificate R0 Re } : InputRead) = Re at h
     split at h
@@ -1223,7 +1223,7 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         refine Inox.BagInput.no_solution_of_admCheck_congruent hO hv hK is hit (Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
             (hTW R0.program).toAnswered hAA hLL hv hK is hAs hfit.declared hpure hfit.sigs hit hchk) hck
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 vs hC hS => ?_
-        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
+        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r.used
             (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
         have hDecl := Inox.BagInput.interpsNoClo_withInterps hv hD js
         obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok h1 h2 h4 hq
@@ -1242,8 +1242,8 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
 /-- The arms of the inputs with quotients, under what the solver assumes of these. -/
 theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
-    (hAccept : accept certificate = .ok checked)
+    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate accepted : Logos.Sexp} {checked : Checked}
+    (hAccept : accept accepted = .ok checked)
     (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
     (h : (quotientWhy certificate checked).isSome = true) {R : InputRead}
     (hR : readInput certificate = .ok R) (is : List Interpretation)
@@ -1270,7 +1270,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
       have hp : (quotientRead certificate checked).proof = checked.proof := by
         simp only [quotientRead, quotientReadWith]
         split <;> rfl
-      rw [hp] at hassums
+      rw [hp, ← r.used_same.1] at hassums
       have hs : ∃ sigs rd, R' = { R with sigs := sigs, reading := rd } := by
         rcases List.mem_cons.mp hmem with rfl | hm
         · exact ⟨_, _, rfl⟩
@@ -1285,7 +1285,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
       have hA' : InputRead.QuotientsAssumed O
           { ({ R with sigs := sigs, reading := rd } : InputRead) with interps := is } :=
         quotientsAssumed_kinds (R := { R with interps := is }) (sigs := sigs) (reading := rd) hA
-      have htr : r.trusted = [] := by simpa using htr
+      have htr : r.used.trusted = [] := by simpa [r.used_same.2] using htr
       have := quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr LamCheck.interps_none h is
         (hAs _ ⟨R, is, .inl hR, rfl⟩) hAL hfit.sigs (Inox.Joined.interpsNoClo_of_declared hfit.declared) hfit.wf hA' hit
       exact fun vs hC => this vs (congruentValues_kinds hC)
@@ -1321,7 +1321,12 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
-    · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAs h hR is hAL hfit hA hit vs hC
+    · unfold quotientsWhy at h
+      split at h
+      · simp at h
+      obtain ⟨c, hc, h⟩ := isSome_findSome? h
+      obtain ⟨_, hAccept⟩ := accept_of_usedFirst hAccept hc
+      exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAs h hR is hAL hfit hA hit vs hC
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAA hAs hRes h hR is hit hfit hB hAL
@@ -1333,6 +1338,10 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     split at h
     · next R0 sigsAt plain hk =>
       cases (readInput_eq hk).symm.trans hR
+      split at h
+      · simp at h
+      obtain ⟨c, hc, h⟩ := isSome_findSome? h
+      obtain ⟨_, hAccept⟩ := accept_of_usedFirst hAccept hc
       rcases isSome_orElse h with h | h
       · exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon))
           (fun js => hAs _ ⟨_, js, .inl hR, rfl⟩) h is hit hfit

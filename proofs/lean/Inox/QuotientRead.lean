@@ -278,15 +278,17 @@ def quotientClassDefs (Q : QuotientSyms) (checked : Checked) : List (List (Sexp 
 /-- The symbols of classes that the solver chooses, for each rule, with the class that they are: an instance
 says that the symbol `v`, which nothing else constrains, is the class `u`, by its clause
 `(= b (and c (= v u)))`, where `u` is a symbol or a call, and that it is the representation that `u` is
-built from, or equivalent to it. -/
+built from, or equivalent to it. The counterexamples of quantifiers are none of these, as something else says what they
+are. -/
 def quotientTies (Q : QuotientSyms) (checked : Checked) : List (List (Sexp × Sexp)) :=
+  let chosen := checked.skolems.flatten
   let vars := quotientVars Q checked
   firstDefs checked fun _ c => match c with
     | .expr [.atom "=", _, .expr [.atom "and", _, .expr [.atom "=", .atom v, u]]] =>
       let built := match u with
         | .expr (h :: _) => (Q.classOf h).isSome
         | _ => false
-      if vars.contains (.atom v) && !built && !Q.inputs.contains v then some (.atom v, u) else none
+      if vars.contains (.atom v) && !built && !Q.inputs.contains v && !chosen.contains (.atom v) then some (.atom v, u) else none
     | _ => none
 
 /-- The definitions of `d` with the sorts of their parameters: `f ((x S) ..) R body` and

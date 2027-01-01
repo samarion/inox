@@ -101,7 +101,7 @@ script with each of its hints (`tableOf`). -/
 def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Thunk (Except String (Checked × List Steps))) :
     Option String :=
   inputWhy certificate <|> match acc.get with
-    | .ok (checked, ss) => quotientWhy certificate checked <|>
+    | .ok (checked, ss) => quotientsWhy certificate checked <|>
         ss.findSome? (hintedWhyS certificate checked) <|>
         if _inst.on then none else encodedWhy certificate checked
     | .error _ => none

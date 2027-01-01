@@ -1579,6 +1579,11 @@ differ.
   The script gets the declarations of the functions, and of the variables of the input, that only its templates have
   (`withVarDecls`), and those of the datatypes that only such functions mention, with the rows of their constructors and fields
   in the table of the symbols of the solver (`withSorts`).
+- The proof assumes every clause of the script and uses few of them. An input with quotients, or with bags that are read as
+  quotients, is first checked with the proof without the assumptions that none of its steps uses (`usedProof` of
+  [`Used.lean`](../Inox/Certify/Used.lean)), which Logos checks again, and with only the facts that are left and what these
+  mention (`TermSteps.used`). So a fact that the quotients make false, as that a function that reads a representation gives the
+  one that a value was built from, refuses no certificate whose proof doesn't use it.
 - A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
