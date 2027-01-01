@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 16:08 (Zurich).
+Last update: January 1, 2027, 16:09 (Zurich).
 
 ## The goal
 
@@ -204,6 +204,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 16:09.** Joined the twenty-first batch: quantifiers in the branches of conditionals, and those whose body at the
+  counterexample is evaluated with other expressions (`function-value-witnesses-tenth`); quantifiers over quotients that functions state
+  (`nested-quantifier-instances`); the sites under negated literals reach the check (`template-calls-reach`); and quantifiers over functions whose
+  results are of quotients, where functions are partial (`quotient-function-quantifiers`; the total case follows).
 - **January 1, 2027, 16:08.** Joined the twenty-first batch: for certificates with lambdas, the checker tries the first way to link each reading
   before all the others (`first-way-first`, `Certify/Quick.lean`), and accepts exactly what `certify` accepts (`isSome_certifyFirst`).
   Its thread measured `Instantiation-0` at 2.2 s instead of 83 s, and no changed verdict on 100 other certificates with lambdas.
