@@ -683,7 +683,13 @@ trait TemplateGenerator { self: Templates =>
           front ++= readBy(reads(v))
         }
       }
-      clauses.forall { case (v, _, e) =>
+      // A call that is the left side of an equation of the branches, as in `assume(f(x) == e)`, becomes
+      // the left side of a definition of the merged call, which reads `e`, defined by the merged call
+      // where `e` is `f(x)` on a path.
+      val callDefined = (thenGuarded.toSeq ++ elseGuarded.toSeq).exists { case (_, es) =>
+        es.exists { case Equals(fi: FunctionInvocation, _) => fi == thenCall || fi == elseCall case _ => false }
+      }
+      !callDefined && clauses.forall { case (v, _, e) =>
         !seen(v) || !exprOps.exists { case fi: FunctionInvocation => pending(fi) case _ => false }(e)
       }
     }
