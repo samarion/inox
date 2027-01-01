@@ -594,13 +594,15 @@ theorem stuck_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → StuckAt Ws (O.withA
                       (fun tparams => tyAgree_bind hag tparams tps) ⟨fun _ _ => tyAgree_map hag _⟩⟩ fun a b hab _ => ?_
                   rw [hB'] at hab
                   have hb := tr_eq hab rfl
+                  obtain ⟨bb, rfl⟩ : ∃ bb : Bool, a = Value.BoolV bb := by
+                    cases hab with
+                    | base h => cases a <;> simp [baseV] at h; exact ⟨_, rfl⟩
+                    | perm _ _ ha _ _ => cases a <;> simp [valTy, baseV] at ha ⊢
+                    | permK _ _ ha _ _ => cases a <;> simp [valTy, baseV] at ha ⊢
                   subst hb
-                  split
+                  cases bb
+                  · exact .stuck
                   · exact .ok
-                  · exact .ok
-                  · intro _
-                    refine ⟨0, fun m _ => ?_⟩
-                    dsimp only
                 · cases hni
         · cases hok
       cases hok
