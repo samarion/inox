@@ -705,18 +705,20 @@ theorem invCallChk_spec {S : LSig} {chk chkB : (Id → Option (Expr × LK)) → 
 /-- The assumption `J` of a construction of the constructor `c`, whose invariant gives a proposition,
 lowered to the construction of `c'` at `tps'` of `vs` (`adtInvProp`): the call of the predicate of
 the query that the invariant is lowered to (`LSig.invPred`) on that construction. -/
-def invPropChk (S : LSig) (c c' : Id) (tps' : List Ty) (vs : List Expr) (J : Expr) : Bool :=
+def invPropChk (S : LSig) (c c' : Id) (tps' : List Ty) (vs : List Expr) (k : LK) (J : Expr) : Bool :=
   match S.invFn c, S.invPred c with
-  | some _, some g => exprEq 1000 J (.FunctionInvocation g [] [.ADT c' tps' vs])
+  | some _, some (g, kp) => Sub k kp && exprEq 1000 J (.FunctionInvocation g [] [.ADT c' tps' vs])
   | _, _ => false
 
-theorem invPropChk_spec {S : LSig} {c c' : Id} {tps' : List Ty} {vs : List Expr} {J : Expr}
-    (h : invPropChk S c c' tps' vs J = true) :
-    ∃ f g, S.invFn c = some f ∧ S.invPred c = some g ∧
+theorem invPropChk_spec {S : LSig} {c c' : Id} {tps' : List Ty} {vs : List Expr} {k : LK} {J : Expr}
+    (h : invPropChk S c c' tps' vs k J = true) :
+    ∃ f g kp, S.invFn c = some f ∧ S.invPred c = some (g, kp) ∧ Sub k kp = true ∧
       J = .FunctionInvocation g [] [.ADT c' tps' vs] := by
   unfold invPropChk at h
   split at h
-  · next f g hf hg => exact ⟨f, g, hf, hg, exprEq_eq _ _ _ h⟩
+  · next f g kp hf hg =>
+    simp only [Bool.and_eq_true] at h
+    exact ⟨f, g, kp, hf, hg, h.1, exprEq_eq _ _ _ h.2⟩
   · cases h
 
 /-- The check of a construction with an invariant that is lowered to lets of its arguments
@@ -736,12 +738,14 @@ def adtInvLetArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr �
         (Sub .any k && args es u.2.1 (es.map fun _ => .any) && u.1.length == es.length &&
           (chkI (es.map fun _ => .any) J || invCallChk S chk chkB c tps c' tps' u.1 .any J)))
   | .PropAssume J (.ADT c' tps' vs) =>
-    S.propAsm && !S.invSep && invPropChk S c c' tps' vs J && S.ctorAtB c tps c' && varsEq vs u.1 &&
+    S.propAsm && !S.invSep && S.ctorAtB c tps c' && varsEq vs u.1 &&
       letsOk u.1 u.2.1 &&
       ((match S.kindsAt c tps with
-        | some (s, ks) => Sub (.data s) k && args es u.2.1 ks && u.1.length == ks.length
+        | some (s, ks) => Sub (.data s) k && invPropChk S c c' tps' vs (.data s) J &&
+          args es u.2.1 ks && u.1.length == ks.length
         | none => false) ||
-        (Sub .any k && args es u.2.1 (es.map fun _ => .any) && u.1.length == es.length))
+        (Sub .any k && invPropChk S c c' tps' vs .any J && args es u.2.1 (es.map fun _ => .any) &&
+          u.1.length == es.length))
   | _ => false
 
 /-- The check of a finite map that is lowered to lets of its keys, values and default
@@ -2752,9 +2756,10 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   query that the invariant is lowered to (`LSig.invPred`) on the lowered construction: the input
   decides the proposition of the invariant as an assumption and builds the value where it holds, as
   the query does of the call (`Source.invP`). -/
-  | adtInvProp {Γ : Id → Option (Expr × LK)} {c c' f g : Id} {ks : List LK} {k : LK}
+  | adtInvProp {Γ : Id → Option (Expr × LK)} {c c' f g : Id} {ks : List LK} {k kp : LK}
       {tps tps' : List Ty} {es es' : List Expr} {xs : List Id}
-      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f) (hg : S.invPred c = some g)
+      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f) (hg : S.invPred c = some (g, kp))
+      (hkp : Sub k kp = true)
       (hsep : S.invSep = false) (hpa : S.propAsm = true)
       (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
       (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)

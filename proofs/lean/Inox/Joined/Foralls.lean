@@ -23,6 +23,7 @@ public import Inox.Lowered.Conjuncts
 public import Inox.Lowered.KindLike
 public import Inox.ArgTyping
 public import Inox.Lowered.Split
+public import Inox.Lowered.InvPredMono
 public import Inox.Rules.LamCheck
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
@@ -9081,14 +9082,42 @@ def quantLit : Expr → Bool
   | .Forall _ _ | .PropNot (.Forall _ _) => true
   | _ => false
 
-/-- The leaves of the lowering of a constraint: those of `pqLeaf`, and the quantifiers that hold or fail
+/-- The function `f` of the input has one parameter and a proposition for its body, whose calls
+give that proposition, without getting stuck. -/
+def propBody1 (Ps : List FunDef) (f : Id) : Bool :=
+  match lookup_fun Ps f with
+  | .Ok (.FunDef f0 _ [_] _ _ b) => f0 == f && Inox.FMono.propForm b
+  | _ => false
+
+/-- The invariants of constructors that the link lowers to predicates of the query at the top of the
+query (`adtInvProp`): those whose functions, of one parameter and a proposition for their body
+(`propBody1`), the link pairs with predicates of the query (`Link.predPairs`), with the kind of
+their parameter. -/
+def Link.invPreds (R : InputRead) (L : Link) (c : Id) : Option (Id × LK) :=
+  match (L.sig R).invFn c with
+  | some f =>
+    if propBody1 R.funs f then
+      match (L.predPairs R).find? (·.1 == f) with
+      | some (_, g, [kp]) => some (g, kp)
+      | _ => none
+    else none
+  | none => none
+
+/-- The signature of the link where the invariants of `Link.invPreds` are lowered to the
+predicates of the query that the link pairs them with. The predicates themselves are lowered with
+`Link.sig`, so that their soundness gives that of these invariants. -/
+def Link.sigP (R : InputRead) (L : Link) : LSig := (L.sig R).withInvPred (L.invPreds R)
+
+/-- The leaves of the lowering of a constraint: those of `pqLeaf`, the quantifiers that hold or fail
 at its top, lowered as those of the other constraints are (`plowTo`), such as a quantifier that fails
-at the witnesses that the query names. -/
+at the witnesses that the query names, and the calls of the predicates of the input at its top whose
+arguments are lowered with the invariants of `Link.invPreds` (`Link.sigP`). -/
 def Link.topLeaf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (γ : QCtx) (b : Bool) (e e' : Expr) :
     Bool :=
   pqLeaf ((L.sig R).at []) γ b e e' ||
     γ.1 && b && quantLit e && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e' && plowTo R r L e e'
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e' && plowTo R r L e e' ||
+    γ.1 && predCallLow ((L.sigP R).at []) (L.predPairs R) γ e e'
 
 /-- The lowering of the propositions of the input to propositions of the query of the link, with
 the calls of the predicates of `Link.predPairs`, the quantifiers of the constraints (`Link.topLeaf`), and

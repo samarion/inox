@@ -1254,9 +1254,9 @@ structure LSig where
   every value counts, rather than at the signature itself (`adtInvCallB`) -/
   invSep : Bool := false
   /-- the predicate of the query that the invariant of each constructor of a sort, which gives a
-  proposition, is lowered to: a construction is lowered to the assumption of the call of this
-  predicate on the lowered construction (`adtInvProp`) -/
-  invPred : Id → Option Id := fun _ => none
+  proposition, is lowered to, with the kind of its parameter: a construction, of a kind below it, is
+  lowered to the assumption of the call of this predicate on the lowered construction (`adtInvProp`) -/
+  invPred : Id → Option (Id × LK) := fun _ => none
   /-- the functions that `LSig.invB` lowers calls of -/
   invFuns : Id → Option (List Ty) → Option (Id × List LK × LK) := fun _ _ => none
   /-- the sorts, at type arguments without refinements, whose values the link relates to values of
@@ -1642,12 +1642,13 @@ def LSig.baseTy (S : LSig) : Bool :=
     S.tenv.all fun p => match p.2 with | .TypeParameter a => a == p.1 | _ => false
 
 /-- `S` where the refinements of results of calls are lowered: with the functions of `rfuns`,
-no refinements of results of calls assumed, and no type parameters in scope. -/
+no refinements of results of calls assumed, no type parameters in scope, and no invariants lowered
+to predicates of the query. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
     funs := S.rfuns, urefs := [], tenv := [], abs := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
-    fpOf := fun _ => none }
+    fpOf := fun _ => none, invPred := fun _ => none }
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
 

@@ -94,6 +94,8 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
   /-- the signature doesn't check the calls of the invariants apart (`LSig.invSep`) -/
   noSep : S.invSep = false
   hSrc : Source noGraph G O Ps P S C Cd CT
+  /-- where the query decides that the predicate of an invariant holds, so does the invariant -/
+  invBack : InvPBack G O Ps P S C Cd CT
   /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input, and those of
   the values without function values inside of the kinds of `LSig.clSorts`: that of the
   values of a quotient calls its equivalence, which can diverge where the lowered program compares
@@ -186,6 +188,9 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   own : EqHalts O Ps S.kinds Cd S.eqSorts S.clSorts
   /-- The signature doesn't check the calls of the invariants apart (`LSig.invSep`). -/
   noSep : S.invSep = false
+  /-- Where the query decides that the predicate of an invariant holds, so does the invariant
+  (`InvPBack`). -/
+  invBack : InvPBack G O Ps P S C Cd CT := by exact invPBack_none fun _ => rfl
   /-- The lowering drops no operand that can fail or not terminate (`LSig.loose`). -/
   noLoose : S.loose = false
   /-- The graph of the applications of function values of the code kind `g` answers only where
@@ -283,6 +288,7 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
   hSL := hX.noLoose
   noSep := hX.noSep
   hSrc := hSrc
+  invBack := hX.invBack
   own := hX.own
   hF := hF
   hPr := hLamC.pred
@@ -4829,7 +4835,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         have hw1 : IsPrim w1 = true := by cases hk1; assumption
         cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
       | _ => noOOF
-  case adtInvProp Θ Γ c c' f g ks k0 tps tps' es es' xs hc hf0 hg0 hsep hpa hx hl hlk hfr ha hk0
+  case adtInvProp Θ Γ c c' f g ks k0 kp tps tps' es es' xs hc hf0 hg0 hkp hsep hpa hx hl hlk hfr ha hk0
       iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ :=
@@ -4871,12 +4877,11 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       have hln := vks_length hvks
       obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO H.hC H.hSrc hTy hc hf0 hsep hk0
         hks hvks
-      obtain ⟨-, hdec, hex⟩ := H.hSrc.invP (tenv' := tys') hf0 hg0 hk hvk
+      obtain ⟨-, hdec⟩ := H.hSrc.invP (tenv' := tys') hf0 hg0 hkp hk hvk
       have hJ : (asmC G O P).as (.Env tys' [.Binding g (.ADTV c' (erase_all (O.resolve_all tys' tps')) vs')])
           (.FunctionInvocation g [] [.Variable g]) = some true := by
         rw [← as_invProp hO hP hx (by omega)]; exact hAl.2 _ _ _ hJA
-      obtain ⟨N1, w, hw⟩ := hex hJ
-      have hdw := ((hdec N1 w hw).2 true).2 hJ
+      obtain ⟨N1, w, hw, hdw⟩ := H.invBack hf0 hg0 hkp hk hvk hJ
       have hbp := (hdec N1 w hw).1
       refine ⟨max (max N0 N1) 0 + 1, ?_⟩
       have hl1 : feval_listA (asmC noGraph O Ps) noGraph O Ps (max (max N0 N1) 0 + 1) env es = .Ok vs :=

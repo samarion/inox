@@ -860,27 +860,42 @@ noncomputable def invDec (Gs : Graph) (O : Oracle) (Ps : Program) : Value → Op
   | _ => none
 
 /-- The invariant `f` of each constructor `c` that the lowering lowers to an assumption of a
-predicate `g` of the query (`LSig.invPred`, `adtInvProp`), called on a value of a kind of `c`,
-doesn't get stuck and gives a Boolean or a proposition, which the input decides as the query decides
-the call of `g` on the lowering of the value (bound to the variable `g`); where the query decides
-that it holds, the call of `f` has a value. -/
+predicate `g` of the query (`LSig.invPred`, `adtInvProp`), called on a value of a kind of `c` below
+that of the parameter of `g`, doesn't get stuck and gives a Boolean or a proposition, and where the
+input decides it, the query decides the call of `g` on the lowering of the value (bound to the
+variable `g`) alike. -/
 def InvPOk (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) : Prop :=
-  ∀ {c f g : Id} {k : LK} {tps : List Ty} {tenv tenv' : List TypeBinding} {vs : List Value}
-    {v' : Value}, S.invFn c = some f → S.invPred c = some g →
+  ∀ {c f g : Id} {k kp : LK} {tps : List Ty} {tenv tenv' : List TypeBinding} {vs : List Value}
+    {v' : Value}, S.invFn c = some f → S.invPred c = some (g, kp) → Sub k kp = true →
     Has S.kinds Cd k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) →
     VK S.cmap C k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) v' CT →
     (∀ n, fcall Gs O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] ≠ .Stuck) ∧
     (∀ n w, fcall Gs O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] = .Ok w →
-      ((∃ b, w = .BoolV b) ∨ ∃ t penv, w = .PropV t penv) ∧ ∀ r, invDec Gs O Ps w = some r ↔
-        (asmC G O P).as (.Env tenv' [.Binding g v']) (.FunctionInvocation g [] [.Variable g]) = some r) ∧
-    ((asmC G O P).as (.Env tenv' [.Binding g v']) (.FunctionInvocation g [] [.Variable g]) = some true →
-      ∃ n w, fcall Gs O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] = .Ok w)
+      ((∃ b, w = .BoolV b) ∨ ∃ t penv, w = .PropV t penv) ∧ ∀ r, invDec Gs O Ps w = some r →
+        (asmC G O P).as (.Env tenv' [.Binding g v']) (.FunctionInvocation g [] [.Variable g]) = some r)
+
+/-- The converse of `InvPOk`, which the converse of the lowering needs (`BackExtra`): where the
+query decides that the call of `g` holds, the call of the invariant has a value that holds. -/
+def InvPBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ {c f g : Id} {k kp : LK} {tps : List Ty} {tenv tenv' : List TypeBinding} {vs : List Value}
+    {v' : Value}, S.invFn c = some f → S.invPred c = some (g, kp) → Sub k kp = true →
+    Has S.kinds Cd k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) →
+    VK S.cmap C k (.ADTV c (erase_all (O.resolve_all tenv tps)) vs) v' CT →
+    (asmC G O P).as (.Env tenv' [.Binding g v']) (.FunctionInvocation g [] [.Variable g]) = some true →
+    ∃ n w, fcall noGraph O Ps n f tps tenv [.ADTV c (erase_all (O.resolve_all tenv tps)) vs] = .Ok w ∧
+      invDec noGraph O Ps w = some true
+
+/-- A signature that lowers no invariants to predicates of the query needs no converse. -/
+theorem invPBack_none {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ c, S.invPred c = none) : InvPBack G O Ps P S C Cd CT :=
+  by intro c _ _ _ _ _ _ _ _ _ _ hg; rw [h c] at hg; cases hg
 
 /-- A signature that lowers no invariants to predicates of the query. -/
 theorem invPOk_none {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
     {CT : DCodes} (h : ∀ c, S.invPred c = none) : InvPOk Gs G O Ps P S C Cd CT :=
-  by intro c _ _ _ _ _ _ _ _ _ hg; rw [h c] at hg; cases hg
+  by intro c _ _ _ _ _ _ _ _ _ _ hg; rw [h c] at hg; cases hg
 
 /-- What the lowering needs of how the input `Ps` is read, beyond its evaluation: the graph `Gs` that
 answers some of its functions, and the choice `C` of the representatives of the classes of its
@@ -6017,7 +6032,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · cases hv
     · cases hv
     · cases hv
-  | @adtInvProp Θ _ c c' f g ks k0 tps tps' es es' xs hc hf0 hg0 hsep _ hx hl hlk hfr _ hk0 iha =>
+  | @adtInvProp Θ _ c c' f g ks k0 kp tps tps' es es' xs hc hf0 hg0 hkp hsep _ hx hl hlk hfr _ hk0 iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -6037,7 +6052,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       cases env' with
       | Env tys' l' =>
       obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO hC hSrc hTy hc0 hf0 hsep hk0 hks hvks
-      obtain ⟨-, hdec, -⟩ := hSrc.invP (tenv' := tys') hf0 hg0 hk hvk
+      obtain ⟨-, hdec⟩ := hSrc.invP (tenv' := tys') hf0 hg0 hkp hk hvk
       have hJ : (asmC G O P).as (.Env tys' (letEnv xs vs' l'))
           (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)]) = some true := by
         rw [as_invProp hO hP hx (by omega)]
@@ -6047,7 +6062,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         split at hv
         · next holds hcall =>
           have hcallC := (Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl _) _ _ _ _).ok hcall
-          refine ((hdec fuel holds hcallC).2 true).1 ?_
+          refine (hdec fuel holds hcallC).2 true ?_
           split at hv
           · rfl
           · next t penv =>

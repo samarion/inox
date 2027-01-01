@@ -611,7 +611,7 @@ theorem guardQ_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem pqOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     pqOk { R with interps := is } r L = pqOk R r L := by
   funext q'
-  unfold pqOk Link.pqLow Link.topLeaf Link.pqU Link.pqUfs Link.predSb Link.predPairs
+  unfold pqOk Link.pqLow Link.topLeaf Link.sigP Link.invPreds Link.pqU Link.pqUfs Link.predSb Link.predPairs
   simp only [sig_interps, ctx_interps, fb_interps, guardQ_interps, plowTo_interps]
   rfl
 

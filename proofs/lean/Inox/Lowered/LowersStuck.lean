@@ -4616,7 +4616,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         simp only [peelK]; rw [peel_lets (by simp only [peel])]
         exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
     · cases hs
-  case adtInvProp Θ Γ c c' f g ks k0 tps tps' es es' xs hc hf0 hg0 hsep hpa hx hl hlk hfr ha hk0
+  case adtInvProp Θ Γ c c' f g ks k0 kp tps tps' es es' xs hc hf0 hg0 hkp hsep hpa hx hl hlk hfr ha hk0
       iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' (ctorAt_val hO hC hTy hc)
@@ -4631,7 +4631,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hln := vks_length hvks
       obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO hC hSrc hTy hc hf0 hsep hk0 hks hvks
-      obtain ⟨hns, hdec, -⟩ := hSrc.invP (tenv' := tys') hf0 hg0 hk hvk
+      obtain ⟨hns, hdec⟩ := hSrc.invP (tenv' := tys') hf0 hg0 hkp hk hvk
       have hJ : (asmC G O P).as (.Env tys' (letEnv xs vs' l'))
           (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)]) = some false := by
         rw [as_invProp hO hP hx (by omega)]
@@ -4642,7 +4642,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         · next holds hcall =>
           have hcallC := (Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl _) _ _ _ _).ok hcall
           obtain ⟨hbp, hd⟩ := hdec fuel holds hcallC
-          refine (hd false).1 ?_
+          refine hd false ?_
           split at hs
           · cases hs
           · next t penv =>
