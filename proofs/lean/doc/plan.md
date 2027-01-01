@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 07:39 (Zurich).
+Last update: January 1, 2027, 07:42 (Zurich).
 
 ## The goal
 
@@ -106,8 +106,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
 2. Prove that the symbols of Inox have levels (`Leveled`): each step mentions no symbol of a higher level than its own, and those of its own level only positively. This is all that the
-   check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The premises of the other
-   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
+   check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The later `Enables` rules of targets that don't mean their calls
+   are accepted too, without a chain (`clausesIT_laterEnables`). The premises of those of the starts of calls (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
@@ -193,6 +193,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 07:42.** The checker is proved to accept every later `Enables` rule of a target that doesn't mean that its calls give values, which were three quarters
+  of those without a chain of steps.
 - **January 1, 2027, 07:39.** The symbols of the steps need no order any more, only levels. The checker finds the blocks of steps that depend on each other by a
   shorter algorithm, which is proved right and gives the same blocks on all certificates. The typings of datatype values at any depth are merged.
 - **January 1, 2027, 07:23.** The full build of the seventeenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: functions may assume propositions about

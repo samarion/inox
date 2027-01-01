@@ -203,20 +203,36 @@ def cutArranged (r : TermSteps) (q : List Step × List Term) : List Step × List
   let q' := cutLoops (startsCall r) q.1
   (orderCycles q'.1, q.2 ++ q'.2)
 
+/-- The steps `sts` where the targets in loops that `calls` doesn't have are true, in an order, and the
+clauses of these steps in `sts`: nothing else constrains such a target, which only lets the solver go on. -/
+def openLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
+  let opened := loopTargets (!calls ·) sts
+  let q := changed (fun st => match st with
+    | .enables c _ => if opened.contains c then some (.define c (.Boolean true)) else none
+    | _ => none) sts
+  (orderCycles q.1, q.2)
+
 /-- `r` with the steps of its `arrangement`, where its intended model exists (`intendedCheck`), and
 `r` as it is where not. The constants of `cyclicReps` have their values without the guards then, whose
 clauses are facts. Where steps still depend on each other in a way that no model gives, the targets
 among them that start calls (`startCands`) only have what their blockers say of other
 constants (`outsideOf`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
 solver the lambda that it is. `Coverage/Loops.lean` proves that the steps have an order then, wherever
-what the blockers of these targets mention is all that keeps them from one. -/
+what the blockers of these targets mention is all that keeps them from one. And where a loop has a target that
+starts no call under a negation, as the instance of a quantifier whose guard it is has, the targets of the loops
+that start no calls are true (`openLoops`). -/
 def arranged (r : TermSteps) : TermSteps :=
   let q := firstArranged r
   let r1 := withSteps r q
   if intendedCheck r1 then r1 else
-    if (loopTargets (startsCall r) q.1).isEmpty then r else
+  let opened : TermSteps :=
+    if (loopTargets (fun c => !startsCall r c) q.1).isEmpty then r else
+    let q' := openLoops (startsCall r) q.1
+    let r3 := withSteps r (q'.1, q.2 ++ q'.2)
+    if intendedCheckAny r3 then r3 else r
+  if (loopTargets (startsCall r) q.1).isEmpty then opened else
     let r2 := withSteps r (cutArranged r q)
-    if intendedCheck r2 then r2 else r
+    if intendedCheck r2 then r2 else opened
 
 /-- `r` where the values of the instances that the blockers of others are read from, the symbols `c` of
 the definitions `(= b c)`, are false where the guard `g` of their definition `(=> g (= c rhs))` is: the

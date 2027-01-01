@@ -145,6 +145,11 @@ integration suite 243 are, of 6376 (the counts of a run depend on how far the so
   a start as meaning its blockers, 189 of the 243 are left (an experiment, which `RuleChecker` can't
   do in general: which starts mean their calls is up to `semTargets`).
 
+The 183 need no chain: the checker gives a target that doesn't mean that its calls give values each later blocker in its step
+(`arrangement`), or finds that the blocker only holds where the target does. So it accepts these `Enables` rules whatever their blockers depend on
+(`clausesIT_laterEnables`, [`Coverage/LaterEnables.lean`](../Inox/Rules/Coverage/LaterEnables.lean)), where the steps as it arranges them have an
+intended model, for which levels suffice (below). `OnlyChained` is left for the 60 of starts of calls that mean that their calls give values.
+
 ### What premises the others need
 
 `Unreachable`, `Holds` and `Congruence` rest on more than the steps, so no reading of the rules makes

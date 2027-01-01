@@ -35,7 +35,7 @@ functions, where Inox asks for these. The parameters and the results are of type
 evaluation tells apart (`congTy`). -/
 theorem typed_lam_res {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty}
     {U : Ty} {ps : List Param} {b : Expr} {e : Env}
-    (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) (hN : O.AdmitNeed P (.ClosureV ps b e))
+    (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) (hN : O.NoOpaque P ∨ AdmitsTypedAt O P Ts U (.ClosureV ps b e))
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts)
     (hE2 : erase U = U) (hc1 : congTys (pCs P) (pSs P) Ts = true)
     (hc2 : congTy (pCs P) (pSs P) U = true)
@@ -44,12 +44,12 @@ theorem typed_lam_res {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O
       ∃ (n : Int) (r : Value), apply_with O qa P true n (.ClosureV ps b e) vs = .Ok r ∧ TypedV O P U r) :
     TypedV O P (.FunctionType Ts U) (.ClosureV ps b e) := by
   intro E
-  have hV : ∀ vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → TCVL O P Ts vs :=
-    fun _ hv => hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) hv
-  have hV' : ∀ vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → ∀ x ∈ vs, O.AdmitNeed P x :=
-    fun _ hv => admitNeed_of_types hO hTW (fun T hT => by
+  have hV : ∀ E vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → TCVL O P Ts vs :=
+    fun _ _ hv => hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) hv
+  have hV' : ∀ E vs, openAns O (.have_types P (.Env [] E) vs Ts) = true → ∀ x ∈ vs, O.AdmitNeed P x :=
+    fun _ _ hv => admitNeed_of_types hO hTW (fun T hT => by
       rw [erased_mem hE1 hT]; exact tcvTys_all.mp hTs T hT) hv
-  refine typed_of_tcv_res hO hTW hTs hE1 hE2 E h hN (fun qa hqa vs hvs hvN ho n r hr => ?_) ?_
+  refine typed_of_tcv_res hO hTW hTs hE1 hE2 E h hN (fun qa hqa E vs hvs hvN ho n r hr => ?_) (fun E => ?_)
     (congruent_of_congTy hO hTW h hTs hE1 hc1 hc2)
   · obtain ⟨m, r', hr', ht⟩ := hval qa hqa E vs hvs hvN ho
     have h1 := (Inox.BridgeWith.apply_mono_all hO (le_max_left n m) _ _).ok hr
@@ -62,8 +62,8 @@ theorem typed_lam_res {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O
       ∃ (fuel : Int) (r : Value), apply_with O qa P true fuel (.ClosureV ps b e) vs = .Ok r := fun vs => by
     cases hv : qa (.have_types P (.Env [] E) vs Ts)
     · exact .inl rfl
-    · obtain ⟨m, r, hr, -⟩ := hval qa hqa E vs (hV vs (openAns_of hqa hv))
-        (hV' vs (openAns_of hqa hv)) (openAns_of hqa hv)
+    · obtain ⟨m, r, hr, -⟩ := hval qa hqa E vs (hV E vs (openAns_of hqa hv))
+        (hV' E vs (openAns_of hqa hv)) (openAns_of hqa hv)
       exact .inr ⟨m, r, hr⟩
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   cases ft with

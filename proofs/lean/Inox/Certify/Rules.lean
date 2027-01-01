@@ -4340,7 +4340,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       ∀ vs, WitFIn O { R with interps := is } L vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW hKA hself
-  have : PerLink O { R with interps := is } L := perLink_of_check hO hTW (fun on => hRes on is hKA) (by
+  have : PerLink O { R with interps := is } L := perLink_of_check hO hTW InterpsOk.noOpaque (fun on => hRes on is hKA) (by
     rw [perLinkOk_interps]; exact hPL)
   let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by

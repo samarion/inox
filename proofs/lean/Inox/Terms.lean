@@ -3589,10 +3589,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instance is read with the definitions of the local symbols of its body in place
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths: the names of the certificate say what these are on
-    -- every path, such as the whole disjunction for the symbol of its last disjunct
+    -- every path, such as the whole disjunction for the symbol of its last disjunct. The symbols of values
+    -- have the definitions of their clauses: a name may give that of a representative the value itself, where it is its own
+    let isBool := fun (c : Term) => decide (__smtx_typeof (__eo_to_smt c) = .Bool)
     let cxsAt := cxDefsAt counts ruleTerms
     let closed := closeAll (cxsAt.map fun (i, c, u, g) =>
-      if (cxsAt.find? (·.1 == i)).any (·.2.1 == c) then (c, u, g) else
+      if !isBool c || (cxsAt.find? fun e => e.1 == i && isBool e.2.1).any (·.2.1 == c) then (c, u, g) else
       let m := defs.findSome? fun d => match d with
         | .Apply (.Apply (.UOp .eq) v) m => if v == c && v != m then some m else none
         | _ => none
@@ -3602,8 +3604,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- define the local symbols of the paths of its body, which aren't counterexamples; those of
     -- values, such as that of the representative that its body compares the counterexample with,
     -- may come before it
-    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1 &&
-      decide (__smtx_typeof (__eo_to_smt e.2.1) = .Bool)
+    let cxAt := cxsAt.filter fun e => !truthLits.contains e.2.1 && isBool e.2.1
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
     let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
@@ -3938,6 +3939,18 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         ((asConst (__eo_to_smt v)).map (markedNames.contains ·.1)).getD false
       | _ => false
     let defs := defs.filter (!splits ·) ++ tagDefs.filter (!splits ·) ++ splitDefs
+    -- a value that the unfolding of a fact about it names, `(=> b (= c e))`, as the representative of an argument of
+    -- a comparison of bags has where its expression is its equation, is `e`, where nothing else defines it and all
+    -- such facts of it agree
+    let roots := ((facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+      if tag != some ("root", "holds") then none else match t with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) rhs) =>
+        if isBool c then none else some (c, rhs)
+      | _ => none).eraseDups
+    let defs := defs ++ (roots.filter fun (c, _) => (roots.filter (·.1 == c)).length == 1 &&
+      !defs.any fun d => match d with
+        | .Apply (.Apply (.UOp .eq) v) _ | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
+        | _ => false).map fun (c, rhs) => Extend.mkEq c rhs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
@@ -4720,26 +4733,31 @@ instead, and the functions that reduce many terms under the same literals are co
 (`unitLits` here, `verifyD` in `Inox/Entailed.lean`), building the table once
 for each set of literals. -/
 
-/-- A hash of the top `n` levels of a term, of which a conjunction and those that it ends with, such as a
-guard, are one, for the table of the literals: equal terms have equal
-hashes, which is all `Std.HashMap` needs of it. Hashing the whole term at each of its subterms, as
-the reduction looks each of them up, would cost the square of its size. -/
+/-- A hash of the top `n` levels of a term, for the table of the literals: equal terms have equal hashes,
+which is all `Std.HashMap` needs of it. Hashing the whole term at each of its subterms, as the reduction looks each
+of them up, would cost the square of its size. The parts that end in one long chain are one level: a conjunction or
+an implication and those that it ends with, such as a guard, the arguments of a call, and a term with the
+fields that are selected from it, the tests on it and its negations. The terms of a certificate often differ only below
+these. The conjuncts are read to one level less, as there can be many of them. The datatypes of the selections and the
+tests are left out: their names are long. -/
 def smtHashD : Nat → SmtTerm → UInt64
   | 0, t => hash t.ctorIdx
   | _ + 1, .Boolean b => mixHash 1 (hash b)
   | _ + 1, .Numeral n => mixHash 2 (hash n)
   | _ + 1, .String s => mixHash 3 (hash s)
-  | n + 1, .Apply f a => mixHash (mixHash 4 (smtHashD n f)) (smtHashD n a)
+  | n + 1, .Apply (.DtSel _ _ i j) x => mixHash (mixHash (mixHash 8 (hash i)) (hash j)) (smtHashD (n + 1) x)
+  | n + 1, .Apply (.DtTester _ _ i) x => mixHash (mixHash 9 (hash i)) (smtHashD (n + 1) x)
+  | n + 1, .Apply f a => mixHash (mixHash 4 (smtHashD (n + 1) f)) (smtHashD n a)
   | _ + 1, .UConst s _ => mixHash 5 (hash s)
   | _ + 1, .Var s _ => mixHash 6 (hash s)
   | _ + 1, .DtCons s _ i => mixHash (mixHash 7 (hash s)) (hash i)
   | _ + 1, .DtSel s _ i j => mixHash (mixHash (mixHash 8 (hash s)) (hash i)) (hash j)
   | _ + 1, .DtTester s _ i => mixHash (mixHash 9 (hash s)) (hash i)
   | n + 1, .ite c a b => mixHash (mixHash (mixHash 10 (smtHashD n c)) (smtHashD n a)) (smtHashD n b)
-  | n + 1, .not x => mixHash 11 (smtHashD n x)
+  | n + 1, .not x => mixHash 11 (smtHashD (n + 1) x)
   | n + 1, .or x y => mixHash (mixHash 12 (smtHashD n x)) (smtHashD n y)
-  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD n x)) (smtHashD (n + 1) y)
-  | n + 1, .imp x y => mixHash (mixHash 14 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD (n - 1) x)) (smtHashD (n + 1) y)
+  | n + 1, .imp x y => mixHash (mixHash 14 (smtHashD n x)) (smtHashD (n + 1) y)
   | n + 1, .eq x y => mixHash (mixHash 15 (smtHashD n x)) (smtHashD n y)
   | n + 1, .plus x y => mixHash (mixHash 16 (smtHashD n x)) (smtHashD n y)
   | n + 1, .neg x y => mixHash (mixHash 17 (smtHashD n x)) (smtHashD n y)
@@ -4759,8 +4777,8 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .set_subset x y => mixHash (mixHash 31 (smtHashD n x)) (smtHashD n y)
   | _ + 1, t => hash t.ctorIdx
 
-/-- `smtHashD`, of the top 5 levels, which tell most terms apart, and which are few enough to read. -/
-def smtHash (t : SmtTerm) : UInt64 := smtHashD 5 t
+/-- `smtHashD`, of the top 4 levels, which tell most terms apart, and which are few enough to read. -/
+def smtHash (t : SmtTerm) : UInt64 := smtHashD 4 t
 
 instance : Hashable SmtTerm := ⟨smtHash⟩
 
