@@ -1557,4 +1557,140 @@ theorem sr_setUnion (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {s u : 
 
 end Cases
 
+
+/-! ## The induction -/
+
+section Main
+variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
+  {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)}
+
+theorem infer_andOr_all {es : List Expr} {isOr : Bool} {k : K}
+    (h : infer D S Γ (if isOr then .Or es else .And es) = some k) : inferAll D S Γ es = true := by
+  cases isOr <;> simp only [Bool.false_eq_true, ↓reduceIte, infer] at h <;> split at h <;>
+    first | assumption | cases h
+
+private theorem sr_step (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {n : Nat}
+    (ih : SBelow tl al D S Γ bk n) : SBelow tl al D S Γ bk (n + 1) := by
+  intro e he hp k h
+  have ih' : SBelow tl al D S Γ bk (sizeOf e) := fun e' he' => ih e' (by omega)
+  have lst : ∀ {es : List Expr}, inferAll D S Γ es = true → (∀ x ∈ es, sizeOf x < sizeOf e) →
+      (∀ x ∈ es, Printable tl al D S Γ bk x) → ∀ x ∈ es, SafeRd tl al D S Γ bk x :=
+    fun hall hs hps x hx => ih' x (hs x hx) (hps x hx) _ ((inferAll_iff _).mp hall x hx)
+  cases e with
+  | Variable x => exact sr_variable hR hp h
+  | IntegerLiteral i => exact sr_integerLiteral
+  | BooleanLiteral b => exact sr_booleanLiteral hp
+  | IfExpr c a b => exact sr_ifExpr hR hB ih' hp h
+  | And es =>
+    have hall := infer_andOr_all (isOr := false) h
+    exact sr_andOr hR hB false (lst hall (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp; omega)
+      (fun x hx => hp.sub x (by simpa [readSubs] using hx))) hp hall
+  | Or es =>
+    have hall := infer_andOr_all (isOr := true) h
+    exact sr_andOr hR hB true (lst hall (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp; omega)
+      (fun x hx => hp.sub x (by simpa [readSubs] using hx))) hp hall
+  | Not a => exact sr_not hR hB ih' hp h
+  | Implies a b => exact sr_implies hR hB ih' hp h
+  | Equals a b => exact sr_equals hR hB ih' hp h
+  | BVLiteral s w x => exact sr_bvLiteral
+  | FractionLiteral n d => exact sr_fractionLiteral h
+  | Plus a b => exact sr_plus ih' hp h
+  | Minus a b => exact sr_minus ih' hp h
+  | Times a b => exact sr_times ih' hp h
+  | Division a b => exact sr_division hR hB ih' hp h
+  | Remainder a b => exact sr_remainder hR hB ih' hp h
+  | Modulo a b => exact sr_modulo hR hB ih' hp h
+  | BVUnsignedToSigned a => exact sr_u2s ih' hp h
+  | BVSignedToUnsigned a => exact sr_s2u ih' hp h
+  | UMinus a => exact sr_uMinus ih' hp h
+  | BVNot a => exact sr_bvNot ih' hp h
+  | BVAnd a b => exact sr_bvAnd ih' hp h
+  | BVOr a b => exact sr_bvOr ih' hp h
+  | BVXor a b => exact sr_bvXor ih' hp h
+  | BVShiftLeft a b => exact sr_bvShiftLeft ih' hp h
+  | BVAShiftRight a b => exact sr_bvAShiftRight ih' hp h
+  | BVLShiftRight a b => exact sr_bvLShiftRight ih' hp h
+  | BVNarrowingCast a v => exact sr_bvNarrowingCast ih' hp h
+  | BVWideningCast a v => exact sr_bvWideningCast ih' hp h
+  | BVToInt a => exact sr_bvToInt ih' hp h
+  | StringLiteral cs => exact sr_stringLiteral
+  | StringConcat a b => exact sr_stringConcat ih' hp h
+  | StringLength a => exact sr_stringLength ih' hp h
+  | SubString a b c => exact sr_subString ih' hp h
+  | IntToBV w s a => exact sr_intToBV ih' hp h
+  | LessThan a b => exact sr_lessThan ih' hp h
+  | GreaterThan a b => exact sr_greaterThan ih' hp h
+  | LessEquals a b => exact sr_lessEquals ih' hp h
+  | GreaterEquals a b => exact sr_greaterEquals ih' hp h
+  | FunctionInvocation f tps args =>
+    cases tps with
+    | nil => exact sr_call hR hB ih' hp h
+    | cons _ _ => simp [infer] at h
+  | Application f args => exact sr_application hR hB hp h
+  | Assume p b => exact sr_assume hR hB ih' hp h
+  | PropAssume p b => have := hp.node; simp [printableNode] at this
+  | Let x a b => have := hp.node; simp [printableNode] at this
+  | ADT c tps args =>
+    cases tps with
+    | nil => exact sr_adt hR ih' hp h
+    | cons _ _ => simp [infer] at h
+  | IsConstructor a c => exact sr_isConstructor hR ih' hp h
+  | ADTSelector a x => exact sr_adtSelector hR ih' hp h
+  | Tuple es => exact sr_tuple hR ih' hp h
+  | TupleSelect e i => exact sr_tupleSelect hR ih' hp h
+  | FiniteSet es A => exact sr_finiteSet ih' hp h
+  | SetAdd s a => exact sr_setAdd hR hB ih' hp h
+  | ElementOfSet a s => exact sr_elementOfSet hR hB ih' hp h
+  | SubsetOf s u => exact sr_subsetOf hR hB ih' hp h
+  | SetUnion s u => exact sr_setUnion hR hB ih' hp h
+  | SetIntersection s u => exact sr_setIntersection hR hB ih' hp h
+  | SetDifference s u => exact sr_setDifference hR hB ih' hp h
+  | MapApply m x => exact sr_mapApply ih' hp h
+  | MapUpdated m x w => exact sr_mapUpdated ih' hp h
+  | _ => simp [infer] at h
+
+private theorem sr_below (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) :
+    ∀ n, SBelow tl al D S Γ bk n
+  | 0 => fun _ h => absurd h (Nat.not_lt_zero _)
+  | n + 1 => sr_step hR hB (sr_below hR hB n)
+
+/-- `SafeRd` of the printed expressions of the fragment. -/
+theorem safeRd (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {e : Expr}
+    (hp : Printable tl al D S Γ bk e) {k : K} (h : infer D S Γ e = some k) :
+    SafeRd tl al D S Γ bk e :=
+  sr_below hR hB (sizeOf e + 1) e (Nat.lt_succ_self _) hp k h
+
+/-- **The readings are safe.** The reading of a printed expression of the fragment, under the
+bound variables `bk`, can't get stuck where the readings `Φ'` of the facts `Φ` hold if the
+expression can't where they hold. -/
+theorem safeReads (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {e : Expr}
+    (hp : Printable tl al D S Γ bk e) {k : K} (h : infer D S Γ e = some k)
+    {Φ Φ' : List (Expr × Bool)} (hΦ : FactsReadB tl al D S Γ bk Φ Φ')
+    (hs : safeP D S Φ Γ e = true) : safeP D S Φ' Γ (rdB tl al D S Γ bk e) = true :=
+  (safeRd hR hB hp h).1 Φ Φ' hΦ hs
+
+/-- The facts of a printed Boolean, under the bound variables `bk`, read as the facts of its
+reading. -/
+theorem factsReadB_bool (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {e : Expr}
+    (hp : Printable tl al D S Γ bk e) (h : infer D S Γ e = some .bool) (r : Bool) :
+    FactsReadB tl al D S Γ bk (boolFacts e r) (boolFacts (rdB tl al D S Γ bk e) r) :=
+  (safeRd hR hB hp h).2 h r
+
+/-- `safeReads` outside of quantifiers. -/
+theorem safeReadsTop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
+    {k : K} (h : infer D S Γ e = some k) {Φ Φ' : List (Expr × Bool)}
+    (hΦ : FactsRead tl al D S Γ Φ Φ') (hs : safeP D S Φ Γ e = true) :
+    safeP D S Φ' Γ (rd tl al D S Γ e) = true := by
+  rw [← rdB_nil]
+  exact safeReads hR bound0 hp h (factsReadB_nil_iff.mpr hΦ) hs
+
+/-- `safeReads` of `safeB`: the reading of a printed expression of the fragment that can't get
+stuck can't either. -/
+theorem safeB_reads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
+    {k : K} (h : infer D S Γ e = some k) (hs : safeB D S Γ e = true) :
+    safeB D S Γ (back tl al (trM D S Γ e)) = true :=
+  safeReadsTop hR hp h (FactsRead.nil _) hs
+
+end Main
+
 end Inox.Bridge
