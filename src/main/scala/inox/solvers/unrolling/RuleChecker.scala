@@ -29,6 +29,10 @@ class RuleCheckFailure(msg: String) extends Exception(msg)
   *    which each comes after the symbols that the other arguments of its rule mention, but for those
   *    of the blockers of calls (see [[checkInOrder]]), where the solver gives the symbols of its terms
   *    (see [[constantsOf]]);
+  *  - in groups, those of the symbols that each instance makes and those of each other rule on its
+  *    own, in the order in which they are logged, no step mentions a symbol of a later group but
+  *    for the blockers of calls, and no two groups have the same symbol (see
+  *    [[checkGroupsInOrder]]), which [[ChainCheck]] reports and fails on where asked;
   *  - the facts of the rules that introduce no symbol follow, by unit propagation, from the steps
   *    of the rules before them (see [[checkChained]]), for the kinds that [[ChainCheck]] makes fail;
   *  - every check whose unsatisfiable answer the solver returns only assumes the assumptions of
@@ -87,7 +91,7 @@ trait RuleChecker { self: Templates =>
       * the `rest` of their dispatch, whose last `rest` is their target (see [[extendedSteps]]); the
       * next `rest` of each `rest` that a plain [[Rule.Define]] links; and the facts that are checked
       * again over all the steps when the solver refutes (see [[checkChainedAtRefutation]]). */
-    private[RuleChecker] val blocks = new IncrementalSeq[(Encoded, Encoded, Boolean)]
+    private[RuleChecker] val blocks = new IncrementalSeq[(Encoded, Encoded, Boolean, Int)]
     private[RuleChecker] val rests = new IncrementalSet[Encoded]
     private[RuleChecker] val nextRest = new IncrementalMap[Encoded, Encoded]
     private[RuleChecker] val pending = new IncrementalSeq[(String, Encoded)]
@@ -104,6 +108,11 @@ trait RuleChecker { self: Templates =>
   private var instantiations: List[(Rule, scala.collection.mutable.ListBuffer[Encoded])] = Nil
 
   private def fail(msg: String): Nothing = throw new RuleCheckFailure(msg)
+
+  /** The number of the last group of steps (see [[Step.group]]): the rule applications and the
+    * instances, in the order in which the certificates log them. */
+  private var groupCount = 0
+  private def nextGroup(): Int = { groupCount += 1; groupCount }
 
   /** Whether the rules that the solver applies are logged (see [[logged]]), such as for the
     * certificates of its answers (see [[certificates.Certificates]]). */
@@ -143,11 +152,12 @@ trait RuleChecker { self: Templates =>
         case _ => None
       }
 
-      recordStep(rule)
+      val group = nextGroup()
+      recordStep(rule, group)
       checkChained(rule, clauses, rule match {
         case _: Rule.Unfold | _: Rule.Instance => generated.toSeq
         case _ => clauses
-      })
+      }, group)
 
       for (s <- symbol) introduced.get(s) match {
         case Some(other) =>
@@ -264,7 +274,7 @@ trait RuleChecker { self: Templates =>
     * those of the [[Rule.Dispatched]] rules may be steps of the new reading ([[extendedSteps]]), so
     * that their facts are checked again at refutation ([[checkChainedAtRefutation]]). The kinds of
     * [[ChainCheck.failing]] fail on a fact that isn't chained; [[ChainCheck]] counts the others. */
-  private def checkChained(rule: Rule, clauses: Clauses, all: Seq[Encoded]): Unit = if (shapeOf(trueT).isDefined) {
+  private def checkChained(rule: Rule, clauses: Clauses, all: Seq[Encoded], group: Int): Unit = if (shapeOf(trueT).isDefined) {
     val kind = rule.productPrefix
     val (isFact, isStep) = rule match {
       case Rule.Enables(blocker, target) =>
@@ -272,16 +282,16 @@ trait RuleChecker { self: Templates =>
         val later = targets(target) || introduced.contains(target)
         targets += target
         // a later blocker that doesn't depend on the target joins its step (see `extendedSteps`)
-        if (!derived) blocks += ((target, blocker, false))
+        if (!derived) blocks += ((target, blocker, false, group))
         (later && !derived, !later && !derived)
       case Rule.Typed(blocker, typing) =>
         // the open result of a deferred typing is a symbol that the rule defines under its blocker
         val step = !introduced.contains(typing) && !targets(typing)
-        if (step) recordTyped(typing, blocker)
+        if (step) recordTyped(typing, blocker, group)
         (!step, step)
       case Rule.Dispatched(blocker, dispatch) =>
         // the blocker enables the last `rest` of the dispatch (see `checkChainedAtRefutation`)
-        blocks += ((dispatch.rest, blocker, true))
+        blocks += ((dispatch.rest, blocker, true, group))
         rests += dispatch.rest
         (true, false)
       case _: Rule.Define | _: Rule.Hypothesis | _: Rule.Root | _: Rule.Outside | _: Rule.SameLambda =>
@@ -344,8 +354,8 @@ trait RuleChecker { self: Templates =>
     all.foreach(allChains.add)
   }
 
-  private def recordTyped(typing: Encoded, blocker: Encoded): Unit =
-    for (ms <- constantsOf(blocker)) steps += Step("Typed", typing, Seq(blocker), ms, None)
+  private def recordTyped(typing: Encoded, blocker: Encoded, group: Int): Unit =
+    for (ms <- constantsOf(blocker)) steps += Step("Typed", typing, Seq(blocker), ms, None, group = group)
 
   /** The last `rest` of the dispatch whose first `rest` is `rest`: the plain [[Rule.Define]] rules
     * that link the dispatch define each `rest` as the new operands and the next `rest`. */
@@ -365,17 +375,17 @@ trait RuleChecker { self: Templates =>
   private def extendedSteps: (Seq[Step], Set[(Encoded, Encoded)]) = {
     val base = currentSteps.filter(_.kind != "Enables") ++ steps.toSeq.filter(_.kind == "Typed")
     val taken = base.map(_.symbol).toOrderedSet
-    val byTarget = MutableOrderedMap.empty[Encoded, Vector[Encoded]]
-    for ((symbol, blocker, dispatch) <- blocks.toSeq) {
+    val byTarget = MutableOrderedMap.empty[Encoded, Vector[(Encoded, Int)]]
+    for ((symbol, blocker, dispatch, group) <- blocks.toSeq) {
       val target = if (dispatch) lastRest(symbol) else symbol
       if (!taken(target) && !(dispatch && introduced.contains(target))) {
-        byTarget(target) = byTarget.getOrElse(target, Vector.empty) :+ blocker
+        byTarget(target) = byTarget.getOrElse(target, Vector.empty) :+ (blocker -> group)
       }
     }
     val succ = MutableOrderedMap.empty[Encoded, Set[Encoded]]
     def mention(s: Encoded, ms: Set[Encoded]): Unit = succ(s) = succ.getOrElse(s, OrderedSet.empty) ++ ms
     for (st <- base) mention(st.symbol, st.mentions)
-    for ((target, bs) <- byTarget; b <- bs) mention(target, constantsOf(b).getOrElse(OrderedSet.empty))
+    for ((target, bs) <- byTarget; (b, _) <- bs) mention(target, constantsOf(b).getOrElse(OrderedSet.empty))
     def dependsOn(blocker: Encoded, target: Encoded): Boolean = constantsOf(blocker) match {
       case None => true
       case Some(start) =>
@@ -391,10 +401,10 @@ trait RuleChecker { self: Templates =>
     }
     val joined = scala.collection.mutable.LinkedHashSet.empty[(Encoded, Encoded)]
     val enabling = byTarget.toSeq.flatMap { case (target, bs) =>
-      bs.zipWithIndex.flatMap { case (b, k) =>
+      bs.zipWithIndex.flatMap { case ((b, group), k) =>
         val joins = k == 0 || !dependsOn(b, target)
         if (joins) joined += target -> b
-        if (joins) constantsOf(b).map(ms => Step("Enables", target, Seq(b), ms, None)) else None
+        if (joins) constantsOf(b).map(ms => Step("Enables", target, Seq(b), ms, None, group = group)) else None
       }
     }
     (base ++ enabling, joined.toOrderedSet)
@@ -436,6 +446,7 @@ trait RuleChecker { self: Templates =>
       } finally stepChains.pop()
     }
     val (all, cycles, left) = orderOf(sts)
+    checkGroupsInOrder(all, left.isEmpty)
     ChainCheck.recordOrder(all.size, cycles.size, left.size, (left ++ cycles).headOption.map(showCycle(all, _)))
     if (cycles.nonEmpty) for ((kind, part, st) <- cutConjuncts(all, cycles)) {
       ChainCheck.recordCut(kind, asString(part) + " of " + asString(st.symbol) + " <- " + asString(st.parts.head))
@@ -522,10 +533,12 @@ trait RuleChecker { self: Templates =>
   /** A rule of kind `kind` that may introduce `symbol`, whose other arguments `parts` mention
     * `mentions`. For a [[Rule.Define]], `value` is its value when it has no guard; for an
     * [[Rule.Enables]] rule, `parts` is its blocker. The counterexample of a quantifier is chosen for
-    * all the values of `bound`, itself and the ones of the same quantifier after it. */
+    * all the values of `bound`, itself and the ones of the same quantifier after it. `group` is the
+    * number of the rule application, or of the instance that made the symbol, in the order in which
+    * they are logged (see [[checkGroupsInOrder]]). */
   private[RuleChecker] case class Step(kind: String, symbol: Encoded, parts: Seq[Encoded],
                                        mentions: Set[Encoded], value: Option[Encoded],
-                                       bound: Set[Encoded] = OrderedSet.empty)
+                                       bound: Set[Encoded] = OrderedSet.empty, group: Int = 0)
 
   /** Records the definitions of the symbols `made` that the instance of `contents` by `rule` makes:
     * those that its clauses `clauses` define, each with the symbols of its values and of their guards,
@@ -537,6 +550,7 @@ trait RuleChecker { self: Templates =>
     val picked = contents.exprVars.collect { case (v, e) if decompositionParts(v) => subst.getOrElse(e, e) }.toOrderedSet
     val fresh = made.toOrderedSet -- picked
     def mentions(es: Seq[Encoded]): Set[Encoded] = es.flatMap(constantsOf(_).getOrElse(OrderedSet.empty)).toOrderedSet
+    val group = nextGroup()
 
     val defined = clauses.flatMap { clause =>
       val (guard, body) = shapeOf(clause) match {
@@ -550,7 +564,7 @@ trait RuleChecker { self: Templates =>
       }
     }
     for ((symbol, guard, value) <- defined) {
-      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None)
+      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None, group = group)
     }
 
     val lambdas = contents.lambdas.filter(l => subst.get(l.ids._2).exists(fresh))
@@ -558,7 +572,7 @@ trait RuleChecker { self: Templates =>
       val substituter = mkSubstituter(subst)
       for (l <- lambdas) {
         val captured = l.closures.map(c => substituter(c._2))
-        locals += Step("Lambda", subst(l.ids._2), captured, mentions(captured), None)
+        locals += Step("Lambda", subst(l.ids._2), captured, mentions(captured), None, group = group)
       }
     }
 
@@ -567,16 +581,16 @@ trait RuleChecker { self: Templates =>
         // the first symbol that the instance makes is its literal
         val values = defined.collect { case (symbol, _, value) if made.headOption.contains(symbol) => value }
         for ((skolem, i) <- skolems.zipWithIndex) {
-          locals += Step("Counterexample", skolem, values, mentions(values), None, skolems.drop(i).toOrderedSet)
+          locals += Step("Counterexample", skolem, values, mentions(values), None, skolems.drop(i).toOrderedSet, group)
         }
       case _ =>
     }
   }
 
-  private def recordStep(rule: Rule): Unit = {
+  private def recordStep(rule: Rule, group: Int): Unit = {
     def step(kind: String, symbol: Encoded, parts: Seq[Encoded], value: Option[Encoded] = None): Unit = {
       val ms = parts.map(constantsOf)
-      if (ms.forall(_.isDefined)) steps += Step(kind, symbol, parts, ms.flatMap(_.get).toOrderedSet, value)
+      if (ms.forall(_.isDefined)) steps += Step(kind, symbol, parts, ms.flatMap(_.get).toOrderedSet, value, group = group)
     }
     rule match {
       case Rule.Define(guard, literal, value) =>
@@ -599,7 +613,7 @@ trait RuleChecker { self: Templates =>
     * target is a conjunct. The later ones are facts. */
   private def currentSteps: Seq[Step] = {
     val all = steps.toSeq.filter(_.kind != "Typed")
-    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v), _) => s -> v }.toOrderedMap
+    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v), _, _) => s -> v }.toOrderedMap
     val introducing = all.filter(st => st.kind != "Enables" && st.kind != "Outside").map(_.symbol).toOrderedSet
     val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
     all.filter { st =>
@@ -628,6 +642,57 @@ trait RuleChecker { self: Templates =>
     if (left.nonEmpty) {
       fail(s"The fresh symbols have no order (LoopsCut): ${left.size} cycle(s), the first of " +
         s"${left.head.size} step(s): " + showCycle(all, left.head))
+    }
+  }
+
+  /** Checks `groupsInOrderB` of `proofs/lean/Inox/Rules/Coverage/GeneratorBridge.lean` of the steps
+    * `all` (see [[orderOf]]), in groups: the steps of the symbols that an instance makes, and each step
+    * of a rule on its own, in the order in which they are logged. The blockers of a target make one
+    * step, in the group of its first one. No step of a group mentions a symbol of a later group, but
+    * for the [[Rule.Enables]] steps of the targets at which a template is unfolded (`Cut`), and no
+    * two groups have steps of the same symbol. [[ChainCheck]] counts the steps that break it, and
+    * fails on them where `Groups` is one of [[ChainCheck.failing]]. It also reports the groups that
+    * have no order at all, in which each comes after the groups of the symbols that it mentions, and
+    * whether the steps `all` have one (`stepsOrdered`, see [[orderOf]]). */
+  private def checkGroupsInOrder(all: Seq[Step], stepsOrdered: Boolean): Unit = {
+    val firstEnables = all.filter(_.kind == "Enables").orderedGroupBy(_.symbol).view.mapValues(_.map(_.group).min).toOrderedMap
+    val sts = all.map(st => if (st.kind == "Enables") st.copy(group = firstEnables(st.symbol)) else st)
+    val bySymbol = sts.orderedGroupBy(_.symbol)
+    def show(st: Step): String = s"${st.kind} ${asString(st.symbol)} (group ${st.group})"
+    val twice = for {
+      (s, ss) <- bySymbol.toSeq if ss.map(_.group).distinct.size > 1
+    } yield ("introduced twice: " + ss.map(_.kind).distinct.mkString(", "),
+      ss.map(show).mkString("; "))
+    val later = for {
+      st <- sts if !(st.kind == "Enables" && starts(st.symbol))
+      m <- st.mentions.toSeq if m != st.symbol
+      other <- bySymbol.get(m).toSeq.flatMap(_.find(_.group > st.group))
+    } yield (s"${st.kind} mentions a later ${other.kind}",
+      show(st) + " <- " + st.parts.map(asString).mkString(", ") + " mentions " + show(other))
+    val breaks = twice ++ later
+    // whether the groups have an order at all, in which each comes after those that its steps mention
+    val before = MutableOrderedMap.empty[Int, Set[Int]]
+    for {
+      st <- sts if !(st.kind == "Enables" && starts(st.symbol))
+      m <- st.mentions.toSeq if m != st.symbol
+      other <- bySymbol.get(m).toSeq.flatten if other.group != st.group
+    } before(st.group) = before.getOrElse(st.group, OrderedSet.empty) + other.group
+    val unordered = {
+      var left = sts.map(_.group).toOrderedSet
+      var changed = true
+      while (changed) {
+        val ready = left.filter(g => !before.getOrElse(g, OrderedSet.empty).exists(left))
+        changed = ready.nonEmpty
+        left = left -- ready
+      }
+      left
+    }
+    val loop = sts.filter(st => unordered(st.group)).take(20).map(st =>
+      show(st) + " <- " + st.parts.map(asString).mkString(", ")).mkString("; ")
+    ChainCheck.recordGroups(sts.map(_.group).distinct.size, breaks, twice.nonEmpty, unordered.size, stepsOrdered,
+      if (unordered.isEmpty) None else Some(loop))
+    if (breaks.nonEmpty && ChainCheck.failing("Groups")) {
+      fail(s"The groups of steps are not in order (groupsInOrderB), ${breaks.head._1}: ${breaks.head._2}")
     }
   }
 

@@ -165,7 +165,8 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
   * check, and how many of each are chained, for a report.
   *
   * The system property `inox.chains.fail` lists the kinds that fail, separated by commas (`all`
-  * for all of them), and `inox.chains.report` names a file to which the counts are written when the
+  * for all of them; `Mono` and `Groups` for the checks of the order of the steps), and
+  * `inox.chains.report` names a file to which the counts are written when the
   * JVM exits, and every ten seconds while it runs. */
 object ChainCheck {
   val kinds: Set[String] = OrderedSet("Enables", "Typed", "Holds", "Congruence", "Unreachable", "Dispatched")
@@ -268,6 +269,38 @@ object ChainCheck {
       }
     }
 
+  private var groupChecks = 0
+  private var groupFailures = 0
+  private var groupTwice = 0
+  private var groupUnordered = 0
+  private var groupUnorderedOnly = 0
+  private val groupKinds = MutableOrderedMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+  private val groupLoops = mutable.ArrayBuffer.empty[String]
+
+  /** Records a check of the order of `groups` groups of steps (`groupsInOrderB` in
+    * `proofs/lean/Inox/Rules/Coverage/GeneratorBridge.lean`), with the steps that break it, each
+    * with its kind and what it is, whether two groups have the same symbol, and how many groups
+    * have no order at all, with some of their steps in `loop`, where the steps have one or not
+    * (`stepsOrdered`). */
+  def recordGroups(groups: Int, breaks: Seq[(String, String)], twice: Boolean, unordered: Int, stepsOrdered: Boolean,
+                   loop: => Option[String]): Unit =
+    if (report.isDefined) synchronized {
+      groupChecks += 1
+      if (breaks.nonEmpty) groupFailures += 1
+      if (twice) groupTwice += 1
+      if (unordered > 0) {
+        groupUnordered += 1
+        if (stepsOrdered) groupUnorderedOnly += 1
+        if (groupLoops.size < 10 || stepsOrdered && groupLoops.size < 20)
+          groupLoops ++= loop.map(l => s"$unordered of $groups groups${if (stepsOrdered) ", steps ordered" else ""}: " + l.take(3000))
+      }
+      for ((kind, shown) <- breaks) {
+        val (n, samples) = groupKinds.getOrElse(kind, (0, mutable.ArrayBuffer.empty[String]))
+        if (samples.size < 10) samples += shown.take(1500)
+        groupKinds(kind) = (n + 1, samples)
+      }
+    }
+
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
     try {
@@ -287,6 +320,12 @@ object ChainCheck {
       for ((kind, (n, samples)) <- cuts) {
         out.println(s"CUT $kind $n")
         for (s <- samples) out.println(s"  CUT $kind $s")
+      }
+      out.println(s"GROUPS checks=$groupChecks withBreaks=$groupFailures withTwice=$groupTwice withoutOrder=$groupUnordered withoutOrderButSteps=$groupUnorderedOnly")
+      for (l <- groupLoops) out.println(s"  GROUPLOOP $l")
+      for ((kind, (n, samples)) <- groupKinds) {
+        out.println(s"GROUPS $kind $n")
+        for (s <- samples) out.println(s"  GROUPS $kind $s")
       }
       out.println(s"MONO blocks=$monoBlocks")
       for ((kind, (n, samples)) <- monoKinds) {
