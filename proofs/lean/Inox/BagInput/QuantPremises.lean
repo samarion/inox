@@ -66,7 +66,8 @@ theorem no_solution_of_admCheckQI {O : Oracle} (hO : O.Sound) (hR : O.Respects) 
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
-        (lamEntries (withMerges C Re) ++ (withMerges C Re).constEntries)) →
+        (lamEntries (withMerges C Re) ++ (withMerges C Re).constEntries) ∧
+        O1.TypesLams (withInterps C { R0 with interps := is } Re).program (typedEnc C R0 Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs :=
   have hX := quantInterps_of_varsOf hO h is hid hq.wf hq.quant hq.qskel hq.closedQ hq.covered hq.guarded hit hq.closed

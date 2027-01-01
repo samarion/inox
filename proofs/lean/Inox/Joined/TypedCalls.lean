@@ -21,6 +21,10 @@ class, where the expression without them evaluates
 what they are typings of (`eagerIn`), or where that is a part of a variable. An expression has the value
 that it has without them, if it has one (`dropCalls_ok`): what follows from the value of the expression
 without the assumptions follows of the expression.
+
+The solver also has the typing of the variables of a quantifier that fails as the premise of its body.
+`dropPrems` removes those assumptions and premises that are typings of variables (`isTyping`), wherever they
+are in an expression (`dropPrems_sound`).
 -/
 
 namespace Inox.Joined
@@ -282,6 +286,83 @@ theorem dropCalls_ok [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
     · next k' _ hk =>
       cases (Nat.succ.inj ‹k + 1 = _›)
       exact mapParts_ok ih _ v h
+
+/-- The assumptions and the premises of implications in `e`, `n` deep, outside of binders. -/
+def premsIn : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Assume a b | .Implies a b => a :: (premsIn n a ++ premsIn n b)
+    | .Not a => premsIn n a
+    | .And es | .Or es => es.flatMap (premsIn n)
+    | .IfExpr c a b => premsIn n c ++ premsIn n a ++ premsIn n b
+    | _ => []
+
+/-- `e` without the assumptions and the premises of implications that are among `ts`, `n` deep, outside of
+binders. -/
+def dropIn (ts : List Expr) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, .Assume a b =>
+    if ts.any (exprEq 1000 a) then dropIn ts n b else .Assume (dropIn ts n a) (dropIn ts n b)
+  | n + 1, .Implies a b =>
+    let b' := dropIn ts n b
+    if onlyBool b' && ts.any (exprEq 1000 a) then b' else .Implies (dropIn ts n a) b'
+  | n + 1, e => mapParts (dropIn ts n) e
+
+theorem dropIn_ok {ts : List Expr} (hts : ∀ a ∈ ts, feval_boolA A G O P n env a = .Ok true) :
+    ∀ (k : Nat) (e : Expr) (v : Value),
+      fevalA A G O P n env (dropIn ts k e) = .Ok v → fevalA A G O P n env e = .Ok v
+  | 0, _, _, h => h
+  | k + 1, e, v, h => by
+    have ih := dropIn_ok hts k
+    have held : ∀ {a : Expr}, ts.any (exprEq 1000 a) = true → feval_boolA A G O P n env a = .Ok true := by
+      intro a ha
+      obtain ⟨t, ht, h⟩ := List.any_eq_true.mp ha
+      obtain rfl := exprEq_eq _ _ _ h
+      exact hts _ ht
+    unfold dropIn at h
+    split at h
+    · cases ‹_ = 0›
+    · next k' a b hk =>
+      cases hk
+      split at h
+      · next hc =>
+        rw [fevalA, held hc]
+        simpa using ih b v h
+      · exact mapParts_ok ih (.Assume a b) v h
+    · next k' a b hk =>
+      cases hk
+      dsimp only at h
+      split at h
+      · next hc =>
+        rw [Bool.and_eq_true] at hc
+        obtain ⟨c, rfl⟩ := onlyBool_ok hc.1 h
+        rw [fevalA, held hc.2]
+        simp [feval_boolA, ih b _ h]
+      · exact mapParts_ok ih (.Implies a b) v h
+    · next k' _ hk =>
+      cases (Nat.succ.inj ‹k + 1 = _›)
+      exact mapParts_ok ih _ v h
+
+/-- `e` without its assumptions and premises that are typings of the variables `Γ`. -/
+def dropPrems (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
+    (sd : List (Expr × Id × Id)) (e : Expr) : Expr :=
+  dropIn ((premsIn 100 e).filter (isTyping D Γ ts iv (fun _ _ => false) sd 10 [])) 100 e
+
+/-- An expression has the value that it has without the typings of variables that it assumes. -/
+theorem dropPrems_sound [ByResults] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+    {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
+    {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
+    {iv : Id → Id → Ty → Bool} (hiv : InvParts G O P D Γ (lookup_var bs) iv)
+    {sd : List (Expr × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) {e : Expr} {v : Value} {B : Int}
+    (h : ∀ m, B ≤ m → feval G O P m (.Env [] bs) (dropPrems D Γ ts iv sd e) = .Ok v) :
+    ∃ M : Int, ∀ m, M ≤ m → feval G O P m (.Env [] bs) e = .Ok v := by
+  obtain ⟨M, hM⟩ := all_eventually (p := fun m a => feval_bool G O P m (.Env [] bs) a = .Ok true)
+    ((premsIn 100 e).filter (isTyping D Γ ts iv (fun _ _ => false) sd 10 [])) fun a ha =>
+      isTyping_eval hO hD hF hPD hvs hbs hts hiv (fun _ _ h => by cases h) hsd 10 (K := []) (fun p hp => by cases hp)
+        (List.mem_filter.mp ha).2
+  exact ⟨max M B, fun m hm => dropIn_ok (hM m (le_trans (le_max_left _ _) hm)) 100 e v
+    (h m (le_trans (le_max_right _ _) hm))⟩
 
 end
 

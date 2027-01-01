@@ -308,12 +308,10 @@ theorem nonPure_allInterps (hi : Re.interps = allInterps C R0 Re)
 
 /-- Each entry of the input of a certificate with its encoding, those with type parameters too: an entry
 with type parameters is encoded at the substitution `[]`, where its type parameters stay, so that its
-closures that capture values of these type parameters (`GenericV`) encode as those of an entry without. -/
+closures that capture values of these type parameters (`GenericV`) encode as those of an entry without. The other
+lambdas of the input are among them. -/
 def LamsCert.allCerts (LC : LamsCert) : List (LambdaEntry × LamCert) :=
-  LC.certs ++ LC.poly.map fun p => (p.1, p.2.2)
-
-theorem LamsCert.allCerts_fst (LC : LamsCert) : LC.allCerts.map Prod.fst = LC.lams := by
-  simp [LamsCert.allCerts, LamsCert.lams, Function.comp_def]
+  LC.certs ++ LC.poly.map (fun p => (p.1, p.2.2)) ++ LC.more
 
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
 def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
@@ -484,8 +482,9 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
       ((constCerts C R0 Re LC).map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
       (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
-      (exactFns C ≠ [] → O1.AdmitsLams Re.program (es ++ Re.constEntries)) → ResAdm O1 Re.program → O1.Respects →
-      O1.ExtCoherent →
+      (exactFns C ≠ [] → O1.AdmitsLams Re.program (es ++ Re.constEntries) ∧
+        CarriesLams O O1 C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re
+        (LC.insts C R0) (LC.instsE C R0 Re) LC.allCerts es) → ResAdm O1 Re.program → O1.Respects → O1.ExtCoherent →
       KeepsAdmitted O1 Re.program →
       InputRead.InterpsTyped O1 (refinedIn C R0 Re) → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
@@ -555,11 +554,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx (plainCheck_sort hpl) hk hkS hY hW hs'
   exact hno _ h1 (encOracle_answered hO hTA hR hne)
     (fun Q hT => varOracle_typing hO hTA hR hne hng hG hT hTW Q) hW1
-    (fun hx => admitsLams_append
-      (varOracle_admitsLams hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
-        (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx))
-      (varOracle_admitsLams hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
-        (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hcc (hinC hx)))
+    (fun hx =>
+      have hl := varOracle_lams hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
+        (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx)
+      ⟨admitsLams_append hl.1
+        (varOracle_lams hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
+          (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hcc (hinC hx)).1, hl.2⟩)
     (varOracle_resAdm hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
       (plainCheck_sort hpl) hf hEx hY hk hG)
     (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)

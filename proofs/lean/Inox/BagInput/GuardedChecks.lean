@@ -98,10 +98,10 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
   refine ⟨hud, fun he => by rw [htot]; exact he, fun hu ps b ctx hm => ?_, hGB, hcl⟩
   obtain ⟨Δ, hΔ, hl⟩ := (hLL _ ps b ctx).1 hm
   rcases List.mem_append.1 hl with hl | hl
-  · have hL : LambdaEntry.LambdaEntry ps b ctx ∈ certLams C R0 := by
+  · have hL : LambdaEntry.LambdaEntry ps b ctx ∈ funLamsC R0 := by
       subst hΔ
       rw [← progLamsC_eq hAg hb0] at hl
-      exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
+      exact List.mem_map.2 ⟨_, hl, rfl⟩
     simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
     exact asmsOk_of_pure _ b (Nat.lt_succ_self _) (hlp.resolve_left hu _ (lamsCertOf_lams C R0 (withMerges C Re) hL))
   · refine asmsOk_of_not_assumed _ b (Nat.lt_succ_self _) fun p hp => ?_

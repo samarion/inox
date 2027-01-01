@@ -120,27 +120,37 @@ its context and of its body. -/
 def entryTps (R0 : InputRead) (Gi : List Inst) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
   (tpsOfP ps ++ tpsOfP ctx ++ ((type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b).map tpsOf).getD []).eraseDups
 
-/-- The lambdas of `R` that its certificate lists: those that the oracle of the semantics lists (`progLamsC`)
-and, where quantifiers range over functions or functions take functions, those of `inputLams`. -/
-def certLams (C : Coverage) (R : InputRead) : List LambdaEntry :=
-  (progLamsC R).map lamEntry ++ if (exactFns C).isEmpty then [] else inputLams R
+/-- The lambdas of the functions of `R`, which the oracle of the semantics lists. -/
+def funLamsC (R : InputRead) : List LambdaEntry := (progLamsC R).map lamEntry
+
+/-- The lambdas of `R` that are of none of its functions, where quantifiers range over functions or functions take
+functions: no oracle lists them, but its lambdas are typed. -/
+def moreLams (C : Coverage) (R : InputRead) : List LambdaEntry :=
+  if (exactFns C).isEmpty then [] else
+    (inputLams R).filter fun | .LambdaEntry ps b ctx => !entryIn ps b ctx (funLamsC R)
+
+/-- The lambdas of `R` that its certificate lists. -/
+def certLams (C : Coverage) (R : InputRead) : List LambdaEntry := funLamsC R ++ moreLams C R
 
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check
 accepts. -/
 def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
-  let L0 := certLams C R0
-  let Le := certLams C Re
+  let L0 := funLamsC R0
+  let Le := funLamsC Re
+  let M0 := moreLams C R0
+  let Me := Le ++ moreLams C Re
   -- with the functions with type parameters, whose instances `instsFitCheck` types (`genCopyCheck`)
-  let Gi := instsOf R0 (lamCalls R0 L0 ++ (funCalls R0).filter (!·.2.isEmpty))
+  let Gi := instsOf R0 (lamCalls R0 (L0 ++ M0) ++ (funCalls R0).filter (!·.2.isEmpty))
   let Gs := Gi ++ sigInsts (inSigs C R0)
-  let cert ps b ctx := (lamCertOf C R0 Gs Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
+  let cert Le ps b ctx := (lamCertOf C R0 Gs Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
   { entries := Le
     certs := (L0.filter fun | .LambdaEntry ps b ctx => entryClosed ps b ctx).map fun
-      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert ps b ctx)
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert Le ps b ctx)
     poly := (L0.filter fun | .LambdaEntry ps b ctx => !entryClosed ps b ctx).map fun
-      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert ps b ctx)
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert Le ps b ctx)
+    more := M0.map fun | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert Me ps b ctx)
     inst := Gi
-    instE := instsOf Re (lamCalls Re Le) }
+    instE := instsOf Re (lamCalls Re Me) }
 
 /-- The certificates of the constant lambdas of the quantifier steps of the input (`Inox.Joined.constLamsOf`), each
 with the encoding of its lambda among those of the encoded input. -/

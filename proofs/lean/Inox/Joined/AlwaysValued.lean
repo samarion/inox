@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.ArgSteps
+public import Inox.Joined.CtorInv
 public import Inox.Joined.Never
 public import Inox.Joined.TypedEval
 public import Inox.Joined.TypeOfBridge
@@ -2664,7 +2665,7 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
     | .StringConcat a b => isTy .StringType (ty a) && isTy .StringType (ty b) && V a && V b
     | .Tuple es => es.all V && (tcL cs ss GT σ Γ es).isSome
     | .TupleSelect a _ => (ty e).isSome && V a
-    | .ADT c _ es => plainCtor cs ss c && es.all V && (tcL cs ss GT σ Γ es).isSome
+    | .ADT c _ es => (plainCtor cs ss c || ctorInvB fs cs ss c es) && es.all V && (tcL cs ss GT σ Γ es).isSome
     | .IsConstructor a _ => (ty e).isSome && V a
     | .ADTSelector a f => V a && match ty a with
       | some (.ADTType s _) => everyField cs s f fun c => F.notCtor a c
@@ -3736,6 +3737,16 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
       obtain ⟨⟨hc, h1⟩, As, hAs⟩ := h
       obtain ⟨xs, ⟨m, hm⟩, -⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      rw [Bool.or_eq_true] at hc
+      rcases hc with hc | hc
+      swap
+      · -- the invariant holds of the construction
+        refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, max m 1, ?_⟩
+        have hm' := up_list hO (Int.le_max_left m 1) es hm
+        rw [eval]
+        simp only [hm']
+        obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+        exact construct_inv rfl hc hm' tps (by omega) _
       refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, m, ?_⟩
       rw [eval]
       simp only [hm]

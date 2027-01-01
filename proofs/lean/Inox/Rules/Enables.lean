@@ -235,6 +235,13 @@ theorem mix_keeps_blockers {sts : List Step} {cands : List (SmtTerm × SmtTerm)}
 
 /-! ## The paths of the steps before a target -/
 
+theorem eval_of_imp {M : SmtModel} {a b : SmtTerm} (h : __smtx_model_eval M (.imp a b) = SmtValue.Boolean true)
+    (ha : __smtx_model_eval M a = SmtValue.Boolean true) : __smtx_model_eval M b = SmtValue.Boolean true := by
+  simp only [__smtx_model_eval, ha] at h
+  generalize __smtx_model_eval M b = v at h
+  cases v <;> simp_all [__smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not, SmtEval.native_not,
+    SmtEval.native_or]
+
 /-- A model of the definitions of the steps `done` where the calls and the variables agree and the
 targets hold where their meanings do is one that the check is about, with the paths of `done`. -/
 theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : List Step}
@@ -242,6 +249,8 @@ theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done 
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
     (hwf : model_wf M) (hdef : ∀ c rhs, Step.define c rhs ∈ done →
       __smtx_model_eval M (__eo_to_smt (Extend.mkEq c rhs)) = SmtValue.Boolean true)
+    (hdefG : ∀ c g rhs, Step.defineGuarded c g rhs ∈ done →
+      __smtx_model_eval M (__eo_to_smt (Extend.mkImp g (Extend.mkEq c rhs))) = SmtValue.Boolean true)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -249,6 +258,16 @@ theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done 
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M where
+  gdefs := by
+    intro d hd hg
+    simp only [pathsSem, pathsSemP, doneGuarded, List.mem_filterMap] at hd
+    obtain ⟨st, hst, hd⟩ := hd
+    cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hd
+    case defineGuarded c g rhs =>
+      subst hd
+      have h := hdefG c g rhs hst
+      simp only [Extend.eo_to_smt_mkImp, Extend.eo_to_smt_mkEq] at h
+      exact eval_of_imp h hg
   alls := halls
   wf := hwf
   calls := hA.1
@@ -294,7 +313,8 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M :=
-  ctx_sem_of hA hsat.1 (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hnd hdin
+  ctx_sem_of hA hsat.1 (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses])))
+    (fun _ _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hnd hdin
     hdone hbase hE halls
 
 /-- The targets of `done` of `cyc` that hold where their meanings do imply that the calls they
@@ -638,6 +658,59 @@ theorem called_of_reachedInCases {c : SmtTerm} : ∀ (n : Nat) {K : List (SmtTer
           exact (eval_norm hM hty k'.1).trans (h1 k' hk')
       exact (openCase_cases hty hM.wf hK ho).elim (key x (by simp)) (key y (by simp))
 
+/-- The guarded definitions whose guards hold have the values of their constants. -/
+theorem gBinds_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    ∀ e ∈ gBinds p.gdefs K, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+  intro e he
+  obtain ⟨d, hd, he⟩ := List.mem_filterMap.mp he
+  obtain ⟨g, hg, hgd⟩ := List.mem_filterMap.mp hd
+  split at hgd
+  · next hr =>
+    cases hgd
+    have hgv : __smtx_model_eval M g.1 = SmtValue.Boolean true := by
+      rw [← eval_red hty hM.wf hK, hr]; rfl
+    have h := hM.gdefs g hg hgv
+    split at he
+    · next s T hs =>
+      split at he
+      · next hc =>
+        cases he
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        simp only at hs
+        rw [hs] at h
+        exact ⟨⟨hc.1.1, hc.1.2⟩, eval_eq_true_eq h (ne_regLan_of_valueSortB hty hM.wf hc.2)⟩
+      · cases he
+    · cases he
+  · cases hgd
+
+theorem eval_gNorm {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm) :
+    __smtx_model_eval M (gNorm (gBinds p.gdefs K) p.norm t) = __smtx_model_eval M t :=
+  (eval_normT (gBinds_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK) 8 _).trans (eval_norm hM hty t)
+
+/-- A call that evaluation goes through with the guarded definitions whose guards hold in place (`reachedG`)
+gives a value. -/
+theorem called_of_reachedG {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
+    (h : reachedG (condSrcOf r) p (gBinds p.gdefs K) p.norm J K c = true) : Called G O P D S M c := by
+  have hf := eval_gNorm hO hTW hty hS hP hEnv hcs hp hM hJ hK
+  have hc : Called G O P D S M (spine (smtHead c) ((smtArgs c).map (gNorm (gBinds p.gdefs K) p.norm))) ↔
+      Called G O P D S M c := called_map hf
+  have hK' : KSound M (K ++ K.map fun l => (gNorm (gBinds p.gdefs K) p.norm l.1, l.2)) := by
+    refine kSound_append hK fun k hk => ?_
+    obtain ⟨k, hk', rfl⟩ := List.mem_map.mp hk
+    exact (hf k.1).trans (hK k hk')
+  have hJ' : Inv G O P D S M (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map (gNorm (gBinds p.gdefs K) p.norm)))) := by
+    intro j hj hv
+    rcases List.mem_append.mp hj with hj | hj
+    · exact hJ j hj hv
+    · obtain ⟨j', hj', rfl⟩ := List.mem_map.mp hj
+      exact (called_map hf).mpr (hJ j' hj' hv)
+  simp only [reachedG, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with ⟨j, hj, hjq, hk⟩ | h | h
+  · exact hc.mp (hjq ▸ hJ j hj (hK' _ (known_mem hk)))
+  · exact hc.mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK' h)
+  · exact hc.mp (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK' (hp ▸ h))
+
 /-- Where a blocker holds from which evaluation goes through the calls that the target `c` starts (`enablesSemBQ`), each of
 these calls gives a value. -/
 theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term} {bs : List Term}
@@ -655,7 +728,7 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
     cases hq'
   · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
     simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with ((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | h
+    rcases h with (((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | h) | h
     · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
     · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
     · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
@@ -673,6 +746,8 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
       · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h)
       · exact (called_normCall hM hty).mp
           (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
+    · simp only [reachedGG, Bool.and_eq_true] at h
+      exact called_of_reachedG hO hTW hty hS hP hEnv hcs hp hM hJ hK h.2
     · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs hp hM hJ 12 hK h
 
 end
@@ -693,11 +768,13 @@ theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (h
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
     (hwf : model_wf M) (hdef : ∀ c rhs, Step.define c rhs ∈ done →
       __smtx_model_eval M (__eo_to_smt (Extend.mkEq c rhs)) = SmtValue.Boolean true)
+    (hdefG : ∀ c g rhs, Step.defineGuarded c g rhs ∈ done →
+      __smtx_model_eval M (__eo_to_smt (Extend.mkImp g (Extend.mkEq c rhs))) = SmtValue.Boolean true)
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M) :
     ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true →
       callMeans G O P D S cands c M := by
   exact fun b hb hbv => callMeans_of_enablesSemBQ hO hTW hty hS hP hEnv hcs rfl
-    (ctx_sem_of (r := r) hA hwf hdef hnd hdin hdone hbase hE halls)
+    (ctx_sem_of (r := r) hA hwf hdef hdefG hnd hdin hdone hbase hE halls)
     (inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone) hchk hb hbv
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
@@ -719,7 +796,8 @@ theorem enables_sem_obligation [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty 
     ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true →
       callMeans G O P D S cands c M :=
   enables_sem_obligation_of hO hTW hty hS hP hEnv hchk hbase hE halls hcs hnd hdin hA hsat.1
-    (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hdone
+    (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses])))
+    (fun _ _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hdone
 
 /-- A fact `(=> b c)` of a target of `cyc`, whose blocker `enablesSemB` accepts with all the steps,
 holds in the models of all the clauses of the steps where the calls and the variables agree and
