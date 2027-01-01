@@ -292,16 +292,20 @@ def testAnte : SmtTerm → Option SmtTerm
   | _ => none
 
 /-- The clauses `X` under the guards of the facts `F`: where a literal that a guard makes known (`Paths.under`) is
-the first antecedent of a clause, a test of a constructor, the clause without the antecedents that these literals make true, under the
-guard. -/
+the first antecedent of a clause, a test of a constructor, the clause without the antecedents that these literals
+make true, under the guard, where this needs the blockers of the activation literals that the guard makes true. -/
 def underX (p : Paths) (F X : List SmtTerm) : List SmtTerm :=
   let T := groupBy testAnte X
   if T.isEmpty then [] else
   let gs := (F.filterMap fun f => match f with | .imp g _ => some g | _ => none).eraseDups
   gs.flatMap fun g =>
     let K := p.under g
-    (K.filter (·.2)).flatMap fun l => ((T.getD l.1 []).map fun c => SmtTerm.imp g (peelKnown K c)).filter
-      fun c => decide (__smtx_typeof c = .Bool)
+    -- what the guard makes known without the blockers of activation literals, which the clauses already read
+    let Kd := closeK p.defs (p.defs.length + p.ones.length) (lits g true) ++ p.K0
+    (K.filter (·.2)).flatMap fun l => ((T.getD l.1 []).filterMap fun c =>
+      let b := peelKnown K c
+      if decide (b = peelKnown Kd c) then none else some (SmtTerm.imp g b)).filter
+        fun c => decide (__smtx_typeof c = .Bool)
 
 /-- The clauses `X`, and those under the guards of the facts of `r` (`underX`). -/
 def withUnder (r : TermSteps) (X : List SmtTerm) : List SmtTerm :=
@@ -330,8 +334,11 @@ theorem underX_true (hty : LogosTyping) {p : Paths} {M : SmtModel} (hw : model_w
   dsimp only at hc
   split at hc
   · cases hc
-  simp only [List.mem_flatMap, List.mem_filter, List.mem_map, decide_eq_true_eq] at hc
-  obtain ⟨g, -, l, -, ⟨c0, hc0, rfl⟩, hty'⟩ := hc
+  simp only [List.mem_flatMap, List.mem_filter, List.mem_filterMap, decide_eq_true_eq] at hc
+  obtain ⟨g, -, l, -, ⟨c0, hc0, hc⟩, hty'⟩ := hc
+  split at hc
+  · cases hc
+  cases hc
   rw [groupBy_getD] at hc0
   have h0 := hX c0 (List.mem_of_mem_filter hc0)
   obtain ⟨hgb, hbb⟩ := Inox.Extend.typeof_imp_bool hty'
