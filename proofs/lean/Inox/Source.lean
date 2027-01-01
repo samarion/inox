@@ -211,8 +211,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite c a b =>
     let a' := backG tl al gl a
     let b' := backG tl al gl b
-    if al.propE a' || al.propE b' then .PropIf (backG tl al gl c) a' b'
-    else .IfExpr (backG tl al gl c) a' b'
+    let c' := backG tl al gl c
+    if al.propE c' || al.propE a' || al.propE b' then .PropIf c' a' b'
+    else .IfExpr c' a' b'
   | .not (.exists s T r) =>
     let (ps, b) := backExG tl al gl r
     .Forall (.Param (idOf s) (tyOf tl T) :: ps) b
@@ -2588,7 +2589,7 @@ def isProp (apps qs : List Id) (gl : Thunk (List native_String)) (ps : List Id) 
   | .ite (.xor _ (.Boolean false)) a _ => isProp apps qs gl ps a
   | .ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _ => false
   | .ite (.xor c (.Boolean true)) b _ => !isLets c && isProp apps qs gl ps b
-  | .ite _ a b => isProp apps qs gl qs a || isProp apps qs gl qs b
+  | .ite c a b => isProp apps qs gl qs c || isProp apps qs gl qs a || isProp apps qs gl qs b
   | .not (.exists _ _ _) => true
   | .not a => isProp apps qs gl qs a
   | .imp a b | .eq a b => isProp apps qs gl qs a || isProp apps qs gl qs b
@@ -2662,7 +2663,8 @@ theorem propE_backG {tl} (al al' : BackHints) (gl : Thunk (List native_String)) 
     exact h
   case h_7 c a b h1 h2 h3 =>
     rw [isProp]
-    · simp only [← propE_backG (tl := tl) al al gl a, ← propE_backG (tl := tl) al al gl b]
+    · simp only [← propE_backG (tl := tl) al al gl c, ← propE_backG (tl := tl) al al gl a,
+        ← propE_backG (tl := tl) al al gl b]
       split <;> simp_all [BackHints.propE]
     all_goals assumption
   case h_9 a h =>

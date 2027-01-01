@@ -1079,6 +1079,14 @@ theorem tysE_declared {ss : List ADTSort} : ∀ n,
       · simp only [tysP, pure_entries, List.mem_append, Bool.and_eq_true] at h hA
         simp at hs; grind
 
+/-- The type arguments of the calls and constructions of `e` are declared (`tysE`): what the typing of the
+encoding of an expression reads of it, which a pure expression has (`tysDecl_of_pure`), and one with
+quantifiers may have too. -/
+def TysDecl (ss : List ADTSort) (e : Expr) : Prop := ∀ A ∈ tysE e, declared_type ss A = true
+
+theorem tysDecl_of_pure {ss : List ADTSort} {e : Expr} (h : pure_expr ss e = true) : TysDecl ss e :=
+  (tysE_declared _).1 _ (Nat.lt_succ_self _) h
+
 /-- A copy of an instance of a function of the input is accepted with the instances `Gx`, where those
 of `G0` are. -/
 theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G0 Gx : List Inst}
@@ -1125,10 +1133,10 @@ def EncInterp (N : Names) (K : EncCfg) (P P' : Program) (f : Id) (us ts : List T
     ((∃ ge, instances_ok P' ge ge = true ∧ type_of P' ge [] (zip_params ps ts) b' = some (erase u)) ∨
       (∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
         b' = encLamBody N K P gi [] ctx b ∧ encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
-        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true) ∨
+        TysDecl (program_sorts P') (enc N K P gi [] ctx b)) ∨
       ∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
         encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
-        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true ∧
+        TysDecl (program_sorts P') (enc N K P gi [] ctx b) ∧
         ∃ ps0 xs y y0 b0 p0 p' ge2, encLamBody N K P gi [] ctx b = Inox.Joined.guardWrap ps0 ps xs y y0 b0 p0 ∧
           b' = Inox.Joined.guardWrap ps0 ps xs y y0 b0 p' ∧ ps.Nodup ∧ ps0.length = ps.length ∧
           xs.length = ps.length ∧ (∀ x ∈ ps0, x ∉ ps) ∧ (∀ x ∈ xs, x ∉ ps) ∧ y0 ∉ ps ∧ y0 ∉ xs ∧
@@ -1222,7 +1230,7 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
     (hdr : CoversDrops N K gt')
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
-    (hpure : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e) = true)
+    (hpure : TysDecl ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e))
     (hc : CoversCalls N gt gt')
     (hb : CoversBags N inv eq cs' ss' ((tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)).map
       fun A => erase (subst_type [] A)) gt') :
@@ -1231,7 +1239,7 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
   have hd : ∀ A ∈ tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e),
       declared_type ss' (erase (subst_type [] A)) = true := fun A hA => by
     rw [erase_subst_nil]
-    exact declared_erase _ _ ((tysE_declared _).1 _ (Nat.lt_succ_self _) hpure A hA)
+    exact declared_erase _ _ (hpure A hA)
   have hTF := typesFit_of (K := K) (U := fun B => declared_type ss' B = true ∧
       B ∈ (tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)).map fun A => erase (subst_type [] A))
     hF hgt hgt' hc.1 hc.2 (fun _ h => h.1) (fun _ h hc => (hb _ h.2 hc).1) (fun _ h hc => (hb _ h.2 hc).2.1)
@@ -1258,14 +1266,14 @@ theorem encLamBody_typed {K : EncCfg} {gt' : List Inst} (hdr : CoversDrops N K g
       simp [subst_types, erase_all, erase_subst_nil, erase_enc]
     simp [htps, hfi, type_of_list, hb, hts, hu]
 
-/-- The types of the elements in the encoding of a pure expression are erased and declared. -/
-theorem elems_of_pure {e : Expr} (h : pure_expr ss' e = true) :
+/-- The types of the elements in an encoding whose type arguments are declared are erased and declared. -/
+theorem elems_of_pure {e : Expr} (h : TysDecl ss' e) :
     ∀ B ∈ (tysE e).map (fun A => erase (subst_type [] A)), erase B = B ∧ declared_type ss' B = true := by
   intro B hB
   obtain ⟨A, hA, rfl⟩ := List.mem_map.1 hB
   refine ⟨erase_erase _, ?_⟩
   rw [erase_subst_nil]
-  exact declared_erase _ _ ((tysE_declared _).1 _ (Nat.lt_succ_self _) h A hA)
+  exact declared_erase _ _ (h A hA)
 
 /-- What the interpretations of the uninterpreted functions `U` need to be typed under instances of the
 encoded program: the types of elements `L`, instances `gi` of the input, and instances `ge` of the encoded
@@ -1522,7 +1530,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     {gt : List Inst} (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
-    (hpure : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e) = true) :
+    (hpure : TysDecl ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
       Inox.Joined.FunsOk (.Program fs' cs' ss' is2 eqv2 ft2) gt' ∧
       type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (encParams N ctx)

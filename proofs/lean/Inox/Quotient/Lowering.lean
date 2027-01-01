@@ -194,7 +194,7 @@ inductive Lows (Ps : Program) (K : Id → Option Id) (Q : Value → Value → Pr
       Lows Ps K Q (.BagV b (bagL ps)) (.BagV b' (bagR ps))
   | map {a b a' b' : Ty} {ps : List ((Value × Value) × (Value × Value))} {d d' : Value} :
       (∀ p ∈ ps, Lows Ps K Q p.1.1 p.1.2) → (∀ p ∈ ps, Lows Ps K Q p.2.1 p.2.2) →
-      Lows Ps K Q d d' → erase a = erase a' →
+      Lows Ps K Q d d' → erase a = erase a' → CountsSame.inS (fun _ => false) (erase a) = true →
       Lows Ps K Q (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
   | adt {c c' : Id} {tps tps' : List Ty} {ps : List (Value × Value)} : sort_equality Ps c = none →
       K c = some c' → (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
@@ -396,14 +396,14 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         obtain ⟨p, hp, rfl⟩ := fR x hx
         obtain ⟨q, hq, rfl⟩ := fR y hy
         exact (ag p hp q hq).right
-    | @map A B _ _ _ d kx wx h1 i1 =>
-      cases hb with | @map _ _ _ _ _ f ky wy h2 i2 =>
+    | @map kt A B _ _ _ d kx wx h1 i1 _ _ =>
+      cases hb with | @map _ _ _ _ _ _ f ky wy h2 i2 _ _ =>
       cases la with
       | base h => simp [baseKind] at h
-      | @map _ _ _ _ ps _ d' lk lv ld j1 =>
+      | @map _ _ _ _ ps _ d' lk lv ld j1 fr =>
       cases lb with
       | base h => simp [baseKind] at h
-      | @map _ _ _ _ qs _ f' mk mv mf j2 =>
+      | @map _ _ _ _ qs _ f' mk mv mf j2 _ =>
       have agk : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2 := by
         have good : ∀ p ∈ ps ++ qs,
             HasS O Ps F Rep A p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
@@ -456,7 +456,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         · exact ⟨_, .inr (.inl rfl), rfl⟩
         · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
           exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-      refine ⟨_, veq_map hO (eqB O Ps) i1.2 ?_ ?_, ?_⟩
+      refine ⟨_, veq_map hO (eqB O Ps) i1 ?_ ?_, ?_⟩
       · intro x _ hx y _ hy
         rw [← List.map_append] at hx hy
         obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
@@ -478,14 +478,14 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         have hc : countB (eqB O Ps) (mapL ps ++ mapL qs) = countB (eqB O P) (mapR ps ++ mapR qs) := by
           rw [← List.map_append, ← List.map_append]
           exact countB_map fun p hp q hq => (agk p hp q hq).eq
-        have e : mapEqC (eqB O Ps) (keyN A) (mapL ps) d (mapL qs) f =
-            mapEqC (eqB O P) (keyN A) (mapR ps) d' (mapR qs) f' := by
+        have e : mapEqC (eqB O Ps) (progKeyN Ps kt) (mapL ps) d (mapL qs) f =
+            mapEqC (eqB O P) (progKeyN Ps kt) (mapR ps) d' (mapR qs) f' := by
           unfold mapEqC coverB
           rw [sameEntriesB_map hv fun k h => hk k (List.mem_append_left _ h),
             sameEntriesB_map hv fun k h => hk k (List.mem_append_right _ h),
             hv (d, d') (f, f') (.inl rfl) (.inl rfl), hc]
         rw [e]
-        refine veq_map hO (eqB O P) ((countIs_congr j1).1 (countIs_free i1.1 i1.2)) ?_ ?_
+        refine veq_map hO (eqB O P) ((countIs_congr j1).1 (countIs_free fr i1)) ?_ ?_
         · intro x _ hx y _ hy
           rw [← List.map_append] at hx hy
           obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
