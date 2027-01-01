@@ -82,7 +82,8 @@ theorem runsLams_certs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hTA : O.An
     keepsAdmitted_lamsListed hO hTA hA.joined.orOpaque hA.joined.ev hF.noOpaque.ev (hLL _) hG hcl hW
       (asmsAlike_of_fixed hFx)
   have : InterpsOk O { R0 with interps := is } :=
-    ⟨hit, hfit, fun _ => hF.noOpaque, fun h => absurd hF.noOpaque h⟩
+    ⟨hit, hfit, fun _ => hF.noOpaque, fun h => absurd hF.noOpaque h,
+      fun h => absurd hF.noOpaque h⟩
   let _ : ByResults := ⟨false, [], []⟩
   refine runsLams_of hO hR hF.toTypingWF (hTW _) (fun on => by cases on)
     (contractVals_ok hO hR hF.toTypingWF hit headV_arrow (callArgs R0 (LC.allCerts.map Prod.fst)))
