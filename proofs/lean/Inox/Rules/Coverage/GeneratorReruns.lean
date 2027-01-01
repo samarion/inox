@@ -1510,4 +1510,119 @@ theorem ck_iteTail
 
 end
 
+/-! ## The run invariant of every case of the generator -/
+
+/-- `CK`, from the states that have the paths `rows`. -/
+def CKr (o : Ops) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop) (rows : List PathRow) {α : Type} (m : G α)
+    (Q : α → Prop) (R : α → SmtTerm → Prop) : Prop :=
+  ∀ s, (∀ y ∈ rows, y ∈ s.clauses.paths) → Thr s D.q p → (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
+    CS o D p s (m s).2 ∧ Q (m s).1 ∧ ∀ t, R (m s).1 t → Kn o D (m s).2.clauses p t
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
+
+theorem CKr.ck {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop} (h : CKr o D p A K [] m Q R) :
+    CK o D p A K m Q R := fun s hq ha hs => h s (fun _ h => by cases h) hq ha hs
+
+theorem ckr_bind {rows : List PathRow} {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : α → SmtTerm → Prop}
+    {Q' : β → Prop} {R' : β → SmtTerm → Prop} (hm : CK o D p A K m Q R)
+    (hf : ∀ a, Q a → CKr o D p A (fun t => K t ∨ R a t) rows (f a) Q' R') :
+    CKr o D p A K rows (m >>= f) Q' R' := fun s hrs hq ha hs => by
+  rw [run_bind]
+  obtain ⟨h1, hQ, hr⟩ := hm s hq ha hs
+  obtain ⟨h2, hQ', hr'⟩ := hf _ hQ (m s).2 (fun y hy => h1.grow.paths.subset (hrs y hy)) (h1.thr hq)
+    (fun g hg => h1.thr (ha g hg)) fun t ht => by
+      rcases ht with ht | ht
+      · exact h1.kn (hs t ht)
+      · exact hr t ht
+  exact ⟨h1.trans h2, hQ', hr'⟩
+
+/-- **A path defines a blocker below `p`**, and the run after it has the path. -/
+theorem ckr_define_bind {rows : List PathRow} {β : Type} {g id c : SmtTerm} {cs role : String} {k : G β}
+    {Q : β → Prop} {R : β → SmtTerm → Prop} (hid : Blk o id) (hg : g = p ∨ A g) (hc : Der o D p A K c)
+    (hk : CKr o D p (fun x => A x ∨ x = id) K (rows ++ [(id, g, c, (cs, role))]) k Q R) :
+    CKr o D p A K rows (G.define g id c cs role >>= fun _ => k) Q R := by
+  unfold G.define
+  rw [bind_assoc]
+  intro s hrs hq ha hs
+  rw [run_bind]
+  generalize hs1 : (G.modifyC (fun c' => { c' with paths := c'.paths ++ [(id, g, c, (cs, role))] }) s).2 = s1
+  have hgt : Thr s p g := by rcases hg with rfl | hg; exact .here; exact ha g hg
+  have hrow : (id, g, c, (cs, role)) ∈ s1.clauses.paths := by
+    rw [← hs1]; exact List.mem_append_right _ (List.mem_singleton_self _)
+  have g1 : Grow s s1 := by rw [← hs1]; exact ⟨Nat.le_refl _, List.prefix_refl _, ⟨[_], rfl⟩, List.prefix_refl _⟩
+  have c1 : CS o D p s s1 := by
+    rw [← hs1]
+    refine ⟨⟨Nat.le_refl _, List.prefix_refl _, ⟨[_], rfl⟩, List.prefix_refl _⟩, List.prefix_refl _,
+      fun _ hx => (nmem_drop_len hx).elim, fun y hy => ?_⟩
+    change y ∈ (s.clauses.paths ++ [(id, g, c, (cs, role))]).drop s.clauses.paths.length at hy
+    rw [List.drop_left] at hy
+    simp only [List.mem_singleton] at hy
+    subst hy
+    have g1 : Grow s { s with clauses := { s.clauses with paths := s.clauses.paths ++ [(id, g, c, (cs, role))] } } :=
+      ⟨Nat.le_refl _, List.prefix_refl _, ⟨[_], rfl⟩, List.prefix_refl _⟩
+    exact ⟨hid, hgt.mono g1, (((hc s.clauses (fun x hx => ha x hx) hs).desc hgt).mono
+      (g1.csub (List.prefix_refl _)))⟩
+  have hthr : Thr s1 p id := .path hrow (c1.thr hgt)
+  have hm := ck_meaning (o := o) (D := D) (p := p) (A := fun x => A x ∨ x = id) (K := K) id (andC [g, c])
+  obtain ⟨h1, -, -⟩ := hm s1 (c1.thr hq) (fun x hx => by rcases hx with hx | rfl; exact c1.thr (ha x hx); exact hthr)
+    fun t ht => c1.kn (hs t ht)
+  rw [run_bind]
+  have h2 := hk (G.meaning id (andC [g, c]) s1).2 (fun y hy => by
+      rcases List.mem_append.mp hy with hy | hy
+      · exact h1.grow.paths.subset (g1.paths.subset (hrs y hy))
+      · simp only [List.mem_singleton] at hy; subst hy; exact h1.grow.paths.subset hrow)
+    (h1.thr (c1.thr hq)) (fun x hx => by rcases hx with hx | rfl; exact h1.thr (c1.thr (ha x hx)); exact h1.thr hthr)
+    fun t ht => h1.kn (c1.kn (hs t ht))
+  exact ⟨c1.trans (h1.trans h2.1), h2.2⟩
+
+/-- The result of `rec` is what it makes of its input. -/
+theorem CK.out {n : Nat} {p' : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {Q : SmtTerm → Prop}
+    {R : SmtTerm → SmtTerm → Prop} (h : CK o D p A K (rec o n p' fs e pol) Q R) :
+    CK o D p A K (rec o n p' fs e pol) (fun x => Q x ∧ Out o e x) R := fun s hq ha hs =>
+  let ⟨h1, h2, h3⟩ := h s hq ha hs; ⟨h1, ⟨h2, n, p', fs, pol, s, rfl⟩, h3⟩
+
+end
+
+/-- **The run invariant at the fuel `n`**: on a path `p` below `D.q`, each case of the generator on inputs without
+lets, whose calls what is known gives, keeps `CS` and knows its result (but the chains, whose result is the
+conjunction, or disjunction, of terms known under their own blockers). -/
+def Lv (o : Ops) (n : Nat) : Prop :=
+  (∀ (D : MA) p (A K : SmtTerm → Prop) fs e pol, Der o D p A K e → NoLets e →
+    CK o D p A K (rec o n p fs e pol) (fun _ => True) (fun x u => u = x)) ∧
+  (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ NoLets x) →
+    CK o D p A K (recAnd o n p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
+  (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ NoLets x) →
+    CK o D p A K (andChain o n r p fs xs pol) (fun _ => True) (fun _ _ => False)) ∧
+  (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ NoLets x) →
+    CK o D p A K (recOr o n p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
+  (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ NoLets x) →
+    CK o D p A K (orChain o n r p fs xs pol) (fun _ => True) (fun _ _ => False))
+
+section
+variable {o : Ops} (hO : CallHyp o)
+include hO
+
+theorem lv_zero : Lv o 0 := by
+  refine ⟨fun D p A K fs e pol he _ => ?_, fun D p A K fs ps pol hps => ?_, fun D p A K r fs xs pol hr hxs => ?_,
+    fun D p A K fs ps pol hps => ?_, fun D p A K r fs xs pol hr hxs => ?_⟩
+  · rw [rec]
+    exact ck_bind (ck_outside e) fun _ _ => ck_pure trivial fun u hu => hu ▸ he.weaken (fun _ h => h) fun _ h => .inl h
+  · rw [recAnd]
+    exact ck_bind (ck_outside _) fun _ _ => ck_pure trivial fun u hu => hu ▸
+      (hO.der_andOf fun x hx => (hps x hx).1).weaken (fun _ h => h) fun _ h => .inl h
+  · rw [andChain]
+    have hdr : Der o D p A K r := by obtain ⟨x, T, rfl⟩ := hr; exact hO.der_uconst x T
+    exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (hO.der_andOf fun x hx => (hxs x hx).1))) fun _ _ =>
+      ck_pure trivial fun _ h => h.elim
+  · rw [recOr]
+    exact ck_bind (ck_outside _) fun _ _ => ck_pure trivial fun u hu => hu ▸
+      (hO.der_orOf fun x hx => (hps x hx).1).weaken (fun _ h => h) fun _ h => .inl h
+  · rw [orChain]
+    have hdr : Der o D p A K r := by obtain ⟨x, T, rfl⟩ := hr; exact hO.der_uconst x T
+    exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (hO.der_orOf fun x hx => (hxs x hx).1))) fun _ _ =>
+      ck_pure trivial fun _ h => h.elim
+
+end
+
 end Inox.Rules.Coverage.Gen
