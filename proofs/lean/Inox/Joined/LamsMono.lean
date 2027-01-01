@@ -187,7 +187,7 @@ theorem LamsAt.up (hA : InstAgree GT GT') {σ Γ0 Γ : List (Id × Ty)} {tys : L
   intro Δ ps b hm U hU
   obtain ⟨hm, V, hV⟩ := hm.back hA hT
   simp only [tcE] at hV
-  obtain ⟨U', hU', -⟩ := Option.map_eq_some_iff.mp hV
+  obtain ⟨U', hU', -⟩ := Option.map_eq_some_iff.mp (ite_none_some hV)
   cases (tcE_mono hA _ _ _ hU').symm.trans hU
   exact h.lams Δ ps b hm _ hU'
 
@@ -203,7 +203,7 @@ theorem LamsOk.up (hA : InstAgree GT GT') {σ Γ : List (Id × Ty)} {e : Expr} {
   intro Δ ps b hm U hU
   obtain ⟨hm, V, hV⟩ := hm.back hA hT
   simp only [tcE] at hV
-  obtain ⟨U', hU', -⟩ := Option.map_eq_some_iff.mp hV
+  obtain ⟨U', hU', -⟩ := Option.map_eq_some_iff.mp (ite_none_some hV)
   cases (tcE_mono hA _ _ _ hU').symm.trans hU
   exact h.lams Δ ps b hm _ hU'
 

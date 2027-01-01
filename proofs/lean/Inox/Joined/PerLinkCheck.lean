@@ -30,28 +30,35 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
 
-/-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. -/
+/-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. Where no function
+value need terminate, these are first-order, and nothing need be determined. -/
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
-    (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
-  det := hD
+    (on : ByResults.on) (hD : partFns P = false ∨ ByResults.anyLoose = false → TypesDetR O P) : ResultsOk O P where
+  det h := hD (.inl h)
   told T hT E v := by
     have ht := toldTy_tight hT
-    rcases toldTy_cases hT with ⟨hT, hk⟩ | ⟨-, hT⟩
-    · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT) hk, And.left⟩
-    · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
+    have hfc : ∀ hT : fcTy (pSs P) (fcSorts (pCs P) (pSs P)) (fun _ => true) T = true ∧ foKeys (pCs P) (pSs P) T = true,
+        O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := fun ⟨hT, hk⟩ =>
+      (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT) hk, And.left⟩
+    by_cases hl : ByResults.anyLoose = true
+    · exact hfc (toldTy_anyLoose hl hT)
+    rcases toldTy_cases hT with hT | ⟨-, hT⟩
+    · exact hfc hT
+    · exact (has_type_iff_perR hO hTW (hD (.inr (Bool.eq_false_iff.mpr hl))) (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
-  loose _ _ hT hp hE hv := perS_selfFn hO hTW hT hp hE hv
+  loose _ _ hT hp hE hv := perS_self hO hTW hT hp hE hv
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
-functions are total, also outside of the refinements of their parameters, or the types are ones where they
+functions are total, or no function value need terminate and no typing symbol guards the results of
+an uninterpreted function, and the functions are total also outside of the refinements of their parameters, or the types are ones where they
 aren't and evaluation alone makes each function value the same as itself (`selfFn`), or, for
 the variables of the input, ones where Inox types the function values inside of their values
 (`innerTy_per`), and
 no quantifier is over the type of an instance of an uninterpreted one, which may have no
 interpretation. -/
 def perLinkCheck [ByResults] (R : InputRead) (L : Link) : Bool :=
-  R.total && ebeqs ByResults.looses R.loosePats && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
+  (if ByResults.anyLoose then !R.total && L.υ.all (fun p => (L.uguardOf R p.1).isNone) else R.total) && ebeqs ByResults.looses R.loosePats && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
   (R.vars.all fun p => (L.fk R p.2).isNone || toldTy R.loosePats true true R.ctors R.sorts (erase p.2) &&
     (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy R.detTy (R.tyOf p.1 p.2)) ||
       (selfFn R.loosePats R.ctors R.sorts (erase p.2) || L.kfIn R && R.innerOk (R.tyOf p.1 p.2)) &&
@@ -125,7 +132,11 @@ theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
     exact h.imp (fun h => ⟨h.1, h.2.imp_left (Inox.Lowered.tyEq_eq _ _ _)⟩) fun h => ⟨h.1, (perTy_defs _).trans h.2⟩, fun on => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1, fun hq => by
+    have h := h.1.1.1.1.1.1
+    split at h
+    · simp only [Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at h
+      exact .inr h.2
+    · exact .inl h, fun hq => by
     refine Classical.byContradiction fun on => ?_
     simp [perLinkOk, on, hq] at hL, fun on f θ hf => by
     have h := h on

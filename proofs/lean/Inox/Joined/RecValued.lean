@@ -151,8 +151,8 @@ theorem sizeOf_nth : ∀ {xs : List Value} {i : Int} {r : Value}, nth xs i = .Ok
       simp only [List.cons.sizeOf_spec]; omega
 
 /-- The value of an expression that is `belowParam` the parameter is so. -/
-theorem belowParam_ok {i : Bool} {r : Nat} {tys : List TypeBinding} {vs : List Binding} {K : Known}
-    (hK : KnownV (.admitted O P) O P tys K vs) {Ps : List (Id × Bool)} (hP : PartsV i r Ps vs) :
+theorem belowParam_ok {A : Ask} {i : Bool} {r : Nat} {tys : List TypeBinding} {vs : List Binding} {K : Known}
+    (hK : KnownV A O P tys K vs) {Ps : List (Id × Bool)} (hP : PartsV i r Ps vs) :
     ∀ {e : Expr} {s : Bool}, belowParam i K Ps e = some s → ∀ {m : Int} {v : Value},
       eval O P true m (.Env tys vs) e = .Ok v → rank i v ≤ r ∧ (s = true → rank i v < r) := by
   intro e
@@ -207,6 +207,39 @@ theorem belowParam_ok {i : Bool} {r : Nat} {tys : List TypeBinding} {vs : List B
     exact ⟨by omega, fun _ => by omega⟩
   | case7 y c hc => intro s h; cases h
   | case8 e h1 h2 h3 h4 => intro s h; cases h
+
+/-- The parameters of `belowParam` where a variable is bound to the value of an expression. -/
+theorem partsV_let {A : Ask} {i : Bool} {r : Nat} {tys : List TypeBinding} {vs : List Binding} {K : Known}
+    (hK : KnownV A O P tys K vs) {Ps : List (Id × Bool)} (hP : PartsV i r Ps vs) {y : Id} {v : Expr} {m : Int} {w : Value}
+    (hm : eval O P true m (.Env tys vs) v = .Ok w) :
+    PartsV i r (((belowParam i K Ps v).map (y, ·)).toList ++ Ps.filter (·.1 != y)) (.Binding y w :: vs) := by
+  intro x s hx u hu
+  by_cases hxy : x = y
+  · subst hxy
+    simp only [lookup_var, dite_true, Result.Ok.injEq] at hu
+    subst hu
+    cases hb : belowParam i K Ps v with
+    | none =>
+      rw [hb] at hx
+      exact absurd (List.mem_filter.mp (Inox.Lowered.mem_of_lookup (by simpa using hx))).2 (by simp)
+    | some s' =>
+      simp only [hb, Option.map_some, Option.toList_some, List.cons_append, List.lookup_cons, beq_self_eq_true,
+        Option.some.injEq] at hx
+      subst hx
+      exact belowParam_ok hK hP hb hm
+  · simp only [lookup_var, hxy, dite_false] at hu
+    refine hP x s ?_ u hu
+    have h1 : ∀ l : List (Id × Bool), (l.filter (·.1 != y)).lookup x = l.lookup x := fun l => by
+      induction l with
+      | nil => rfl
+      | cons q l ih =>
+        obtain ⟨z, t⟩ := q
+        by_cases hz : z = y
+        · subst hz; simp [List.lookup_cons, ih, show (x == z) = false by simpa using hxy]
+        · simp [List.lookup_cons, ih, hz]
+    cases hb : belowParam i K Ps v with
+    | none => simpa [hb, h1] using hx
+    | some s' => simpa [hb, h1, List.lookup_cons, show (x == y) = false by simpa using hxy] using hx
 
 /-- The values of the expressions of a list, each. -/
 theorem recArg_at {m : Int} {env : Env} : ∀ {es : List Expr} {xs : List Value} {k : Nat} {a : Expr},
@@ -276,33 +309,7 @@ theorem recV_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] 
         (knownV_keep hK fun x hx => by
           have hxy : x ≠ y := by simpa using hx
           simp [lookup_var, hxy])
-        (fun x s hx u hu => by
-          by_cases hxy : x = y
-          · subst hxy
-            simp only [lookup_var, dite_true, Result.Ok.injEq] at hu
-            subst hu
-            cases hb : belowParam i K Ps v with
-            | none =>
-              rw [hb] at hx
-              exact absurd (List.mem_filter.mp (Inox.Lowered.mem_of_lookup (by simpa using hx))).2 (by simp)
-            | some s' =>
-              simp only [hb, Option.map_some, Option.toList_some, List.cons_append, List.lookup_cons, beq_self_eq_true,
-                Option.some.injEq] at hx
-              subst hx
-              exact belowParam_ok hK hP hb hm
-          · simp only [lookup_var, hxy, dite_false] at hu
-            refine hP x s ?_ u hu
-            have h1 : ∀ l : List (Id × Bool), (l.filter (·.1 != y)).lookup x = l.lookup x := fun l => by
-              induction l with
-              | nil => rfl
-              | cons q l ih =>
-                obtain ⟨z, t⟩ := q
-                by_cases hz : z = y
-                · subst hz; simp [List.lookup_cons, ih, show (x == z) = false by simpa using hxy]
-                · simp [List.lookup_cons, ih, hz]
-            cases hb : belowParam i K Ps v with
-            | none => simpa [hb, h1] using hx
-            | some s' => simpa [hb, h1, List.lookup_cons, show (x == y) = false by simpa using hxy] using hx)
+        (partsV_let hK hP hm)
       refine ⟨r', max m l, ?_⟩
       rw [eval, eval_up hO (le_max_left m l) hm]
       exact eval_up hO (le_max_right m l) hl
@@ -392,7 +399,7 @@ theorem recV_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] 
           ⟨hK.funs, fun a ha => (List.mem_append.mp ha).elim (fun ha => by
             obtain ⟨ha, h⟩ := List.mem_filter.mp ha
             obtain ⟨v, ⟨m, hm⟩, -⟩ := IH hK ha h
-            exact ⟨v, m, hm⟩) (hK.vals a), hK.trues, hK.lams⟩ (fun h => by cases h)
+            exact ⟨v, m, hm⟩) (hK.vals a), hK.trues, hK.lams, hK.calls, hK.tvals⟩ (fun h => by cases h)
         exact ⟨v, m, hm⟩
 
 theorem lookup_param_at : ∀ {xs : List Id} {vs : List Value} {bs : List Binding} {k : Nat} {x : Id}, xs.Nodup →

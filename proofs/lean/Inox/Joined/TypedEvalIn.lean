@@ -480,7 +480,7 @@ theorem tcvIn_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs 
         · cases hok
       · cases hok
     case Lambda ps b =>
-      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some hok)
       rw [eval] at hv; cases hv
       simp only [capture, erase, erase_all_erase_all]
       have h := hL.at .lam hU hag hB.trim (ctxV_trim hE (.Lambda ps b))

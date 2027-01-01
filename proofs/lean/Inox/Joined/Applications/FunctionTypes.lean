@@ -830,7 +830,7 @@ theorem innerTy_per {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
       rw [InputRead.loose, ← he]
       simp only [erase, looseIn_up (tightTy_fn ht).1, Bool.and_false]
     · exact (hv2 g (kindGs_fn hF hg)).elim
-  · exact (PerLink.res (L := L) on).loose _ _ (hlo ▸ h) hpT (erase_erase F) hv1
+  · exact (PerLink.res (L := L) on).loose _ _ (selfFn_res (hlo ▸ h)) hpT (erase_erase F) hv1
 
 /-- The values that Inox gives a type of `Link.gk` are ones that the classes speak of. -/
 theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link}

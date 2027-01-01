@@ -283,9 +283,9 @@ theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Questio
     · exact fun h => h.imp (fun h => ⟨ht1 h.1, hf2 h.2⟩) fun h => ⟨hf1 h.1, ht2 h.2⟩
     · exact fun h => h.imp (fun h => ⟨ht1 h.1, ht2 h.2⟩) fun h => ⟨hf1 h.1, hf2 h.2⟩
   | ite hc ha hb =>
-    have h0 := hop _ (by simp <;> omega) hc fun z hz => by simp only [occurs_free, hz, Bool.true_or]
-    have h1 := hop _ (by simp <;> omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or, Bool.or_true]
-    have h2 := hop _ (by simp <;> omega) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have h0 := hop _ (by simp; omega) hc fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h1 := hop _ (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or, Bool.or_true]
+    have h2 := hop _ (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
     have ht0 := h0 true; have hf0 := h0 false
     have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
     simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht0 hf0 ht1 hf1 ht2 hf2

@@ -434,7 +434,10 @@ theorem typed_lt
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       have hnb : noBagPs N ps = true := noBagPs_of_any (by
         simp only [anyE, Bool.or_eq_false_iff] at hg; exact hg.2.1)
       have hts : noBags N (erase_all (subst_types sub (param_types ps))) = true :=

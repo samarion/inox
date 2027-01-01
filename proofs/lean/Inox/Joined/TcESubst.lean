@@ -837,8 +837,8 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → B
     rfin
   | .Lambda ps b, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
-    obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 h0
-    obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 (ite_none_some h0)
+    obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 (ite_none_some h)
     rw [ann_map] at hb
     obtain rfl := tcE_rel hGT0 hGT hO b _ _ B0 B (by ops) (hC.zip_append _ _) hb0 hb
     rw [img_fun, ann_map]
