@@ -1134,6 +1134,8 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   /-- the graph answers no function that neither the link nor its quotients answer -/
   noAnswer : ∀ g, L.absFn g = false → L.answers g = false → Q.ans.contains g = false →
     linkGraph E O R r L Q es F g = none
+  /-- the graph gives the constants of the codes of the uninterpreted functions of the input values -/
+  codes : ∀ p ∈ L.υ, ∃ gc v, linkGraph E O R r L Q es F p.2 = some gc ∧ gc [] = .Ok v
   srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
   /-- the graph answers the dispatchers -/
   answers : ∀ g p, (L.sig R).apps g = some p → ∃ gg, linkGraph E O R r L Q es F g = some gg
@@ -2538,6 +2540,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     base := hnone
     typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg)
     noAnswer := fun g hab ha hq => (ansGraph_none hq).trans (hAnsN g hab ha)
+    codes := fun _ hp => ⟨_, _, ansGraph_some hnone (hGu _ _ hp), rfl⟩
     srcs := fun f o g ks k h => (hfn f o g ks k h).1
     answers := fun g p hg => by
       have hA : Q.ans.contains g = false := by
