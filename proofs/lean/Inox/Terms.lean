@@ -908,28 +908,31 @@ def letsAssumption : Sexp → Bool
 
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. The variables of a `let` that a source expression introduces for an assumption are marked too (`markVar`,
-`markBody`), since Logos replaces them by their values. -/
-def markAssumes : Sexp → Sexp
+as. The variables of some lets are marked too (`markVar`, `markBody`), since Logos replaces them
+by their values: where `all`, every let whose bindings are named, and otherwise those that a source
+expression introduces for an assumption. -/
+def markAssumesWith (all : Bool) : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
-    .expr [.atom "ite", .expr [.atom "xor", markAssumes c, .atom "false"], markAssumes b,
-      markAssumes b]
+    .expr [.atom "ite", .expr [.atom "xor", markAssumesWith all c, .atom "false"],
+      markAssumesWith all b, markAssumesWith all b]
   | .expr [.atom "let", .expr bs, body] =>
     let xs := bs.filterMap fun
       | .expr [.atom x, _] => some x
       | _ => none
     -- the lets of the source expressions (`src.let`) around an assumption are kept, which Logos
     -- reads by substitution: the others, of the input, are inlined by the lowering, and those of the
-    -- elements of sets and the entries of maps name what the input has in their place
-    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let") &&
-      letsAssumption body
+    -- elements of sets and the entries of maps name what the input has in their place; where `all`,
+    -- every let is kept, for the template rules, whose marks say where the generator's template has
+    -- a symbol of its own for the value (`lt`, see `Let` in `rec`)
+    let keep := !xs.isEmpty && xs.length == bs.length &&
+      (all || xs.all (·.startsWith "src.let") && letsAssumption body)
     .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
         match _hm : bnd with
         | .expr [.atom x, v] =>
-          .expr [.atom x, if keep then markVar x (markAssumes v) else markAssumes v]
-        | other => markAssumes other),
-      if keep then markBody xs (markAssumes body) else markAssumes body]
-  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
+          .expr [.atom x, if keep then markVar x (markAssumesWith all v) else markAssumesWith all v]
+        | other => markAssumesWith all other),
+      if keep then markBody xs (markAssumesWith all body) else markAssumesWith all body]
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumesWith all e)
   | a => a
 termination_by e => sizeOf e
 decreasing_by
@@ -938,6 +941,14 @@ decreasing_by
     | omega
     | (have := List.sizeOf_lt_of_mem _hb; subst _hm; simp_all; omega)
     | (rename_i h; have := List.sizeOf_lt_of_mem h; omega)
+
+/-- `e` with its assumptions marked (`markAssumesWith`), and the lets that a source expression
+introduces for an assumption: the reading of the sources that the link reads. -/
+def markAssumes : Sexp → Sexp := markAssumesWith false
+
+/-- `e` with its assumptions and every let whose bindings are named marked (`markAssumesWith`): the
+reading of the sources that only the template rules read, where the generator names a let's value. -/
+def markLets : Sexp → Sexp := markAssumesWith true
 
 /-- `e` with the call of its typing symbol (`Inox.typingSymbol`) in place of each typing of a
 value, `((as typing!k T) mode x)`, and `true` in place of each inhabitedness of a type,
@@ -1560,18 +1571,17 @@ def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
   let (out, ds, _, _) := liftSourcesL decls srcs
   (out, ds)
 
-/-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
-without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
-the call has a value, its evaluation went through each assumption it met, which held, so the call
-equals the body without them: the equation holds on the calls that have values, which is what the
-intended model gives (`GoodOn`). When a body has assumptions, each equation also has its `source`,
-read with the assumptions marked, which says where the body assumes what. -/
-def equations (checked : Checked) : List Equation :=
-  let readFrom (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
-    let (lifted, decls) := liftSources (equationDecls checked) srcs
-    match parseProof (equationText { checked with sources := lifted.map f } decls) with
-    | .ok (terms, _) => some (terms.filterMap equationOf)
-    | .error _ => none
+/-- The equations of the sources `srcs` of a certificate, as Logos reads them, with `f` applied to
+each source, if their text parses. -/
+def readEquations (checked : Checked) (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
+  let (lifted, decls) := liftSources (equationDecls checked) srcs
+  match parseProof (equationText { checked with sources := lifted.map f } decls) with
+  | .ok (terms, _) => some (terms.filterMap equationOf)
+  | .error _ => none
+
+/-- The sources of the functions of a certificate whose equations Logos reads, with these equations
+read without their assumptions (`dropAssumes`). -/
+def readableSources (checked : Checked) : List Sexp × List Equation :=
   -- Logos doesn't read the binder of a `lambda`, which the equations have as calls of functions
   -- of its captures (`liftSources`): where a body has one that doesn't lift, the text of all the
   -- equations doesn't parse, and the equations are those of the other functions, without those
@@ -1579,17 +1589,26 @@ def equations (checked : Checked) : List Equation :=
   -- quantifies: these define predicates, whose calls the query's assumptions, read as Booleans,
   -- don't type, while a function without its equation is a Boolean one; where the query mentions
   -- a dropped function, its typing needs that function's signature, and there are no equations
-  let (readable, plain) := match readFrom checked.sources dropAssumes with
-    | some es => (checked.sources, es)
-    | none =>
-      let (_, dropped) := dropMentioning checked.sources.length
-        (checked.sources.filter fun c => !hasLambda c && !quantifies c)
-        (checked.sources.filter fun c => hasLambda c || quantifies c)
-      let heads := dropped.filterMap sourceHead
-      let srcs := checked.sources.filter fun c => !dropped.contains c
-      if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
-      else (srcs, (readFrom srcs dropAssumes).getD [])
-  let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
+  match readEquations checked checked.sources dropAssumes with
+  | some es => (checked.sources, es)
+  | none =>
+    let (_, dropped) := dropMentioning checked.sources.length
+      (checked.sources.filter fun c => !hasLambda c && !quantifies c)
+      (checked.sources.filter fun c => hasLambda c || quantifies c)
+    let heads := dropped.filterMap sourceHead
+    let srcs := checked.sources.filter fun c => !dropped.contains c
+    if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
+    else (srcs, (readEquations checked srcs dropAssumes).getD [])
+
+/-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
+without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
+the call has a value, its evaluation went through each assumption it met, which held, so the call
+equals the body without them: the equation holds on the calls that have values, which is what the
+intended model gives (`GoodOn`). When a body has assumptions, each equation also has its `source`,
+read with the assumptions marked, which says where the body assumes what. -/
+def equations (checked : Checked) : List Equation :=
+  let (readable, plain) := readableSources checked
+  let read (f : Sexp → Sexp) : List Equation := (readEquations checked readable f).getD []
   let eqs := if checked.sources.any hasAssume then
     let marked := read markAssumes
     if marked.length = plain.length then
@@ -1621,6 +1640,14 @@ def equations (checked : Checked) : List Equation :=
       | some f => { e with refs := (checks.lookup f).getD [] }
       | none => e
     | _ => e
+
+/-- The defining equations of the functions of a certificate, of the sources that `equations` reads,
+with their assumptions and every let whose bindings are named marked (`markLets`): the reading of
+the template rules, where the generator names the value of each let. The link reads the bodies with
+only the lets around assumptions marked (`Equation.source`); this reading is made only where the
+template rules ask for it. -/
+def letEquations (checked : Checked) : List Term :=
+  ((readEquations checked (readableSources checked).1 markLets).getD []).map (·.term)
 
 /-- The equations of the applications of the lambdas of a certificate to their parameters, which
 their dispatch function states, read as `equations` reads those of the functions. -/
