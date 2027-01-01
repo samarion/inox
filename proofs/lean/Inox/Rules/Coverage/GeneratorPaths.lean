@@ -919,12 +919,14 @@ theorem ok_mergeCalls {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
   obtain ⟨T', E'⟩ := TE
   obtain ⟨hT', hE'⟩ := hTE
   refine fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, hs.reads, fun q hq hh => ?_⟩⟩
-  change q ∈ s.clauses.guarded ++ T' ++ E' at hq
+  change q ∈ st.clauses.guarded.take k0 ++ T' ++ E' ++ s.clauses.guarded.drop k0 at hq
   rcases List.mem_append.mp hq with hq | hq
   · rcases List.mem_append.mp hq with hq | hq
-    · exact hs.guarded q hq hh
-    · exact hT' q hq hh
-  · exact hE' q hq hh
+    · rcases List.mem_append.mp hq with hq | hq
+      · exact hgs q (List.mem_of_mem_take hq) hh
+      · exact hT' q hq hh
+    · exact hE' q hq hh
+  · exact hs.guarded q (List.mem_of_mem_drop hq) hh
 
 /-- **The generator keeps its paths apart**: on a path of a blocker, of an expression that mentions
 none of the blockers that `isC` says, what each case gives mentions none of them, and the paths that it
