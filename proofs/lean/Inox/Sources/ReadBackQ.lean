@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Sources.ReadBack
+public import Inox.Sources.ReadBackN
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -302,6 +302,9 @@ inductive QPrintable (tl : List native_String) (al : BackHints) (D : List Data) 
   | forall {ps : List Param} {q b : Expr} : PrintableQ tl al D S Γ ps q →
       formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
       QPrintable tl al D S Γ (.PropAssume (.Forall ps q) b)
+  | forallN {ps : List Param} {q b : Expr} : PrintableQN tl al D S Γ [] ps q →
+      formulaCheck D S Γ (.Forall (chainParams ps q) (chainBody q)) = true → QPrintable tl al D S Γ b →
+      QPrintable tl al D S Γ (.PropAssume (.Forall ps q) b)
   | forallT {ps : List Param} {q b : Expr} : PrintableQ tl al D S Γ ps q →
       formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
       QPrintable tl al D S Γ (.PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b)
@@ -378,6 +381,21 @@ theorem qReads (hR : ReadsBack tl al D S Γ) {e : Expr} (h : QPrintable tl al D 
         exact ⟨q', Or.inr hq', h'⟩
   | @«forall» ps q b hq hf _ ih =>
     obtain ⟨ps', q', hread, -, hf', ht'⟩ := forallReads hR hq hf
+    obtain ⟨ib, tb, pb, -, cb⟩ := ih
+    rw [read_propAssume hread]
+    refine ⟨?_, by simp only [tr, tb], by simp only [BackHints.propE, pb], rfl, ?_⟩
+    · unfold inferQ
+      split
+      · rfl
+      · simp only [hf', ↓reduceIte, ib]
+    · intro p hp hp'
+      simp only [condsE, List.mem_cons] at hp ⊢
+      rcases hp with rfl | hp
+      · simp [infer] at hp'
+      · obtain ⟨p', hp'', h'⟩ := cb p hp hp'
+        exact ⟨p', Or.inr hp'', h'⟩
+  | @forallN ps q b hq hf _ ih =>
+    obtain ⟨ps', q', hread, hf'⟩ := forallReadsN hR hq hf
     obtain ⟨ib, tb, pb, -, cb⟩ := ih
     rw [read_propAssume hread]
     refine ⟨?_, by simp only [tr, tb], by simp only [BackHints.propE, pb], rfl, ?_⟩

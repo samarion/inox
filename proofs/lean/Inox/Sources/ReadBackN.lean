@@ -2,6 +2,7 @@
 module
 
 public import Inox.Sources.ReadBack
+public import Inox.Sources.InferCongr
 import all Inox.Semantics
 
 @[expose] public section
@@ -11,10 +12,10 @@ import all Inox.Semantics
 
 The reader (`backExG`) reads a quantifier whose body is a quantifier, `∀ x. ∀ z. q`, as the one
 quantifier `∀ x z. q` over the parameters of both. The quantifiers that Inox prints nested
-(`PrintableQN`) read back so, as quantifiers over all the parameters of the chain (`flatP`) of the
-body read back under all of them (`nestReads`). Where the flattened quantifier passes
+(`PrintableQN`) read back so, as quantifiers over all the parameters of the chain (`chainParams`) of the
+body read back under all of them (`chainReads`). Where the flattened quantifier passes
 `formulaCheck`, so does the quantifier read back (`forallReadsN`): its body is read under the
-parameters of the chain innermost first (`flatCtx`), which `formulaCheck` has outermost first, the
+parameters of the chain innermost first (`chainCtx`), which `formulaCheck` has outermost first, the
 same variables where their names differ, under which `infer` is the same.
 -/
 
@@ -74,44 +75,23 @@ theorem trM_forall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : L
       (boundSubst (ptys D (paramPairs ps))) (trM D S (paramPairs ps ++ Γ) q)))) := by
   simp only [trM]
 
-/-! ## Lookups under reordered distinct variables -/
-
-theorem lookup_perm {L1 L2 : List (Id × Ty)} (hp : L1.Perm L2) (hn : (L1.map Prod.fst).Nodup)
-    (Γ : List (Id × Ty)) (y : Id) : (L1 ++ Γ).lookup y = (L2 ++ Γ).lookup y := by
-  induction hp with
-  | nil => rfl
-  | cons a _ ih =>
-    simp only [List.cons_append, List.lookup]
-    split
-    · rfl
-    · exact ih (List.nodup_cons.mp hn).2
-  | swap a b L =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hn
-    simp only [List.cons_append, List.lookup]
-    cases ha : y == a.1 <;> cases hb : y == b.1 <;> simp only [ha, hb]
-    exfalso
-    simp only [beq_iff_eq] at ha hb
-    exact hn.1.1 (hb.symm.trans ha)
-  | trans h12 _ ih1 ih2 =>
-    exact (ih1 hn).trans (ih2 ((h12.map Prod.fst).nodup_iff.mp hn))
-
 /-! ## The chains of quantifiers -/
 
 /-- The parameters of the quantifier `∀ ps. q`, and of the quantifiers that it is the body of, in
 turn. -/
-def flatP : List Param → Expr → List Param
-  | ps, .Forall ps2 q2 => ps ++ flatP ps2 q2
+def chainParams : List Param → Expr → List Param
+  | ps, .Forall ps2 q2 => ps ++ chainParams ps2 q2
   | ps, _ => ps
 
 /-- The body of the innermost quantifier of a chain. -/
-def flatB : Expr → Expr
-  | .Forall _ q2 => flatB q2
+def chainBody : Expr → Expr
+  | .Forall _ q2 => chainBody q2
   | q => q
 
 /-- The variables of the parameters of a chain of quantifiers, innermost first, as the body of the
 innermost has them. -/
-def flatCtx : List Param → Expr → List (Id × Ty)
-  | ps, .Forall ps2 q2 => flatCtx ps2 q2 ++ paramPairs ps
+def chainCtx : List Param → Expr → List (Id × Ty)
+  | ps, .Forall ps2 q2 => chainCtx ps2 q2 ++ paramPairs ps
   | ps, _ => paramPairs ps
 
 theorem paramPairs_append : ∀ (ps qs : List Param), paramPairs (ps ++ qs) = paramPairs ps ++ paramPairs qs
@@ -119,13 +99,13 @@ theorem paramPairs_append : ∀ (ps qs : List Param), paramPairs (ps ++ qs) = pa
   | .Param _ _ :: ps, qs => by simp only [List.cons_append, paramPairs, paramPairs_append ps qs]
 
 theorem flatCtx_of {ps : List Param} {q : Expr} (h : ∀ ps2 q2, q ≠ .Forall ps2 q2) :
-    flatCtx ps q = paramPairs ps := by
+    chainCtx ps q = paramPairs ps := by
   cases q <;> first | rfl | exact absurd rfl (h _ _)
 
-theorem flatCtx_perm (ps : List Param) (q : Expr) : (paramPairs (flatP ps q)).Perm (flatCtx ps q) := by
-  fun_induction flatP ps q with
+theorem flatCtx_perm (ps : List Param) (q : Expr) : (paramPairs (chainParams ps q)).Perm (chainCtx ps q) := by
+  fun_induction chainParams ps q with
   | case1 ps ps2 q2 ih =>
-    simp only [flatCtx, paramPairs_append]
+    simp only [chainCtx, paramPairs_append]
     exact (ih.append_left _).trans List.perm_append_comm
   | case2 ps q hq =>
     rw [flatCtx_of (fun a b e => by subst e; exact hq a b rfl)]
@@ -135,15 +115,15 @@ theorem not_forall_of_infer {D : List Data} {S : List Sig} {Γ : List (Id × Ty)
   rintro ps2 q2 rfl
   simp [infer] at h
 
-theorem flatP_of {ps : List Param} {q : Expr} (h : ∀ ps2 q2, q ≠ .Forall ps2 q2) : flatP ps q = ps := by
+theorem flatP_of {ps : List Param} {q : Expr} (h : ∀ ps2 q2, q ≠ .Forall ps2 q2) : chainParams ps q = ps := by
   cases q <;> first | rfl | exact absurd rfl (h _ _)
 
-theorem flatB_of {q : Expr} (h : ∀ ps2 q2, q ≠ .Forall ps2 q2) : flatB q = q := by
+theorem flatB_of {q : Expr} (h : ∀ ps2 q2, q ≠ .Forall ps2 q2) : chainBody q = q := by
   cases q <;> first | rfl | exact absurd rfl (h _ _)
 
 /-- What the parameters `ps` of a printed quantifier must be: some, of types that read back as
 themselves, named after no call, no function value of the hints and no function of `S`. -/
-structure ParamsOk (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+structure QuantParamsOk (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (ps : List Param) : Prop where
   ne : ps ≠ []
   tys : ∀ p ∈ paramPairs ps, tyOf tl (trT D p.2) = p.2
@@ -152,16 +132,16 @@ structure ParamsOk (tl : List native_String) (al : BackHints) (D : List Data) (S
   notFun : ∀ p ∈ paramPairs ps, ∀ s ∈ S, p.1 ≠ s.name
 
 /-- The chain of quantifiers `∀ ps. q` that Inox prints, under the variables `Γ` and the
-substitution `σ` of the quantifiers around it: its parameters are fine (`ParamsOk`), and its body is
+substitution `σ` of the quantifiers around it: its parameters are fine (`QuantParamsOk`), and its body is
 a quantifier of such a chain, or a printable Boolean. -/
 inductive PrintableQN (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) :
     List (Id × Ty) → List (native_String × SmtType × SmtTerm) → List Param → Expr → Prop where
   | leaf {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)} {ps : List Param}
-      {q : Expr} : ParamsOk tl al D S ps →
+      {q : Expr} : QuantParamsOk tl al D S ps →
       Printable tl al D S (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps)) ++ σ) q →
       infer D S (paramPairs ps ++ Γ) q = some .bool → PrintableQN tl al D S Γ σ ps q
   | nest {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)} {ps ps2 : List Param}
-      {q2 : Expr} : ParamsOk tl al D S ps →
+      {q2 : Expr} : QuantParamsOk tl al D S ps →
       PrintableQN tl al D S (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps)) ++ σ) ps2 q2 →
       PrintableQN tl al D S Γ σ ps (.Forall ps2 q2)
 
@@ -177,7 +157,7 @@ theorem backExG_exs_forall (gl : List native_String) {Y : SmtTerm} {ps' : List P
   | [] => by simp only [exs, backExG, hY, List.map_nil, List.nil_append]
   | k :: ks => by simp only [exs, backExG, backExG_exs_forall gl hY ks, List.map_cons, List.cons_append]
 
-theorem ParamsOk.bound (h : ParamsOk tl al D S ps) : BoundOk al S (ptys D (paramPairs ps)) := by
+theorem QuantParamsOk.bound (h : QuantParamsOk tl al D S ps) : BoundOk al S (ptys D (paramPairs ps)) := by
   constructor
   · intro k hk s hs e
     simp only [ptys, List.mem_map] at hk
@@ -188,16 +168,16 @@ theorem ParamsOk.bound (h : ParamsOk tl al D S ps) : BoundOk al S (ptys D (param
     obtain ⟨p, hp, rfl⟩ := hk
     rw [idOf_nm]; exact h.notHinted p hp
 
-theorem ParamsOk.readsBack {Γ : List (Id × Ty)} (hR : ReadsBack tl al D S Γ)
-    (h : ParamsOk tl al D S ps) : ReadsBack tl al D S (paramPairs ps ++ Γ) :=
+theorem QuantParamsOk.readsBack {Γ : List (Id × Ty)} (hR : ReadsBack tl al D S Γ)
+    (h : QuantParamsOk tl al D S ps) : ReadsBack tl al D S (paramPairs ps ++ Γ) :=
   hR.bind (fun p hp => by rw [← h.tys p hp]; exact tyUnsigned_tyOf tl _) h.notCall h.notHinted
 
 /-- The printed term of a chain of quantifiers, under the substitution `σ`, reads back as the
-quantifier over all of their parameters (`flatP`), of a body of the fragment under them. -/
-theorem nestReads : ∀ {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
+quantifier over all of their parameters (`chainParams`), of a body of the fragment under them. -/
+theorem chainReads : ∀ {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
     {ps : List Param} {q : Expr}, PrintableQN tl al D S Γ σ ps q → ReadsBack tl al D S Γ →
     ReadSubst tl al S σ → ∃ q', backG tl al al.calls (substSmt σ (trM D S Γ (.Forall ps q))) =
-      .Forall (flatP ps q) q' ∧ infer D S (flatCtx ps q ++ Γ) q' = some .bool := by
+      .Forall (chainParams ps q) q' ∧ infer D S (chainCtx ps q ++ Γ) q' = some .bool := by
   intro Γ σ ps q h
   induction h with
   | @leaf Γ σ ps q hp hq hi =>
@@ -231,7 +211,7 @@ theorem nestReads : ∀ {Γ : List (Id × Ty)} {σ : List (native_String × SmtT
   | @nest Γ σ ps ps2 q2 hp _ ih =>
     intro hR hσ
     obtain ⟨q', hY, hi⟩ := ih (hp.readsBack hR) (hp.bound.readSubst.append hσ)
-    refine ⟨q', ?_, by simpa only [flatCtx, List.append_assoc] using hi⟩
+    refine ⟨q', ?_, by simpa only [chainCtx, List.append_assoc] using hi⟩
     rw [trM_forall]
     simp only [substSmt, substSmt_exs, substSmt_comp, boundSubst_map]
     generalize substSmt (boundSubst (ptys D (paramPairs ps)) ++ σ)
@@ -247,7 +227,7 @@ theorem nestReads : ∀ {Γ : List (Id × Ty)} {σ : List (native_String × SmtT
     rw [this]
     have hps := params_readBack (tl := tl) (D := D) (.Param x T :: ps0) hp.tys
     simp only [paramPairs, ptys, List.map_cons] at hps
-    simp only [flatP, List.cons_append]
+    simp only [chainParams, List.cons_append]
     rw [← List.cons_append, hps, List.cons_append]
 
 /-- The names of the parameters that `formulaCheck` accepts differ. -/
@@ -262,21 +242,18 @@ theorem formulaCheck_nodup {Γ : List (Id × Ty)} {ps : List Param} {q : Expr}
 
 /-- **The round trip of the chains of quantifiers.** The term that Inox prints of a chain of
 quantifiers reads back as a quantifier that `formulaCheck` accepts, where it accepts the
-quantifier over all the parameters of the chain, and where `infer` is the same under variables of
-the same types (`hcong`). -/
+quantifier over all the parameters of the chain. -/
 theorem forallReadsN {Γ : List (Id × Ty)} (hR : ReadsBack tl al D S Γ)
-    (hcong : ∀ (Γ1 Γ2 : List (Id × Ty)) (e : Expr), (∀ y, Γ1.lookup y = Γ2.lookup y) →
-      infer D S Γ1 e = infer D S Γ2 e)
     {ps : List Param} {q : Expr} (hq : PrintableQN tl al D S Γ [] ps q)
-    (hf : formulaCheck D S Γ (.Forall (flatP ps q) (flatB q)) = true) :
+    (hf : formulaCheck D S Γ (.Forall (chainParams ps q) (chainBody q)) = true) :
     ∃ ps' q', back tl al (trM D S Γ (.Forall ps q)) = .Forall ps' q' ∧
       formulaCheck D S Γ (.Forall ps' q') = true := by
-  obtain ⟨q', h1, h2⟩ := nestReads hq hR (ReadSubst.nil tl al S)
+  obtain ⟨q', h1, h2⟩ := chainReads hq hR (ReadSubst.nil tl al S)
   rw [substSmt_nil] at h1
   refine ⟨_, q', h1, ?_⟩
   have hb := (formulaCheck_forall hf).2.2
   have hl := lookup_perm (flatCtx_perm ps q) (formulaCheck_nodup hf) Γ
-  rw [formulaCheck_body ((hcong _ _ q' hl).trans (h2.trans hb.symm))]
+  rw [formulaCheck_body ((infer_congr_lookup hl q').trans (h2.trans hb.symm))]
   exact hf
 
 end
