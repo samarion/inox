@@ -60,6 +60,11 @@ def fnLets (ds : List NamedLet) : List (Id × Expr) := (ds.filter (·.fn)).map f
 theorem fnLets_cons (d : NamedLet) (ds : List NamedLet) : fnLets (d :: ds) = fnLets [d] ++ fnLets ds := by
   simp only [fnLets, ← List.map_append, ← List.filter_append, List.singleton_append]
 
+/-- The variables of `ds`, with their expressions. -/
+def allLets (ds : List NamedLet) : List (Id × Expr) := ds.map fun d => (d.x, d.e)
+
+theorem allLets_cons (d : NamedLet) (ds : List NamedLet) : allLets (d :: ds) = allLets [d] ++ allLets ds := rfl
+
 /-- The values of `e` are of the type `T` for the semantics, as `L` finds of the expressions that conditionals choose
 from and that tuples, constructions without an invariant, and the literals, updates and merges of maps are made of,
 and of the function values that are applied to such, and the tuples, maps and datatypes that components are of, which are

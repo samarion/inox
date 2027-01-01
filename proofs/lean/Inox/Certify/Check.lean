@@ -562,7 +562,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let late := lateMade certificate checked r R own0 us late
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     (Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
-      (own0 ++ own ++ us.map fun (w, _) => (w, w))).renCaps ren
+      (own0 ++ own ++ us.map fun (w, _) => (w, w))) |> (Link.renCaps · ren)
   let L0 := match first with
     | some L => if us.isEmpty && lams.isEmpty then L.get else choose r []
     | none => choose r []
@@ -782,7 +782,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) <|>
+        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) [] [] [] none [] <|>
             @repsWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none

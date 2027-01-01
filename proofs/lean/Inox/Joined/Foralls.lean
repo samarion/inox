@@ -6622,8 +6622,7 @@ def laCheck (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) :
   match L.ψ.lookup p.1 with
   | none =>
     let is (T : Option Ty) : Bool := T.any (Inox.Lowered.tyEq 1000 · (L.ltTy c p.1))
-    laLetCheck R r L c p ||
-    (L.capG R c p.1).isNone && (L.laTy R c p.1).isSome &&
+    ((L.capG R c p.1).isNone && (L.laTy R c p.1).isSome &&
     ((L.pre p.2).isNone && (is ((L.wkeys R).lookup p.2) &&
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
       L.ωg.any (·.2 == p.2) && is ((L.gkeys R).lookup p.2)) ||
@@ -6634,7 +6633,7 @@ def laCheck (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) :
       (match L.capG R c p.1, witFnKind (L.wits R) (L.ltTy c p.1) with
         | some g, some (.code g') => g == g' && (L.fnT.lookup g).isNone &&
           (witOk R L p.2 || L.qfn R (L.ltTy c p.1) == some g)
-        | _, _ => false)
+        | _, _ => false)) || laLetCheck R r L c p
   | some _ => (L.laTy R c p.1).isSome && L.pre p.2 == some p.1 && (R.vars.lookup p.1).any isFunArrow &&
     ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
 
@@ -6683,9 +6682,8 @@ theorem laLetCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p :
       obtain ⟨q1, q2⟩ := q
       simp only at hq1 hq2
       subst hq1
-      split at hq2
-      · next y hy => simp only [beq_iff_eq] at hq2; subst hq2; subst hy; exact hq
-      · cases hq2
+      cases q2 <;> simp at hq2
+      subst hq2; exact hq
     exact ⟨hg, hl, x, hne, hx, hmem, hψ, hT hT1, hT hT2, Option.isSome_iff_exists.mp hv⟩
   · cases h
 
@@ -6699,6 +6697,7 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id
       obtain ⟨T, rfl, hT⟩ := (Option.any_eq_true _ _).mp h
       rw [Inox.Lowered.tyEq_eq _ _ _ hT]
     rcases Bool.or_eq_true_iff.mp h with h | h
+    swap
     · exact .inr (.inr (.inr (laLetCheck_spec h)))
     rcases Bool.or_eq_true_iff.mp h with h | h
     rotate_left

@@ -650,7 +650,9 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
   · rw [hψq] at h; cases h
   · obtain ⟨hf, hna, -⟩ := eqKind_ty (L := L) (R := R) hek hcd q.2
     obtain ⟨w, hw, hwT⟩ := hbsT _ _ _ hTx hpx hna
-    exact ⟨w, has_capKind hCdD hwT hek hcd, hpre x w hpx hTx hψx hw hcd⟩
+    have hh := has_capKind hCdD hwT hek hcd
+    obtain ⟨h1, h2⟩ := hpre x w hpx hTx hψx hw hcd
+    exact ⟨w, hh, vk_cap hek hh h2 h1⟩
   generalize L.ltTy c q.1 = T0 at hw1 hek hcd hpre ⊢
   suffices h : ∃ w, Has (L.sig R).kinds Cd (valK L.τ (L.ds R) T0) w ∧
       VK (L.sig R).cmap C .any w (laVal cd R r L bs AW' q) CT ∧
