@@ -286,16 +286,66 @@ theorem mem_varsOf {tl : List native_String} {fns : FnHints} {S : List Sig} {bas
   | some T' => simp only [Option.getD_some]; exact lookup_fnVars hl
   | none => simp only [Option.getD_none]; exact tyUnsigned_tyOf tl _
 
+theorem fieldsOfCons_unsigned (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) (i : Nat) :
+    ∀ (c : SmtDatatypeCons) (j : Nat), ∀ f ∈ fieldsOfCons tl fh s i c j, tyUnsigned f.2 = true
+  | .unit, _, f, hf => by simp [fieldsOfCons] at hf
+  | .cons U c, j, f, hf => by
+    simp only [fieldsOfCons, List.mem_cons] at hf
+    rcases hf with rfl | hf
+    · split
+      · exact tyUnsigned_fnTy tl _
+      · exact tyUnsigned_tyOf tl _
+    · exact fieldsOfCons_unsigned tl fh s i c (j + 1) f hf
+
+theorem ctorsOfDt_unsigned (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) :
+    ∀ (dt : SmtDatatype) (i : Nat), ∀ c ∈ ctorsOfDt tl fh s dt i, ∀ f ∈ c.2, tyUnsigned f.2 = true
+  | .null, _, c, hc => by simp [ctorsOfDt] at hc
+  | .sum k dt, i, c, hc => by
+    simp only [ctorsOfDt, List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · exact fieldsOfCons_unsigned tl fh s i k 0
+    · exact ctorsOfDt_unsigned tl fh s dt (i + 1) c hc
+
+/-- The fields of the datatypes that the reader builds are of unsigned types. -/
+theorem datasOf_unsigned (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (ts : List SmtTerm) (Ts : List SmtType) :
+    ∀ d ∈ datasOf tl fh ts Ts, ∀ c ∈ d.ctors, ∀ f ∈ c.2, tyUnsigned f.2 = true := by
+  intro d hd c hc
+  simp only [datasOf, List.mem_map] at hd
+  obtain ⟨p, -, rfl⟩ := hd
+  exact ctorsOfDt_unsigned tl fh p.1 _ 0 c hc
+
+theorem dataOf_unsigned (r : TermSteps) :
+    ∀ d ∈ dataOf r, ∀ c ∈ d.ctors, ∀ f ∈ c.2, tyUnsigned f.2 = true := by
+  unfold dataOf
+  simp only []
+  split
+  · exact datasOf_unsigned _ _ _ _
+  · split
+    · exact datasOf_unsigned _ _ _ _
+    · exact datasOf_unsigned _ _ _ _
+
+theorem ctorsUnsigned_of (r : TermSteps) :
+    ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) → ∀ f ∈ fs, tyUnsigned f.2 = true := by
+  intro c d i fs h f hf
+  obtain ⟨hd, hc⟩ := findCtor_spec h
+  exact dataOf_unsigned r d hd _ (List.mem_of_getElem? hc) f hf
+
+theorem selsUnsigned_of (r : TermSteps) :
+    ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → tyUnsigned T = true := by
+  intro x d i j T h
+  obtain ⟨hd, c, fs, hc, hf⟩ := findSel_spec h
+  exact dataOf_unsigned r d hd _ (List.mem_of_getElem? hc) _ (List.mem_of_getElem? hf)
+
 /-- **The agreements of `ReadsBack` that the reader builds.** Given those that are about the
-program (`SigOk`, `FoData`, the unsigned types of its functions and fields, the dispatchers, the
+program (`SigOk`, `FoData`, the unsigned types of its functions, the dispatchers, the
 function values of the hints, the tuples and the names of the constructors and the fields), the
 hints of the certificate agree with its program and the variables of its query. -/
 theorem readsBack_of {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r)) (hF : FoData (dataOf r))
     (sigsUnsigned : ∀ s ∈ sigsR r, tyUnsigned s.ret = true ∧ ∀ p ∈ s.params, tyUnsigned p.2 = true)
-    (ctorsUnsigned : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) →
-      ∀ f ∈ fs, tyUnsigned f.2 = true)
-    (selsUnsigned : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → tyUnsigned T = true)
     (apps : ∀ As B s, findApp (sigsR r) As B = some s → (appIds r).apps.contains s.name = true)
     (vars : ∀ x T, (appIds r).vars.lookup x = some T →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
@@ -311,8 +361,8 @@ theorem readsBack_of {r : TermSteps}
   fo := hF
   varsUnsigned x T h := (mem_varsOf (mem_of_lookup h)).1
   sigsUnsigned := sigsUnsigned
-  ctorsUnsigned := ctorsUnsigned
-  selsUnsigned := selsUnsigned
+  ctorsUnsigned := ctorsUnsigned_of r
+  selsUnsigned := selsUnsigned_of r
   varNotCall x T h := by
     have hx := (mem_varsOf (mem_of_lookup h)).2
     simp only [appIds, Bool.eq_false_iff, ne_eq, List.contains_iff_mem, List.mem_map,
