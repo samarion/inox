@@ -250,6 +250,31 @@ those, that the meaning the generator stores for a symbol (`G.meaning`) mentions
 stored before, as `Ranked` says of the guarded steps, and that together with the steps of the rules (`Enables`,
 `Define` of the paths, `Typed`, `Dispatched`) they keep levels.
 
+**The calls of the templates are reached.** `bodySites_reach`
+([`Coverage/GeneratorReach.lean`](../Inox/Rules/Coverage/GeneratorReach.lean)) shows, of the model of the generator,
+that each site `(b, fi)` that `bodySites` lists for a body is a call `s` of the source at the arguments that the
+generator made, which evaluation reaches (`Reach L true e (plainOf s)`) under the source conditions `L` whose
+generated forms define the blockers on the way from the start to `b` (`PathLits`). `reachesW_of_reach` and
+`enablesSemBQ_of_reach` take such a derivation to the check of the `Enables` step, where `red` gives the
+conditions of `L` their values under the literals of `b`. What the program gives the generator is `Hyp`
+(calls are applications of constants, fresh symbols aren't calls, definedness conditions mention only the
+calls of their operation). Left to link: that `red` gives the source conditions their values from the generated
+ones, whose subterms the generator replaced by its symbols (`Paths.withNorm`), and that the call of the
+certificate is `fi` up to `Paths.normCall`. The body must be tame (`Tame`), which leaves out these gaps, where
+the checker looks less far than the generator:
+
+1. a call in the condition of an assumption, which only `condReached` finds;
+2. a call in the value of a let, which the generator evaluates at the let and the equation only where the
+   variable is used;
+3. a call in an operand of an operator that `reachesW` doesn't enter (`entered`);
+4. a path under a disjunction (the else branch of an `ite` whose condition is a conjunction, and their kin),
+   which only the case split of `reachedInCases` finds;
+5. the else branch of an `ite` whose condition is an `ite`;
+6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
+7. the size of the body: `3 * sizeOf e < 1000`, the depth to which the model of the generator (`genBody`,
+   `rec o 1000`) walks a term, a limit of the model and not of Inox. Taking that depth from the size of the
+   term in `genBody` removes it.
+
 Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
 proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`
 holds, and the guarded clause holds of that value (`Step.define_guarded_of_define`, `Step.define_extends_guarded`). Inox
