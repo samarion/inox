@@ -53,7 +53,7 @@ theorem asmFrom_int {eq : FunctionEquality} {ft : FunctionTypes} :
   have h : (pair_expr [] [.TypeBinding "T" .IntegerType []] [] (positive .IntegerType) (positive (.TypeParameter "T"))).isSome =
       true := by
     simp [positive, pair_expr, pair_exprs, pair_params, pair_type, pair_unfold_right, bound, pair_shape, pair_var, join_pairs,
-      closed_pairs]
+      closed_pairs, lookup_type, bind_pairs]
   obtain ⟨ps, h⟩ := Option.isSome_iff_exists.1 h
   exact ⟨_, _, _, ps, progAssumes_iff.2 rfl, h⟩
 
@@ -62,6 +62,6 @@ theorem not_asmFrom_refined {eq : FunctionEquality} {ft : FunctionTypes} {y : Id
     ¬AsmFrom (P eq ft) [.TypeBinding "T" (.RefinementType y .IntegerType pred) env] (positive (.TypeParameter "T")) := by
   rintro ⟨p0, tys0, rho, ps, h0, h⟩
   cases progAssumes_iff.1 h0
-  simp [positive, pair_expr, pair_params, pair_type, pair_unfold_right, pair_bound_right, pair_shape, join_pairs] at h
+  simp [positive, pair_expr, pair_params, pair_type, pair_unfold_right, pair_shape, join_pairs, bound, lookup_type, closed_pairs] at h
 
 end Inox.Joined.AsmFromExample
