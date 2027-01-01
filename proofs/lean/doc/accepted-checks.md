@@ -36,3 +36,8 @@ together: their premises are the rows above, so that nothing else can refuse a c
 
 Some certificates are refused on purpose, where the semantics gives an input a solution that Inox rules out: those that
 compare function values by what they are and not by their results. [What is not proved yet](not-proved.md) lists them.
+
+One refusal of `genericB` also has its reason in the semantics. The type bindings of a closure may bind any name, also that of an
+uninterpreted sort. With `g : () → U`, where `U` is an uninterpreted sort, and `def mk() = (x: Int) => { val y = g(); (z: Int) => y }`, the closure of
+the outer lambda with `U` bound to `Int` is admitted, but what it returns isn't: it captures a value of the sort `U`, where the type of `y` resolves to `Int`. So evaluation leaves the admitted values,
+and the check can't ask less (`opsClosed`) unless the semantics lets a closure only bind type parameters that no uninterpreted sort is named as.
