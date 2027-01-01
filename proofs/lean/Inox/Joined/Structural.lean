@@ -146,16 +146,23 @@ def memClauses (F ts : List SmtTerm) : List SmtTerm :=
 def neverB (C : List SmtTerm) (g : SmtTerm) : Bool :=
   entailedBy [] C [] (.not g) || entailedBy [] (g :: C) [] (.Boolean false)
 
+/-- The applications among which `structAt` looks for calls of the function `e`: those of its body, of the refinements of its
+result, and of the conditions under which the body may have no value, as those of what it assumes. -/
+def structTerms (D : List Data) (S : List Sig) (Rs : List Id) (e : FnDef) : List SmtTerm :=
+  let s := e.sig
+  let xs := paramConsts D s
+  (appTerms (tr D S s.params e.body) ++ (e.refs.flatMap fun (y, p) =>
+    (appTerms (tr D S (resultFirst s y) p)).map
+      (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params e.body :: xs)))) ++
+    (defCondsOf D S [] Rs e xs).flatMap appTerms).eraseDups
+
 /-- The function `e`, one of those of `es`, has a value at all arguments, by
 recursion on that of index `k`, an integer for `i`, where the functions `T` do. -/
 def structAt (D : List Data) (S : List Sig) (es : List FnDef) (Rs T : List Id) (e : FnDef)
     (k : Nat) (i : Bool) : Bool :=
   let s := e.sig
   let xs := paramConsts D s
-  let C := (appTerms (tr D S s.params e.body) ++ e.refs.flatMap fun (y, p) =>
-    (appTerms (tr D S (resultFirst s y) p)).map
-      (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params e.body :: xs)))).eraseDups
-  let J := recIter D S T s k i C 3
+  let J := recIter D S T s k i (structTerms D S Rs e) 3
   let G := defCondsOf D S J Rs e xs
   !e.answered && paramsB (ptys D s.params) xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
     let F := J.flatMap (callFacts D S es true) ++ exhaustClauses D G
@@ -663,10 +670,7 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
           exact ⟨u, hu⟩) hJ (fun _ _ _ h => by cases h)
     have hJ' := inv_recIter hty hS hT hes (k := k) (i := i) hw' hvals hxs (fun us hus hlt ⟨w, hw⟩ => by
       refine ihm (rankS i w) (hm w hw) us hus fun v hv => hlt w hw v hv)
-      (appTerms (tr D S e.sig.params e.body) ++ e.refs.flatMap fun (y, p) =>
-        (appTerms (tr D S (resultFirst e.sig y) p)).map (substSmt (bindParams
-          (ptys D (resultFirst e.sig y))
-            (tr D S e.sig.params e.body :: paramConsts D e.sig)))).eraseDups 3
+      (structTerms D S Rs e) 3
     rcases called_of_defCondsOf hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' hR he hna hpar hvs hxs with
       ⟨g, hg, h⟩ | ⟨s', hs', us, vs', hc, hus, hvs', hr⟩
     · refine absurd h ?_
