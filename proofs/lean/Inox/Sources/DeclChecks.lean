@@ -27,7 +27,7 @@ set_option linter.deprecated false
 
 namespace Inox.Bridge
 
-open Inox.Semantics
+open Eo SmtEval Smtm Inox.Model Inox.Semantics Inox.Fresh
 
 variable [FunTyping] [FunCodes]
 
@@ -227,5 +227,114 @@ theorem sourceCheck_of {r : TermSteps} (hD : DataOk (dataOf r)) (hF : FoData (da
     sourceCheck r = true := by
   simp only [sourceCheck, dataCheck_of hD hF, sigCheck_of hS, varsCheck_of hV, hB,
     List.all_eq_true.mpr hE, Bool.and_self]
+
+
+/-! ## What the reader is given
+
+Some of the agreements of `ReadsBack` between the hints of the certificate (`appIds`) and its
+program hold by the way the reader builds them: the functions of no parameters are read as calls,
+the variables of the query, which are named after no function, are not, the predicates of the
+hints are those of the equations, and the variables are typed from the sorts (`tyOf`) or the hints
+(`fnTy`), at unsigned bit-vectors (`readsBack_of`). -/
+
+mutual
+/-- The types of the hints of function values have no signed bit-vectors. -/
+theorem tyUnsigned_fnTy (tl : List native_String) : ∀ t : FnTy, tyUnsigned (fnTy tl t) = true
+  | .base T => tyUnsigned_tyOf tl T
+  | .fn as b => by
+    simp only [fnTy, tyUnsigned, tysUnsigned_fnTys tl as, tyUnsigned_fnTy tl b, Bool.and_self]
+  | .set a => by simp only [fnTy, tyUnsigned, tyUnsigned_fnTy tl a]
+  | .tup as => by simp only [fnTy, tyUnsigned, tysUnsigned_fnTys tl as]
+  | .map a b => by
+    simp only [fnTy, tyUnsigned, tyUnsigned_fnTy tl a, tyUnsigned_fnTy tl b, Bool.and_self]
+theorem tysUnsigned_fnTys (tl : List native_String) : ∀ as : List FnTy, tysUnsigned (fnTys tl as) = true
+  | [] => rfl
+  | a :: as => by
+    simp only [fnTys, tysUnsigned, tyUnsigned_fnTy tl a, tysUnsigned_fnTys tl as, Bool.and_self]
+end
+
+theorem mem_of_lookup {α β : Type} [BEq α] [LawfulBEq α] {x : α} {y : β} :
+    ∀ {l : List (α × β)}, l.lookup x = some y → (x, y) ∈ l
+  | [], h => by cases h
+  | p :: l, h => by
+    simp only [List.lookup] at h
+    split at h
+    · rename_i hx
+      simp only [beq_iff_eq] at hx
+      simp only [Option.some.injEq] at h
+      subst hx h
+      exact List.mem_cons_self ..
+    · exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+theorem lookup_fnVars {tl : List native_String} {fns : FnHints} {x : native_String} {T : Ty}
+    (h : (fnVars tl fns).lookup x = some T) : tyUnsigned T = true := by
+  have hm := mem_of_lookup h
+  simp only [fnVars, List.mem_map, Prod.mk.injEq] at hm
+  obtain ⟨p, -, -, rfl⟩ := hm
+  exact tyUnsigned_fnTy tl _
+
+/-- The variables of the query: of unsigned types, named after no function. -/
+theorem mem_varsOf {tl : List native_String} {fns : FnHints} {S : List Sig} {base : List Term}
+    {x : Id} {T : Ty} (h : (x, T) ∈ varsOf tl (fnVars tl fns) S base) :
+    tyUnsigned T = true ∧ ∀ s ∈ S, x ≠ s.name := by
+  simp only [varsOf, List.mem_filter, List.mem_map, List.all_eq_true, bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨p, -, hp⟩, hS⟩ := h
+  simp only [Prod.mk.injEq] at hp
+  obtain ⟨-, rfl⟩ := hp
+  refine ⟨?_, hS⟩
+  cases hl : (fnVars tl fns).lookup p.1 with
+  | some T' => simp only [Option.getD_some]; exact lookup_fnVars hl
+  | none => simp only [Option.getD_none]; exact tyUnsigned_tyOf tl _
+
+/-- **The agreements of `ReadsBack` that the reader builds.** Given those that are about the
+program (`SigOk`, `FoData`, the unsigned types of its functions and fields, the dispatchers, the
+function values of the hints, the tuples and the names of the constructors and the fields), the
+hints of the certificate agree with its program and the variables of its query. -/
+theorem readsBack_of {r : TermSteps}
+    (hS : SigOk (dataOf r) (sigsR r)) (hF : FoData (dataOf r))
+    (sigsUnsigned : ∀ s ∈ sigsR r, tyUnsigned s.ret = true ∧ ∀ p ∈ s.params, tyUnsigned p.2 = true)
+    (ctorsUnsigned : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) →
+      ∀ f ∈ fs, tyUnsigned f.2 = true)
+    (selsUnsigned : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → tyUnsigned T = true)
+    (apps : ∀ As B s, findApp (sigsR r) As B = some s → (appIds r).apps.contains s.name = true)
+    (vars : ∀ x T, (appIds r).vars.lookup x = some T →
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
+        findSig (sigsR r) x = none)
+    (tuples : ∀ Ts s dd, trT (dataOf r) (.TupleType Ts) = .Datatype s dd → r.tuples.contains s = true)
+    (ctors : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) →
+      c = ctorName (nm d.name) i ∧ r.tuples.contains (nm d.name) = false)
+    (sels : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) →
+      x = fieldName (nm d.name) i j ∧ r.tuples.contains (nm d.name) = false) :
+    ReadsBack r.tuples (appIds r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) where
+  sig := hS
+  fo := hF
+  varsUnsigned x T h := (mem_varsOf (mem_of_lookup h)).1
+  sigsUnsigned := sigsUnsigned
+  ctorsUnsigned := ctorsUnsigned
+  selsUnsigned := selsUnsigned
+  varNotCall x T h := by
+    have hx := (mem_varsOf (mem_of_lookup h)).2
+    simp only [appIds, Bool.eq_false_iff, ne_eq, List.contains_iff_mem, List.mem_map,
+      List.mem_filter, not_exists, not_and]
+    intro s hs hsn
+    exact hx s hs.1 (nm_inj hsn).symm
+  calls s hs hp := by
+    simp only [appIds, List.contains_iff_mem, List.mem_map, List.mem_filter]
+    exact ⟨s, ⟨hs, by simp [hp]⟩, rfl⟩
+  apps := apps
+  props f s hf hp := by
+    obtain ⟨hsS, rfl⟩ := findSig_spec hf
+    simp only [appIds, Bool.eq_false_iff, ne_eq, List.contains_iff_mem, List.mem_map,
+      List.mem_filter, not_exists, not_and]
+    intro s' hs' hn
+    have hs'S : s' ∈ sigsR r := List.mem_append_left _ hs'.1
+    have := List.inj_on_of_nodup_map hS.nodup hs'S hsS hn
+    subst this
+    simp [hp] at hs'
+  vars := vars
+  tuples := tuples
+  ctors := ctors
+  sels := sels
 
 end Inox.Bridge
