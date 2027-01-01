@@ -1111,11 +1111,23 @@ theorem eqvAt_interps : eqvAt { R with interps := is } r L Q = eqvAt R r L Q := 
   simp only [sig_interps, predOkB_interps]
   rfl
 
+theorem flatInstsI_interps (W : List Id) : ∀ n es,
+    flatInstsI { R with interps := is } r L W n es = flatInstsI R r L W n es
+  | 0, _ => rfl
+  | n + 1, es => by
+    have h : flatInstIB { R with interps := is } r L = flatInstIB R r L := rfl
+    simp only [flatInstsI, h, flatInstsI_interps W n]
+
 theorem classAt_interps (W : List Id) :
     classAt { R with interps := is } r L Q es W = classAt R r L Q es W := by
+  have h1 : instsIOk { R with interps := is } r L = instsIOk R r L := by
+    funext es W WI
+    have h : flatInstIB { R with interps := is } r L = flatInstIB R r L := rfl
+    simp only [instsIOk, h, typedInsts_interps]
+  have h2 : invSigs { R with interps := is } L = invSigs R L := rfl
   funext e
   unfold classAt
-  simp only [sig_interps, ctx_interps, eqvAt_interps]
+  simp only [sig_interps, ctx_interps, eqvAt_interps, flatInstsI_interps, typedInsts_interps, h1, h2]
   rfl
 
 theorem quotClasses_interps :
