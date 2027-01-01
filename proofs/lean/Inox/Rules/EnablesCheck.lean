@@ -663,7 +663,8 @@ theorem condReached_held (s : CondSrc) (eqs : List Equation) {J J' : List (SmtTe
   simp only [condReached, any_same h, any_heldCalls_known]
 
 mutual
-/-- `e` has an assumption at a place that `goesW` looks at, whatever is evaluated of it. -/
+/-- `e` has an assumption at a place that `goesW` looks at, whatever is evaluated of it, or a `let`, whose value
+`assumesCall` looks at. -/
 def asmIn : Semantics.Expr → Bool
   | .Assume _ _ => true
   | .PropAssume _ b => asmIn b
@@ -682,7 +683,7 @@ def asmIn : Semantics.Expr → Bool
   | .FiniteSet es _ => asmsIn es
   | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => asmsIn args
   | .Application f args => asmIn f || asmsIn args
-  | .Let _ v b => asmIn v || asmIn b
+  | .Let _ _ _ => true
   | _ => false
 /-- `asmIn` of one of the expressions. -/
 def asmsIn : List Semantics.Expr → Bool
@@ -727,11 +728,7 @@ theorem assumesCallN_asmIn {D : List Data} {S : List Sig} {K : List (SmtTerm × 
       asmIn e = false → assumesCallN D S K c k Γ w τ e = false
   | 0, Γ, _, _, e, h => goesW_asmIn (fun e he => by cases e <;> first | rfl | simp [asmIn] at he) Γ e h
   | k + 1, Γ, _, _, e, h => goesW_asmIn (fun e he => by
-      cases e
-      case Let x v b =>
-        simp only [asmIn, Bool.or_eq_false_iff] at he
-        exact assumesCallN_asmIn c k _ _ _ b he.2
-      all_goals first | rfl | simp [asmIn] at he) Γ e h
+      cases e <;> first | rfl | simp [asmIn] at he) Γ e h
 
 theorem assumesCall_asmIn {D : List Data} {S : List Sig} {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)}
     (Γ : List (Semantics.Id × Semantics.Ty)) (c : SmtTerm) (e : Semantics.Expr)
