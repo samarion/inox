@@ -281,6 +281,13 @@ structure Ops where
   quotArg : SmtTerm → Option SmtTerm := fun _ => none
   /-- the read `e` of the representative, at the representation `r` -/
   reselect : SmtTerm → SmtTerm → SmtTerm := fun e _ => e
+  /-- the equalities of values of quotients, which compare their representatives by the
+  equivalence (`quotient-equality`) -/
+  quotEq : SmtTerm → Bool := fun _ => false
+  /-- the read of the representative of the value `re` of a quotient (`ADTSelector(re, repId)`) -/
+  repSel : SmtTerm → SmtTerm := id
+  /-- the call of the equivalence of the quotient of the equality `e` on two representatives -/
+  eqvCall : SmtTerm → SmtTerm → SmtTerm → SmtTerm := fun e _ _ => e
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -406,7 +413,7 @@ def conjunctsF (c : SmtTerm) : List SmtTerm := conjuncts 1000 c
 depth `n`: what makes `exprOps.isSimple` false. -/
 def hasCall (o : Ops) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => o.call t || o.special t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome ||
+  | n + 1, t => o.call t || o.special t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
       (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => hasCall o n a
 
 /-- Whether a subterm of `t` is one that `q` says, to the depth `n`. -/
@@ -560,6 +567,21 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.meaning r (.ite c' t' el')
       pure r
     | e =>
+      match e, o.quotEq e with
+      | .eq a b, true => do
+        -- the values are compared, and their equality means that their representatives are
+        -- equivalent
+        let re1 ← rec o n p fs a none
+        let re2 ← rec o n p fs b none
+        let qe ← G.fresh o "qe" .Bool
+        G.guarded p (.eq qe (.eq re1 re2)) ("equals", "definition")
+        G.meaning qe (.eq re1 re2)
+        let r1 ← rec o n p fs (o.repSel re1) none
+        let r2 ← rec o n p fs (o.repSel re2) none
+        let d ← rec o n p fs (o.eqvCall e r1 r2) none
+        G.guarded p (.eq qe d) ("equals", "quotient-equality")
+        pure qe
+      | _, _ =>
       match o.quotArg e with
       | some x => do pure (o.reselect e (← quotRep o p (← rec o n p fs x none)))
       | none =>

@@ -54,8 +54,16 @@ the construction, which the path then keeps (`St.builds`); a read of the represe
 and otherwise a representative read once per path and value (`rep`, `St.reads`), of the meaning of
 the value, which is defined by a symbol of its own (`q`) unless a symbol. The representative has no
 printed clause: the model defines it by its meaning under the path (tag `repTag`, left out of
-`Clauses.all`), which is the step that the checker adds for it (`addDefinitions`). The equalities
-of quotients (`quotient-equality`) are not modeled yet.
+`Clauses.all`), which is the step that the checker adds for it (`addDefinitions`). An equality of
+values of a quotient (`Ops.quotEq`) is a fresh symbol (`qe`) defined as the equality of the values
+and, in a second clause, as the call of the equivalence (`Ops.eqvCall`) on their representatives,
+read as above (`Ops.repSel`): 14,596 clauses, `equals definition` 11 / 47, `quotient-equality`
+7 / 47. The rest of these share representatives across instances, as Inox does for the
+representations without variables (`closedQuotients`), which a model of one instance doesn't see.
+
+What is left of the expression generator needs the typings (uninterpreted calls, `function path`,
+`typing-by-truth`, which a thread of their own models), or is of calls that Inox merges
+(`merge-calls`) and of quantifiers (`forall`).
 
 The rest are the cases that the model doesn't cover yet: the guards of selectors and of
 constructors with invariants, the ranks of calls, uninterpreted calls, typings, quantifiers and

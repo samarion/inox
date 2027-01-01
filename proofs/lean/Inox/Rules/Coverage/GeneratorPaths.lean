@@ -440,6 +440,10 @@ structure Good (o : Ops) (isB : SmtTerm → Prop) : Prop where
   quotArgFree : ∀ e x, o.quotArg e = some x → Free isB e → Free isB x
   /-- a read of a representative mentions only what it and the representation do -/
   reselectFree : ∀ e r, Free isB e → Free isB r → Free isB (o.reselect e r)
+  /-- the read of a representative of a value mentions only what the value does -/
+  repSelFree : ∀ re, Free isB re → Free isB (o.repSel re)
+  /-- the call of an equivalence mentions only what the equality and the representatives do -/
+  eqvFree : ∀ e r1 r2, Free isB e → Free isB r1 → Free isB r2 → Free isB (o.eqvCall e r1 r2)
 
 theorem ok_fresh_b {o : Ops} (hG : Good o isB) : Ok isB (G.fresh o "b" .Bool) isB :=
   ok_mono (ok_fresh o "b" .Bool) fun _ ⟨n, h⟩ => h ▸ hG.freshB n
@@ -592,6 +596,26 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
              · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
              · exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he)
         | skip
+      case eq a b =>
+        have ha : Free isB a := he.arg (by simp [argsOf])
+        have hb : Free isB b := he.arg (by simp [argsOf])
+        cases hq : o.quotEq (.eq a b)
+        rotate_left
+        · exact ok_bind (hrec p fs a none hp ha) fun re1 h1 => ok_bind (hrec p fs b none hp hb) fun re2 h2 =>
+            ok_bind (ok_fresh_free hG (by decide) _) fun qe hqe => ok_bind (ok_guarded _ _ _) fun _ _ =>
+            ok_bind (ok_meaning _ _) fun _ _ =>
+            ok_bind (hrec p fs _ none hp (hG.repSelFree _ h1)) fun r1 hr1 =>
+            ok_bind (hrec p fs _ none hp (hG.repSelFree _ h2)) fun r2 hr2 =>
+            ok_bind (hrec p fs _ none hp (hG.eqvFree _ _ _ he hr1 hr2)) fun _ _ =>
+            ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure hqe
+        · dsimp only
+          split
+          · next x hx =>
+            exact ok_bind (hrec p fs x none hp (hG.quotArgFree _ _ hx he)) fun x' hx' =>
+              ok_bind (ok_quotRep hG hx') fun r hr => ok_pure (hG.reselectFree _ _ he hr)
+          · split
+            · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
+            · exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he
       case not x =>
         exact ok_bind (hrec p fs x _ hp (he.arg (by simp [argsOf]))) fun x' hx' => ok_pure (free_not hL hx')
       case imp l r =>

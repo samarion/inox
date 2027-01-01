@@ -394,6 +394,11 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   quotArg : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e x, o.quotArg e = some x → Free P e → Free P x
   /-- a read of a representative mentions only what it and the representation do -/
   reselect : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e r, Free P e → Free P r → Free P (o.reselect e r)
+  /-- the read of a representative of a value mentions only what the value does -/
+  repSel : ∀ (P : SmtTerm → Prop), Leafy P → ∀ re, Free P re → Free P (o.repSel re)
+  /-- the call of an equivalence mentions only what the equality and the representatives do -/
+  eqv : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e r1 r2, Free P e → Free P r1 → Free P r2 →
+    Free P (o.eqvCall e r1 r2)
 
 theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : Leafy (Bad X s) :=
   fun u hu => hu.elim (Leafy.of_uconst hG.leaf u) (unclosed_leaf s u)
@@ -907,6 +912,44 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
              · exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
                  sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next)
         | skip
+      case eq a b =>
+        have ha : Known X s a := he.arg (by simp [argsOf])
+        have hb : Known X s b := he.arg (by simp [argsOf])
+        cases hq : o.quotEq (.eq a b)
+        rotate_left
+        · refine okAt_bind (hrec p fs a none s hs hp ha) fun s1 re1 hs1 g1 h1 => ?_
+          refine okAt_bind (sub (hrec p fs b none s1 hs1 (free_unclosed_grows g1 hp) (Known.grows g1 hb)) g1.next)
+            fun s2 re2 hs2 g2 h2 => ?_
+          have g12 := g1.trans g2
+          have hre : Known X s2 (.eq re1 re2) := free_eq (bad_leaf hG s2) (Known.grows g2 h1) h2
+          refine okAt_defineFresh hG hs2 g12.next (by decide) (free_unclosed_grows g12 hp) hre hre
+            fun s3 qe hs3 g3 hqe => ?_
+          have g13 := g12.trans g3
+          refine okAt_bind (sub (hrec p fs _ none s3 hs3 (free_unclosed_grows g13 hp)
+            (hG.repSel _ (bad_leaf hG s3) _ (Known.grows (g2.trans g3) h1))) g13.next) fun s4 r1 hs4 g4 hr1 => ?_
+          have g14 := g13.trans g4
+          refine okAt_bind (sub (hrec p fs _ none s4 hs4 (free_unclosed_grows g14 hp)
+            (hG.repSel _ (bad_leaf hG s4) _ (Known.grows (g3.trans g4) h2))) g14.next) fun s5 r2 hs5 g5 hr2 => ?_
+          have g15 := g14.trans g5
+          refine okAt_bind (sub (hrec p fs _ none s5 hs5 (free_unclosed_grows g15 hp)
+            (hG.eqv _ (bad_leaf hG s5) _ _ _ (Known.grows g15 he) (Known.grows g5 hr1) hr2)) g15.next)
+            fun s6 d hs6 g6 hd => ?_
+          have g16 := g15.trans g6
+          have g36 := (g4.trans g5).trans g6
+          exact okAt_bind (okAt_guarded hG hs6 _ (free_unclosed_grows g16 hp)
+            (.inl (free_eq (bad_leaf hG s6) (Known.grows g36 hqe) hd))) fun s7 _ hs7 g7 _ =>
+            okAt_pure hs7 (Known.grows (g36.trans g7) hqe)
+        · dsimp only
+          split
+          · next x hx =>
+            exact okAt_bind (hrec p fs x none s hs hp (hG.quotArg _ (bad_leaf hG s) _ _ hx he))
+              fun s1 x' hs1 g1 hx' => okAt_bind (okAt_quotRep hG hs1 g1.next (free_unclosed_grows g1 hp) hx')
+              fun s2 r hs2 g2 hr => okAt_pure hs2 (hG.reselect _ (bad_leaf hG s2) _ _ (Known.grows (g1.trans g2) he) hr)
+          · split
+            · exact okAt_recCons hG hs hp he fun a s' hs' g' ha =>
+                sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next
+            · exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
+                sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next
       case not x =>
         exact okAt_bind (hrec p fs x _ s hs hp (he.arg (by simp [argsOf]))) fun s1 x' hs1 _ hx' =>
           okAt_pure hs1 (free_not (hL s1) hx')
