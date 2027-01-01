@@ -135,6 +135,57 @@ theorem enablesSemBQ_of_sites (sc : CondSrc) (p : Paths) (J cands : List (SmtTer
     refine ⟨L, plainOf s, fun x v hx => by rw [hσ]; exact hred x v hx, hr, ?_⟩
     rw [hq2, hfi hk hu]
 
+/-- The paths of the template of a body are those of the run of `rec` on it. -/
+theorem genBody_paths (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat) :
+    (genBody o start call e failing next).1.paths = ((rec o (genFuel e) start [] e none).run { next }).2.clauses.paths :=
+  rfl
+
+/-- **The Enables check accepts the calls of the printed templates of bodies**: `enablesSemBQ_of_sites` where
+the paths are those that the check reads of the steps before the target (`pathsSemP`), the site is one that the
+generator lists for the body of the equation (`bodySites`), and the certificate prints the template of the body
+through the view `w` of the instance (`PrintedAs`), its steps among those before the target. The definitions of
+the rows, the fresh blockers and the site then follow (`defs_of_printed`, `bodyRows_blk`, `bodySites_site`).
+What is left: the printed instance (the view `w`, `Homo`, with the fresh blockers and `start` constants, the
+parameters of `j` in place of those of the body on the conditions, and the candidate the site's call with them
+in place), the kept conditions and calls (`KeptConds`, `KeptCalls`), and on the literals, the closure of those of
+`Paths.withNorm` and the clashes that `clashK` doesn't look for (`ClosedB`, `NoHiddenClash`).
+
+On the view: Inox prints an instance of a template (`Unfold`, `Instance`) as the template with one substitution,
+of the parameters by the arguments and of the symbols that the template makes by those of the instance; so, in
+`smtlib3/refined-calls/in-recursive-function-3`, the instance `(start!1 d!0) (x!0 2) (y!0 2) … (b!8 b!0)` of the
+template of `fun4!0` prints its path `(= b!8 (and start!1 (>= x!0 0)))` as `(= b!0 (and d!0 (>= 2 0)))`, its
+activation `d!0` is that of the call `(fun4!0 2 2)`, and the instance `(x!0 (- 2 1)) …` of the recursive call
+does the same with the arguments `(- 2 1)`. One `w` per instance, agreeing with the parameters of the call on the
+conditions, which mention only the parameters. -/
+theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (done : List Extend.Step)
+    (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term) (bs : List Eo.Term)
+    (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
+      let K := (pathsSemP p0 cyc done).withNorm ((pathsSemP p0 cyc done).under (__eo_to_smt b))
+      clashK K = true ∨
+        ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
+          (ts : List Eo.Term) (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
+          Hyp o ∧ (NoCall o e₀ ∨ Tame o e₀) ∧
+          PrintedAs w (genBody o start call e₀ failing next).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
+          (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
+            ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
+          Homo w ∧ (∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T) ∧ (∃ s T, w start = .UConst s T) ∧
+          __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
+          e ∈ p0.eqs ∧ __eo_to_smt e.term = .eq lhs (plainOf e₀) ∧ smtHead lhs = smtHead j.2 ∧
+          paramsB e.params (smtArgs j.2) = true ∧
+          (∀ x, substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = w (plainOf x)) ∧
+          q.2 = substSmt (bindParams e.params (smtArgs j.2)) fi ∧
+          ClosedB K ∧ NoHiddenClash K ∧ KeptConds o e₀ ∧ KeptCalls o e₀) :
+    enablesSemBQ sc (pathsSemP p0 cyc done) J cands c bs = true := by
+  refine enablesSemBQ_of_sites sc _ J cands c bs fun b hb q hq hqc => ?_
+  rcases h b hb q hq hqc with h | h
+  · exact .inl h
+  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, ts, sts, j, e, lhs, hO, he, hpr, hd, hsite, hw, hwc, hsc,
+    hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hC, hH, hkept, hcalls⟩ := h
+  refine .inr ⟨o, w, start, e₀, g, fi, _, j, e, lhs, hO, hw, hwc, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
+    hC, hH, ?_, bodyRows_blk hO he next, hkept, hcalls, bodySites_site hO he next _ hsite⟩
+  intro b' g' c' t' hr
+  exact defs_of_printed hpr hd b' g' c' t' (by rw [genBody_paths]; exact hr)
+
 end Sites
 
 end Inox.Rules.Coverage.Gen

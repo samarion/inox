@@ -291,7 +291,14 @@ they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_
 `enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
 (`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
 constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
-blockers, `KeptConds` and `KeptCalls`, `ClosedB` and `NoHiddenClash`, and the site. The other premise is that the view is the substitution of the parameters on the source terms.
+blockers, `KeptConds` and `KeptCalls`, `ClosedB` and `NoHiddenClash`, and the site. `enablesSemBQ_of_body`
+takes the rows, the fresh blockers and the site from the run of the generator on the body of the equation and
+the printed template (`PrintedAs`, `defs_of_printed`, `bodyRows_blk`, `bodySites_site`), which leaves the printed
+instance, `KeptConds`, `KeptCalls`, `ClosedB` and `NoHiddenClash`. Inox prints an instance as its template with
+one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
+`smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
+template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
+and the same for the recursive call with the arguments `(- 2 1)`: one view per instance. The other premise is that the view is the substitution of the parameters on the source terms.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
 could take back to the source call: another place where the check may not find the call.

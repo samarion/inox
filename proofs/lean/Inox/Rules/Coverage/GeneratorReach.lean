@@ -2578,6 +2578,24 @@ theorem bodySites_reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
   · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
   · exact hres fi (callIn_of_invocations hfi)
 
+/-- **Each call that the generator lists for a body (`bodySites`) is at a site** of its paths. -/
+theorem bodySites_site {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
+    (he : NoCall o e₀ ∨ Tame o e₀) (next : Nat) :
+    ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
+        ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
+      Site o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths q.1 q.2 := by
+  have hspec := (spec_rec (start := start) (e₀ := e₀) hO (genFuel e₀)).1 start [] e₀ none [] true
+    (he.imp id fun h => ⟨h, by unfold genFuel; omega, fun L' s _ hw => by simpa using hw, fun h => by cases h⟩)
+  obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq⟩ .start
+  intro q hq
+  unfold bodySites at hq
+  rw [List.mem_eraseDups] at hq
+  simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hq
+  rcases hq with (⟨x, hx, fi, hfi, rfl⟩ | ⟨x, hx, fi, hfi, rfl⟩) | ⟨fi, hfi, rfl⟩
+  · exact hinv.1 x hx fi (callIn_of_invocations hfi)
+  · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
+  · exact hres fi (callIn_of_invocations hfi)
+
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
 theorem bodyRows_blk {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} (he : NoCall o e₀ ∨ Tame o e₀) (next : Nat) :
     ∀ q ∈ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 := by
