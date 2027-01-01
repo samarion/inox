@@ -588,6 +588,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
         H.toQuotBase
       obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] hm hv
       exact ⟨f0, _, h f0 (le_refl _)⟩)
+    H.codes
     (fun _ hg v _ hm => typingSyms_true hsrc hg (H.typing _ hg) hm v)
     (fun g ha hq => by
       simp only [Link.quotAnswers, hQ, Option.any_some, Bool.or_eq_false_iff] at hq

@@ -466,6 +466,12 @@ def typCalls (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTe
       (typCall R r L)).map (.Boolean true, ·)
   else []
 
+/-- The constants of the query for the codes of the uninterpreted functions of the input (`Link.υ`), which the
+graph of the link gives values: an instance of a quantifier of a function that applies one doesn't fail there. -/
+def codeCalls (r : TermSteps) (L : Link) : List (SmtTerm × SmtTerm) :=
+  ((sigsR r).filter fun s => s.params.isEmpty && !s.prop && L.υ.any (·.2 == s.name)).map fun s =>
+    (.Boolean true, .UConst (nm s.name) (s.toDef (dataOf r)).ty)
+
 /-- Whether the model of the quotients of the link answers the function `g` of the query that no table of
 the link outside the quotients names: `g` gives the class of a value, or is among the functions that the
 quotients answer. -/
@@ -515,11 +521,11 @@ theorem fixedCalls_true {M : SmtModel} {X : List SmtTerm}
   exact hu
 
 /-- What the tag checks know of the query without its input, where the calls of `J` have values and the
-equations `E` hold: also those of the typing functions (`typCalls`) and the equations of the calls
-(`defClauses`), and the values of the types that reach no refined field are typed. -/
+equations `E` hold: also those of the typing functions (`typCalls`), the codes of uninterpreted functions
+(`codeCalls`) and the equations of the calls (`defClauses`), and the values of the types that reach no refined field are typed. -/
 def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (E : List SmtTerm := []) :
     TagEnv :=
-  let J' := J ++ typCalls R r L
+  let J' := J ++ (typCalls R r L ++ codeCalls r L)
   let ns := Inox.TypedTerms.plainNames (L.refinements R) (dataOf r)
   { plain := (L.refinements R).isEmpty, vals := J', resp := queryResp r,
     call := Inox.Rules.failCall r (dataOf r) (sigsR r), eqs := defClauses r J' ++ E,
@@ -894,6 +900,20 @@ theorem inv_typCalls {G : Graph} [G.Reads] {O : Oracle} {R : InputRead} {r : Ter
   rw [← beq_iff_eq.mp hmn]
   exact hb
 
+/-- The constants of `codeCalls` have values, where the graph gives the codes of the link some. -/
+theorem inv_codeCalls {G : Graph} {O : Oracle} {P : Program} {r : TermSteps} {L : Link} [Inox.Bridge.FunTyping]
+    (hU : ∀ p ∈ L.υ, ∃ gc v, G p.2 = some gc ∧ gc [] = .Ok v) {M : SmtModel} :
+    Inv G O P (dataOf r) (sigsR r) M (codeCalls r L) := by
+  rintro q hq -
+  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨hs, hk⟩ := List.mem_filter.mp hs
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true, beq_iff_eq] at hk
+  obtain ⟨⟨h0, hpr⟩, p, hp, hps⟩ := hk
+  obtain ⟨gc, v, hg, hv⟩ := hU p hp
+  refine ⟨s, hs, [], [], rfl, rfl, by rw [h0]; exact .nil, 1, v, .inl ⟨hpr, ?_⟩⟩
+  rw [fcallA]
+  simp only [show ¬ (1 : Int) ≤ 0 by decide, dite_false, ← hps, hg, hv]
+
 /-- The checks that `queryTe` reads off the bodies of the functions without equations hold, where the graph
 answers no function that neither the link nor its quotients answer. -/
 theorem checksOk_queryTe [ByResults] {G : Graph} {R : InputRead} {r : TermSteps} {L : Link} (hsrc : sourceCheck r = true)
@@ -908,9 +928,9 @@ theorem queryTe_holds [ByResults] {G : Graph} {O : Oracle} {R : InputRead} {r : 
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {M : SmtModel} {J : List (SmtTerm × SmtTerm)} {E : List SmtTerm}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ typCalls R r L))
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ (typCalls R r L ++ codeCalls r L)))
     (hR : Inox.Rules.RespOk G O (linkProgram R r L) (dataOf r) (sigsR r) (queryResp r))
-    (hE : ∀ c ∈ defClauses r (J ++ typCalls R r L) ++ E, __smtx_model_eval M c = SmtValue.Boolean true)
+    (hE : ∀ c ∈ defClauses r (J ++ (typCalls R r L ++ codeCalls r L)) ++ E, __smtx_model_eval M c = SmtValue.Boolean true)
     (hTS : ∀ g ∈ Inox.Joined.typingSyms r L, ∀ v m, 1 ≤ m →
       fcall G O (linkProgram R r L) m g [] [] [v] = .Ok (.BoolV true))
     (hsat : Satisfies M (extend r.base r.fresh))
@@ -1071,6 +1091,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     (hTF : ∀ T g s', (T, g, s') ∈ L.typFns → ∀ v,
       O.has_type (linkProgram R r L) (Env.Env [] []) v (.ADTType s' []) = true →
         ∃ n b, fcall G O (linkProgram R r L) n g [] [] [v] = .Ok b)
+    (hUc : ∀ p ∈ L.υ, ∃ gc v, G p.2 = some gc ∧ gc [] = .Ok v)
     (hTS : ∀ g ∈ Inox.Joined.typingSyms r L, ∀ v m, 1 ≤ m →
       fcall G O (linkProgram R r L) m g [] [] [v] = .Ok (.BoolV true))
     (hAns : ∀ g, L.answers g = false → L.quotAnswers g = false → G g = none) :
@@ -1161,7 +1182,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (queryTe R r L J E).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
     intro M hM hsat hdf J E hJ hE0
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
-    have hJ' := inv_append hJ (inv_typCalls hO hTQ.toAnswered hty hsrc hP hsat.1 hTF)
+    have hJ' := inv_append hJ (inv_append (inv_typCalls hO hTQ.toAnswered hty hsrc hP hsat.1 hTF) (inv_codeCalls hUc))
     exact queryTe_holds hO hTQ.toAnswered hty hsrc hP hJ' (hRs M hM hsat)
       (fun c hc => (List.mem_append.mp hc).elim (defClauses_hold hO hty hS_sig hP hctx hJ' c) (hE0 c)) hTS hsat hdf.vals
   have hCX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
