@@ -608,7 +608,7 @@ theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e : Smt
       (stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
   refine ⟨(genClauses o start e pol X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genClauses_ranked hG hs he pol).orderedBy.sub fun x hx => List.mem_append_right _ hx
+  exact (genClauses_ranked hG hs he pol).orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
 
 /-- The same of a function body. -/
 theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
@@ -618,7 +618,7 @@ theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : S
       (stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
   refine ⟨(genBody o start call e failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => List.mem_append_right _ hx
+  exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
 
 /-- The same of an instance of a quantifier or of a counterexample (`genQuant`), at any matcher and
 blocker. -/
@@ -629,7 +629,18 @@ theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : S
       (stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
   refine ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genQuant_ranked hG hs he hi failing).1.orderedBy.sub fun x hx => List.mem_append_right _ hx
+  exact (genQuant_ranked hG hs he hi failing).1.orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+
+/-- **All the steps of an instance of a quantifier or of a counterexample have an order**: the paths,
+the guarded clauses and the definitions `(= c rhs)` of its symbols, the clauses that the checker reads as
+steps of the instance of a counterexample (`RuleAcc.counterexample`), at any matcher and blocker. -/
+theorem genQuant_stepsOrderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm}
+    {inst : Option SmtTerm} (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
+    ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧
+      OrderedBy rank X.made ((genQuant o start e dom inst failing X.k0).1.steps X.made) :=
+  ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d,
+    (genQuant_ranked hG hs he hi failing).1.orderedBy⟩
 
 /-! ## The definitions of the local symbols -/
 
