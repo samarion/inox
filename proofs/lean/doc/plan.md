@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 07:42 (Zurich).
+Last update: January 1, 2027, 09:19 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it; the seventeenth is being collected |
+| Next | What `main` still lacks, see below | `eighteenth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the nineteenth is being collected |
 
 ## Status
 
@@ -85,6 +85,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `ec9f83886` (fifteenth batch) | Passes, 9,921 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` and `sort-preserves-content-2` are back, `commutative-rotate-associative` and its version on integers are lost (see the changes) | 40 of 42; `QuotientExtra-higher` 31-21 and `b6`, which are outside this set, are accepted again |
 | `f8dca8ead` (sixteenth batch) | Passes, 9,983 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509: both of `commutative-rotate-associative` are back, none lost; the best so far | 42 of 42 for the first time, and `QuotientExtra-higher` 31-21, `b6` and `QuotientUserLaw` 30-1, which are outside this set |
 | `7b10fc585` (seventeenth batch) | Passes, 10,015 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: 13 of them, in `extensional-lambdas-on-functions-and-abstract-values` and `sort-preserves-content-2`, passed the limit in the measurement and are accepted in a run without it. The machine was slower: the sixteenth checker needs 66 and 77 seconds for them now, and this one 63 and 69 | 42 of 42, and all of the seven inputs outside this set, with `b1`, `b3`, `b4` and `b5` |
+| `da1d65661` (eighteenth batch) | Passes, 10,052 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: `sort-preserves-content-2` passed the limit in the measurement and is accepted in 59 seconds on its own. The twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds, down from 63 | 42 of 42, and the three outside this set, and four more inputs with bags |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -193,6 +194,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 09:19.** The full build of the eighteenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: inputs whose functions take or hold functions next to
+  bags, uninterpreted functions that return functions, the conditions that the body of a predicate assumes, typings of datatype values at any depth, the
+  simplification of constraints under negations and disjunctions, and a model of the template generator whose instances are proved to
+  make symbols with levels. The slowest proof is split and takes two minutes, not eight. The nineteenth batch is being collected on `nineteenth-batch`: first, conditionals on propositions.
 - **January 1, 2027, 07:42.** The checker is proved to accept every later `Enables` rule of a target that doesn't mean that its calls give values, which were three quarters
   of those without a chain of steps.
 - **January 1, 2027, 07:39.** The symbols of the steps need no order any more, only levels. The checker finds the blocks of steps that depend on each other by a
