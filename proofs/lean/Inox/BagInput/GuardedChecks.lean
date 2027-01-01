@@ -262,7 +262,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       contractsClassOk R0 (queryGT R0) = true) :
     GuardTransfer O C R0 Re is := by
   cases hu : guardsUnused C R0 Re
-  case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid hIP hfit hit
+  case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid (.inl hIP) hfit hit
   case false =>
   obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hok hfit hit
   have htot := guardsRefined_of (C := C) hO hTA (hAA _) hit (unintTyOf_of_decl hud) htot
@@ -317,6 +317,6 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       (gtOk_guarded_agree hO.toSoundRest hok hid (unintTyOf_of_decl hud)) hGT' hadm hfc)
   obtain ⟨hdG, hfG, htG, hsG⟩ := guardTransfer_parts hO hTA hid hok hfit hit hmono hH hAg hGT' hA' hC'
     (unintTyOf_of_decl hud) hcl (admitsChecked_of_all (hAA _)) htot (declared_of_decl hud) hty hq
-  exact ⟨O, hO, hR, hE, hTA, hAA, hLL, hdG, interpsPure_guardInterps hIP, hfG, htG, hsG⟩
+  exact ⟨O, hO, hR, hE, hTA, hAA, hLL, hdG, .inl (interpsPure_guardInterps hIP), hfG, htG, hsG⟩
 
 end Inox.BagInput
