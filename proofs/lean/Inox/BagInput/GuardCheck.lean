@@ -84,12 +84,14 @@ def guardInsts (R : InputRead) (p : Expr) : List Inst :=
   (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] p)).map fun
     | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
     | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+    | (.Assumption p σ Γ, _, _, _) =>
+      .Assumption p (σ.map fun q => .Param q.1 q.2) (Γ.map fun q => .Param q.1 q.2)
 
 /-- Whether `p` is a pure predicate of the program of `R` on the variable `y` of the type `U` and the
 variables `xs` of the types `ts`, with instances of defined functions only. -/
 def guardTyped (R : InputRead) (y : Id) (U : Ty) (xs : List Id) (ts : List Ty) (p : Expr) : Bool :=
   pure_expr R.sorts p && (guardInsts R p).all isInstance &&
-    instances_ok R.program (guardInsts R p) (guardInsts R p) &&
+    TypeCheck.instancesOkC R.program (guardInsts R p) (guardInsts R p) &&
     optTyIs (type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p) .BooleanType
 
 /-- Whether the interpretations of an uninterpreted function of the type `T` in the input and `T'` in the
@@ -437,7 +439,7 @@ theorem guardTyped_spec {R : InputRead} {y : Id} {U : Ty} {xs : List Id} {ts : L
       instances_ok R.program (guardInsts R p) (guardInsts R p) = true ∧
       type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p = some .BooleanType := by
   simp only [guardTyped, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, optTyIs_eq h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h.1.1.2) ▸ h.1.2, optTyIs_eq h.2⟩
 
 /-- What `guardCheckAt` says of the types of an uninterpreted function. -/
 theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :

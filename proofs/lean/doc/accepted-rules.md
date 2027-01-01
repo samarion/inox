@@ -242,7 +242,8 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   mentioned by no base clause is the constant of some step (`constsBefore_of_apart`), which can be neither the step
   itself (`Introduces`) nor one after it (`Apart`).
   [`Coverage/SemMeant.lean`](../Inox/Rules/Coverage/SemMeant.lean) gets the rest for steps in order:
-  where each block is one step, no target means its calls (`semTargetsP_ordered`), as its blockers are of the steps before it. So
+  the calls of a target that means them come after what they mention and its blockers reach them, given all these
+  targets (`semTargetsP_meant`, for blocks of any steps), as the check keeps only such targets. So
   `enablesMeant_of_ordered` derives `EnablesMeant` from the order, the blockers being there and `ConstsBefore`'s
   premise, and `enablesMeant_of_read` gets the second from what the rule reader proves of its steps:
   `Introduced.Read.blockers` (each `Enables` step has blockers, as `RuleAcc.enables` only adds a target with one). What it still takes as
@@ -253,6 +254,8 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   `blockerConstsB` checks that last premise of `r`, and `enablesMeant_of_check` takes it in its place;
   `inox-solution --blockers` prints, for each reading of the steps of a certificate, the constants of the blockers
   that it finds before none of them (`blockerMisses`).
+  Where the steps have no order, `intendedCheck_of_fresh` asks of each block only that it is fresh after those before it, and of a target
+  on its own that doesn't mean its calls that its blockers are about what comes before.
 
 The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
 the cut targets depends on what the cut leaves out, which Inox's rules decide.

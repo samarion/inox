@@ -772,6 +772,7 @@ theorem gtOk_standIns {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | DefinedFun g => exact hGT _ hq
+  | Assumption => exact hGT _ hq
   | UninterpretedFun f =>
     obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, ⟨hts, hu⟩, -⟩ := hGT.unint hq rfl
     obtain ⟨rfl, rfl, -⟩ := lookup_interpretation_spec hl

@@ -87,7 +87,8 @@ theorem mem_of_find_instance : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {i 
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
-  | .Interp .. :: gt, g, tps, i, hf => by
+  | .Interp .. :: gt, g, tps, i, hf
+  | .Assumption .. :: gt, g, tps, i, hf => by
     simp only [find_instance] at hf
     exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
 
@@ -99,7 +100,8 @@ theorem mem_of_find_interp : ∀ {gt : List Inst} {f : Id} {tps : List Ty} {i : 
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
-  | .Instance .. :: gt, f, tps, i, hf => by
+  | .Instance .. :: gt, f, tps, i, hf
+  | .Assumption .. :: gt, f, tps, i, hf => by
     simp only [find_interp] at hf
     exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
 
@@ -432,7 +434,10 @@ theorem typed_lt
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       have hnb : noBagPs N ps = true := noBagPs_of_any (by
         simp only [anyE, Bool.or_eq_false_iff] at hg; exact hg.2.1)
       have hts : noBags N (erase_all (subst_types sub (param_types ps))) = true :=
@@ -576,8 +581,9 @@ theorem typed_lt
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ | _ := inst
       rotate_left
+      · simp [hfi] at hT
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -594,7 +600,9 @@ theorem typed_lt
     cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ | _ := inst
+      · simp [hfi] at hT
+      rotate_left
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT

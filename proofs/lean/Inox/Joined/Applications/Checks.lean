@@ -245,7 +245,7 @@ theorem vk_fn_canonD {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {h : Id}
 /-- Function values of the erased type of a dispatcher `h`, lowered at a kind of `h` to one value, are
 of one class at that type, with codes by classes. -/
 theorem csame_of_vk {K : CMap} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
-    {O : Oracle} (hC : ClassCodes O R.program cd) {k : LK} {h : Id}
+    {O : Oracle} [EvalAdmits (.admitted O R.program) R.program] (hC : ClassCodes O R.program cd) {k : LK} {h : Id}
     (hk : k = .code h ∨ ∃ n, k = .fn h n) {u w u' : Value}
     (hu : VK K (codesT O R.program cd) k u u' (linkCT O cd R L))
     (hw : VK K (codesT O R.program cd) k w u' (linkCT O cd R L))
@@ -268,7 +268,7 @@ section
 variable {O : Oracle} {R : InputRead} {L : Link}
 
 /-- `argL_csame` at a type of `Link.argP`. -/
-theorem argP_csame
+theorem argP_csame [EvalAdmits (.admitted O R.program) R.program]
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
     {C : Codes} {CT CT' : DCodes} (hrp : C.Plain)
@@ -289,7 +289,7 @@ theorem argP_csame
 
 /-- Function values at a kind of a dispatcher that are lowered at the codes of the link to
 values of the same normal form are of one class. -/
-theorem fn_csame {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {K : CMap} {k : LK} {g : Id}
+theorem fn_csame [EvalAdmits (.admitted O R.program) R.program] {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {K : CMap} {k : LK} {g : Id}
     (hk : k = .code g ∨ ∃ n, k = .fn g n) {x y a b : Value} (ha : VK K (codesT O R.program cd) k x a (linkCT O cd R L))
     (hb : VK K (codesT O R.program cd) k y b (linkCT O cd R L)) (hc : canonD a = canonD b) (hx : ∃ ps b e, x = .ClosureV ps b e)
     (hy : ∃ ps b e, y = .ClosureV ps b e) (tx : CVal O R.program (erase (L.dTy R g)) x)
@@ -385,7 +385,7 @@ theorem argT_csame
     simp only [canonA, tabKeyOf, hf, ite_true, tabNF, Value.TupleV.injEq, List.map_inj_left] at hc
     intro κ' hκ'
     exact hc κ' (by rwa [← tabKeys_valK hf])
-  exact .step ⟨hx.2.selfT, hy.2.selfT, .inl (.tr none leafOks_none (.permK hfT hkc vx vy hk)
+  exact .step ⟨hx.2.selfT, hy.2.selfT, .inl (.tr _ leafOks_self (.permK hfT hkc vx vy hk)
     (.permK hfT hkc vy vx hk.symm))⟩
 
 mutual
@@ -483,7 +483,7 @@ theorem argN_csame [KeepsAdmitted O R.program] (hO : O.Sound)
     · obtain rfl := low_eq hK (toldArg_spec hT).2.2.1 hx.2.1 hy.2.1 ((vk_own codesT_plain).mp h1)
         ((vk_own codesT_plain).mp h2) hc
       exact .step ⟨hx.2.selfT, hx.2.selfT, .inl
-        (.tr none leafOks_none (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
+        (.tr _ leafOks_self (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
   | .IntegerType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .BooleanType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .UnitType, hT, x, y, a, b, hx, hy, h1, h2, hc | .CharType, hT, x, y, a, b, hx, hy, h1, h2, hc

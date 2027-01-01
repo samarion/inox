@@ -90,7 +90,7 @@ theorem body_of_tcv {O : Oracle} (hO : O.Sound) {A : Ask} {P : Program} {T : Ty}
   case clo GT hGT σ Γ U' hb hbd hval hag hA =>
     cases hv
     cases hT
-    obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+    obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
     obtain ⟨e1, h1⟩ := clo_type_of (P := P) (gt := gt0) hO.toSoundRest (instAgree_refl _) hb hag
     rw [show env_subst O [] = [] by simp [env_subst]] at e1 h1
     rw [erase_all_subst_none] at e1 h1
@@ -182,7 +182,7 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
   have hd1 : ∀ i ∈ gt, InstDecl R.program i := fun i hi => by
     have hi' := h i hi
     cases i with
-    | Instance => exact instDecl_of_ok hi'
+    | Instance | Assumption => exact instDecl_of_ok hi'
     | Interp f tps ts u =>
       exact instDecl_of_all hg _ (hm _ (List.mem_map.mpr ⟨_, List.mem_filterMap.mpr ⟨_, hi', rfl⟩, rfl⟩))
   have hdg := instDecl_of_all hg
@@ -193,7 +193,7 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
   rcases List.mem_append.mp hi with hi | hi
   · have hi' := h i hi
     cases i with
-    | Instance => exact instances_ok_mono hA _ hi'
+    | Instance | Assumption => exact instances_ok_mono hA _ hi'
     | Interp f tps ts u =>
       exact instances_ok_mono hB _ (instances_ok_mem hg _
         (hm _ (List.mem_map.mpr ⟨_, List.mem_filterMap.mpr ⟨_, hi', rfl⟩, rfl⟩)))

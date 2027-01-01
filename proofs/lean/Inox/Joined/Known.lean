@@ -149,6 +149,7 @@ noncomputable def calledAt (O : Oracle) (P : Program) (n : Int) (g : Callee) (tp
   match g with
   | .DefinedFun f => call O P true n f tps tys xs
   | .UninterpretedFun f => callInterp O P true n f tps tys xs
+  | .Assumption .. => .Stuck
 
 /-- The functions of `W` have values, of the types that it gives, at all arguments that the checker and the semantics type as
 it says, at type arguments that are so in every environment of types. -/

@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.Foralls
+public import Inox.Joined.CodedLams
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -242,8 +243,10 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans }
   -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables;
   -- the invariants of the sorts don't guard quantifiers here (`Link.firstOrder`), and those that the query
-  -- assumes of the parts of its variables are those of `invsOf`
+  -- assumes of the parts of its variables are those of `invsOf`; the other names of the lambdas are those whose
+  -- codes the semantics knows (`lamsClosed`)
   let L : Link := { L with
+    lr := L.lr.filter fun p => R.codes (.Lambda p.2.1 p.2.2)
     quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
   -- (`richVarTy`): only the link with the quotients keeps the equality of these

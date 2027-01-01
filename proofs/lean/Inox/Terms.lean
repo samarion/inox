@@ -3576,10 +3576,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instance is read with the definitions of the local symbols of its body in place
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths: the names of the certificate say what these are on
-    -- every path, such as the whole disjunction for the symbol of its last disjunct
+    -- every path, such as the whole disjunction for the symbol of its last disjunct. The symbols of values
+    -- have the definitions of their clauses: a name may give that of a representative the value itself, where it is its own
+    let isBool := fun (c : Term) => decide (__smtx_typeof (__eo_to_smt c) = .Bool)
     let cxsAt := cxDefsAt counts ruleTerms
     let closed := closeAll (cxsAt.map fun (i, c, u, g) =>
-      if (cxsAt.find? (·.1 == i)).any (·.2.1 == c) then (c, u, g) else
+      if !isBool c || (cxsAt.find? fun e => e.1 == i && isBool e.2.1).any (·.2.1 == c) then (c, u, g) else
       let m := defs.findSome? fun d => match d with
         | .Apply (.Apply (.UOp .eq) v) m => if v == c && v != m then some m else none
         | _ => none
@@ -3589,8 +3591,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- define the local symbols of the paths of its body, which aren't counterexamples; those of
     -- values, such as that of the representative that its body compares the counterexample with,
     -- may come before it
-    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1 &&
-      decide (__smtx_typeof (__eo_to_smt e.2.1) = .Bool)
+    let cxAt := cxsAt.filter fun e => !truthLits.contains e.2.1 && isBool e.2.1
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
     let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
