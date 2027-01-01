@@ -339,11 +339,11 @@ theorem Before.of_spec (assums : List Term) : (Before.of assums).Of [] assums :=
 def Before.nm (d : Before) (t : SmtTerm) : SmtTerm := flatT (normTL d.tab.find (Thunk.mk fun _ => d.σ.reverse) 8 t)
 
 /-- What `reachedMerged` reads of the definitions, from `d`. -/
-def Before.md (d : Before) : MergeDefs := ⟨d.σ.reverse, fun t => d.defs.getD t [], d.size⟩
+def Before.md (d : Before) : MergeDefs := ⟨d.σ.reverse, fun t => d.defs.getD t [], d.size, d.gd⟩
 
 theorem Before.Of.md_eq {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums)
     (p0 : Paths) (cyc : List SmtTerm) : d.md = (pathsSemP p0 cyc done).mergeDefs := by
-  simp only [Before.md, Inox.Bridge.Paths.mergeDefs, Inox.Bridge.Paths.binds, pathsSemP, h.σ, h.size]
+  simp only [Before.md, Inox.Bridge.Paths.mergeDefs, Inox.Bridge.Paths.binds, pathsSemP, h.σ, h.size, h.gd]
   congr 1
   funext t
   exact h.defs t

@@ -321,7 +321,7 @@ theorem enablesSemBQ_of_reached (s : CondSrc) (p : Paths) (J cands : List (SmtTe
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
   have hq' := List.mem_filter.mp hq
   rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h
-  · refine .inr ?_
+  · refine .inl (.inr ?_)
     unfold reachedInCases
     simp [h]
   · simp [h]
@@ -343,7 +343,7 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
   have hq' := List.mem_filter.mp hq
   rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h | h
-  · refine .inr ?_
+  · refine .inl (.inr ?_)
     unfold reachedInCases
     simp [h]
   · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
@@ -351,7 +351,7 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
     · have he : withNeg (p.withNorm (p.under (__eo_to_smt b))) = p.withNorm (p.under (__eo_to_smt b)) := by
         rw [withNeg, List.isEmpty_iff.mp hn, List.append_nil]
       rw [he] at h
-      refine .inr ?_
+      refine .inl (.inr ?_)
       unfold reachedInCases
       simp [h]
   · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
