@@ -98,14 +98,6 @@ def atomFacts : Atom → List LinF
     | .Remainder _ _ | .Modulo _ _ => [(LinF.atom (false, e)).sub (LinF.atom (true, e))]
     | _ => []
 
-/-- The atoms of linear forms. -/
-def atomsOf (Ls : List LinF) : List Atom := Ls.flatMap fun L => L.2.map (·.2)
-
-/-- The facts about the forms `Ts`: those of `K`, and those of their atoms and of the atoms of these. -/
-def allFacts (Γ : List (Id × Ty)) (K : Known) (Ts : List LinF) : List LinF :=
-  let F1 := (atomsOf Ts).flatMap atomFacts
-  kFacts Γ K ++ F1 ++ (atomsOf F1).flatMap atomFacts
-
 /-- A lower bound of an integer expression, or of its negation where `g`. -/
 def lowI (K : Known) (g : Bool) (e : Expr) : Option ℚ :=
   (lowB false (fun _ => true) (K.ineqs fun _ => true) 8 g e).map (·.1)
@@ -146,6 +138,24 @@ def lbound (K : Known) (Fs : List LinF) : Nat → LinF → Option ℚ
 /-- The linear form, of integer coefficients, is at least zero, by the facts `Fs`. -/
 def nonneg (K : Known) (Fs : List LinF) (T : LinF) : Bool :=
   T.integral && (lbound K Fs 2 T.norm).any fun b => decide (-1 < b)
+
+/-- The facts that an absolute value is its argument, or its negation, where the facts of `K` bound these below by zero. -/
+def signFacts (Γ : List (Id × Ty)) (K : Known) : Atom → List LinF
+  | (true, e) =>
+    let Fs := kFacts Γ K
+    let L := linOf e
+    (if ((lbound K Fs 1 L.norm).any fun b => decide (0 ≤ b)) then [L.sub (LinF.atom (true, e))] else []) ++
+    (if ((lbound K Fs 1 (L.scale (-1)).norm).any fun b => decide (0 ≤ b)) then [(L.scale (-1)).sub (LinF.atom (true, e))]
+      else [])
+  | _ => []
+
+/-- The atoms of linear forms. -/
+def atomsOf (Ls : List LinF) : List Atom := Ls.flatMap fun L => L.2.map (·.2)
+
+/-- The facts about the forms `Ts`: those of `K`, and those of their atoms and of the atoms of these. -/
+def allFacts (Γ : List (Id × Ty)) (K : Known) (Ts : List LinF) : List LinF :=
+  let F1 := (atomsOf Ts).flatMap atomFacts
+  kFacts Γ K ++ F1 ++ (atomsOf F1).flatMap atomFacts ++ (atomsOf Ts).flatMap (signFacts Γ K)
 
 section
 variable {A : Ask} {O : Oracle} {P : Program}
@@ -695,18 +705,6 @@ theorem atomsFacts_ok (hO : EvalOk O P) {env : Env} {Ls : List LinF} (h : ∀ L 
   obtain ⟨L, hL, t, ht, rfl⟩ := mem_atomsOf ha
   exact atomFacts_ok hO _ (h L hL t ht) F hF
 
-/-- The facts of `allFacts` hold. -/
-theorem allFacts_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding} {K : Known}
-    (hK : KnownV A O P tys K vs) (hΓ : IntCtx Γ vs) {Ts : List LinF} (hT : ∀ L ∈ Ts, AtomsOk O P (.Env tys vs) L) :
-    ∀ F ∈ allFacts Γ K Ts, FactOk O P (.Env tys vs) F := by
-  intro F hF
-  have h1 := atomsFacts_ok hO hT
-  simp only [allFacts, List.mem_append] at hF
-  rcases hF with (hF | hF) | hF
-  · exact kFacts_ok hO hK hΓ F hF
-  · exact h1 F hF
-  · exact atomsFacts_ok hO (fun L hL => (h1 L hL).1) F hF
-
 /-! ## Bounds -/
 
 theorem ineqs_ok (hO : EvalOk O P) {tys : List TypeBinding} {vs : List Binding} {K : Known}
@@ -825,6 +823,53 @@ theorem lbound_ok (hO : EvalOk O P) {tys : List TypeBinding} {vs : List Binding}
     obtain ⟨F, hF, hc⟩ := List.mem_flatMap.mp hc
     obtain ⟨t, -, rfl⟩ := List.mem_map.mp hc
     exact hF
+
+theorem signFacts_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding} {K : Known}
+    (hK : KnownV A O P tys K vs) (hΓ : IntCtx Γ vs) (a : Atom) (ha : IntVal O P (.Env tys vs) a.2) :
+    ∀ F ∈ signFacts Γ K a, FactOk O P (.Env tys vs) F := by
+  obtain ⟨n, m, he⟩ := ha
+  intro F hF
+  unfold signFacts at hF
+  split at hF
+  · next e =>
+    obtain ⟨a1, a2⟩ := linOf_ok hO _ he
+    have hA : AtomsOk O P (.Env tys vs) (LinF.atom (true, e)) := atomsOk_atom ⟨_, m, he⟩
+    have hv : linV O P (.Env tys vs) (LinF.atom (true, e)) = |(n : ℚ)| := by rw [linV_atom, atomV_abs, ival_eq hO he]
+    have hk := kFacts_ok hO hK hΓ
+    simp only [List.mem_append] at hF
+    rcases hF with hF | hF <;> split at hF <;> simp only [List.mem_singleton, List.not_mem_nil] at hF <;> subst hF
+    · next h =>
+      simp only [Option.any_eq_true, decide_eq_true_eq] at h
+      obtain ⟨b, hb, h0⟩ := h
+      have := lbound_ok hO hK hk 1 (atomsOk_norm a1) hb
+      rw [linV_norm, a2] at this
+      have h0 : (0 : ℚ) ≤ n := le_trans h0 this
+      refine ⟨atomsOk_sub a1 hA, ?_⟩
+      rw [linV_sub, a2, hv, abs_of_nonneg h0]; simp
+    · next h =>
+      simp only [Option.any_eq_true, decide_eq_true_eq] at h
+      obtain ⟨b, hb, h0⟩ := h
+      have := lbound_ok hO hK hk 1 (atomsOk_norm (atomsOk_scale _ a1)) hb
+      rw [linV_norm, linV_scale, a2] at this
+      have h0 : (0 : ℚ) ≤ -n := by linarith
+      refine ⟨atomsOk_sub (atomsOk_scale _ a1) hA, ?_⟩
+      rw [linV_sub, linV_scale, a2, hv, abs_of_nonpos (by linarith)]; simp
+  · simp at hF
+
+/-- The facts of `allFacts` hold. -/
+theorem allFacts_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding} {K : Known}
+    (hK : KnownV A O P tys K vs) (hΓ : IntCtx Γ vs) {Ts : List LinF} (hT : ∀ L ∈ Ts, AtomsOk O P (.Env tys vs) L) :
+    ∀ F ∈ allFacts Γ K Ts, FactOk O P (.Env tys vs) F := by
+  intro F hF
+  have h1 := atomsFacts_ok hO hT
+  simp only [allFacts, List.mem_append] at hF
+  rcases hF with ((hF | hF) | hF) | hF
+  · exact kFacts_ok hO hK hΓ F hF
+  · exact h1 F hF
+  · exact atomsFacts_ok hO (fun L hL => (h1 L hL).1) F hF
+  · obtain ⟨a, ha, hF⟩ := List.mem_flatMap.mp hF
+    obtain ⟨L, hL, t, ht, rfl⟩ := mem_atomsOf ha
+    exact signFacts_ok hO hK hΓ _ (hT L hL t ht) F hF
 
 theorem termsV_int {env : Env} : ∀ (ts : List (ℚ × Atom)), (ts.all fun t => t.1.den == 1) = true →
     ∃ z : ℤ, termsV O P env ts = z
