@@ -127,6 +127,57 @@ theorem DfltVars.params {L : List Id} {ctx : List Param} (h : DfltVars L ctx) (T
       rw [dite_eq_right hx]
       exact ih As
 
+theorem type_of_tuple_list {P : Program} {gt : List Inst} {sub ctx : List Param} {es : List Expr} {us : List Ty}
+    (ht : type_of P gt sub ctx (.Tuple es) = some (.TupleType us)) : type_of_list P gt sub ctx es = some us := by
+  cases P
+  simp only [type_of] at ht
+  cases hts : type_of_list _ gt sub ctx es with
+  | none => rw [hts] at ht; cases ht
+  | some ts =>
+    rw [hts] at ht
+    simp only [map_tuple_type, Option.some.injEq, Ty.TupleType.injEq] at ht
+    rw [ht]
+
+theorem mem_encTys {N : Names} {u : Ty} : ∀ {us : List Ty}, u ∈ us → encTy N u ∈ encTys N us
+  | u' :: us, hu => by
+    simp only [encTys, List.mem_cons] at hu ⊢
+    rcases hu with rfl | hu
+    · exact .inl rfl
+    · exact .inr (mem_encTys hu)
+
+/-- The encodings of types of bags, possibly refined, have no default values. -/
+theorem dfltE_enc_bag {N : Names} {cs : List Constructor} {ss : List ADTSort} {D : List (Id × Id)} {L : List Id}
+    (hw : D.lookup N.wbag = none) {u t : Ty} (ht : bagElemOf u = some t) :
+    ∀ n seen, dfltE cs ss D L n seen (encTy N u) = none := by
+  intro n seen
+  cases n with
+  | zero => rfl
+  | succ n =>
+    cases u <;> simp only [bagElemOf, reduceCtorEq] at ht
+    · simp only [encTy, dfltE, hw]; split <;> rfl
+    · rfl
+
+theorem allSome_none {α β : Type} {f : α → Option β} : ∀ {as : List α} {a : α}, a ∈ as → f a = none →
+    allSome f as = none
+  | b :: as, a, ha, hf => by
+    simp only [allSome]
+    rcases List.mem_cons.1 ha with rfl | ha
+    · simp [hf]
+    · rw [allSome_none ha hf]; split <;> simp_all
+
+/-- The encodings of types of tuples whose bags the encoder rebuilds have no default values. -/
+theorem dfltE_enc_tuple {N : Names} {K : EncCfg} {cs : List Constructor} {ss : List ADTSort} {D : List (Id × Id)}
+    {L : List Id} (hw : D.lookup N.wbag = none) {us : List Ty} (h : dropTuple N K.dropTys (us.map K.elemTy) = true) :
+    ∀ n seen, dfltE cs ss D L n seen (encTy N (.TupleType us)) = none := by
+  intro n seen
+  obtain ⟨u, hu, t, ht⟩ := dropTuple_bag h
+  cases n with
+  | zero => rfl
+  | succ n =>
+    simp only [encTy, dfltE, Option.map_eq_none_iff]
+    have hm := mem_encTys (N := N) hu
+    exact allSome_none hm (dfltE_enc_bag hw ht n seen)
+
 /-- A default expression has no type of bags where it is of none. -/
 theorem dfltE_noBag {cs : List Constructor} {ss : List ADTSort} {D : List (Id × Id)} {L : List Id} {n : Nat}
     {seen : List Ty} {T : Ty} {e : Expr} {ctx : List Param} (hL : DfltVars L ctx)
@@ -170,6 +221,131 @@ theorem dfltE_noBag {cs : List Constructor} {ss : List ADTSort} {D : List (Id ×
       all_goals first
         | (simp_all [comparing]; done)
         | (dsimp only; split <;> simp)
+
+/-- A default expression has no refined type. -/
+theorem dfltE_noRef {cs : List Constructor} {ss : List ADTSort} {D : List (Id × Id)} {L : List Id} {n : Nat}
+    {seen : List Ty} {T : Ty} {e : Expr} {ctx : List Param} (hL : DfltVars L ctx)
+    (h : dfltE cs ss D L n seen T = some e) (x : Id) (u : Ty) (q : Expr) :
+    type_of P gt sub ctx e ≠ some (.RefinementType x u q) := by
+  cases P with
+  | Program fs cs' ss' is eqs ft =>
+  cases n with
+  | zero => cases h
+  | succ n =>
+    unfold dfltE at h
+    split at h
+    case h_10 a =>
+      split at h
+      · next ha =>
+        cases h
+        rw [type_of, hL a ha]
+        simp [erase_type, erase]
+      · cases h
+    case h_16 =>
+      have key : ∃ c Us es, e = .ADT c Us es := by
+        split at h
+        · cases h
+        · split at h
+          · split at h
+            · simp only [Option.map_eq_some_iff] at h; obtain ⟨_, -, rfl⟩ := h; exact ⟨_, _, _, rfl⟩
+            · cases h
+          · cases h
+      obtain ⟨c, Us, es, rfl⟩ := key
+      rw [type_of]
+      repeat' split
+      all_goals simp
+    all_goals first
+      | cases h
+      | (simp only [Option.map_eq_some_iff] at h; obtain ⟨_, -, rfl⟩ := h)
+    all_goals
+      rw [type_of]
+      try unfold map_tuple_type
+      repeat' split
+      all_goals first
+        | (simp_all [comparing]; done)
+        | (dsimp only; split <;> simp)
+
+/-- A default expression of a type of tuples is the tuple of defaults of its components, where the default has one. -/
+theorem dfltE_tuple_shape {cs : List Constructor} {ss : List ADTSort} {D : List (Id × Id)} {L : List Id} {n : Nat}
+    {seen : List Ty} {T : Ty} {e : Expr} {ctx : List Param} (hL : DfltVars L ctx)
+    (h : dfltE cs ss D L n seen T = some e) {us : List Ty} (ht : type_of P gt sub ctx e = some (.TupleType us)) :
+    ∃ n' Ts es, n = n' + 1 ∧ T = .TupleType Ts ∧ e = .Tuple es ∧ allSome (dfltE cs ss D L n' seen) Ts = some es := by
+  cases P with
+  | Program fs cs' ss' is eqs ft =>
+  cases n with
+  | zero => cases h
+  | succ n =>
+    cases T
+    case TupleType Ts =>
+      simp only [dfltE, Option.map_eq_some_iff] at h
+      obtain ⟨es, hes, rfl⟩ := h
+      exact ⟨n, Ts, es, rfl, rfl, rfl, hes⟩
+    all_goals exfalso
+    case TypeParameter a =>
+      simp only [dfltE] at h
+      split at h
+      · next ha =>
+        cases h
+        rw [type_of, hL a ha] at ht
+        simp [erase_type, erase] at ht
+      · cases h
+    case ADTType s Us =>
+      simp only [dfltE] at h
+      have key : ∃ c Us es, e = .ADT c Us es := by
+        split at h
+        · cases h
+        · split at h
+          · split at h
+            · simp only [Option.map_eq_some_iff] at h; obtain ⟨_, -, rfl⟩ := h; exact ⟨_, _, _, rfl⟩
+            · cases h
+          · cases h
+      obtain ⟨c, Us, es, rfl⟩ := key
+      rw [type_of] at ht
+      repeat' split at ht
+      all_goals simp at ht
+    all_goals simp only [dfltE] at h
+    all_goals first
+      | cases h
+      | (simp only [Option.map_eq_some_iff] at h; obtain ⟨_, -, rfl⟩ := h)
+    all_goals
+      rw [type_of] at ht
+      repeat' split at ht
+      all_goals first
+        | (simp_all [comparing]; done)
+        | (dsimp only at ht; split at ht <;> simp at ht)
+
+/-- The bags, possibly refined, among the types of the components of a default tuple are components of bag types of
+its type. -/
+theorem dfltE_tuple_bag {cs : List Constructor} {ss : List ADTSort} {D : List (Id × Id)} {L : List Id} {n : Nat}
+    {seen : List Ty} {ctx : List Param} (hL : DfltVars L ctx) :
+    ∀ {Ts : List Ty} {es : List Expr} {us : List Ty}, allSome (dfltE cs ss D L n seen) Ts = some es →
+    type_of_list P gt sub ctx es = some us → ∀ u ∈ us, ∀ t, bagElemOf u = some t → ∃ T ∈ Ts, ∃ t', T = .BagType t'
+  | [], es, us, h, hl, u, hu, t, ht => by
+    simp only [allSome, Option.some.injEq] at h; subst h
+    simp only [type_of_list, Option.some.injEq] at hl; subst hl; cases hu
+  | T :: Ts, es, us, h, hl, u, hu, t, ht => by
+    simp only [allSome] at h
+    split at h
+    · rename_i e es0 he hes0
+      cases h
+      simp only [type_of_list] at hl
+      split at hl
+      · rename_i v hv
+        split at hl
+        · rename_i vs hvs
+          cases hl
+          rcases List.mem_cons.1 hu with rfl | hu
+          · refine ⟨T, List.mem_cons_self, ?_⟩
+            by_contra hT0
+            have hT : ∀ t', T ≠ .BagType t' := fun t' h => hT0 ⟨t', h⟩
+            cases u <;> simp only [bagElemOf, reduceCtorEq] at ht
+            · cases ht; exact dfltE_noBag hL he hT t hv
+            · exact dfltE_noRef hL he _ _ _ hv
+          · obtain ⟨T', hT', h'⟩ := dfltE_tuple_bag hL hes0 hvs u hu t ht
+            exact ⟨T', List.mem_cons_of_mem _ hT', h'⟩
+        · cases hl
+      · cases hl
+    · cases h
 
 /-- A default expression of an encoded type is the encoding of one of the type. -/
 theorem dfltE_enc {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
@@ -229,9 +405,19 @@ theorem dfltE_enc {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List 
         | succ n => simp only [encTy, dfltE, hD.wbag] at hb; split at hb <;> cases hb
       have hbt := dfltE_noBag (P := P) (gt := gt) (sub := sub) hc' h1 hU
       rw [enc_lambda, encParams_dflt]
-      rcases encLamBody_cases N K P gt sub _ b with hl | ⟨t, _, ht, _⟩
+      rcases encLamBody_cases N K P gt sub _ b with hl | ⟨t, _, ht, _⟩ | ⟨us, _, ht, _, hdt, _⟩
       · rw [hl, ← h2 _ hc']
       · exact absurd ht (hbt t)
+      · exfalso
+        obtain ⟨n', Us, es, rfl, rfl, rfl, hes⟩ := dfltE_tuple_shape hc' h1 ht
+        obtain ⟨u, hu, t, htu⟩ := dropTuple_bag hdt
+        have hl := type_of_tuple_list ht
+        obtain ⟨T', hT', t', rfl⟩ := dfltE_tuple_bag hc' hes hl u hu t htu
+        simp only [encTy, dfltE, Option.map_eq_some_iff] at hb
+        obtain ⟨es', hes', -⟩ := hb
+        have hm := mem_encTys (N := N) hT'
+        rw [allSome_none hm (dfltE_enc_bag hD.wbag rfl _ _)] at hes'
+        cases hes'
     | ADTType s Us =>
       simp only [encTy, dfltE] at h ⊢
       simp only [erase, Ty.ADTType.injEq, true_and] at hE

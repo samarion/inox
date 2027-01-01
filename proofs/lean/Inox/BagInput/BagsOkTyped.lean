@@ -819,6 +819,7 @@ def anyCfg : EncCfg where
   tparam _ := .int
   gen _ := false
   fresh _ := ""
+  elemBag := fun u A h => ⟨A, by cases (show u = .BagType A from h); rfl, rfl⟩
 
 /-- The types that `type_of` gives don't mention the datatype of the encoder, where those of the
 context, the annotations of the expression (`anyE`, at any `p`), the substitution, the sorts and

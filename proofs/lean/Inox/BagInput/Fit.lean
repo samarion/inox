@@ -210,6 +210,14 @@ theorem freshOf_not_free (e : Expr) : occurs_free (freshOf e) e = false := by
   · rfl
   · exact absurd (Inox.Joined.fvE_sound e h) (awayFrom_not_mem _)
 
+/-- Erasure gives bags at the types of bags, possibly refined, only, of the erasures of the types of their elements. -/
+theorem erase_elemBag : ∀ (u A : Ty), erase u = .BagType A → ∃ t, bagElemOf u = some t ∧ A = erase t := by
+  intro u A h
+  cases u <;> simp only [erase, reduceCtorEq] at h
+  · exact ⟨_, rfl, (Ty.BagType.inj h).symm⟩
+  · obtain ⟨t, ht, rfl⟩ := erase_elemBag _ _ h
+    exact ⟨t, ht, rfl⟩
+
 /-- The configuration of the encoder for the coverage `C`: bags are numbered by `bagOf`, their
 trees have the erased types of the elements, type parameters are of the kinds of their own values, and
 the sorts with type parameters are those of `C.sig.pctors`. -/
@@ -220,6 +228,7 @@ noncomputable def K0 (C : Coverage) : EncCfg where
   gen := genOf C
   fresh := freshOf
   inner s ts := (innerElems C s ts).map fun u => .bag (bagOf C u)
+  elemBag := erase_elemBag
 
 theorem K0_inner (C : Coverage) (s : Id) (ts : List Ty) : ((K0 C).inner s ts).all bagKd = true := by
   simp [K0, bagKd]
@@ -829,6 +838,7 @@ def KC (C : Coverage) : EncCfg where
   gen := genOf C
   fresh := freshOf
   inner s ts := (innerElems C s ts).map fun u => .bag ((indexOf C u).getD (top C))
+  elemBag := erase_elemBag
 
 mutual
 /-- The bags of a kind are of elements below `n`. -/

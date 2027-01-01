@@ -87,6 +87,18 @@ theorem subst_params_noTP : ∀ ps : List Param, noTPPs ps = true → subst_para
 end
 end
 
+theorem noTP_bagElemOf {u t : Ty} (h : noTP u = true) (ht : bagElemOf u = some t) : noTP t = true := by
+  cases u <;> simp only [bagElemOf, reduceCtorEq] at ht
+  · cases ht; simpa [noTP] using h
+  · exact noTP_bagElemOf (by simpa [noTP] using h) ht
+
+theorem noTPs_of_mem : ∀ {ts : List Ty} {u : Ty}, noTPs ts = true → u ∈ ts → noTP u = true
+  | t :: ts, u, h, hu => by
+    simp only [noTPs, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact noTPs_of_mem h.2 hu
+
 theorem noTPs_all : ∀ {ts : List Ty}, (∀ t ∈ ts, noTP t = true) → noTPs ts = true
   | [], _ => rfl
   | t :: ts, h => by
