@@ -232,12 +232,13 @@ asked is not proved.
   symbols).
 - **Bags under total functions, where results hold functions.** Under total functions
   (`--assume-checked`), the checker takes the encoding of the bags of an input whose uninterpreted
-  functions, those of the merges of maps included, have results of first-order types
-  (`foResultsCheck`): `InputRead.CallsChecked` then asks only of the interpretations themselves that
-  they have results of their types at all arguments (`callsTyped_of_foResults`,
-  `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
-  functions does with the keys of its arguments, nothing tells that this function has results of its
-  types at all arguments.
+  functions, those of the merges of maps included, have results of first-order types, or of types
+  whose function values have typed results (`fnResultsCheck`): the types that the results reach,
+  resolved, form a finite list where each type of function values has a total result type without
+  refinements, or total parameter types without refinements (`callsTyped_of_closed`). Where a result
+  holds a function of another type, as a merge of maps of functions does with the keys of its
+  arguments, or one whose result and parameters are both refined, nothing tells that this function
+  has results of its types at all arguments.
 - **Bags next to uninterpreted functions whose refinement of the result applies a function parameter.** For
   example `u : (n : {z | 0 < z}) (f : Int → Int) → {y | f n < y}` (samples dep4, total, and dep5, partial). Under
   total functions, the encoded interpretations need refined results at every argument of `ArgOf`

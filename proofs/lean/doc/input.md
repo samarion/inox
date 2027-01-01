@@ -777,7 +777,12 @@ functions, their results hold no functions and are of the type of the result at 
 closures check them, as `InputRead.CallsTyped` asks (`callsTyped_merges` in
 [`BagInput/InterpCalls.lean`](../Inox/BagInput/InterpCalls.lean)); `varsWhy` asks the same of all
 the interpretations of the encoded input, where their results are of first-order types
-(`foResultsCheck`, `callsTyped_of_foResults`). The encoded input assumes the contracts of its functions
+(`callsTyped_of_foResults`), or of types whose function values have typed results
+(`fnResultsCheck`, `callsTyped_of_closed` in [`BagInput/FnResults.lean`](../Inox/BagInput/FnResults.lean)):
+the types that the results reach, as parts of values and results of functions, resolved in their
+environments, form a finite list (`fnResultTys`, `closedTysB`) where each type of function values has
+a total result type without refinements, whose type-checked closures give results of it, or total
+parameter types without refinements, at which `has_type` gives the results their type (`resOk`). The encoded input assumes the contracts of its functions
 that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
 [`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and
