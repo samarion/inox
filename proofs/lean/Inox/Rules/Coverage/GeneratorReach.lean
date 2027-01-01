@@ -1748,8 +1748,9 @@ conditionals on blockers taken to the branch of `g`, and the terms that the gene
 back. -/
 inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → Prop
   | refl {t : SmtTerm} : Picks o c g t t
-  | arg {t a a' : SmtTerm} {i : Nat} : (argsOf t)[i]? = some a → Picks o c g a a' →
-      Picks o c g t (withArgsOf t ((argsOf t).set i a'))
+  | args {t : SmtTerm} {as bs : List SmtTerm} : as.length = bs.length →
+      (∀ (i : Nat) (a b : SmtTerm), as[i]? = some a → bs[i]? = some b → Picks o c g a b) →
+      Picks o c g (withArgsOf t as) (withArgsOf t bs)
   | mean {v d t : SmtTerm} : (v, d) ∈ c.meanings → Picks o c g d t → Picks o c g v t
   | ite {b1 x y t : SmtTerm} {u : Bool} : Side c g b1 u → Picks o c g (if u then x else y) t →
       Picks o c g (ifC b1 x y) t
@@ -1804,7 +1805,7 @@ theorem Picks.mono {o : Ops} {c c' : Clauses} (hc : CSub c c') {g x t : SmtTerm}
     Picks o c' g x t := by
   induction h with
   | refl => exact .refl
-  | arg hi _ ih => exact .arg hi ih
+  | args hl _ ih => exact .args hl fun i a b ha hb => ih i a b ha hb
   | mean hm _ ih => exact .mean (hc.meanings _ hm) ih
   | ite hs _ ih => exact .ite (hs.mono hc) ih
   | rerun h => exact .rerun h
@@ -1828,6 +1829,51 @@ theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub
 
 theorem CallsA.callsM {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g t : SmtTerm}
     (h : CallsA o start e₀ c.paths g t) : CallsM o start e₀ c g t := fun fi hfi => .site (h fi hfi)
+
+/-! #### Replaced and merged calls -/
+
+theorem CallIn.trans {o : Ops} {t s u : SmtTerm} (h : CallIn o t s) (h' : CallIn o s u) : CallIn o t u := by
+  induction h with
+  | here => exact h'
+  | arg ha _ ih => exact .arg ha (ih h')
+  | body hb _ ih => exact .body hb (ih h')
+
+/-- Terms that pick pointwise, as the arguments of an application chain, pick. -/
+theorem Picks.foldl {o : Ops} {c : Clauses} {g : SmtTerm} :
+    ∀ {as bs : List SmtTerm} {h h' : SmtTerm}, as.length = bs.length →
+      (∀ (i : Nat) (a b : SmtTerm), as[i]? = some a → bs[i]? = some b → Picks o c g a b) → Picks o c g h h' →
+      Picks o c g (as.foldl .Apply h) (bs.foldl .Apply h')
+  | [], [], _, _, _, _, hh => hh
+  | a :: as, b :: bs, h, h', hl, hp, hh => by
+    simp only [List.foldl_cons]
+    refine Picks.foldl (by simpa using hl) (fun i x y hx hy => hp (i + 1) x y (by simpa using hx) (by simpa using hy)) ?_
+    have := Picks.args (o := o) (c := c) (g := g) (t := .Apply h a) (as := [h, a]) (bs := [h', b]) rfl
+      (fun i x y hx hy => by
+        match i, hx, hy with
+        | 0, hx, hy => simp only [List.getElem?_cons_zero, Option.some.injEq] at hx hy; subst hx hy; exact hh
+        | 1, hx, hy => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hx hy
+                       subst hx hy; exact hp 0 _ _ (by simp) (by simp)
+        | i + 2, hx, hy => simp at hx)
+    simpa [withArgsOf] using this
+  | [], _ :: _, _, _, hl, _, _ => by simp at hl
+  | _ :: _, [], _, _, hl, _, _ => by simp at hl
+
+/-- A term with `a` replaced by a symbol that picks to `a` picks back to the term. -/
+theorem picks_replaceT {o : Ops} {c : Clauses} {g a v : SmtTerm} (hv : Picks o c g v a) :
+    ∀ (n : Nat) (t : SmtTerm), Picks o c g (replaceT a v n t) t
+  | 0, _ => .refl
+  | n + 1, t => by
+    unfold replaceT
+    split
+    · next h => subst h; exact hv
+    · rw [run_mapArgsM_pure]
+      have := Picks.args (o := o) (c := c) (g := g) (t := t) (as := (argsOf t).map (replaceT a v n)) (bs := argsOf t)
+        (by simp) fun i x y hx hy => by
+          rw [List.getElem?_map, hy] at hx
+          simp only [Option.map_some, Option.some.injEq] at hx
+          subst hx; exact picks_replaceT hv n y
+      have hs : withArgsOf t (argsOf t) = t := by cases t <;> rfl
+      rwa [hs] at this
 
 /-- A blocker: a fresh Boolean symbol of the prefix `b`. -/
 def Blk (o : Ops) (b : SmtTerm) : Prop := ∃ n, b = o.fresh n "b" .Bool
@@ -2604,6 +2650,42 @@ theorem noCall_replaceT {a b : SmtTerm} (hbl : argsOf b = []) (hbh : Headless o 
             obtain ⟨g', c', h'⟩ := withArgsOf_apply hw; exact hA ⟨g', c', h'⟩
       · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
         exact noCall_replaceT hbl hbh hb n (h.arg hy)
+
+/-- A call of a term with `a` replaced by a fresh symbol is a call of the term, with `a` replaced. -/
+theorem callIn_replaceT {a v : SmtTerm} (hvl : argsOf v = []) (hvb : bodiesOf v = [])
+    (hvh : Headless o v) (hvc : o.call v = false) :
+    ∀ (n : Nat) {t fi : SmtTerm}, CallIn o (replaceT a v n t) fi → ∃ fi₀ k, CallIn o t fi₀ ∧ fi = replaceT a v k fi₀
+  | 0, _, fi, h => ⟨fi, 0, h, rfl⟩
+  | n + 1, t, fi, h => by
+    have hr : replaceT a v (n + 1) t = if t = a then v else withArgsOf t ((argsOf t).map (replaceT a v n)) := by
+      rw [replaceT, run_mapArgsM_pure]
+    rw [hr] at h
+    split at h
+    · exfalso
+      cases h with
+      | here hc => rw [hvc] at hc; cases hc
+      | arg ha _ => rw [hvl] at ha; cases ha
+      | body hb _ => rw [hvb] at hb; cases hb
+    · next hne =>
+      have hl : ((argsOf t).map (replaceT a v n)).length = (argsOf t).length := by simp
+      cases h with
+      | here hc =>
+        refine ⟨t, n + 1, .here ?_, by rw [hr, ite_eq_right_iff.mpr (fun h => absurd h hne)]⟩
+        by_cases hA : ∃ g c, t = .Apply g c
+        · obtain ⟨g, c, rfl⟩ := hA
+          simp only [argsOf, List.map_cons, List.map_nil, withArgsOf, List.getD_cons_zero, List.getD_cons_succ] at hc
+          rcases spine_replaceT hvl n g with h' | h' | h'
+          · rwa [hO.callHead _ _ g c h'] at hc
+          · rw [hvh _ _ h'] at hc; cases hc
+          · rw [headless_of_ne hO h' _ _ rfl] at hc; cases hc
+        · rw [hO.not_call fun g c hw => by obtain ⟨g', c', h'⟩ := withArgsOf_apply hw; exact hA ⟨g', c', h'⟩] at hc
+          cases hc
+      | arg ha hs =>
+        rw [argsOf_withArgsOf t _ hl] at ha
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+        obtain ⟨fi₀, k, h0, rfl⟩ := callIn_replaceT hvl hvb hvh hvc n hs
+        exact ⟨fi₀, k, .arg hx h0, rfl⟩
+      | body hb hs => exact ⟨fi, 0, .body (bodies_withArgsOf hl hb) hs, rfl⟩
 
 omit hO in
 /-- A term without constants in it (`UConst`) that a replacement by a constant makes was there already. -/
