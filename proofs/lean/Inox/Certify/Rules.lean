@@ -161,9 +161,12 @@ structure TagEnv where
   lams : List SmtTerm → List SmtTerm := fun _ => []
   /-- functions that hold of every value, whose calls the bodies of the quantifiers may assume -/
   syms : List Id := []
+  /-- what holds of terms whatever their values, as the typings that all values of their sorts have -/
+  free : List SmtTerm → List SmtTerm := fun _ => []
 
 /-- What `te` says of the terms holds in the model `M`: the clauses `te.typs` and `te.lams` and the
-equations `te.eqs` are true, the calls `te.vals` have values, the functions `te.syms` hold of every value, and one of
+equations `te.eqs` are true, the calls `te.vals` have values, the functions `te.syms` hold of every value, as do the
+clauses `te.free` of the terms in every model that the calls agree with, and one of
 the conditions `te.alts` of a term is, or the program `P` gives the type to a value of the value of
 the term. -/
 structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Oracle)
@@ -177,6 +180,8 @@ structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Or
   eqs : ∀ c ∈ te.eqs, __smtx_model_eval M c = SmtValue.Boolean true
   lams : ∀ C, ∀ c ∈ te.lams C, __smtx_model_eval M c = SmtValue.Boolean true
   syms : ∀ g ∈ te.syms, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true)
+  free : ∀ zs {N : SmtModel}, model_wf N → (∀ m, CallsOk G O P D S m N) →
+    ∀ c ∈ te.free zs, __smtx_model_eval N c = SmtValue.Boolean true := by intro _ _ _ _ _ h; cases h
 
 /-- The soundness of a check of facts: every fact that it accepts holds in the intended model of
 the steps, under the hypotheses that `no_input_solution_rules_at` has of that model. -/
@@ -958,7 +963,8 @@ def litEnv (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : Inox.Rules.LitEnv
         (altsOf te ps us).filterMap fun A =>
           if (A.all fun g => noVarB g && decide (__smtx_typeof g = .Bool)) = true then some (A, us) else none
       else []
-    preds := true }
+    preds := true
+    typs := te.free }
 
 /-- The terms that the conjunction `t` joins. -/
 def conjs : SmtTerm → List SmtTerm
@@ -972,10 +978,21 @@ def literalQuants (r : TermSteps) : List (SmtTerm × SmtTerm) :=
     | .not (.exists s T b) => some (.exists s T b, __eo_to_smt ψ)
     | _ => none
 
+/-- The constants that the steps define as the rational number of a real (`Inox.Rules.ratAt`), each after this
+number: the counterexamples of quantifiers over the reals, which the steps choose among the numbers of Inox. -/
+def rationalDefs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  r.fresh.filterMap fun
+    | .define k z => match __eo_to_smt z with
+      | .qdiv_total a b => if __smtx_typeof (__eo_to_smt k) = .Real ∧ __smtx_typeof (.qdiv_total a b) = .Real then
+          some (.qdiv_total a b, __eo_to_smt k) else none
+      | _ => none
+    | _ => none
+
 /-- What the quantifiers that the query assumes say where their bodies are propositions, which may have
 quantifiers of their own: their instances at the terms `ks`, each under the conditions of its quantifier,
 with those of the nested quantifiers that hold, and with the literals of the counterexamples of those that
-fail in their places (`Inox.Rules.lit_ok`, `Inox.Rules.readQs_ok`). -/
+fail in their places (`Inox.Rules.lit_ok`, `Inox.Rules.readQs_ok`), with the constants of `rationalDefs` for the
+numbers that they are. -/
 def nestedInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtTerm :=
   let D := dataOf r
   let S := sigsR r
@@ -984,10 +1001,12 @@ def nestedInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List S
   if qs.isEmpty || !dataCheck D then [] else
   let K := litEnv r te ks
   let Q := literalQuants r
+  let ρ := rationalDefs r
   qs.flatMap fun a =>
     let G := a.guards D S Γ
     (conjs (Inox.Rules.lit K true [] [] (.Forall (a.ps.map fun p => .Param p.1 p.2) a.body))).filterMap fun c =>
-      let c := Inox.TypedTerms.orAll (G.filter (!Inox.TypedTerms.refuted ·)) (Inox.Rules.readQs 8 Q true 8 c)
+      let c := Inox.TypedTerms.orAll (G.filter (!Inox.TypedTerms.refuted ·)) 
+        (Inox.Rules.foldQuots ρ (Inox.Rules.readQs 8 Q true 8 c))
       if __smtx_typeof c = .Bool then some c else none
 
 /-- The instances at the terms `ks` of the universal quantifiers that the bodies of the functions of the
@@ -1321,6 +1340,24 @@ theorem conjs_true {M : SmtModel} : ∀ {t : SmtTerm}, __smtx_model_eval M t = .
       exact ht
     · assumption
 
+theorem rationalDefs_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M)
+    (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true) :
+    ∀ q ∈ rationalDefs r, __smtx_model_eval M q.2 = __smtx_model_eval M q.1 := by
+  intro q hq
+  obtain ⟨st, hst, hq⟩ := List.mem_filterMap.mp hq
+  split at hq
+  · next k z =>
+    split at hq
+    · next a b he =>
+      obtain ⟨⟨hk, hz⟩, h⟩ := Option.ite_none_right_eq_some.mp hq
+      cases h
+      have h := hcl (Extend.mkEq k z) (clause_mem_extend hst (by simp [Step.clauses]))
+      rw [Extend.eo_to_smt_mkEq, he] at h
+      exact Inox.TypedTerms.eval_eq_of_def hty hw (by rw [hk]; simp) (by rw [hk]; simp)
+        (by simpa only [__smtx_model_eval] using h)
+    · cases hq
+  · cases hq
+
 theorem literalQuants_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M)
     (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true) :
     ∀ q ∈ literalQuants r, ∃ b, __smtx_model_eval M q.1 = .Boolean b ∧
@@ -1400,6 +1437,7 @@ theorem litEnv_ok [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO
       (List.all_eq_true.mp hv) (params_of_paramsB hty hw hp).2 A hA⟩
     simpa using List.all_eq_true.mp hg g hgA
   preds := fun _ => hA.2.2
+  typs := hte.free
 
 /-- The clauses of `nestedInstClauses` hold where the query does. -/
 theorem nestedInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
@@ -1453,6 +1491,7 @@ theorem nestedInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O 
       simp only [Inox.Rules.envAt, append_env]
       rw [hasm])
   have h1 := conjs_true hev c hc
+  rw [Inox.Rules.eval_foldQuots (rationalDefs_hold hty hw hsat)]
   exact Inox.Rules.readQs_ok hty hw (literalQuants_hold hty hw hsat) 8 c true h1
 
 /-- The instances of `bodyInstClauses` hold where the calls have values. -/
@@ -2462,7 +2501,8 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L (linkVals R r L J), vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqs R r L,
-    lams := lamsOf R r L J }
+    lams := lamsOf R r L J,
+    free := let Ts := sortTypings R r L; fun zs => boundTypings R r L Ts zs }
 
 /-- The body of a function without equations whose calls the graph doesn't answer has the checks that
 `freeChecks` reads off it. -/
@@ -3326,7 +3366,8 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
-    eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J }
+    eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J,
+    free := let Ts := sortTypings R r L; fun zs => boundTypings R r L Ts zs }
 
 /-- `plainX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
 def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig)
@@ -4306,7 +4347,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           · exact capClauses_hold hty hsat.1 h.2.2 (putDefCalls_called (G := G) (O := O) hty hsat.1 fun q hq => hVal M hM hsat q hq)
               (fun n hn => List.mem_append_right _ hn)
               (fun n hn => (List.mem_append.mp hn).elim (List.mem_append_right _) (List.mem_append_left _)) c hc,
-      fun _ h => (by cases h)⟩
+      fun _ h => (by cases h),
+      fun zs _ hN hCalls => boundTypings_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) zs⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
