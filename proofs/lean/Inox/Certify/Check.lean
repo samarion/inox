@@ -499,12 +499,20 @@ def keepOk (r : TermSteps) : TermSteps := { r with skolems := okSkolems r }
 
 theorem keepOk_same (r : TermSteps) : (keepOk r).assums = r.assums ∧ (keepOk r).trusted = r.trusted := ⟨rfl, rfl⟩
 
+/-- `r` with only the guards of instances of quantifiers that are typing symbols of the link `L` in its steps too: the steps
+in their last form may read other functions. -/
+def keepGuards (R : InputRead) (L : Link) (r : TermSteps) : TermSteps :=
+  { r with guards := r.guards.filter (L.guardSyms R r).contains }
+
+theorem keepGuards_same (R : InputRead) (L : Link) (r : TermSteps) :
+    (keepGuards R L r).assums = r.assums ∧ (keepGuards R L r).trusted = r.trusted := ⟨rfl, rfl⟩
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
-constants (`keepOk`). The failures that nothing defines have the definitions of `failDefs`, and those of
+constants (`keepOk`), and so are the guards that the link doesn't have of them (`keepGuards`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
 first, and then lose them, so that they may be marked as never getting stuck. -/
 def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
@@ -513,7 +521,7 @@ def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rs := (startChoices r).map fun starts => { rg with starts }
-  (rs ++ rs.filterMap Inox.Rules.strictInsts).map fun r => keepOk (Inox.Rules.arranged r)
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).map fun r => keepOk (keepGuards R L (Inox.Rules.arranged r))
 
 /-- Whether the input `R` has quantifiers to name the constants of (`InputRead.opened`) and lambdas: another arm names these
 (`existsWhy`), so that the last choices needn't be tried before. -/
@@ -548,7 +556,7 @@ theorem choicesOn_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
-  rw [(keepOk_same _).1, (keepOk_same _).2, Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
+  rw [(keepOk_same _).1, (keepOk_same _).2, (keepGuards_same R L _).1, (keepGuards_same R L _).2, Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
@@ -1137,6 +1145,27 @@ def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
     else none
   | .error _ => none
 
+/-- Whether the script compares classes of the quotients of the certificate, by the equivalence of one: the arm of
+the encoding of its bags as quotients then comes before those that read classes as their members, which
+seldom apply and read the script several times. -/
+def comparesClasses (certificate : Logos.Sexp) : Bool :=
+  let eqs := (Input.sectionOf certificate "source-definitions").filterMap fun
+    | .expr [.atom "datatype-equality", _, .atom f] => some f
+    | _ => none
+  let names (rows : List Logos.Sexp) (of : String → Bool) := rows.filterMap fun
+    | .expr (.atom f :: .atom "function" :: .atom d :: _) => if of f then some d else none
+    | _ => none
+  let ds := names (Input.sectionOf certificate "source-symbols") eqs.contains
+  !ds.isEmpty && (names (Input.sectionOf certificate "solver-symbols") fun _ => true).any ds.contains
+
+/-- `a`, or `b` where `a` is none, in the other order where `swap`. -/
+@[macro_inline] def inOrder (swap : Bool) (a b : Option String) : Option String :=
+  if swap then b <|> a else a <|> b
+
+theorem isSome_inOrder {swap : Bool} {a b : Option String} (h : (inOrder swap a b).isSome = true) :
+    a.isSome = true ∨ b.isSome = true := by
+  cases swap <;> cases a <;> cases b <;> simp_all [inOrder]
+
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
 and of the input. The arms of the input alone come first: they need no proof to be read. -/
@@ -1145,12 +1174,13 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
       quotientWhy certificate checked <|>
-        -- with the constants that only lambdas capture last, as each attempt checks all steps
-        ([some false, some true].findSome? fun caps =>
-          (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked caps tups h) <|>
-        -- the arm of the bags that the constraints compare, whose encoding has quotients: it reads the
+        -- the arm of the bags that the constraints compare, whose encoding has quotients, reads the
         -- script again, with the hints of these
-        if _inst.on then none else encodedWhy certificate checked
+        inOrder (comparesClasses certificate)
+          -- with the constants that only lambdas capture last, as each attempt checks all steps
+          ([some false, some true].findSome? fun caps =>
+            (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked caps tups h)
+          (if _inst.on then none else encodedWhy certificate checked)
     | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the

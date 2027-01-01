@@ -360,7 +360,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   codes : CodesTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
   /-- the calls of the functions that `gf` lowers calls of functions of the input to have values
   only where these do -/
-  gfs : GfsTruth G O R L
+  gfs : GfsTruth G O R L (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+    (linkCT O (linkCd O R.program) R L)
   /-- the contracts of the functions of the input hold, and the interpretations are of their types -/
   interps : R.InterpsTyped O
   /-- the calls of the functions of constant maps are these -/

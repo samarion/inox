@@ -1473,10 +1473,7 @@ theorem gcheck_eval {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progr
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -2112,10 +2109,7 @@ theorem true_stuck {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -2272,10 +2266,7 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -4672,20 +4663,61 @@ def Link.guardSyms (L : Link) (R : InputRead) (r : TermSteps) : List Id :=
 
 /-- What the link checks of a function `f` of the input whose calls are lowered to calls of the
 free function `g` of the query, which the graph answers by the evaluation of the uninterpreted
-function that the body of `f` calls (`gfInfo`): the free functions of the query named `g` are of
-the types of `f`, no other table of the graph answers `g`, and `g` is no function of the input
-and no equation of the query. -/
+function that the body of `f` calls (`gfInfo`), or by the graph of the applications of the closure
+that calls `f` (`giInfo`, `giCheck`): the free functions of the query named `g` are of the types of
+`f` (at its lowering, for the latter), no other table of the graph answers `g`, and `g` is no
+function of the input and no equation of the query. -/
 def gfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   | (f, g) =>
   (match gfInfo R f with
     | some (_, Ts, U) => (freeSigs r).all (fun s => s.name != g ||
         !s.app && !s.fail && tysEqB (s.params.map Prod.snd) Ts && tyEq 100 s.ret (baseTy U))
-    | none => false) &&
+    | none => (match giInfo R f with
+      | some (_, Ts, U) => (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
+        (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail &&
+          qArgsT (dataOf r) (foDatas (dataOf r)) Ts (s.params.map Prod.snd) &&
+          resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s.ret)
+      | none => false) && L.nf.all (·.1 != g) && L.uk.all (·.2.2 != g)) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
   L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) && L.fps.all (·.1 != g) &&
   (L.lm.lookup g).isNone && (L.lc.lookup g).isNone && (L.lf.lookup g).isNone &&
   L.tysAll.all (·.1 != g) &&
   L.φ.all (·.2 != g) && r.equations.all (fun e => (sigOf e).name != g)
+
+/-- The lambda of the parameters `ps`, of the types `Ts`, that calls the function `f` on them. -/
+def giLam (f : Id) (ps : List Id) (Ts : List Ty) : Expr :=
+  .Lambda (ps.zipWith .Param Ts) (.FunctionInvocation f [] (ps.map .Variable))
+
+/-- What the link checks of a function `f` of the input whose calls are lowered to calls of a free
+function of the query that the graph answers by the lowering of the values of the calls (`Link.gf`,
+`giGraph`), next to what `gfCheck` checks: `f` has no type parameters, the lambda of its parameters
+that calls it type-checks, with the same results in environments of values of one class where the
+classes go by results, its parameters are of types of arguments of function values that the link
+lowers (`waCheck`), and its result of a type that the query reads (`resOk`), which holds no function
+values that the link applies (`Link.compGs`). -/
+def giCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (f : Id) : Bool :=
+  L.plainFn f &&
+  match giInfo R f with
+  | some (ps, Ts, U) =>
+    (let e := giLam f ps Ts
+     let gt := instL (lamGtU R e)
+     lamClosedIn [] [] e &&
+     (!L.qt || sameB (defsProg R.funs R.ctors R.sorts) gt (keptFns R) (ctxL []) e) &&
+     (match tcE R.ctors R.sorts gt [] (ctxL []) e with
+      | some T => ebeq T (erase (.FunctionType Ts U))
+      | none => false) &&
+     lamsPure R.ctors R.sorts gt [] (ctxL []) (.Lambda [] e) && lamsPure R.ctors R.sorts gt [] (ctxL []) e) &&
+    (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
+    Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+    (!L.qt || perTys R.program (erase_all Ts)) &&
+    (.IntegerType :: resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U) &&
+    (L.compGs R U).isEmpty
+  | none => false
+
+/-- The functions of the input of `Link.gf` whose bodies call no uninterpreted function (`gfInfo`) are
+those that `giCheck` accepts. -/
+def giOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  L.gf.all fun p => (gfInfo R p.1).isSome || giCheck R r L p.1
 
 /-- What the link checks of a free function `f` of the query that the graph answers by whether the
 applications of the codes that the function `g` applies fail: the parameters of `f` are a code and
@@ -6514,7 +6546,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       (s, erase_all tps) else (s, tps)
   let kd := L.kd.map eraseAt
   let kf := L.kf.map eraseAt
-  let μ := (L.μ.map fun (T, s') => if ts.contains s' then (eraseI T, s') else (T, s')).foldl
+  -- (but the types of the variables, and of the parameters of the quantifiers, of the input are those too)
+  let μ := ((L.μ.map fun (T, s') => if ts.contains s' then (eraseI T, s') else (T, s')) ++
+      L.μ.filter fun (T, s') => ts.contains s' && !tyEq 100 (erase T) T &&
+        (R.vars ++ R.final.flatMap (qParams 1000)).any fun q => tyEq 100 q.2 T).foldl
     (fun acc (T, s') => if acc.any (fun (U, s'') => s'' == s' && tyEq 100 U T) then acc
       else acc ++ [(T, s')]) []
   let L := { L with μ, kd, kf }
@@ -6592,7 +6627,15 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the functions that say where the applications of codes fail
   let nf := (r.fns.codeFails.map fun p => (idOf p.1, idOf p.2)).filter fun p =>
     nfCheckO O R r L p && O.free.any (·.name == p.1)
-  { L with nf }
+  let L := { L with nf }
+  -- the functions of the input, matched with free functions of the query that no equation
+  -- defines, whose bodies the query can't say: the graph answers their calls by the lowering of
+  -- their values (`giCheck`), so that their bodies aren't lowered
+  let gi := L.φ.filter fun (f, g) => (gfInfo R f).isNone && O.free.any (·.name == g) &&
+    r.equations.all (fun e => (sigOf e).name != g) && L.nf.all (·.1 != g) && L.uk.all (·.2.2 != g) &&
+    (O.free.find? (·.name == g)).any (fun s => !(freeBody R L s).any fun b =>
+        (kind (dataOf r) s.ret).isSome && infer (dataOf r) (sigsR r) s.params (splitRefs b).2 == kind (dataOf r) s.ret) && giCheck R r L f
+  { L with gf := L.gf ++ gi, φ := L.φ.filter fun (_, g) => !gi.any (·.2 == g) }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -10491,12 +10534,16 @@ theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with, for an input without
 quotients. -/
 def linkCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  L.quots.isNone && (lemsCheck R r { L with ur := [] } && linkCheckAt R r { L with ur := [] } ||
+  (L.quots.isNone && giOk R r L) && (lemsCheck R r { L with ur := [] } && linkCheckAt R r { L with ur := [] } ||
     (!(L.refsOf R).isEmpty && (lemsCheck R r (L.withRefs R r) && linkCheckAt R r (L.withRefs R r))))
 
 theorem linkCheck_noQuots [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : linkCheck R r L = true) :
     L.quots = none :=
-  Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp h).1
+  Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+
+theorem linkCheck_giOk [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : linkCheck R r L = true) :
+    giOk R r L = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
 
 /-- The arguments of the calls of the function `g` of one parameter in the conditions of the
 expression `e` of the query, `n` deep. -/

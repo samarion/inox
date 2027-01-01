@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 11:39 (Zurich).
+Last update: January 1, 2027, 12:49 (Zurich).
 
 ## The goal
 
@@ -113,7 +113,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 3. Interpretations of uninterpreted functions may have quantifiers, also for inputs with bags (`BagInterpsOk`), where they are
    instances of functions of the coverage; the interpretations of guarded functions still have to be pure.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
-   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
+   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`). The closures are done (seventeenth batch). For the keys, the quotient core
+   is general (nineteenth batch): map shapes carry a key type, and the lowering relates key types by any relation that keeps counts. The checker still accepts only integer,
+   real and string keys next to quotients, and the port stops there, since no certificate needs more; what the rest would take is in `not-proved.md`. `RepKindsA` and the
+   `AShape` shapes of `AllKeys`, which nothing used, are deleted; git keeps them if that port is taken up.
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
@@ -202,6 +205,17 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 12:49.** Also in the twentieth batch: the checker drops quantified variables of function types that have values, such as `Int => String`, as Inox does (`truthCheckA`); `genericB`
+  has no fixed depth any more; `addDefinitions` never gives a symbol two steps, so that its steps have levels wherever `stepsLeveledB` holds (all 293 files of the Scala check, for the twenty-first
+  batch); and the terms of the query read back (`readBack`), up to quantifiers and assumption marks. Two branches are still to come before the build.
+- **January 1, 2027, 11:59.** One premise of `certify_accepts` is gone: the checker keeps only the guards of quantifier instances that are typing symbols of the link (`guards_choicesOf`), instead of
+  refusing a certificate with others. Joined the twentieth batch: nested quantifiers over function values and reals (the thread's checker accepts all 88 inputs), calls of functions that build bags next to
+  function values, and the binary search tree certificate. Quotients with invariants, and more inputs whose bags the query never mentions, joined after that. So did the first theorems that typed inputs pass `genericB`,
+  `funTysOk`, `typedCheck`, `fnTCheck` and `perLinkOk`, with what they still assume in [What a certificate passes](accepted-checks.md). Still to
+  join before its one build: lambdas that capture bags and the repair of the lost certificate.
+- **January 1, 2027, 11:48.** The converse has its statement from the top: `certify_accepts` says which premises are enough for `certify` to accept a certificate, each of which is a row of
+  [What a certificate passes](accepted-checks.md). In the twentieth batch so far: every call of a template's body is reached at its `Enables` step (`enablesSemBP_of_printed`), contradictory paths are found through
+  connectives, functions whose bodies the query never types, comparisons of bags over abstract sorts, what the arguments of predicates assume, and a simpler lowering of quotient keys (about 1,500 lines less).
 - **January 1, 2027, 11:39.** The full build of the nineteenth batch passes, and `proof-gaps` moves to it. New: instances of nested quantifiers (76 of 88 inputs; those left are at
   functions and reals), all 88 generated inputs with quantifiers under partial functions (83 before; under total functions still 87 of 88, as Inox gives no proof of one), quantified interpretations next to bags (`BagInterpsOk` in place of `BagInterpsPure` in
   `certify_sound`), arguments at which two function values differ under quantifiers, conditionals on propositions, maps with keys of any type next to quotients, more bags of functions, and
