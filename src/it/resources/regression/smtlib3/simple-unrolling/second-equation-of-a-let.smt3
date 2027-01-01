@@ -1,0 +1,21 @@
+; A value that a let binds is defined by the binding. An equation of it that the body states later, such as
+; `a == b` under a path that reads `a`, is a fact, and no second definition of the value.
+(set-option :assume-checked true)
+(define-fun-rec add ((x Int) (y Int)) Int (ite (<= y 0) x (add (+ x 1) (- y 1))))
+(define-fun-rec f ((n Int) (m Int)) Int
+  (let ((a (add n n)) (b (add m m)))
+    (ite (> (add a 1) b) (assume (= a b) a) b)))
+(declare-const n Int)
+(declare-const m Int)
+
+(push 1)
+(assert (not (= (f n m) (add m m))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (= (f n m) (add n n))))
+(set-info :status sat)
+(check-sat)
+(pop 1)

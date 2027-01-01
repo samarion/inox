@@ -443,7 +443,10 @@ The cut may leave out any conjunct. In the regression certificates it is the `b_
 blocker of the call. In the loops that `RuleChecker` counts, which are wider, it is also the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`).
 
 `RuleChecker` checks `LoopsCut` at every refutation, for the steps of the rules, of the symbols that the instances make,
-and of the counterexamples, with the first blocker of each target. It holds at all of them, on the unit suite (1448) and the
+and of the counterexamples, with the first blocker of each target. As `addDefinitions` does, it reads an equation of an
+instance as the definition of a symbol that the instance makes only where it is the one equation of that symbol, its other
+side doesn't mention the symbol, and it doesn't pick the parts of a collection (`c == {e} ++ r` where `c` isn't empty):
+the others are facts, such as what a lemma says of a value that a let binds. It holds at all of them, on the unit suite (1448) and the
 integration suite (13553). With the later blockers that join a step too, as the checker reads them, 3 and 30 of them have no
 `InOrder`:
 
