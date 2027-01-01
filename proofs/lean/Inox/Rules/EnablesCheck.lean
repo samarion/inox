@@ -309,13 +309,32 @@ def caseLits (K K' : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
   let K := K ++ K'
   K ++ (unitLits K).filter fun k => !K.contains k
 
+/-- The value of the connective `t` (a negation, a conjunction, a disjunction or an implication) where its
+operands reduce to Booleans under `K`. -/
+def connVal (K : List (SmtTerm × Bool)) : SmtTerm → Option Bool
+  | .not x => match red K x with
+    | .Boolean u => some !u
+    | _ => none
+  | .and x y => match red K x, red K y with
+    | .Boolean u, .Boolean v => some (u && v)
+    | _, _ => none
+  | .or x y => match red K x, red K y with
+    | .Boolean u, .Boolean v => some (u || v)
+    | _, _ => none
+  | .imp x y => match red K x, red K y with
+    | .Boolean u, .Boolean v => some (!u || v)
+    | _, _ => none
+  | _ => none
+
 /-- No model has the literals `K`: one of them is `false`, or the negation of another one, or a disjunction
-of terms that the others make false. -/
+of terms that the others make false, or a connective whose operands the others give the values that make it
+the opposite of its literal (`connVal`). -/
 def clashK (K : List (SmtTerm × Bool)) : Bool :=
-  (K.any fun k => decide (k.1 = .Boolean !k.2) || decide (known K k.1 = some !k.2)) ||
+  ((K.any fun k => decide (k.1 = .Boolean !k.2) || decide (known K k.1 = some !k.2)) ||
     K.any fun
       | (.or x y, true) => decide (red K x = .Boolean false) && decide (red K y = .Boolean false)
-      | _ => false
+      | _ => false) ||
+    K.any fun k => decide (connVal K k.1 = some !k.2)
 
 /-- The call `c` with its arguments reduced under the literals `K` once `nm` puts definitions in place. -/
 def redCall (nm : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) : SmtTerm :=
