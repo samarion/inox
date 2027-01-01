@@ -412,22 +412,39 @@ theorem closeK_walk {defs : List (SmtTerm × SmtTerm)} (hF : NoFalse K) :
     have hF' : NoFalse (lits d true) := fun hm => hF (hX' _ (closeK_sub defs _ _ hm))
     exact closeK_walk hF h n _ (hv hF') hX'
 
+/-- A path with literals ends at the blocker of a row. -/
+theorem PathLits.row {start : SmtTerm} {P : List PathRow} {g : SmtTerm} {L : List (SmtTerm × Bool)}
+    (hp : PathLits o start P g L) {l : SmtTerm × Bool} (hl : l ∈ L) : ∃ q ∈ P, q.1 = g := by
+  cases hp with
+  | start => simp at hl
+  | step _ hr _ => exact ⟨_, hr, rfl⟩
+
+/-- The blockers of the rows are constants through `w`, where they are fresh and `w` keeps constants. -/
+theorem rowConst_of_blk (hO : Hyp o) (hwc : ∀ s T, ∃ s', w (.UConst s T) = .UConst s' T) {P : List PathRow}
+    (hb : ∀ q ∈ P, Blk o q.1) : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T := by
+  intro b g c t hq
+  obtain ⟨n, rfl⟩ := hb _ hq
+  obtain ⟨s, U, hs⟩ := hO.freshLeaf n "b" .Bool
+  obtain ⟨s', hs'⟩ := hwc s U
+  exact ⟨s', U, by rw [hs, hs']⟩
+
 /-- The literals of a path: each is one of a condition of a row at the end of a walk, along the definitions,
 from the blocker of the path. -/
 theorem pathLits_walk (hw : Homo w) {start : SmtTerm} {P : List PathRow} {defs : List (SmtTerm × SmtTerm)}
     (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
-    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
     {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
     ∀ l ∈ L, ∃ b g' c t extra, (b, g', c, t) ∈ P ∧ Origin o c extra ∧ l ∈ extra ∧
       ∃ lw, Walk (DefStep defs) (w g) (w b) lw := by
   induction hp with
   | start => simp
-  | @step g' b cond t L' extra _ hr hor ih =>
+  | @step g' b cond t L' extra hp' hr hor ih =>
     intro l hl
     rcases List.mem_append.mp hl with hl | hl
     · obtain ⟨b₁, g₁, c₁, t₁, e₁, h1, h2, h3, lw, hlw⟩ := ih l hl
       refine ⟨b₁, g₁, c₁, t₁, e₁, h1, h2, h3, _, .cons ⟨_, hrow _ _ _ _ hr, fun hF' => ?_⟩ hlw⟩
-      obtain ⟨s', T', hs'⟩ := hconst _ _ _ _ hr
+      obtain ⟨⟨b', g'', c'', t''⟩, hq, rfl⟩ := hp'.row hl
+      obtain ⟨s', T', hs'⟩ := hconst _ _ _ _ hq
       have hg := (holds_path hF' hw (.lits fun l hl => hl)).1
       rw [hs'] at hg ⊢
       exact holds_const hg
@@ -441,7 +458,7 @@ path its value. However long the path: a walk to a definition has a shortcut thr
 theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List PathRow}
     {defs : List (SmtTerm × SmtTerm)}
     (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
-    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
     (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → Linked K w c extra)
     {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
     ∀ N X, defs.length ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) →
@@ -466,7 +483,7 @@ theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List
 /-- The same, under the literals that the check makes of the blocker (`Paths.under`, `Paths.withNorm`). -/
 theorem dec_of_under (p : Paths) {g : SmtTerm} (hF : NoFalse (p.withNorm (p.under (w g)))) (hw : Homo w)
     {start : SmtTerm} {P : List PathRow} (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ p.defs)
-    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
     (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
     {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
     ∀ l ∈ L, Dec (p.withNorm (p.under (w g))) (w (plainOf l.1)) l.2 :=
@@ -510,7 +527,7 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
     (hC : ClosedB (p.withNorm (p.under (w g)))) (hcl : clashK (p.withNorm (p.under (w g))) = false)
     (hH : NoHiddenClash (p.withNorm (p.under (w g))))
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
-    (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w g' = .UConst s T)
+    (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w b = .UConst s T)
     (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
