@@ -52,8 +52,7 @@ theorem readsAs0 (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al 
       tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e ∧
       al.propE (back tl al (trM D S Γ e)) = false ∧ plainTop (trM D S Γ e) = true ∧
       noForallTop (back tl al (trM D S Γ e)) = true := by
-  have h' := readsAs hR ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
-    hp h
+  have h' := readsAs hR (ReadSubst.nil tl al S) hp h
   simp only [ReadsAs, substSmt_nil] at h'
   exact ⟨h'.1, h'.2.1, h'.2.2.1, h'.2.2.2.1, h'.2.2.2.2.2.2⟩
 

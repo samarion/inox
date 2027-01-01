@@ -33,30 +33,33 @@ open Eo SmtEval Smtm Inox.Model Inox.Semantics Inox.Fresh
 variable [FunTyping] [FunCodes]
 
 /-- `Printable`, as a check, `n` deep. -/
-def printableBN (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) : Nat → Expr → Bool
-  | 0, _ => false
-  | n + 1, e => printableNode tl al D S Γ bk e && (readSubs e).all (printableBN tl al D S Γ bk n)
+def printableBN (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) :
+    Nat → List (Id × Ty) → List (native_String × SmtType × SmtTerm) → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, σ, e => printableNode tl al D S Γ σ e &&
+    (readSubs e).all (printableBN tl al D S n Γ σ) &&
+    (bodySubs D S Γ σ e).all (fun p => printableBN tl al D S n p.1 p.2.1 p.2.2)
 
 theorem printable_of_printableBN {tl : List native_String} {al : BackHints} {D : List Data}
-    {S : List Sig} {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)} :
-    ∀ (n : Nat) {e : Expr}, printableBN tl al D S Γ bk n e = true → Printable tl al D S Γ bk e
-  | 0, _, h => by simp [printableBN] at h
-  | n + 1, e, h => by
+    {S : List Sig} : ∀ (n : Nat) {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
+    {e : Expr}, printableBN tl al D S n Γ σ e = true → Printable tl al D S Γ σ e
+  | 0, _, _, _, h => by simp [printableBN] at h
+  | n + 1, Γ, σ, e, h => by
     simp only [printableBN, Bool.and_eq_true, List.all_eq_true] at h
-    exact .mk h.1 fun e' he' => printable_of_printableBN n (h.2 e' he')
+    exact .mk h.1.1 (fun e' he' => printable_of_printableBN n (h.1.2 e' he'))
+      (fun p hp => printable_of_printableBN n (h.2 p hp))
 
 /-- How deep the checks of what Inox prints look: deeper than any expression it prints. -/
 def printDepth : Nat := 100000
 
 /-- `Printable`, as a check, `printDepth` deep. -/
 def printableB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) (e : Expr) : Bool :=
-  printableBN tl al D S Γ bk printDepth e
+    (Γ : List (Id × Ty)) (σ : List (native_String × SmtType × SmtTerm)) (e : Expr) : Bool :=
+  printableBN tl al D S printDepth Γ σ e
 
 theorem printable_of_printableB {tl : List native_String} {al : BackHints} {D : List Data}
-    {S : List Sig} {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)} {e : Expr}
-    (h : printableB tl al D S Γ bk e = true) : Printable tl al D S Γ bk e :=
+    {S : List Sig} {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)} {e : Expr}
+    (h : printableB tl al D S Γ σ e = true) : Printable tl al D S Γ σ e :=
   printable_of_printableBN _ h
 
 /-- `PrintableQ`, as a check. -/
@@ -64,7 +67,7 @@ def printableQB (tl : List native_String) (al : BackHints) (D : List Data) (S : 
     (Γ : List (Id × Ty)) (ps : List Param) (q : Expr) : Bool :=
   (paramPairs ps).all (fun p => tyBeq (tyOf tl (trT D p.2)) p.2 &&
     !al.calls.contains (nm p.1) && (al.vars.lookup p.1).isNone) &&
-    printableB tl al D S (paramPairs ps ++ Γ) (ptys D (paramPairs ps)) q
+    printableB tl al D S (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps))) q
 
 theorem printableQ_of_printableQB {tl : List native_String} {al : BackHints} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {ps : List Param} {q : Expr}
