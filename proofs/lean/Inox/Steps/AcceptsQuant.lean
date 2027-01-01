@@ -62,9 +62,17 @@ the checker doesn't take of what the simplifier makes (`SymbolOps.simpForallStep
       `eq-sort-function-total.smt3` of the project files breaks the contract, with an equality
       that is never true: no total function into that sort is congruent there, so Inox's `unused`
       step isn't sound for it, which the contract allows, and the top theorems say nothing of it.
-      It isn't a bug of Inox;
-    - the inputs that are exact (encoded inputs whose functions take functions), whose oracle
-      admits only the closures of `admLams`, so that the constant closures may be opaque;
+      It isn't a bug of Inox. Under the laws Inox takes the step (`quot-function-total.smt3`, a
+      quantifier over `Int => UPair` of an unordered-pair quotient), but the link of the checker
+      refuses a quantifier over functions into a quotient first, also where no step is taken
+      (`quot-function-partial.smt3`), so the step waits for the link. Inox takes no step for
+      functions into bags (`bag-function-total.smt3`);
+    - the inputs that are exact (encoded inputs with bags whose uninterpreted functions have
+      refined types, `BagInput.exactFns`), whose oracle admits only the closures of `admLams`, so
+      that the constant closures may be opaque. Inox takes the step there
+      (`exact-bag-String.smt3`: `unused` of `f: Int => String` next to `g: Bag[Int] => PosInt`),
+      and the link takes the input (`exact-bag-Int.smt3`, the same with `Int => Int`, passes
+      through the encoding of bags and functions);
   - functions one of whose parameter types `hasInstance` says has no values (of sorts that aren't
     well-formed), and datatypes nested more than 20 deep.
   Dropping some of the parameters also needs the types of the kept ones not to read the dropped
