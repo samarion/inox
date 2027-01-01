@@ -1930,7 +1930,7 @@ theorem lookup_bind_eq {env : Env} {x : Id} {v : Value} :
 theorem lets_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -1956,7 +1956,7 @@ theorem lets_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
         (b = true → O.has_type Ps (.Env [] []) v T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env}
-    (htps : ∀ y T, tps.lookup y = some T → (uwitKind S.instOf T).isSome = true →
+    (htps : ∀ y T, tps.lookup y = some T → (dataLike T || (uwitKind S.instOf T).isSome) = true →
       ∃ v, lookup_var (env_vars env') y = .Ok v ∧ UWitV O P v T) :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : List (Id × (Id → Option (Expr × LK)) × Expr))
       (K : List Id) (env : Env) (q q' : Expr) (fuel : Int), 0 ≤ fuel →
@@ -2080,7 +2080,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
     (hTP : O.TypingWF P)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -2396,7 +2396,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
         refine ⟨0, fun f _ => ?_⟩
         obtain ⟨tys', vars'⟩ := env'
         have hfa : ftruth G O P f (.Env tys' vars') (.Forall ps' b') = .Ok true := by
-          apply forall_of_live hO (fun vs => hTW.wfc (wf_params_qd hO hQW ps' _ vs hk))
+          apply forall_of_live hO (fun vs => hTW.wfc (wf_params_qs hO hU.symWF hQW ps' _ vs hk))
           intro ws hws hns
           obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
           have hE' := envOk_shadow hE hbs

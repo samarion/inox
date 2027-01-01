@@ -219,12 +219,43 @@ def QuotientSyms.wrapAll (Q : QuotientSyms) (inClass : Bool) : List Sexp → Lis
   | e :: es => Q.wrap inClass e :: Q.wrapAll inClass es
 end
 
-/-- `wrap` of `e`, but for the representations that its value is built from in the branches that build one.
-The solver reads the value of another branch, such as that of a call, as itself. -/
-def QuotientSyms.built (Q : QuotientSyms) : Nat → Sexp → Sexp
-  | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built n a, Q.built n b]
-  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built n b]
-  | _, e => Q.wrap true e
+/-- The head `h` is that of a constructor of a datatype of the script. -/
+def QuotientSyms.isCtor (Q : QuotientSyms) : Sexp → Bool
+  | .atom c | .expr [.atom "as", .atom c, _] => Q.datas.any fun (_, cs) => cs.any (·.1 == c)
+  | _ => false
+
+/-- `e` is built of constructors and constants alone, with none of the variables `bound`. -/
+def QuotientSyms.closed (Q : QuotientSyms) (bound : List String) : Sexp → Bool
+  | .atom a => !bound.contains a
+  | .expr [.atom "as", .atom a, _] => !bound.contains a
+  | .expr (h :: as) => Q.isCtor h && closedAll as
+  | .expr [] => true
+where
+  closedAll : List Sexp → Bool
+    | [] => true
+    | e :: es => Q.closed bound e && closedAll es
+
+/-- The variables that the bindings `bs` of a `let` bind to other than closed values, with the variables `bound`. -/
+def QuotientSyms.openNames (Q : QuotientSyms) (bound : List String) : Sexp → List String
+  | .expr bs => bs.filterMap fun
+    | .expr [.atom x, v] => if Q.closed bound v then none else some x
+    | _ => none
+  | _ => []
+
+/-- `wrap` of `e`, but for the representations that its value is built from in the branches that build one, of the
+variables `bound`. The solver reads the value of another branch, such as that of a call, as itself, and so that of a
+construction without variables, which is the same value wherever it is built. The invariant that the function assumes
+of a value that it builds isn't one of its representation. -/
+def QuotientSyms.built (Q : QuotientSyms) (bound : List String) : Nat → Sexp → Sexp
+  | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built bound n a, Q.built bound n b]
+  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built (Q.openNames bound bs ++ bound) n b]
+  | n + 1, .expr [.atom "assume", .expr [.atom i, .expr (h :: as)], b] =>
+    let u := Sexp.expr (h :: as)
+    if u == b && (Q.classOf h).isSome then Q.built bound n b
+    else Q.wrap true (.expr [.atom "assume", .expr [.atom i, u], b])
+  | _, e => match e with
+    | .expr (h :: _ :: _) => if (Q.classOf h).isSome && Q.closed bound e then Q.wrap false e else Q.wrap true e
+    | _ => Q.wrap true e
 
 mutual
 /-- `e` with the representations of the results of calls, for the functions `calls`, where it selects those of the results. -/
@@ -249,7 +280,7 @@ def QuotientSyms.callEquations (Q : QuotientSyms) (whole : List String) (sources
       .expr [.atom "=", .expr (.atom g :: xs),
         if whole.contains f then .expr (.atom f :: xs) else
           innerReps (Q.sorts.flatMap fun S => ((Q.datas.lookup S).getD []).flatMap fun c => c.2.map Prod.fst)
-            (Q.calls.filter fun p => !whole.contains p.1) (Q.built 1000 body)]
+            (Q.calls.filter fun p => !whole.contains p.1) (Q.built (xs.filterMap fun | .atom x => some x | _ => none) 1000 body)]
     | _ => none
 
 /-- The symbols of the script of the sorts of quotients. -/

@@ -37,7 +37,7 @@ theorem LSig.at_tenv (S : LSig) : S.at S.tenv = S := by
 /-- `lowers_eval` at the types of the type parameters of `S`. -/
 theorem lowers_eval0T {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -73,7 +73,7 @@ theorem lowers_eval0T {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs
 of types doesn't bind. -/
 theorem lowers_eval0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -116,7 +116,7 @@ theorem Ctors.part_of_quants {Ps P : Program} {S : LSig} (h : Ctors Ps P S) (hq 
 /-- `lowers_stuckC` where the type parameters in scope are those of the input. -/
 theorem lowers_stuck0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -148,7 +148,7 @@ theorem lowers_stuck0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/
 theorem lowers_eval0N {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

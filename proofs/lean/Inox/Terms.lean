@@ -908,28 +908,31 @@ def letsAssumption : Sexp → Bool
 
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. The variables of a `let` that a source expression introduces for an assumption are marked too (`markVar`,
-`markBody`), since Logos replaces them by their values. -/
-def markAssumes : Sexp → Sexp
+as. The variables of some lets are marked too (`markVar`, `markBody`), since Logos replaces them
+by their values: where `all`, every let whose bindings are named, and otherwise those that a source
+expression introduces for an assumption. -/
+def markAssumesWith (all : Bool) : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
-    .expr [.atom "ite", .expr [.atom "xor", markAssumes c, .atom "false"], markAssumes b,
-      markAssumes b]
+    .expr [.atom "ite", .expr [.atom "xor", markAssumesWith all c, .atom "false"],
+      markAssumesWith all b, markAssumesWith all b]
   | .expr [.atom "let", .expr bs, body] =>
     let xs := bs.filterMap fun
       | .expr [.atom x, _] => some x
       | _ => none
     -- the lets of the source expressions (`src.let`) around an assumption are kept, which Logos
     -- reads by substitution: the others, of the input, are inlined by the lowering, and those of the
-    -- elements of sets and the entries of maps name what the input has in their place
-    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let") &&
-      letsAssumption body
+    -- elements of sets and the entries of maps name what the input has in their place; where `all`,
+    -- every let is kept, for the template rules, whose marks say where the generator's template has
+    -- a symbol of its own for the value (`lt`, see `Let` in `rec`)
+    let keep := !xs.isEmpty && xs.length == bs.length &&
+      (all || xs.all (·.startsWith "src.let") && letsAssumption body)
     .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
         match _hm : bnd with
         | .expr [.atom x, v] =>
-          .expr [.atom x, if keep then markVar x (markAssumes v) else markAssumes v]
-        | other => markAssumes other),
-      if keep then markBody xs (markAssumes body) else markAssumes body]
-  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
+          .expr [.atom x, if keep then markVar x (markAssumesWith all v) else markAssumesWith all v]
+        | other => markAssumesWith all other),
+      if keep then markBody xs (markAssumesWith all body) else markAssumesWith all body]
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumesWith all e)
   | a => a
 termination_by e => sizeOf e
 decreasing_by
@@ -938,6 +941,14 @@ decreasing_by
     | omega
     | (have := List.sizeOf_lt_of_mem _hb; subst _hm; simp_all; omega)
     | (rename_i h; have := List.sizeOf_lt_of_mem h; omega)
+
+/-- `e` with its assumptions marked (`markAssumesWith`), and the lets that a source expression
+introduces for an assumption: the reading of the sources that the link reads. -/
+def markAssumes : Sexp → Sexp := markAssumesWith false
+
+/-- `e` with its assumptions and every let whose bindings are named marked (`markAssumesWith`): the
+reading of the sources that only the template rules read, where the generator names a let's value. -/
+def markLets : Sexp → Sexp := markAssumesWith true
 
 /-- `e` with the call of its typing symbol (`Inox.typingSymbol`) in place of each typing of a
 value, `((as typing!k T) mode x)`, and `true` in place of each inhabitedness of a type,
@@ -1560,18 +1571,17 @@ def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
   let (out, ds, _, _) := liftSourcesL decls srcs
   (out, ds)
 
-/-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
-without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
-the call has a value, its evaluation went through each assumption it met, which held, so the call
-equals the body without them: the equation holds on the calls that have values, which is what the
-intended model gives (`GoodOn`). When a body has assumptions, each equation also has its `source`,
-read with the assumptions marked, which says where the body assumes what. -/
-def equations (checked : Checked) : List Equation :=
-  let readFrom (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
-    let (lifted, decls) := liftSources (equationDecls checked) srcs
-    match parseProof (equationText { checked with sources := lifted.map f } decls) with
-    | .ok (terms, _) => some (terms.filterMap equationOf)
-    | .error _ => none
+/-- The equations of the sources `srcs` of a certificate, as Logos reads them, with `f` applied to
+each source, if their text parses. -/
+def readEquations (checked : Checked) (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
+  let (lifted, decls) := liftSources (equationDecls checked) srcs
+  match parseProof (equationText { checked with sources := lifted.map f } decls) with
+  | .ok (terms, _) => some (terms.filterMap equationOf)
+  | .error _ => none
+
+/-- The sources of the functions of a certificate whose equations Logos reads, with these equations
+read without their assumptions (`dropAssumes`). -/
+def readableSources (checked : Checked) : List Sexp × List Equation :=
   -- Logos doesn't read the binder of a `lambda`, which the equations have as calls of functions
   -- of its captures (`liftSources`): where a body has one that doesn't lift, the text of all the
   -- equations doesn't parse, and the equations are those of the other functions, without those
@@ -1579,17 +1589,26 @@ def equations (checked : Checked) : List Equation :=
   -- quantifies: these define predicates, whose calls the query's assumptions, read as Booleans,
   -- don't type, while a function without its equation is a Boolean one; where the query mentions
   -- a dropped function, its typing needs that function's signature, and there are no equations
-  let (readable, plain) := match readFrom checked.sources dropAssumes with
-    | some es => (checked.sources, es)
-    | none =>
-      let (_, dropped) := dropMentioning checked.sources.length
-        (checked.sources.filter fun c => !hasLambda c && !quantifies c)
-        (checked.sources.filter fun c => hasLambda c || quantifies c)
-      let heads := dropped.filterMap sourceHead
-      let srcs := checked.sources.filter fun c => !dropped.contains c
-      if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
-      else (srcs, (readFrom srcs dropAssumes).getD [])
-  let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
+  match readEquations checked checked.sources dropAssumes with
+  | some es => (checked.sources, es)
+  | none =>
+    let (_, dropped) := dropMentioning checked.sources.length
+      (checked.sources.filter fun c => !hasLambda c && !quantifies c)
+      (checked.sources.filter fun c => hasLambda c || quantifies c)
+    let heads := dropped.filterMap sourceHead
+    let srcs := checked.sources.filter fun c => !dropped.contains c
+    if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
+    else (srcs, (readEquations checked srcs dropAssumes).getD [])
+
+/-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
+without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
+the call has a value, its evaluation went through each assumption it met, which held, so the call
+equals the body without them: the equation holds on the calls that have values, which is what the
+intended model gives (`GoodOn`). When a body has assumptions, each equation also has its `source`,
+read with the assumptions marked, which says where the body assumes what. -/
+def equations (checked : Checked) : List Equation :=
+  let (readable, plain) := readableSources checked
+  let read (f : Sexp → Sexp) : List Equation := (readEquations checked readable f).getD []
   let eqs := if checked.sources.any hasAssume then
     let marked := read markAssumes
     if marked.length = plain.length then
@@ -1621,6 +1640,14 @@ def equations (checked : Checked) : List Equation :=
       | some f => { e with refs := (checks.lookup f).getD [] }
       | none => e
     | _ => e
+
+/-- The defining equations of the functions of a certificate, of the sources that `equations` reads,
+with their assumptions and every let whose bindings are named marked (`markLets`): the reading of
+the template rules, where the generator names the value of each let. The link reads the bodies with
+only the lets around assumptions marked (`Equation.source`); this reading is made only where the
+template rules ask for it. -/
+def letEquations (checked : Checked) : List Term :=
+  ((readEquations checked (readableSources checked).1 markLets).getD []).map (·.term)
 
 /-- The equations of the applications of the lambdas of a certificate to their parameters, which
 their dispatch function states, read as `equations` reads those of the functions. -/
@@ -3187,13 +3214,21 @@ def valueConsts (acc : List Term) : Term → List Term
     valueConsts acc a
   | _ => acc
 
+/-- How deep the quantifiers of `t` are nested. -/
+def skolemDepth : Term → Nat
+  | .Apply (.Apply (.UOp .forall) _) b => skolemDepth b + 1
+  | .Apply (.Apply (.UOp .exists) _) b => skolemDepth b + 1
+  | .Apply f a => max (skolemDepth f) (skolemDepth a)
+  | _ => 0
+
 /-- The quantifier of one variable of which `ψ` is the instance at its constant `k`: `ψ` with a
 variable of the sort of `k` in its place. -/
 def abstractConst (k ψ : Term) : Term :=
   match k with
-  | .UConst i T =>
-    -- a name for each constant: the quantifiers of the others may be in `ψ`
-    let x := Term.Var (.String (SmtEval.native_string_lit s!"skolem!x{i}")) T
+  | .UConst _ T =>
+    -- a name for each depth of the quantifiers: those of other counterexamples may be in `ψ`, and
+    -- the quantifiers of two counterexamples whose instances are the same but for them are the same
+    let x := Term.Var (.String (SmtEval.native_string_lit s!"skolem!x{skolemDepth ψ}")) T
     Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons x) .__eo_List_nil))
       (replaceAll [(k, x)] ψ)
   | _ => ψ
@@ -3490,6 +3525,47 @@ def falseElses (fresh : List Step) (facts : List Term) : List Term :=
       else none
     | _ => none
 
+/-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
+`(=> c g)` of `facts` says are false where the guard is not: the failure of a selection on a path of
+the body of an instance at a counterexample, which the instance defines as `(and g m)`. -/
+def guardElses (fresh : List Step) (facts : List Term) : List Term :=
+  let imps := facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) c@(.UConst _ _)) g => some (c, g)
+    | _ => none
+  if imps.isEmpty then [] else fresh.filterMap fun st => match st with
+    | .defineGuarded c g _ =>
+      if imps.contains (c, g) && decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool) then some c
+      else none
+    | _ => none
+
+/-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
+`(=> b (=> (not g) c))` of `facts` says are true where the guard is not: the value of a disjunction
+whose first operand is true, such as that of the body of a quantifier whose element is not a
+member, as the solver unfolds it. -/
+def trueElses (fresh : List Step) (facts : List Term) : List Term :=
+  let elses := facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) g))
+        c@(.UConst _ _)) => some (c, g)
+    | _ => none
+  if elses.isEmpty then [] else fresh.filterMap fun st => match st with
+    | .defineGuarded c g _ =>
+      if elses.contains (c, g) && decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool) then some c
+      else none
+    | _ => none
+
+/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of `syms` is the
+definition `(= c (or (not g) rhs))`, which makes `c` true where the guard is not, and the clauses of
+these guarded definitions, which are then facts. -/
+def orDefs (fresh : List Step) (syms : List Term) : List Step × List Term :=
+  if syms.isEmpty then (fresh, []) else
+  (fresh.map fun st => match st with
+    | .defineGuarded c g rhs =>
+      if syms.contains c then .define c (.Apply (.Apply (.UOp .or) (.Apply (.UOp .not) g)) rhs) else st
+    | st => st,
+   fresh.flatMap fun st => match st with
+    | .defineGuarded c _ _ => if syms.contains c then st.clauses else []
+    | _ => [])
+
 /-- The Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
 def sameSyms (facts : List Term) : List Term :=
   (samePairs facts).flatMap fun (c, d) => [c, d]
@@ -3606,6 +3682,15 @@ def trivialExpr : Term → Bool
   | .Apply (.Apply (.UOp .eq) a) b => a == b
   | _ => false
 
+/-- `t` with the definitions of the steps `sts` in place, `n` times: those without a guard and those
+under the guard `g`. -/
+def stepsSubst (sts : List Step) (g : Term) : Nat → Term → Term
+  | 0, t => t
+  | n + 1, t => stepsSubst sts g n (replaceAll (sts.filterMap fun st => match st with
+      | .define c u => some (c, u)
+      | .defineGuarded c g' u => if g' == g then some (c, u) else none
+      | _ => none) t)
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -3657,8 +3742,17 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let unreachable := ofKind "Unreachable"
     let dispatched := ofKind "DispatchFailure"
     -- and so are those that are the failures of applications, as these fail only where a function runs
-    let (fresh, strict) := strictDefs fresh0
-      (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched)
+    let (fresh, strict0) := strictDefs fresh0
+      (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched ++
+        guardElses fresh0 facts)
+    -- and those that the facts say are true where their guards are not, of the symbols that the
+    -- instances at counterexamples make: those of the bodies of the quantifiers of the
+    -- counterexamples, whose instances are stated with them in place
+    let cxMade : Std.HashSet Nat := (made.zipIdx.filter fun (_, i) =>
+      checked.counterexamples.contains i).foldl (fun s (m, _) => m.fold (·.insert ·) s) {}
+    let (fresh, strictOr) := orDefs fresh ((trueElses fresh facts).filter fun c =>
+      (constNumber c).any cxMade.contains)
+    let strict := strict0 ++ strictOr
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable dispatched).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have
@@ -3741,7 +3835,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- a symbol whose definition uses a counterexample comes after it: the instance doesn't keep it
     let edges : List (Nat × Nat) := if cxFirst.isEmpty then [] else
       ((cxsAt.map fun e => (e.2.1, e.2.2.1)) ++ fresh.filterMap fun st => match st with
-        | .define c m | .defineGuarded c _ m | .defineGuardedR c _ m => some (c, m)
+        | .define c m => some (c, m)
+        -- a guarded definition mentions its guard too, which has to come before it
+        | .defineGuarded c g m | .defineGuardedR c g m => some (c, Extend.mkAnd g m)
         | _ => none).flatMap fun (c, m) => match constNumber c with
           | some i => (constTerms [] m).filterMap fun k => (constNumber k).map (i, ·)
           | none => []
@@ -3751,7 +3847,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       if ns.length == 1 then reachable usedBy (2 * edges.length + 2) ns {} else {}
     let freshAt : List (List Step) := after.map fun s =>
       if s.isEmpty then fresh else fresh.filter fun st => !(constNumber st.const).any s.contains
-    let sks0 := cxFirst.map fun (i, c, u, _) =>
+    let sks0 := cxFirst.map fun (i, c, u, g) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames (freshAt.getD i []) n u known
         | _ => none
@@ -3763,7 +3859,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | none =>
         let uf := replaceAll failDefs ((closedK.lookup c).getD u)
         let up := replaceAll failPaths ((closedK.lookup c).getD u)
-        let us := (if failDefs.isEmpty then [] else [up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
+        let ud := replaceAll [(g, .Boolean true)] (stepsSubst fresh g 8 u)
+        -- where the body may fail, first the instance with the definitions of the steps in place,
+        -- those under its guard too, where the guard holds: as the definition of its literal has it,
+        -- once these are in place in both (`Rules.Coverage.sameAtB`)
+        let us := (if failDefs.isEmpty then [] else [ud, up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
         (us ++ if splitRests.isEmpty then [] else us.map foldSetTypingsR).findSome? fun uf =>
           (tryAt uf).map fun (k, q) => (k, q, Instantiate.unguard uf, false))
     -- the body of a quantifier that has others, whose counterexamples depend on the one of this

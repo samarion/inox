@@ -1616,7 +1616,7 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
       (L.upTy R) := by
   intro T k' k A h bs v v' ht hr w hw hvw
   simp only [Link.upTy, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at h
-  obtain ⟨hp, (⟨hf, hk⟩ | ⟨⟨hfn, hA⟩, hk⟩) | ⟨hk, U, -, hU, hfU⟩⟩ := h
+  obtain ⟨hp, (⟨hf, hk⟩ | ⟨⟨hfn, hA⟩, hk⟩) | ⟨U, -, ⟨hU, hfU⟩, hk⟩⟩ := h
   all_goals replace hp := lowOk_of_plain hp
   rotate_left 2
   · have htU : O.has_type R.program (.Env [] bs) v U.1 = true := by
@@ -1630,8 +1630,13 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
       hp hr (hvh _ hl).1
       hl (hvh _ hl).2 hw hvw
     obtain ⟨h1, h2⟩ := hvh u hu
-    cases k <;> simp at hk
-    exact ⟨u, htr, h2, vk_any_of_vr h1, vk_any_of_vr h1⟩
+    have key : ∀ CT, VK (L.sig R).cmap (codesT O R.program cd) k v u CT := fun CT => by
+      rcases hk with (hk | hk) | hk
+      · cases k <;> simp at hk
+        exact vk_any_of_vr h1
+      · exact primKindTy_vk hO hTW hk htU h1
+      · exact dataKindTy_vk hO hTW codesT_plain hk htU h1
+    exact ⟨u, htr, h2, key _, key _⟩
   · have hvh := lower_vhL (K := (L.sig R).cmap) (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm hRC
       (codesT_all (O := O) (P := R.program) cd) (ownReps_plain codesT_plain) (sizeOf v + 1) v (by omega)
       (sizeOf (env_types (Env.Env [] bs)) + sizeOf T + 1) T A (.Env [] bs) (by omega) ht
@@ -1806,6 +1811,7 @@ theorem Link.answers_of {L : Link} {g : Id}
       (∃ p ∈ L.lm ++ L.lc ++ L.lf, p.1 = g) ∨ ∃ t ∈ L.tysAll, t.1 = g) :
     L.answers g = true := by
   simp only [Link.answers, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
+  refine .inr ?_
   rcases h with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f, hf⟩ | ⟨m, hm, he⟩ | ⟨c, hc, he⟩ | ⟨q, hq, he⟩ |
       ⟨p, hp, he⟩ | ⟨p, hp, he⟩ | ⟨t, ht, he⟩
   · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl ⟨_, hx, rfl⟩))))))))
@@ -1817,6 +1823,11 @@ theorem Link.answers_of {L : Link} {g : Id}
   · exact .inl (.inl (.inl (.inr ⟨p, hp, he⟩)))
   · exact .inl (.inl (.inr ⟨p, hp, he⟩))
   · exact .inl (.inr ⟨t, ht, he⟩)
+
+theorem Link.answers_of_sym {L : Link} {g : Id} {e : Ty × LK × Id × Ty} (h : e ∈ L.typSyms) (he : e.2.2.1 = g) :
+    L.answers g = true := by
+  simp only [Link.answers, Bool.or_eq_true]
+  exact .inl (List.any_eq_true.mpr ⟨e, h, by simp [he]⟩)
 
 theorem Link.answers_of_own {L : Link} {g : Id} (h : L.own g = true) : L.answers g = true := by
   simp only [Link.answers, h, Bool.or_true]

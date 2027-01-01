@@ -236,7 +236,7 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
 /-- The hypothesis of `lowers_eval` on the calls of the query where the graph answers none. -/
 theorem ans_none (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → noGraph f = none → G g = none) :
     ∀ f o g ks k, S.funs f o = some (g, ks, k) → noGraph f = none →
-      G g = none ∨ AnsCall noGraph G O Ps S.kinds Cd S.cmap C CT f o g ks k :=
+      G g = none ∨ AnsCall S.isPartial noGraph G O Ps S.kinds Cd S.cmap C CT f o g ks k :=
   fun f o g ks k h h' => .inl (hG f o g ks k h h')
 
 /-- The hypotheses of `lowers_eval`, under partial functions, with those of the converse. -/
@@ -3561,6 +3561,8 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     | OutOfFuel => exact absurd rfl hr
     | Stuck => simp
     | Ok w => simp
+  case quotInv c c' f g q s k0 tps tps' tps0 a a' b' J xs es' hnp hq htp hc' hf hb hi ha ihi iha =>
+    exact absurd (hnp.symm.trans hSP) (by simp)
   case read f f' s k0 tps a a' hr ha iha =>
     obtain ⟨_, h, -⟩ := H.hSrc.read f s f' k0 hr
     cases h

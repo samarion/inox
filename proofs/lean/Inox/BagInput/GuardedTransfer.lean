@@ -220,7 +220,7 @@ theorem interpsPure_guardInterps {is : List Interpretation}
       (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hb⟩
   rcases hc with ⟨-, rfl⟩ | ⟨T', y, B, q, hT', hr, -, hk, -, -, rfl⟩
   · exact ⟨hp, hl'⟩
-  · obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, hgt, -⟩ :=
+  · obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, hgt, -⟩ :=
       guardCheck_spec hk
     rw [resGuard_eq hT hr1]
     refine ⟨by rw [pure_guardWrap, Bool.and_eq_true]; exact ⟨hp, (guardTyped_spec hgt).1⟩, fun ⟨GT, σ, Γ, Δ, ps, b, hb⟩ => ?_⟩
@@ -296,7 +296,7 @@ theorem pure_guarded {f : Id} {T' : Ty} {y : Id} (hk : guardCheck C R0 Re f = tr
     (hc : pure_expr R0.sorts c = true) :
     pure_expr R0.sorts (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
       (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f)) = true := by
-  obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt, -⟩ :=
+  obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt, -⟩ :=
     guardCheck_spec hk
   rw [resGuard_eq hT hr1, pure_guardWrap, Bool.and_eq_true]
   exact ⟨hc, (guardTyped_spec hgt).1⟩
@@ -315,7 +315,7 @@ theorem mem_guardInterps_ok {is : List Interpretation} (hok : GuardedInterpsOk C
   · exact .inl hi
   · have hp := hok.guardedPure _ _ _ _ _ _ hi hk
     refine .inr ⟨pure_guarded (T' := T') (y := y) hk hp, qs, c, hi, hp, (freshNames_length _ _).symm, fun GT σ Γ Δ ps b hb => ?_⟩
-    obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, -, -⟩ :=
+    obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, -, -⟩ :=
       guardCheck_spec hk
     rw [resGuard_eq hT hr1] at hb
     obtain ⟨Γ', hb⟩ := lamIn_guardWrap hla hb
@@ -376,7 +376,7 @@ theorem resultsRefined_guardInterp {O : Oracle} (hO : O.Sound) (hTW : O.Answered
     ResultsRefined O R T (interpClosure T (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length)
       (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
         (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) := by
-  obtain ⟨-, -, -, T1, T2, y1, B1, B2, p1, p2, -, -, hT1, hT2, hr1, hr2, -, hA, -, hxs, -, hB, -, -, hf, -, -, -, -, -, -, -⟩ :=
+  obtain ⟨-, -, -, T1, T2, y1, B1, B2, p1, p2, -, -, hT1, hT2, hr1, hr2, -, hA, -, hxs, -, hB, -, -, -, hf, -, -, -, -, -, -, -⟩ :=
     guardCheck_spec hk
   have e1 : T1 = T := Option.some.inj (hT1.symm.trans hT)
   have e2 : T2 = T' := Option.some.inj (hT2.symm.trans hT')
@@ -692,7 +692,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   have : AdmitsCaptured A O (.Program R0.funs R0.ctors R0.sorts is
       (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R0.total then .TotalFunctions else .PartialFunctions)) := hc
-  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl, -, -, -, hfp, -,
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl, -, -, -, -, hfp, -,
     -, -, -, -, hgt, -⟩ := guardCheck_spec hk
   rw [hU f T hf, Option.some.injEq] at hT1
   subst hT1

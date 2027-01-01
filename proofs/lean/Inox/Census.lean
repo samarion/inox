@@ -525,8 +525,8 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
     ++ (match e, e' with
       | .Forall ps body, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
         let ω := Inox.Joined.fwits e ps'
-        let Γ' := Inox.Joined.uwctx (Inox.Joined.shadow Γ (param_ids ps')) S.wraps S.instOf ω ps
-        let oks := ps.map fun p => (Inox.Joined.uwitVar S.wraps S.instOf ω (Inox.Joined.pparam p).1 (Inox.Joined.pparam p).2).isSome
+        let Γ' := Inox.Joined.uwctx (Inox.Joined.shadow Γ (param_ids ps')) S.wraps S.instOf S.symKind ω ps
+        let oks := ps.map fun p => (Inox.Joined.uwitVar S.wraps S.instOf S.symKind ω (Inox.Joined.pparam p).1 (Inox.Joined.pparam p).2).isSome
         s!" params {ps.length}/{ps'.length} wit={oks} urefs={S.urefs.length} wk={ps'.map fun p => (Inox.Joined.witKind (Inox.Joined.pparam p).2).isSome} pk={ps.map fun p => (Inox.Joined.pwitKind S.wraps S.instOf (Inox.Joined.pparam p).2).isSome} prim={Inox.Lowered.lowersCheck S 1000 Γ' body b' .prim} tys={ps.map fun p => ppT 3 (Inox.Joined.pparam p).2}/{ps'.map fun p => ppT 3 (Inox.Joined.pparam p).2} body: " ++ (match blame S Γ' 1000 body b' with
           | some (a, a') => s!"{ppE 6 a} ~> {ppE 6 a'}"
           | none => "lowers")
@@ -822,9 +822,9 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       let ω' := Inox.Joined.fwits e ps' ++ L.ω
       let tps := ps'.map Inox.Joined.pparam
       let Γ' := Inox.Joined.shadow Γ (param_ids ps')
-      s!"forall: pick={ps.map (Inox.Joined.pickOk M S.wraps S.instOf ω' tps)} " ++
+      s!"forall: pick={ps.map (Inox.Joined.pickOk M S.wraps S.instOf S.symKind ω' tps)} " ++
         s!"true={Inox.Joined.trueCheck S (!S.total) (fun _ _ _ => false) M ω' tps (Inox.Joined.nsQ R) 1000 Γ' e b'} " ++
-        s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps S.instOf ω' ps) body b' .prim} M={M.length}"
+        s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps S.instOf S.symKind ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
   -- the typing symbols of maps over keys of a kind of tables, which guard quantifiers
   let tabDiag := ((R.final.flatMap (quantTys 20)).filter fun T => (tabElemK L.τ (L.witDs R) T).isSome).map fun T =>

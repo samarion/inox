@@ -508,7 +508,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       exact (fpCheck_spec (hfpc _ hq)).2.2.2.2.2.2.1 _ h1 rfl
   have hGn : ∀ f o g' ks k, (L.sig R).funs f o = some (g', ks, k) → noGraph f = none →
       appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = none ∨
-        AnsCall noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+        AnsCall (L.sig R).isPartial noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
           (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
           f o g' ks k :=
     fun f o g' ks k h _ => .inl (hGf f o g' ks k h)
@@ -605,7 +605,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     at htyp'
   rw [← hLp0] at htyp'
   obtain ⟨htf, ⟨htfe, hinvs⟩, -⟩ := htyp'
-  rw [hnq, Option.isSome_none, Bool.false_or] at htf
+  rw [hnq, Option.isSome_none, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at htf
+  obtain ⟨hsy, htf⟩ := htf
   have hGtyp : ∀ T g s', (T, g, s') ∈ L.typFns → appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
     intro T g s' hm
     obtain ⟨e, he, hn⟩ := htfe _ hm
@@ -626,6 +627,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_, fun vs => by simp [upV],
       fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_,
+      fun _ _ _ h => (has_type_tuple hO hTQ).mp h, fun e he => absurd (show e ∈ L.typSyms from he) (by simp [hsy]),
+      fun _ T k g A _ _ he => absurd (show (T, k, g, A) ∈ L.typSyms from he) (by simp [hsy]),
+      fun _ T k g A _ _ he => absurd (show (T, k, g, A) ∈ L.typSyms from he) (by simp [hsy]),
       fun v' s Ts f s' E E' hm hE h => ?_, shapesAll_link R L,
       fun T g hg E i hE => qfn_code hO hTW hCC.1 hg E i hE⟩
     · have hc := List.all_eq_true.mp hdl _ hm
@@ -965,7 +969,19 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         obtain ⟨v', h1, -, h3, -⟩ := hSide0.1 (.inl rfl) hlow hcd hy m v hv
         have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
           rcases hLL with rfl | rfl <;> rfl
-        exact ⟨v, v', h1, hvt, by rw [hLcm, hCT]; exact h3⟩⟩,
+        exact ⟨v, v', h1, hvt, by rw [hLcm, hCT]; exact h3⟩,
+      fun bs1 hb => by
+        rw [hbs0] at hb; cases hb
+        refine ⟨bs, 0, hEnvI, fun x T hx hg => ?_⟩
+        obtain ⟨v, hv, ht⟩ := hVO x T hx
+        refine ⟨v, hv, fun E => ?_⟩
+        rcases (Bool.or_eq_true ..).mp hg with hg | hg
+        · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hg
+          obtain ⟨v', hv', h⟩ := bind_lookup_typed R.vars vs bs hbs hvsE x T hx
+          rw [hv] at hv'; cases hv'
+          exact h hg.1 hg.2 E
+        · rw [ebeq_sound hg] at ht
+          rw [Inox.Encoded.has_type_vars hO hTW.toAnswered (erase_erase T) _ E bs]; exact ht⟩,
       ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).elim
       (fun h => h.imp fun _ h => h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1,
         queryQ_of_fnEq hplain hq h.1, h.2⟩) fun h => h.2.2.imp fun _ h => .inl h⟩, hAnsN⟩

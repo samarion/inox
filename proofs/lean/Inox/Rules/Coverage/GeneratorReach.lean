@@ -306,12 +306,21 @@ theorem reachedBy_of_base (eqs : List Equation) {base : List Eo.Term}
   rw [hs]
   exact reachesW_of_reach id K hL h
 
+/-- The check of merged calls accepts the call `c` under the literals `K`: in the cases of the disjunctions that
+they make true (`reachedInCases`, where the merged call has no merged argument), or by `reachedMerged`. -/
+def MergedAt (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    Prop :=
+  (reachedInCases s p p.norm J c 12 K ||
+    ((smtArgs c).any (mergeRel p.mergeDefs) && reachedMerged s p p.mergeDefs p.norm J K c)) = true
+
 /-- **The check of an `Enables` step accepts** where, under each blocker, for each call that the target guards,
-the literals clash (`clashK`, the path can't be taken) or `reachedBy` finds the call. -/
+the literals clash (`clashK`, the path can't be taken) `reachedBy` finds the call, or the check of
+merged calls does (`MergedAt`). -/
 theorem enablesSemBQ_of_reached (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term)
     (bs : List Eo.Term)
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       clashK (p.withNorm (p.under (__eo_to_smt b))) = true ∨
+        MergedAt s p J (p.withNorm (p.under (__eo_to_smt b))) q.2 ∨
         reachedBy p.eqs p.base p.alls (J ++ J.map fun j => (j.1, p.normCall j.2))
           (p.withNorm (p.under (__eo_to_smt b))) q.2 = true) :
     enablesSemBQ s p J cands c bs = true := by
@@ -320,10 +329,12 @@ theorem enablesSemBQ_of_reached (s : CondSrc) (p : Paths) (J cands : List (SmtTe
   refine .inr fun b hb c' hc' => ?_
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
   have hq' := List.mem_filter.mp hq
-  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h
+  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h | h
   · refine .inl (.inr ?_)
     unfold reachedInCases
     simp [h]
+  · unfold MergedAt at h
+    rcases Bool.or_eq_true_iff.mp h with h | h <;> simp [h]
   · simp [h]
 
 /-- **The check of an `Enables` step accepts** where, under each blocker, for each call that the target guards,
@@ -334,6 +345,7 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       clashK (p.withNorm (p.under (__eo_to_smt b))) = true ∨
         clashK (withNeg (p.withNorm (p.under (__eo_to_smt b)))) = true ∨
+        MergedAt s p J (p.withNorm (p.under (__eo_to_smt b))) q.2 ∨
         reachedBy p.eqs p.base p.alls (J ++ J.map fun j => (j.1, p.normCall j.2))
           (withNeg (p.withNorm (p.under (__eo_to_smt b)))) q.2 = true) :
     enablesSemBQ s p J cands c bs = true := by
@@ -342,7 +354,7 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
   refine .inr fun b hb c' hc' => ?_
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
   have hq' := List.mem_filter.mp hq
-  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h | h
+  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h | h | h
   · refine .inl (.inr ?_)
     unfold reachedInCases
     simp [h]
@@ -354,6 +366,8 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
       refine .inl (.inr ?_)
       unfold reachedInCases
       simp [h]
+  · unfold MergedAt at h
+    rcases Bool.or_eq_true_iff.mp h with h | h <;> simp [h]
   · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
     · simp only [Paths.normCall] at h
       simp [reachedNeg, h, Paths.normCall]
@@ -369,7 +383,7 @@ theorem enablesSemBQ_of_reach (s : CondSrc) (p : Paths) (J cands : List (SmtTerm
     (bs : List Eo.Term)
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       let K := p.withNorm (p.under (__eo_to_smt b))
-      clashK K = true ∨
+      clashK K = true ∨ MergedAt s p J K q.2 ∨
         ∃ j ∈ J, known K j.1 = some true ∧ ∃ e ∈ p.eqs, ∃ lhs src, __eo_to_smt e.term = .eq lhs (plainOf src) ∧
           smtHead lhs = smtHead j.2 ∧ paramsB e.params (smtArgs j.2) = true ∧
           ∃ L c₀, (∀ x v, (x, v) ∈ L →
@@ -377,9 +391,10 @@ theorem enablesSemBQ_of_reach (s : CondSrc) (p : Paths) (J cands : List (SmtTerm
             Reach L true src c₀ ∧ q.2 = substSmt (bindParams e.params (smtArgs j.2)) c₀) :
     enablesSemBQ s p J cands c bs = true := by
   refine enablesSemBQ_of_reached s p J cands c bs fun b hb q hq hqc => ?_
-  rcases h b hb q hq hqc with h | ⟨j, hj, hk, e, he, lhs, src, ht, hh, hp, L, c₀, hL, hr, hq2⟩
+  rcases h b hb q hq hqc with h | h | ⟨j, hj, hk, e, he, lhs, src, ht, hh, hp, L, c₀, hL, hr, hq2⟩
   · exact .inl h
-  · refine .inr (reachedBy_of_body _ _ _ (List.mem_append_left _ hj) hk ?_)
+  · exact .inr (.inl h)
+  · refine .inr (.inr (reachedBy_of_body _ _ _ (List.mem_append_left _ hj) hk ?_))
     rw [hq2]
     exact reachesBody_of_reach he ht hh hp hL hr
 
@@ -402,7 +417,7 @@ theorem enablesSemBQ_of_reach_neg (s : CondSrc) (p : Paths) (J cands : List (Smt
     (bs : List Eo.Term)
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       let K := p.withNorm (p.under (__eo_to_smt b))
-      clashK K = true ∨ clashK (withNeg K) = true ∨
+      clashK K = true ∨ clashK (withNeg K) = true ∨ MergedAt s p J K q.2 ∨
         ∃ j ∈ J, known K j.1 = some true ∧ ∃ e ∈ p.eqs, ∃ lhs src, __eo_to_smt e.term = .eq lhs (plainOf src) ∧
           smtHead lhs = smtHead j.2 ∧ paramsB e.params (smtArgs j.2) = true ∧
           ∃ L c₀, (∀ x v, (x, v) ∈ L →
@@ -410,10 +425,11 @@ theorem enablesSemBQ_of_reach_neg (s : CondSrc) (p : Paths) (J cands : List (Smt
             Reach L true src c₀ ∧ q.2 = substSmt (bindParams e.params (smtArgs j.2)) c₀) :
     enablesSemBQ s p J cands c bs = true := by
   refine enablesSemBQ_of_reached_neg s p J cands c bs fun b hb q hq hqc => ?_
-  rcases h b hb q hq hqc with h | h | ⟨j, hj, hk, e, he, lhs, src, ht, hh, hp, L, c₀, hL, hr, hq2⟩
+  rcases h b hb q hq hqc with h | h | h | ⟨j, hj, hk, e, he, lhs, src, ht, hh, hp, L, c₀, hL, hr, hq2⟩
   · exact .inl h
   · exact .inr (.inl h)
-  · refine .inr (.inr (reachedBy_of_body _ _ _ (List.mem_append_left _ hj) (known_withNeg hk) ?_))
+  · exact .inr (.inr (.inl h))
+  · refine .inr (.inr (.inr (reachedBy_of_body _ _ _ (List.mem_append_left _ hj) (known_withNeg hk) ?_)))
     rw [hq2]
     exact reachesBody_of_reach he ht hh hp hL hr
 
@@ -5209,6 +5225,10 @@ theorem Site.reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : List PathR
   obtain ⟨L, s, hL, hw, hc, has⟩ := h
   obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
   exact ⟨L, _, hL, hw.reach hf, hc, has⟩
+
+/-- What the merge needs of the program: a property of the merged arguments that the generator keeps
+(`ArgPred`), with which the merged arguments rerun the calls of the branches (`ArgRun`). -/
+def ArgRunHyp (o : Ops) : Prop := ∃ A, ArgPred o A ∧ ∀ n, ArgRun o A (fun q a => rec o n q [] a none)
 
 /-- **Each call that the generator lists for a body (`bodySites`) is at a merged site (`MSite`)** of its
 clauses, for a source tame but for calls in the conditions of assumptions that `rec` walks under the path of

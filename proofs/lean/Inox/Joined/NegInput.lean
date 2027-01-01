@@ -279,7 +279,7 @@ theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) {nf : Bool
       have : KeepsAdmitted O R'.program := hP ▸ hK
       have : InterpsOk O R' := by
         obtain ⟨qs, vars, rfl⟩ := openFirst_shape hR'
-        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
       obtain ⟨hP', ys, hy, hm⟩ := inputSolution_openAll hO (n := n) (hP ▸ hTW) (hP ▸ hR) hx
       refine ⟨hP'.trans hP, xs ++ ys, by rwa [← List.append_assoc], fun hnf x h => ?_⟩
       exact (List.mem_append.mp h).elim (hn hnf x) (hm hnf x)
@@ -321,7 +321,7 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
   have : KeepsAdmitted O ({ R with query := R.final, simps := [] } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.final, simps := [] } :=
     ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
-      InterpsOk.lams (R := R)⟩
+      InterpsOk.lams (R := R), fun _ _ _ _ h => nomatch h⟩
   obtain ⟨hP, xs, hx, hn⟩ := inputSolution_openAll hO (nf := true) (n := 100)
     (R := { R with query := R.final, simps := [] }) hTW hR ⟨hsol.1, bs, hbs, hfin⟩
   refine ⟨hP, _, hx, fun v hv f hf hF => ?_⟩

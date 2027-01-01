@@ -33,6 +33,7 @@ public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
 public import Inox.Joined.StepInhab
+public import Inox.Joined.ExactInhab
 public import Inox.Joined.BodyLets
 public import Inox.Joined.TruthSteps
 public import Inox.Joined.ExtEval
@@ -1867,7 +1868,7 @@ structure InputRead where
   contractArgs : List Ty → Bool := fun _ => true
   /-- whether, under partial functions, the lowering has to get stuck where the input does
   (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
-  contracts of the functions say of the calls of the query need it, and so do the quotients -/
+  contracts of the functions say of the calls of the query need it -/
   keepStuck : Bool := true
   /-- the uninterpreted functions whose interpretations have results of the types of their results at
   all arguments of the types of their parameters without refinements, also where functions are partial
@@ -4439,12 +4440,18 @@ the types that the input declares. The steps of simplifications read the types o
 def InputRead.stepGt (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   gtOfU R.unintTys R.funs R.ctors R.sorts e
 
+/-- The entries of the constant lambdas from and to scalar types of the quantifiers of the constraints that
+simplifications start from (`constEntriesOf`): where the oracle admits their closures, the quantifier steps drop
+parameters of these types (`truthCheckX`). -/
+def InputRead.constEntries (R : InputRead) : List (List Param × Expr × List Param) :=
+  constEntriesOf (R.simps.map Prod.fst)
+
 /-- The proposition `e` after the step `s`: a step in the operands of an extensional equality (`extStep`), one at any
 position of a Boolean term, with the same results of functions (`boolStep`), or one to the literal that `e` is
 wherever it is decided (`sameOperands`, or `Inox.ClosedEval.extDec` where the oracle has no opaque closures), whatever
 the variables are. -/
 def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
-  (((extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or (boolStep R.ctors R.sorts R.stepGt R.funs Γ s e)).or
+  ((((extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or (boolStep R.ctors R.sorts R.stepGt R.funs Γ s e)).or
     (match s.pos, s.result with
       | [], .BooleanLiteral b =>
         if b && sameOperands R.ctors R.sorts R.stepGt R.funs R.extEq Γ e ||
@@ -4453,13 +4460,27 @@ def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr
       | _, _ => none)).or
     -- the quantifier steps over parameters of function types whose results have values, whose
     -- constant closures the oracle admits where it has no opaque closures (`truthCheckA`)
-    (if !R.exact && truthCheckA R.ctors R.sorts 20 R.total s.rule [] e s.result then some s.result else none)
+    (if !R.exact && truthCheckA R.ctors R.sorts 20 R.total s.rule [] e s.result then some s.result else none)).or
+    -- those over parameters of functions from and to scalar types whose constant lambdas the oracle
+    -- admits also where it has opaque closures (`truthCheckX`, `InputRead.constEntries`)
+    (if truthCheckX (constOk R.constEntries) R.ctors R.sorts 20 R.total s.rule [] e s.result then some s.result else none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     [Follow.AsmsSim R.program]
-    (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
+    (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program)
+    (hL : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.constEntries) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
+  rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+  swap
+  · split at h
+    · next hc =>
+      cases h
+      intro fuel env r _ ⟨vars, henv, _⟩ ht
+      exact truthCheckX_refines (P := R.program) hO hTW.toAnswered (admitsConstsAt_of hO hTW hL)
+        (fun h => by simp [InputRead.program, h, partialFns]) hc fuel env r (fun _ h => nomatch h)
+        (by subst henv; rfl) ht
+    · cases h
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
   swap
   · split at h
@@ -4583,7 +4604,8 @@ theorem truthSteps_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : In
           (fun h => by simp [InputRead.program, h, partialFns]) R.ctx R.facts q) (hC h)
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
-    (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
+    (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program)
+    (hL : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.constEntries) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   refine refinesH_trans hO (refinesH_trans hO ?_ (openLets_refines hO R hTW hG _)) fun fuel env r _ _ h =>
@@ -4602,7 +4624,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
       exact stepsBodyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hNF hG)
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hNF hL hG)
         R.ctx R.facts ss q e h
   · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
 
@@ -4898,7 +4920,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW (fun _ => hTW.noOpaque) hG)
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW (fun _ => hTW.noOpaque) (fun h => absurd hTW.noOpaque h) hG)
         R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
@@ -6609,11 +6631,9 @@ def readInputKindsRaw (certificate0 : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  -- the lowering of an input with quotients keeps what gets stuck (`firstOrderCheck`)
-  let quots := R.sorts.any fun | .Sort _ _ _ eq => eq.isSome
   pure ({ R with
       propAsm := R.hasE true false
-      keepStuck := R.hasE false true || !R.contracts.isEmpty || quots }, sigsAt, readSimps certificate us c encs)
+      keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
 
 /-- `readInputKindsRaw`, which says of no function that its results are refined at all arguments
 (`InputRead.refined`): only the encoded inputs whose interpretations check them do (`Inox.BagInput.refinedIn`). -/

@@ -1399,7 +1399,7 @@ theorem linkModel_keyD {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
           ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE rfl f (Int.self_le_toNat f) _ hv
         exact ⟨h1, v', h2, max f B', h3⟩) hE hΔ hk hv
   have hDecl : DeclV O R.program R.declTys bs := declV_input hO hTW hSolIn hbs
-  have hNsQ : NoStuckAt (nsQ R) noGraph O R.program (Env.Env [] bs) := nsQ_ok hO hTW InterpsOk.noOpaque hself.2 hSolIn hbs
+  have hNsQ : NoStuckAt (nsQ R) noGraph O R.program (Env.Env [] bs) := nsQ_ok hO hRsp hTW InterpsOk.noOpaque hself.2 hSolIn hbs
   have hFins := finals_hold hO hFin
   have hHoldF : ∀ q', (R.finals.any fun q => holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
       (keptPairs R L (linkProgram R r L0) L.sortPairs) (L.ctx R)

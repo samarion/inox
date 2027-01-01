@@ -571,7 +571,7 @@ structure LinkModelCtx0 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
                 τs := L0.τs, υ := L0.υ, θs := L0.θs, uk := L0.uk, rf := L0.rf, ri := L0.ri, ψr := L0.ψr,
                 mg := L0.mg, cs := L0.cs, gf := L0.gf, lem := L0.lem, tp := L0.tp, fnT := L0.fnT,
                 dw := L0.dw, lets := L0.lets, outer := L0.outer, lm := L0.lm, la := L0.la, ld := L0.ld,
-                lt := L0.lt, ltd := L0.ltd, gt := L0.gt, fps := L0.fps, wa := L0.wa, typFns := L0.typFns,
+                lt := L0.lt, ltd := L0.ltd, gt := L0.gt, fps := L0.fps, wa := L0.wa, typFns := L0.typFns, typSyms := L0.typSyms,
                 invSorts := L0.invSorts, exPairs := L0.exPairs, iv := L0.iv, lc := L0.lc, tv := L0.tv,
                 lf := L0.lf, ωg := L0.ωg, fpk := L0.fpk, tys := L0.tys, sy := L0.sy, sd := L0.sd,
                 sw := L0.sw, tysD := L0.tysD, inBs := L0.inBs, td := L0.td, na := L0.na, fi := L0.fi,
@@ -892,7 +892,7 @@ structure LinkModelCtx0 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
         (L.sig R).funs f o = some (g', ks, k) →
           noGraph.call f = none →
             (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call g' = none ∨
-              AnsCall noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+              AnsCall (L.sig R).isPartial noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
                 (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) f
                 o g' ks k
   hGe : ∀ e ∈ r.equations, (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call (sigOf e).name = none

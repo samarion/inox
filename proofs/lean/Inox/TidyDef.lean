@@ -195,11 +195,34 @@ end Inox.Encoded
 namespace Inox.Bags
 open Inox.Semantics Inox.Encoded
 
+/-- The type of the elements at which the encoder drops the keys of multiplicity 0 from the bags of a component of
+the type `t` of a tuple that it rebuilds (`rebuildTuple`): the encoding of that of the elements of a bag, where `D`
+takes it and the type of the elements doesn't mention the datatype of the encoder. -/
+def rebuildT (N : Names) (D : Ty → Bool) : Ty → Option Ty
+  | .BagType A => if D (encTy N A) && noBag N A then some (encTy N A) else none
+  | _ => none
+
+theorem rebuildT_some {N : Names} {D : Ty → Bool} {t B : Ty} (h : rebuildT N D t = some B) :
+    ∃ A, t = .BagType A ∧ B = encTy N A ∧ D (encTy N A) = true ∧ noBag N A = true := by
+  cases t <;> simp only [rebuildT, reduceCtorEq] at h
+  rename_i A
+  split at h
+  · next hc => cases h; exact ⟨A, rfl, rfl, by simp only [Bool.and_eq_true] at hc; exact hc⟩
+  · cases h
+
+/-- The tuples of the types `ts` whose encodings the encoder rebuilds: some components are bags at whose types of
+elements it drops keys (`rebuildT`), and the others are types that the encoder leaves as they are. -/
+def dropTuple (N : Names) (D : Ty → Bool) (ts : List Ty) : Bool :=
+  ts.any (fun t => (rebuildT N D t).isSome) &&
+    ts.all (fun t => (rebuildT N D t).isSome || Inox.Input.tyEq (encTy N t) t)
+
 /-- The types of functions without refinements whose encodings drop the keys of multiplicity 0 from the bags they
 give: those whose results are bags of elements at whose encoded type the signature has a function that does, where
-the type of the elements doesn't mention the datatype of the encoder. -/
+the type of the elements doesn't mention the datatype of the encoder, or tuples that the encoder rebuilds with the keys
+dropped from such bags (`dropTuple`). -/
 def dropsAt (N : Names) (S : Sig) : Ty → Bool
   | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A) && noBag N A
+  | .FunctionType _ (.TupleType ts) => S.drop.isSome && dropTuple N S.dropTys ts
   | _ => false
 
 end Inox.Bags

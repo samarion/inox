@@ -90,6 +90,21 @@ def constInterpretations (certificate : Sexp) : List (String × String) :=
       | _ => none
     | _ => []
 
+/-- The symbols for which the sources of the query and the input have different names, those of sorts, constructors,
+selectors and functions, each with its name in the input: the two give what it stands for the same way. -/
+def sourceNames (certificate : Sexp) : List (String × String) :=
+  let rows (ss : List Sexp) : List (String × List Sexp) := ss.filterMap fun
+    | .expr (.atom _ :: .atom "variable" :: _) => none
+    | .expr (.atom x :: what) => some (x, what)
+    | _ => none
+  let own := (Inox.Input.sectionOf certificate "input").flatMap fun
+    | .expr (.atom "symbols" :: ss) => rows ss
+    | _ => []
+  (rows (Inox.Input.sectionOf certificate "source-symbols")).filterMap fun (x, what) =>
+    match own.find? fun p => p.2 == what with
+    | some (y, _) => if x == y then none else some (x, y)
+    | none => none
+
 /-- The expression `s` with the expressions of `θ` in the place of their atoms, which may have these atoms too. -/
 partial def atArgs (θ : List (String × Sexp)) : Sexp → Sexp
   | .atom a => (θ.lookup a).getD (.atom a)
@@ -326,6 +341,8 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
     | .expr (.atom "symbols" :: ss) => ss.filterMap fun | .expr (.atom x :: _) => some x | _ => none
     | _ => []
   let rows := rows.filter fun (x, _) => !own.contains x
+  -- the constraints of the input name sorts and constructors otherwise than the templates may do
+  let renamed := atArgs ((sourceNames certificate).map fun (x, y) => (x, .atom y))
   let order := scriptOrder checked
   let vars := own ++ rows.map (·.1)
   -- the points, without those of parameters of the templates
@@ -358,8 +375,8 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
       | .expr ss => Sexp.expr (ss.map fun
         | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.filterMap (fun
             | .expr (.atom "constraint" :: _) => none
-            | .expr (.atom "symbols" :: ss) => some (.expr (.atom "symbols" :: ss ++ rows.map (·.2)))
-            | item => some item) ++ [.expr [.atom "constraint", c, .expr [.atom "encoded", c]]])
+            | .expr (.atom "symbols" :: ss) => some (.expr (.atom "symbols" :: ss ++ rows.map fun p => renamed p.2))
+            | item => some item) ++ [.expr [.atom "constraint", renamed c, .expr [.atom "encoded", c]]])
         -- the constraint compares the lambda also where the program compares no functions
         | .expr (.atom "simplifications" :: items) => .expr (.atom "simplifications" :: items.filter fun
             | .expr [.atom "function-equality", .atom "none"] => false

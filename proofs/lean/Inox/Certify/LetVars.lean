@@ -106,11 +106,11 @@ def definedConsts (r : TermSteps) : List (Term × Term) :=
     | .define c t | .defineGuarded c _ t | .defineGuardedR c _ t => some (c, t)
     | _ => none
 
-/-- The steps `r` that define none of the constants that `named` says: the clauses of the script that defined these
-are facts, and other definitions, which the steps chose, are gone. -/
+/-- The steps `r` that define none of the constants that `named` says, nor choose them as counterexamples of a
+quantifier: the clauses of the script that did so are facts, and other definitions, which the steps chose, are gone. -/
 def withFree (r : TermSteps) (named : Term → Bool) : TermSteps :=
   let (gone, fresh) := r.fresh.partition fun
-    | .define c _ | .defineGuarded c _ _ | .defineGuardedR c _ _ => named c
+    | .define c _ | .defineGuarded c _ _ | .defineGuardedR c _ _ | .skolem c _ _ => named c
     | _ => false
   { r with fresh, facts := r.facts ++ (gone.flatMap (·.clauses)).filter r.assums.contains }
 

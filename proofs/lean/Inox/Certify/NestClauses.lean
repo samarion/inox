@@ -433,10 +433,11 @@ theorem nestItems_ok {cs : List (SmtTerm × List (SmtTerm × SmtTerm))} (hcs : �
     exact ⟨y, _, hwT, hww, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc h1⟩
 
 omit hty hcoh hF hFV hVs hns hvars hV in
-/-- The classes of `calledItems` are ones, where the calls of `J` have values. -/
-theorem calledItems_ok (hty : LogosTyping) (hS : SigOk D S) (hCT : ∀ n, CallTy G O P D S n)
+/-- The classes of `calledItems` are ones, where the calls of `J` have values and the class function gives own classes. -/
+theorem calledItems_own (hty : LogosTyping) (hS : SigOk D S) (hCT : ∀ n, CallTy G O P D S n)
     {norm : SmtTerm → SmtTerm} (hnorm : ∀ c, Called G O P D S M (norm c) ↔ Called G O P D S M c)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {q : ClassSig} (hq : q ∈ qs) (hPO : PartsOwn G O P D qs q)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {q : ClassSig} (hq : q ∈ qs)
+    (hown : ∀ n v w, fcall G O P n q.g [] [] [v] = .Ok w → HasV D w (.ADTType q.d []) → ClassOf G O P D q w w)
     {k : ClassShape} (hk : classShape D S q = some k) {ts : List SmtTerm} :
     ∀ it ∈ calledItems D norm J q k ts, TestedOk G O P D q M it := by
   obtain ⟨fx, hc, -, hg, hgn, hgp, hgs, -, -, -, hD, hvd, hvT⟩ := classShape_spec hk
@@ -496,7 +497,7 @@ theorem calledItems_ok (hty : LogosTyping) (hS : SigOk D S) (hCT : ∀ n, CallTy
   · exact absurd h happ
   have hwT : HasV D w (.ADTType q.d []) := hret ▸ (hCT n).1 _ hg hgp [] _ _ (by rw [hgs]; exact hvs) hf
   rw [hgn] at hf
-  have hww := (hPO n v w hf hwT).1
+  have hww := hown n v w hf hwT
   obtain ⟨x, rfl⟩ := (hok q hq).shape v hv
   have hcl : ClassOf G O P D q (.ADTV q.c [] [x]) w := ⟨n, w, hf, hwT, rfl⟩
   have h1 := eval_cls hg hgn hgp hgs hC hv hcl hea
@@ -506,6 +507,15 @@ theorem calledItems_ok (hty : LogosTyping) (hS : SigOk D S) (hCT : ∀ n, CallTy
   · exact ⟨x, w, hv, hcl, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc hea⟩
   · obtain ⟨y, rfl⟩ := (hok q hq).shape w hwT
     exact ⟨y, _, hwT, hww, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc h1⟩
+
+omit hty hcoh hF hFV hVs hns hvars hV in
+/-- `calledItems_own`, where the parts of the classes are own as well. -/
+theorem calledItems_ok (hty : LogosTyping) (hS : SigOk D S) (hCT : ∀ n, CallTy G O P D S n)
+    {norm : SmtTerm → SmtTerm} (hnorm : ∀ c, Called G O P D S M (norm c) ↔ Called G O P D S M c)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {q : ClassSig} (hq : q ∈ qs) (hPO : PartsOwn G O P D qs q)
+    {k : ClassShape} (hk : classShape D S q = some k) {ts : List SmtTerm} :
+    ∀ it ∈ calledItems D norm J q k ts, TestedOk G O P D q M it :=
+  calledItems_own hok hw hC hty hS hCT hnorm hJ hq (fun n v w h h' => (hPO n v w h h').1) hk
 
 end Sound
 

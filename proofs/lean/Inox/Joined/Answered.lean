@@ -155,7 +155,7 @@ theorem LinkLowers.calls [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs
   have e2 : ∀ m, feval G O P m (.Env [] bs') (.FunctionInvocation g [] (xs.map .Variable)) =
       fcall G O P m g [] [] vs' := fun m => by
     simp only [fevalA, feval_vars hn hbs', env_types]
-  refine ⟨fun v hc => ?_, fun hp hc => ?_⟩
+  refine ⟨fun v hc => ?_, fun hp hsp hc => ?_⟩
   · obtain ⟨h0, v', m, h1, h2⟩ := H.expr hO hTW hsrc hAp hL hE hT' (e1.trans hc)
     exact ⟨h0, v', m, h1, (e2 m).symm.trans (h2 m (Int.le_refl _))⟩
   · obtain ⟨m, hm⟩ := lowers_stuckC hO hTW H.funs H.ctors H.none hsrc
@@ -171,7 +171,7 @@ theorem LinkLowers.calls [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs
       ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (H.refs hO hTW hsrc hAp).2
-      (H.unint.partialOk hS hAp) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
+      (H.unint.partialOk hS hAp) hp hsp hS.noLoose hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the

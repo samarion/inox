@@ -455,12 +455,39 @@ def tysP : List ExprPair → List Ty
   | .ExprPair a b :: es => tysE a ++ tysE b ++ tysP es
 end
 
+theorem tys_dropComps {d : Id} {A : Ty} : ∀ {cs : List Expr} {Ts : List (Option Ty)}, A ∈ tysL cs →
+    A ∈ tysL (dropComps d cs Ts)
+  | [], _, h => by simp [tysL] at h
+  | _ :: _, [], h => h
+  | c :: cs, T :: Ts, h => by
+    simp only [tysL, List.mem_append] at h
+    simp only [dropComps, tysL, List.mem_append]
+    rcases h with h | h
+    · refine .inl ?_
+      cases T <;> simp [tysE, tysL, argTys, h]
+    · exact .inr (tys_dropComps h)
+
+/-- The type arguments of the encoding of a body of a lambda that gives tuples are those of the rebuilt body. -/
+theorem tys_tupleBody {d : Id} {Ts : List (Option Ty)} {b e' : Expr} {A : Ty} (hne : Ts ≠ []) (h : A ∈ tysE e') :
+    A ∈ tysE (tupleBody d Ts b e') := by
+  unfold tupleBody
+  split
+  · simp only [tysE, argTys, List.nil_append] at h ⊢; exact tys_dropComps h
+  · simp only [rebuildTuple, tysE, argTys, List.nil_append]
+    cases Ts with
+    | nil => exact absurd rfl hne
+    | cons T Ts =>
+      simp only [rebuildComps, tysL, List.mem_append]
+      refine .inl ?_
+      cases T <;> simp [tysE, tysL, argTys, h]
+
 /-- The type arguments of the encoding of the expression are those of the encoding of the body. -/
 theorem tys_encLamBody {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param} {b : Expr}
     {A : Ty} (h : A ∈ tysE (enc N K P gt sub ctx b)) : A ∈ tysE (encLamBody N K P gt sub ctx b) := by
-  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ <;> rw [e]
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ | ⟨us, d, -, -, hdt, e⟩ <;> rw [e]
   · exact h
   · simp [tysE, tysL, argTys, h]
+  · exact tys_tupleBody (rebuildTs_ne hdt) h
 
 /-! ## The hypotheses -/
 
@@ -845,6 +872,130 @@ theorem all_same_encTys {N : Names} {t : Ty} : ∀ {ts : List Ty}, all_same_type
     simp only [all_same_type, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨rfl, h2⟩ := h
     simp [encTys, all_same_type, all_same_encTys h2]
+
+theorem type_at_append : ∀ (pre : List Ty) (u : Ty) (rest : List Ty),
+    type_at (pre ++ u :: rest) ((pre.length : Int) + 1) = some u
+  | [], u, rest => by simp [type_at]
+  | w :: pre, u, rest => by
+    have := type_at_append pre u rest
+    simp only [List.cons_append, type_at, List.length_cons]
+    rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [show ((pre.length + 1 : Nat) : Int) + 1 - 1 = (pre.length : Int) + 1 by omega]
+    exact this
+
+/-- What the function `d` that drops the keys of multiplicity 0 gives, in the encoded program `P'`: the type of an
+encoded bag of elements `t` at which the encoder drops them, given one. -/
+def DropCallTyped (N : Names) (K : EncCfg) (P' : Program) (gt' : List Inst) (s ctx : List Param) (d : Id) : Prop :=
+  ∀ c t, erase t = t → K.dropTys (encTy N (K.elemTy t)) = true →
+    type_of P' gt' s ctx c = some (encTy N (.BagType t)) →
+    type_of P' gt' s ctx (.UninterpretedCall d [encTy N (K.elemTy t)] [c]) = some (encTy N (.BagType t))
+
+theorem type_dropCall_of {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) {c : Expr} {u A : Ty} (hu : erase u = u)
+    (hA : rebuildT N K.dropTys (K.elemTy u) = some A) (hc : type_of P' gt' s ctx c = some (encTy N u)) :
+    type_of P' gt' s ctx (.UninterpretedCall d [A] [c]) = some (encTy N u) := by
+  obtain ⟨t, ht, rfl, hdt, -⟩ := rebuildT_elem hA
+  have hb := bagElemOf_erased hu ht
+  subst hb
+  have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at hu; exact hu
+  exact hcall c t g2 hdt hc
+
+theorem erased_of_mem : ∀ {us : List Ty} {u : Ty}, erase_all us = us → u ∈ us → erase u = u
+  | v :: us, u, h, hu => by
+    simp only [erase_all, List.cons.injEq] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact erased_of_mem h.2 hu
+
+/-- The components of a tuple literal, some given to the function that drops keys, have the types of the components. -/
+theorem types_dropComps {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) : ∀ {us : List Ty} {cs0 : List Expr}, erase_all us = us →
+    type_of_list P' gt' s ctx cs0 = some (encTys N us) →
+    type_of_list P' gt' s ctx (dropComps d cs0 ((us.map K.elemTy).map (rebuildT N K.dropTys))) = some (encTys N us)
+  | [], cs0, _, h => by
+    cases cs0 with
+    | nil => exact h
+    | cons c cs0 =>
+      simp only [type_of_list, encTys] at h
+      split at h
+      · split at h <;> cases h
+      · cases h
+  | u :: us, cs0, hE, h => by
+    simp only [erase_all, List.cons.injEq] at hE
+    cases cs0 with
+    | nil => simp [type_of_list, encTys] at h
+    | cons c cs0 =>
+      simp only [type_of_list, encTys] at h
+      split at h
+      · rename_i v hv
+        split at h
+        · rename_i vs hvs
+          simp only [Option.some.injEq, List.cons.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          have ih := types_dropComps hcall hE.2 hvs
+          simp only [List.map_cons, dropComps, type_of_list, encTys]
+          cases hA : rebuildT N K.dropTys (K.elemTy u) with
+          | none => simp only [hv, ih]
+          | some A => simp only [type_dropCall_of hcall hE.1 hA hv, ih]
+        · cases h
+      · cases h
+
+/-- The rebuilt components of a tuple, from the one after those of `pre`, have the types of the components. -/
+theorem types_rebuildComps {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) {e : Expr} : ∀ (pre : List Ty) {us : List Ty}, erase_all us = us →
+    type_of P' gt' s ctx e = some (.TupleType (pre ++ encTys N us)) →
+    type_of_list P' gt' s ctx
+      (rebuildComps d e ((pre.length : Int) + 1) ((us.map K.elemTy).map (rebuildT N K.dropTys))) = some (encTys N us)
+  | _, [], _, _ => by simp [rebuildComps, type_of_list, encTys]
+  | pre, u :: us, hE, he => by
+    simp only [erase_all, List.cons.injEq] at hE
+    have hsel : type_of P' gt' s ctx (.TupleSelect e ((pre.length : Int) + 1)) = some (encTy N u) := by
+      cases P'
+      rw [type_of, he]
+      simp only [encTys]
+      rw [dite_eq_left (by omega), type_at_append]
+    have ih := types_rebuildComps hcall (pre ++ [encTy N u]) hE.2 (by simpa [encTys] using he)
+    rw [List.length_append, List.length_singleton, Int.natCast_add, Int.natCast_one] at ih
+    simp only [List.map_cons, rebuildComps, type_of_list, encTys]
+    cases hA : rebuildT N K.dropTys (K.elemTy u) with
+    | none => simp only [hsel, ih]
+    | some A => simp only [type_dropCall_of hcall hE.1 hA hsel, ih]
+
+/-- A rebuilt body of a lambda that gives tuples has the type of its encoding, in the encoded program. -/
+theorem type_tupleBody {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) {b e' : Expr} {us : List Ty} (hE : erase_all us = us)
+    (he : type_of P' gt' s ctx e' = some (encTy N (.TupleType us))) :
+    type_of P' gt' s ctx (tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b e') =
+      some (encTy N (.TupleType us)) := by
+  cases P'
+  unfold tupleBody
+  split
+  · rename_i cs0
+    simp only [encTy] at he ⊢
+    rw [type_of] at he ⊢
+    cases hl : type_of_list _ gt' s ctx cs0 with
+    | none => rw [hl] at he; cases he
+    | some ts =>
+      rw [hl] at he
+      simp only [map_tuple_type, Option.some.injEq, Ty.TupleType.injEq] at he
+      subst he
+      rw [types_dropComps hcall hE hl]; rfl
+  · simp only [encTy] at he ⊢
+    have h := types_rebuildComps (e := e') hcall [] hE (by simpa using he)
+    simp only [List.length_nil, Int.natCast_zero, Int.zero_add] at h
+    rw [rebuildTuple, type_of, h]; rfl
+
+/-- The function that drops keys types its calls at the encoded types of bags, where `TypesFit` has it. -/
+theorem TypesFit.dropCall (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {d : Id} (hd : K.drop = some d)
+    (ctx : List Param) : DropCallTyped N K (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) ctx d := by
+  intro c t g2 hdt hc
+  obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hF.drop t d hd hdt g2
+  rw [type_of]
+  have htps : erase_all (subst_types (encParams N sub) [encTy N (K.elemTy t)]) =
+      [encTy N (erase (subst_type sub (K.elemTy t)))] := by
+    have := eraseAll_subst_enc N sub [K.elemTy t]
+    simpa [encTys, erase_all, subst_types] using this
+  simp [htps, hfi, type_of_list, hc, hts, hu]
 
 /-- The pairs that `f` maps to pairs of the types `k'` and `v'` have those types. -/
 theorem pairs_typed {N : Names} {K : EncCfg} {P P' : Program} {gt gt' : List Inst}
@@ -1835,7 +1986,8 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
             (erase_all (subst_types sub (param_types ps)))) ctx) b) = some (encTy N u) := by
         rcases encLamBody_cases N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, h⟩ <;> rw [h]
+            (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, h⟩ |
+            ⟨us, d, ht, hd, hdt, h⟩ <;> rw [h]
         · exact eb
         · rw [hb] at ht; cases ht
           have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at g1; exact g1
@@ -1846,6 +1998,9 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             have := eraseAll_subst_enc N sub [K.elemTy t]
             simpa [encTys, erase_all, subst_types] using this
           simp [htps, hfi, type_of_list, eb, hts, hu]
+        · rw [hb] at ht; cases ht
+          have g2 : erase_all us = us := by simp only [erase, Ty.TupleType.injEq] at g1; exact g1
+          exact type_tupleBody (hF.dropCall hd _) g2 eb
       refine ⟨by simp [erase, erase_all_erase_all, g1], ?_⟩
       rw [enc_lambda] at hv ⊢; rw [type_of, dite_eq_left hv]
       simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb', encTy]

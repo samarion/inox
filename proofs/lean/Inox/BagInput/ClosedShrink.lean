@@ -306,6 +306,9 @@ theorem Encodes.tuple_length' {N : Inox.Bags.Names} {S : Sig} {Te : Nat → Ty �
   induction h <;> intro es ks he hk <;> (try cases he) <;> (try cases hk) <;> try rfl
   case tupleCons ih => simp only [List.length_cons, ih rfl rfl]
   case primOp hk _ => cases ‹Prim.PrimK› <;> cases hk
+  case rebuild =>
+    rename_i hTs _ _ _ _ hes _
+    rw [← Expr.Tuple.inj hes, Inox.Bags.rebuildComps_length, (Inox.Bags.pairs_length hTs).symm]
 
 /-! ## The encodings -/
 
@@ -315,6 +318,39 @@ theorem paramTy_mem : ∀ {ps : List Param} {p : Param}, p ∈ ps → Inox.Typin
     rcases List.mem_cons.1 h with rfl | h
     · simp [param_types, Inox.Typing.paramTy]
     · simp only [param_types, List.mem_cons]; exact .inr (paramTy_mem h)
+
+theorem anyE_rebuildComps {q : Ty → Bool} {d : Id} {x : Expr} (hx : anyE (fun _ => false) q x = false) :
+    ∀ (j : Int) (Ts : List (Option Ty)), anyL (fun _ => false) q (Inox.Bags.rebuildComps d x j Ts) = false ↔
+      ∀ A, some A ∈ Ts → q A = false
+  | _, [] => by simp [Inox.Bags.rebuildComps, anyL]
+  | j, T :: Ts => by
+    have ih := anyE_rebuildComps (d := d) hx (j + 1) Ts
+    cases T <;> simp_all [Inox.Bags.rebuildComps, anyL, anyE]
+
+theorem anyL_rebuildComps_e {q : Ty → Bool} {d : Id} {x : Expr} :
+    ∀ (j : Int) (Ts : List (Option Ty)), Ts ≠ [] →
+      anyL (fun _ => false) q (Inox.Bags.rebuildComps d x j Ts) = false → anyE (fun _ => false) q x = false
+  | _, [], h, _ => absurd rfl h
+  | j, T :: Ts, _, h => by cases T <;> simp_all [Inox.Bags.rebuildComps, anyL, anyE]
+
+theorem anyE_rebuild {q : Ty → Bool} {d : Id} {Ts : List (Option Ty)} {e : Expr} (hT : Ts ≠ [])
+    (h : anyE (fun _ => false) q (Inox.Bags.rebuildTuple d Ts e) = false) :
+    anyE (fun _ => false) q e = false ∧ ∀ A, some A ∈ Ts → q A = false := by
+  simp only [Inox.Bags.rebuildTuple, anyE, Bool.false_or] at h
+  have he := anyL_rebuildComps_e 1 Ts hT h
+  exact ⟨he, (anyE_rebuildComps he 1 Ts).1 h⟩
+
+theorem rebuildComps_teC (hel : elemsOk C.plain = true) : ∀ {ks : List Kind} {Ts : List (Option Ty)},
+    (∀ A, some A ∈ Ts → (!noTP A) = false) → Inox.Bags.Pairs (RebuildComp (sigOf C) C.names (teOf C)) ks Ts →
+    Inox.Bags.Pairs (RebuildComp (sigOf C) C.names (teC C)) ks Ts
+  | [], [], _, .nil => .nil
+  | _ :: _, T :: _, hT, .cons h hr => by
+    refine .cons ?_ (rebuildComps_teC hel (fun A hA => hT A (List.mem_cons_of_mem _ hA)) hr)
+    rcases T with _ | A
+    · trivial
+    · obtain ⟨i, rfl, hA, ht⟩ := h
+      have hc : noTP A = true := by simpa using hT A List.mem_cons_self
+      exact ⟨i, rfl, hA, dropAt_teC hel hc ht⟩
 
 local macro "sb" : tactic => `(tactic| first
   | assumption
@@ -427,6 +463,10 @@ theorem Encodes.teC (hel : elemsOk C.plain = true) {cl : Bool} {Γ : Id → Opti
     intro h1 h2
     have hTc : noTP T = true := by simp_all [anyE, anyL]
     exact .drop hS hT (dropAt_teC hel hTc ht) hp (ihe h1 (by simp_all [anyE, anyL]))
+  case rebuild cl Γ d ks Ts e e' es' hS hTs hne hp hl he hes ihe =>
+    intro h1 h2
+    obtain ⟨h2e, h2T⟩ := anyE_rebuild hne (hes ▸ h2)
+    exact .rebuild hS (rebuildComps_teC hel h2T hTs) hne hp hl (ihe h1 h2e) hes
   case lambda cl Γ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ hfree hfree' hp hb hps hnb hty hlt ihb =>
     intro h1 h2
     have hpc : noTP (.TupleType (param_types ps)) = true := by

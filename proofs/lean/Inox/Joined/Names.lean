@@ -353,7 +353,8 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     -- a set of elements, as a literal and as additions to the empty set
     | .SetAdd s a, .FiniteSet es' _ => all ((flat (.SetAdd s a)).getD []).reverse es'
     | .FiniteSet es _, .SetAdd s' a' => all es ((flat (.SetAdd s' a')).getD []).reverse
-    | .PropNot a, .Not a' => pairsI I n a a'
+    | .PropNot a, .Not a' | .PropNot a, .PropNot a' => pairsI I n a a'
+    | .PropNot a, .Implies (.BooleanLiteral true) a' => pairsI I n (.PropNot a) a'
     | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
     | .PropOr es, .Or es' => all es es'
@@ -565,6 +566,9 @@ structure Link where
   query guards by calls of typing functions, with these functions and their datatypes of Logos
   (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
+  /-- the types of the input, such as those of sets of quotients, whose quantifiers the query guards by a
+  typing symbol over a sort that isn't a datatype, with the kind of their values, the symbol and the sort -/
+  typSyms : List (Ty × LK × Id × Ty) := []
   /-- the sorts of the input with an invariant whose quantifiers the query guards by the invariant,
   with their invariants and the datatypes of Logos of their values (`Inox.Joined.invSortOk`) -/
   invSorts : List (Ty × Id × Id) := []
@@ -885,6 +889,11 @@ def litShape : Expr → Bool
   | .Variable _ | .Not (.Variable _) | .BooleanLiteral true => true
   | _ => false
 
+/-- Whether an expression of the query says of a variable only that it is itself. -/
+def selfEq : Expr → Bool
+  | .Equals (.Variable x) (.Variable y) => x == y
+  | _ => false
+
 /-- Whether an expression of the query says what a variable that names a quantifier of a constraint means:
 the quantifier where it is true, or the falsity of an instance where it is false. -/
 def truthShape : Expr → Bool
@@ -894,12 +903,14 @@ def truthShape : Expr → Bool
 
 /-- The expressions among those of the query `Qt` that the `n` constraints are lowered to, position by
 position: all of them, those that don't say what names of quantifiers mean, one of which may only be
-the name of the constraint, or those that aren't literals. -/
+the name of the constraint, those of them that say something else than literals and that variables are themselves, or those that
+aren't literals. -/
 def ofConstraints (n : Nat) (Qt : List Expr) : List Expr :=
   if Qt.length == n then Qt
   else
     let Qs := Qt.filter (!truthShape ·)
-    if Qs.length == n then Qs else Qt.filter (!litShape ·)
+    let Qn := Qs.filter fun q => !(litShape q || selfEq q)
+    if Qs.length == n then Qs else if Qn.length == n then Qn else Qt.filter (!litShape ·)
 
 /-- The disjunction `e` has `true` first. -/
 def trueFirst : Expr → Bool
@@ -951,9 +962,56 @@ def truthNames : Nat → Expr → Expr → List (Id × Expr)
     | .PropIf c a b, .IfExpr c' a' b' => all [c, a, b] [c', a', b']
     | _, _ => []
 
+/-- The quantifiers of the proposition, and the calls of functions, `n` deep, through its
+connectives. -/
+def propQs : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall _ _ | .FunctionInvocation _ _ _ => [e]
+    | .PropAnd es | .PropOr es => es.flatMap (propQs n)
+    | .PropNot a | .Not a | .PropAssume _ a => propQs n a
+    | .PropImplies a b | .PropEquals a b => propQs n a ++ propQs n b
+    | .PropIf c a b => propQs n c ++ propQs n a ++ propQs n b
+    | _ => []
+
+/-- The parameters of the quantifiers of `e`, with their types, `n` deep. -/
+def qParams : Nat → Expr → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => (ps.map fun | .Param x T => (x, T)) ++ qParams n b
+    | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
+    | .PropNot a => qParams n a
+    | .PropEquals a b => qParams n a ++ qParams n b
+    | .PropIf c a b => qParams n c ++ qParams n a ++ qParams n b
+    | .PropAnd es | .PropOr es => es.flatMap (qParams n)
+    | e => match operands e with
+      | some (_, es) => es.flatMap (qParams n)
+      | none => []
+
+/-- The variables of the query that stand for the truth of quantifiers and that no constraint is matched with (`truths`): those of the
+quantifiers below another one that fails, as in `∃ n. ∀ m. φ`, where the query has an instance in their place. Each is matched with the
+first of the quantifiers `cands` that none before it is, where the names `N` and those that `pr` finds agree, with the parameters of
+the query's quantifier, and of those in its body, as those of this one. -/
+def belowTruths (pr : Expr → Expr → Names) (N : Names) (truths : List (Id × Expr)) (cands Qt : List Expr) :
+    List (Id × Expr × List (Id × Id)) :=
+  Qt.foldl (init := []) fun acc q => match q with
+    | .Implies (.Variable y) (.PropAssume (.Forall ps b) (.BooleanLiteral true)) =>
+      if (truths.lookup y).isSome || acc.any (·.1 == y) then acc else
+      match cands.find? fun
+        | .Forall qs b' => qs.length == ps.length && acc.all (fun t => !exprEq 1000 t.2.1 (.Forall qs b')) &&
+          truths.all (fun t => !exprEq 1000 t.2 (.Forall qs b')) &&
+          let N' := pr (.Forall qs b') (.Forall ps b)
+          (!N'.isEmpty || !N'.lfs.isEmpty) && N'.vars.all fun (x, z) => (N.vars.lookup x).all (· == z)
+        | _ => false with
+      | some e@(.Forall qs _) =>
+        let (xs, zs) := (qParams 1000 (.Forall ps b), qParams 1000 e)
+        acc ++ [(y, e, if xs.length == zs.length then (xs.map (·.1)).zip (zs.map (·.1)) else (param_ids ps).zip (param_ids qs))]
+      | _ => acc
+    | _ => acc
+
 /-- The names of the input that `pairs` matches with those of the query, position by position,
 those of the quantifiers with those of what the query says of the variables for their truth
-(`truthNames`), those of the constraints of `trueFirst` with one another but for `madeLifts`, and those that the
+(`truthNames`, `belowTruths`), those of the constraints of `trueFirst` with one another but for `madeLifts`, and those that the
 bodies of the functions that they match call, as `simp` gives these. -/
 def Link.found (R : InputRead) (r : TermSteps)
     (simp : List Id → Expr → Expr := fun _ b => b) : Names :=
@@ -983,8 +1041,15 @@ def Link.found (R : InputRead) (r : TermSteps)
     Names.app {}
   -- what the query says of the variables for the truth of quantifiers
   let truths := (Rf.zip Qc).flatMap fun (q, q') => truthNames 1000 q q'
+  let below := belowTruths (pairsI I 1000) N0 truths (fs.map Prod.fst ++ Rf.flatMap (propQs 1000)) Qt
+  let truths := truths ++ below.map fun t => (t.1, t.2.1)
   let N0 := if truths.isEmpty then N0 else (Qt.map fun
-    | .Implies (.Variable y) q' => ((truths.lookup y).map (pairsI I 1000 · q')).getD {}
+    | .Implies (.Variable y) q' =>
+      let N := ((truths.lookup y).map (pairsI I 1000 · q')).getD {}
+      -- the functions of the lambdas of the quantifiers of `below` capture the parameters of these
+      match below.lookup y with
+      | some (_, xs) => { N with lfs := N.lfs.map fun (c, ds, ps, b, ys) => (c, ds, ps, b, ys.map fun y => (xs.lookup y).getD y) }
+      | none => N
     | .Implies (.Not (.Variable y)) q' => ((truths.lookup y).map fun q => pairsI I 1000 (fails q) q').getD {}
     | _ => {}).foldl Names.app N0
   funPairs R P simp (R.funs.length + 1) N0
@@ -1002,20 +1067,6 @@ def tupPairs : Nat → Ty → Ty → List (Ty × Id)
   | _ + 1, .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
   | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => tupPairs n T T'
   | _, _, _ => []
-
-/-- The parameters of the quantifiers of `e`, with their types, `n` deep. -/
-def qParams : Nat → Expr → List (Id × Ty)
-  | 0, _ => []
-  | n + 1, e => match e with
-    | .Forall ps b => (ps.map fun | .Param x T => (x, T)) ++ qParams n b
-    | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
-    | .PropNot a => qParams n a
-    | .PropEquals a b => qParams n a ++ qParams n b
-    | .PropIf c a b => qParams n c ++ qParams n a ++ qParams n b
-    | .PropAnd es | .PropOr es => es.flatMap (qParams n)
-    | e => match operands e with
-      | some (_, es) => es.flatMap (qParams n)
-      | none => []
 
 /-- A type argument of a sort of the input that is matched with a sort of Logos: a type without
 dependent types, where the type parameters may be those of the input, which resolve to themselves
@@ -2164,18 +2215,6 @@ def topEx : Nat → Expr → List Expr
   | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, .PropNot (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
-
-/-- The quantifiers of the proposition, and the calls of functions, `n` deep, through its
-connectives. -/
-def propQs : Nat → Expr → List Expr
-  | 0, _ => []
-  | n + 1, e => match e with
-    | .Forall _ _ | .FunctionInvocation _ _ _ => [e]
-    | .PropAnd es | .PropOr es => es.flatMap (propQs n)
-    | .PropNot a | .Not a | .PropAssume _ a => propQs n a
-    | .PropImplies a b | .PropEquals a b => propQs n a ++ propQs n b
-    | .PropIf c a b => propQs n c ++ propQs n a ++ propQs n b
-    | _ => []
 
 /-- The quantifiers of a proposition, and the calls of functions, that may fail where it holds
 (`some true`), fails (`some false`), or has either truth value (`none`): `propQs` without those that
@@ -4915,6 +4954,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   held := heldSet R.funs R.ctors R.sorts
   heldSel := heldIds R.funs R.ctors R.sorts
   typFns := L.typFns
+  typSyms := L.typSyms
   invSorts := L.invSorts
   shapes i := some (R.ctors.filterMap fun
     | .Constructor c s fs => if s == L.srt i then some (c, Inox.Lowered.fieldNames fs) else none)

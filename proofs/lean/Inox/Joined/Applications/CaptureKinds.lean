@@ -1132,6 +1132,16 @@ Boolean literals that `boolAppsT` reads. -/
 theorem boolAppsT_of_qchain {q : Expr} (h : qchain q = true) : Inox.Bridge.boolAppsT q = [] := by
   cases q <;> simp_all [qchain, Inox.FMono.propForm, Inox.Bridge.boolAppsT, Inox.Bridge.boolApps]
 
+/-- Whether Inox types the values of the variable `x` of the input, of the type `T`, at the erasure of `T`: its type
+has no refinements, or its values are function values that terminate at the arguments of their types. -/
+def givenTy (R : InputRead) (x : Id) (T : Ty) : Bool :=
+  isFnTy T && !R.loose T || ebeq (R.tyOf x T) (erase T)
+
+/-- The variables of the input have values in `bs` of their types as Inox types them, where `givenTy` says so. -/
+def VarsGiven (O : Oracle) (R : InputRead) (bs : List Binding) : Prop :=
+  ∀ x T, R.vars.lookup x = some T → givenTy R x T = true → ∃ v, lookup_var bs x = .Ok v ∧
+    ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true
+
 /-- What the link theorem gives of the lambdas of the link: the link `L` is `L0` with or without
 its refinements of results, at some values `inBs` of the input, the lowering of the expressions of
 the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variables of the query that
@@ -1140,7 +1150,8 @@ have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name
 `Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
 graph answers the calls of these variables with their values (`names`). Those that name lambdas that the semantics
 types by what the constraints say are codes of values of these types (`inLams`). The instances that the steps of
-the simplifications read are among some that Inox accepts (`steps`). -/
+the simplifications read are among some that Inox accepts (`steps`). The values of the variables of the input are of
+their types as Inox types them (`given`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
@@ -1177,6 +1188,9 @@ structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) 
       vs = .Ok bs → ∀ c h T, inLamOk R r L0 c h T = true →
     ∃ v v', lookup_var bs c = .Ok v' ∧ O.has_type R.program (.Env [] []) v T = true ∧
       VK (L0.sig R).cmap (codesT O R.program (linkCd O R.program)) (.code h) v v' (linkCT O (linkCd O R.program) R L0)
+  given : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    ∃ bsI B0, EnvOk G O (linkProgram R r L0) (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (L.sig R).kinds
+      (CodeTy O R L) B0 (L.ctx R) (.Env [] bsI) (.Env [] bs) (linkCT O (linkCd O R.program) R L) ∧ VarsGiven O R bsI
 
 /-- What a solution of the input gives of the query, without the facts that the check doesn't
 cover: the
