@@ -150,7 +150,7 @@ def ihC (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
     | .MapType _ V => ihC cs ss n V
     | .SigmaType ps U => (ps.all fun | .Param _ F => ihC cs ss n F) && ihC cs ss n U
     | .PiType _ U => Inox.Lowered.tyEq 0 (erase U) U && declared_type ss U &&
-      inhabitedR true false cs ss n [] true U
+      inhabitedR true false cs ss noQe n [] true U
     | .ADTType s args => args.all (closedIn 1000 []) &&
       match lookup_sort ss s with
       | .Ok (.Sort _ tparams none _) => tparams.length == args.length &&
@@ -245,7 +245,7 @@ theorem ihC_typed (hO : O.Sound) (hTW : O.TypingWF P) (hN : O.NoOpaque P) :
     case «PiType» ps U =>
       dsimp only at h
       simp only [Bool.and_eq_true] at h
-      obtain ⟨v, hv⟩ := inhabitedR_typed hO hA (fun _ => hC) (pt := false) (fun h => by cases h) n [] true U h.2
+      obtain ⟨v, hv⟩ := inhabitedR_typed hO hA (fun _ => hC) (pt := false) (fun h => by cases h) noQe_ok n [] true U h.2
       exact ⟨_, pi_constV hO hA hC ps (Inox.Lowered.tyEq_eq _ _ _ h.1.1) h.1.2 hv E⟩
     case ADTType s args =>
       dsimp only at h
@@ -304,7 +304,7 @@ theorem ihA_of_inhabTyP {cs : List Constructor} {ss : List ADTSort} {n : Nat} {T
 refinements: the constant functions of this value. -/
 theorem ihA_function {cs : List Constructor} {ss : List ADTSort} {n : Nat} (Ts : List Ty) {U : Ty}
     (he : Inox.Lowered.tyEq 0 (erase U) U = true) (hd : declared_type ss U = true)
-    (hU : inhabitedR true false cs ss n [] true U = true) :
+    (hU : inhabitedR true false cs ss noQe n [] true U = true) :
     ihA cs ss (n + 1) (.FunctionType Ts U) = true := by
   simp [ihA, inhabited, inhabitedR, he, hd, hU]
 
@@ -322,7 +322,7 @@ theorem ihC_of_ihA {cs : List Constructor} {ss : List ADTSort} {n : Nat} {T : Ty
 and has no refinements. -/
 theorem ihC_pi {cs : List Constructor} {ss : List ADTSort} {n : Nat} (ps : List Param) {U : Ty}
     (he : Inox.Lowered.tyEq 0 (erase U) U = true) (hd : declared_type ss U = true)
-    (hU : inhabitedR true false cs ss n [] true U = true) :
+    (hU : inhabitedR true false cs ss noQe n [] true U = true) :
     ihC cs ss (n + 1) (.PiType ps U) = true := by
   simp [ihC, he, hd, hU]
 

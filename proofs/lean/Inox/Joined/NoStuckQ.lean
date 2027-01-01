@@ -84,7 +84,7 @@ theorem nsQ_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     NoStuckAt (nsQ R) noGraph O R.program (.Env [] bs) := by
-  refine ⟨?_, fun h => hNF (by simpa [nsQ] using h)⟩
+  refine ⟨?_, fun h => hNF (by simpa [nsQ] using h), fun h => by simp [nsQ] at h⟩
   rintro ps b ws hq hp ⟨m, hm⟩
   simp only [nsQ, nsOk, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨hsv, htc⟩, hns⟩, hbod⟩ := hq
