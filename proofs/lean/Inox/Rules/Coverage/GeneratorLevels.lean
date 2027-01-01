@@ -449,7 +449,8 @@ theorem inv2_start (X : Ctx) (hX : X.Plain) : Inv2 X { next := X.k0 } :=
       fun st h => by simp [Clauses.steps, pathSteps, guardedSteps, defSteps] at h, fun i h => by simp at h⟩,
     fun d h => by simp [Clauses.closed] at h,
     fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h, fun d _ _ _ => hX d,
-    fun x h => by simp at h, fun x h => by simp at h, fun d h => by simp [Clauses.pathNames] at h⟩
+    fun x h => by simp at h, fun x h => by simp at h, fun d h => by simp [Clauses.pathNames] at h,
+    fun st h => by simp [defSteps] at h⟩
 
 theorem ok_levels {o : Ops} (hG : Good2 o X) (n : Nat) : LevelsAt o X n := ok_levels_all n X hG
 
