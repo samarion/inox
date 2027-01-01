@@ -757,7 +757,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
         (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) [] [] [] none [] <|>
             @linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) [] [] [] none
-              (repRen encoded checked r (Inox.BagInput.refinedIn C R0 Re))).map fun _ =>
+              (@repRen ⟨false, [], []⟩ encoded checked r (Inox.BagInput.refinedIn C R0 Re))).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none
