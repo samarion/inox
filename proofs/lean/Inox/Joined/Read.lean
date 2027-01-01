@@ -6007,11 +6007,11 @@ def guardConstants (certificate : Sexp) : Sexp :=
     | section_ => section_)
   | s => s
 
-/-- The uninterpreted functions with parameters, as variables of function values, of their types (`funTys` of
-`readInputKindsRaw`). -/
-def readUnintFunTys (certificate : Sexp) (t : Table) (c : Ctx) (unints : List (String × List Sexp × Sexp)) :
-    Except String (List (Id × Ty)) :=
-  unints.filterMapM fun ((f, ps, ret) : String × List Sexp × Sexp) => do
+/-- An uninterpreted function with parameters, as a variable of function values, of its type. -/
+def readUnintFunTy (certificate : Sexp) (t : Table) (c : Ctx) (q : String × List Sexp × Sexp) :
+    Except String (Option (Id × Ty)) :=
+  match q with
+  | (f, ps, ret) => do
     if ps.isEmpty then return none
     let why := s!"the uninterpreted function {f} is of sorts that aren't read"
     let named := namedParams t ps ret
@@ -6040,11 +6040,17 @@ def readUnintFunTys (certificate : Sexp) (t : Table) (c : Ctx) (unints : List (S
         if closedRefs 100 T || refsIn eqs 100 [] T then pure T else throw why
     pure (some (f, T))
 
-/-- The types of the variables of function values, whose results may be refined (`varFunTys` of
+/-- The uninterpreted functions with parameters, as variables of function values, of their types (`funTys` of
 `readInputKindsRaw`). -/
-def readVarFunTys (c : Ctx) (extEqs : Bool) (intVars : List Id) (funTys : List (Id × Ty))
-    (declared : List (String × Sexp)) : List (Id × Ty) :=
-  declared.filterMap fun (x, s) =>
+def readUnintFunTys (certificate : Sexp) (t : Table) (c : Ctx) (unints : List (String × List Sexp × Sexp)) :
+    Except String (List (Id × Ty)) :=
+  unints.filterMapM (readUnintFunTy certificate t c)
+
+/-- A variable of function values, of its type, where its sort is one of function values. -/
+def readVarFunTy (c : Ctx) (extEqs : Bool) (intVars : List Id) (funTys : List (Id × Ty)) (p : String × Sexp) :
+    Option (Id × Ty) :=
+  match p with
+  | (x, s) =>
     -- of a refinement of a sort of function values, that sort, whose refinements `refinedVars`
     -- reads as constraints
     let s := (peelRefs 100 s).1
@@ -6061,11 +6067,17 @@ def readVarFunTys (c : Ctx) (extEqs : Bool) (intVars : List Id) (funTys : List (
       ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
 
-/-- The variables of refined sorts that are read as variables of the sorts, with their refinements as
-constraints (`refinedVars` of `readInputKindsRaw`). -/
-def readRefinedVars (c : Ctx) (t : Table) (extEqs : Bool) (declared : List (String × Sexp)) :
-    List (String × Ty × Expr) :=
-  declared.filterMap fun (x, s) => do
+/-- The types of the variables of function values, whose results may be refined (`varFunTys` of
+`readInputKindsRaw`). -/
+def readVarFunTys (c : Ctx) (extEqs : Bool) (intVars : List Id) (funTys : List (Id × Ty))
+    (declared : List (String × Sexp)) : List (Id × Ty) :=
+  declared.filterMap (readVarFunTy c extEqs intVars funTys)
+
+/-- A variable of a refined sort, of the type that the checker reads it at, and its refinements as a constraint. -/
+def readRefinedVar (c : Ctx) (t : Table) (extEqs : Bool) (p : String × Sexp) :
+    Option (String × Ty × Expr) :=
+  match p with
+  | (x, s) => do
     -- a function that is a component of a tuple is of its type, where the refinements in it don't mention other
     -- components, as those of tuples without refined components are
     let fnTy (T : Ty) : Ty := match s with
@@ -6100,10 +6112,17 @@ def readRefinedVars (c : Ctx) (t : Table) (extEqs : Bool) (declared : List (Stri
     | .expr [.atom "Set", .expr (.atom "!" :: _)], [.BooleanLiteral false] => none
     | _, _ => some (x, T, mk es)
 
-/-- The types at which the checker reads the variables `vs` of the input (`vars` of `readInputKindsRaw`). -/
-def readVars (c : Ctx) (t : Table) (refinedVars : List (String × Ty × Expr))
-    (vs : List (String × Sexp)) : Except String (List (Id × Ty)) :=
-  vs.mapM fun (x, s) =>
+/-- The variables of refined sorts that are read as variables of the sorts, with their refinements as
+constraints (`refinedVars` of `readInputKindsRaw`). -/
+def readRefinedVars (c : Ctx) (t : Table) (extEqs : Bool) (declared : List (String × Sexp)) :
+    List (String × Ty × Expr) :=
+  declared.filterMap (readRefinedVar c t extEqs)
+
+/-- The type at which the checker reads a variable of the input. -/
+def readVar (c : Ctx) (t : Table) (refinedVars : List (String × Ty × Expr)) (p : String × Sexp) :
+    Except String (Id × Ty) :=
+  match p with
+  | (x, s) =>
       match primTy s, s with
       | some T, _ => pure (x, T)
       -- characters and the value of the unit type, lowered to bit-vectors of 16 bits and to
@@ -6141,35 +6160,58 @@ def readVars (c : Ctx) (t : Table) (refinedVars : List (String × Ty × Expr))
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"
 
-/-- The variables of dependent tuples, of their types (`sigVarTys` of `readInputKindsRaw`). -/
-def readSigVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (vs : List (String × Sexp)) :
-    List (Id × Ty) :=
-  vs.filterMap fun (x, s) =>
+/-- The types at which the checker reads the variables `vs` of the input (`vars` of `readInputKindsRaw`). -/
+def readVars (c : Ctx) (t : Table) (refinedVars : List (String × Ty × Expr))
+    (vs : List (String × Sexp)) : Except String (List (Id × Ty)) :=
+  vs.mapM (readVar c t refinedVars)
+
+/-- A variable of a dependent tuple, of its type. -/
+def readSigVarTy (c : Ctx) (refinedVars : List (String × Ty × Expr)) (p : String × Sexp) :
+    Option (Id × Ty) :=
+  match p with
+  | (x, s) =>
     match primTy s, Inox.Input.readSortTy c [] 100 s with
     | none, some (.SigmaType ps U) =>
       if (refinedVars.lookup x).all fun (T, _) => tyEq 100 (sigComp (.SigmaType ps U)) T then
         some (x, .SigmaType ps U) else none
     | _, _ => none
 
-/-- The variables of sets of refined elements, of their types (`setVarTys` of `readInputKindsRaw`). -/
-def readSetVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (declared : List (String × Sexp)) :
+/-- The variables of dependent tuples, of their types (`sigVarTys` of `readInputKindsRaw`). -/
+def readSigVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (vs : List (String × Sexp)) :
     List (Id × Ty) :=
-  declared.filterMap fun (x, s) =>
+  vs.filterMap (readSigVarTy c refinedVars)
+
+/-- A variable of a set of refined elements, of its type. -/
+def readSetVarTy (c : Ctx) (refinedVars : List (String × Ty × Expr)) (p : String × Sexp) :
+    Option (Id × Ty) :=
+  match p with
+  | (x, s) =>
     match refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
     | some (T, _), some (.SetType A) =>
       if tyEq 100 (varTy (.SetType A)) T && closedIn 100 [] (.SetType A) then some (x, .SetType A)
       else none
     | _, _ => none
 
-/-- The variables of refinements, of their types (`refVarTys` of `readInputKindsRaw`). -/
-def readRefVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (declared : List (String × Sexp)) :
+/-- The variables of sets of refined elements, of their types (`setVarTys` of `readInputKindsRaw`). -/
+def readSetVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (declared : List (String × Sexp)) :
     List (Id × Ty) :=
-  declared.filterMap fun (x, s) =>
+  declared.filterMap (readSetVarTy c refinedVars)
+
+/-- A variable of a refinement, of its type. -/
+def readRefVarTy (c : Ctx) (refinedVars : List (String × Ty × Expr)) (p : String × Sexp) :
+    Option (Id × Ty) :=
+  match p with
+  | (x, s) =>
     match refinedVars.lookup x, readRefSort c 100 s with
     | some (T, _), some (.RefinementType y B p) =>
       let T' := Ty.RefinementType y B p
       if tyEq 100 (varTy T') T && !isFnTy T && closedIn 100 [] T' then some (x, T') else none
     | _, _ => none
+
+/-- The variables of refinements, of their types (`refVarTys` of `readInputKindsRaw`). -/
+def readRefVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (declared : List (String × Sexp)) :
+    List (Id × Ty) :=
+  declared.filterMap (readRefVarTy c refinedVars)
 
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
