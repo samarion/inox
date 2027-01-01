@@ -613,9 +613,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     fun hS tenv v => typing_trueV hO hTW htf hS hGtyp (fun _ _ _ _ _ _ _ _ _ _ => rfl) _ v
       (Nat.lt_succ_self _) tenv
   have hUp : UpOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0) (L.sig R)
-      (codesT O R.program cd) (CodeTy O R L) (upV L L.targs)
+      (codesT O R.program cd) (CodeTy O R L)
+      (upV L L.targs (L.sig R).kinds (codeUp O R L (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)))
       (keptPairs R L (linkProgram R r L0) L.sortPairs)
       (linkCT O cd R L) := by
+    -- the function values of the codes of the fields of functions of the datatypes
+    have hfc : CodesUp O R L (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)
+        (codeUp O R L (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)) :=
+      codesUp_of fun T g hg E i hE => qfn_code hO hTW hCC.1 hg E i hE
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_, fun vs => by simp [upV],
       fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_,
@@ -623,8 +628,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       fun T g hg E i hE => qfn_code hO hTW hCC.1 hg E i hE⟩
     · have hc := List.all_eq_true.mp hdl _ hm
       simp only [Bool.and_eq_true, dataPairOk, dataEntry] at hc
-      obtain ⟨a1, a2, a3, a4⟩ := up_typed (C := (codesT O R.program cd)) (Cd := CodeTy O R L) hO hTW hTQ hdl
-        (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl)
+      obtain ⟨a1, a2, a3⟩ := up_typed (C := (codesT O R.program cd)) (Cd := CodeTy O R L) hO hTW hTQ hdl
+        (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl) hfc
         (sizeOf v' + 1) v' (by omega) s Ts s' E E' Ts hm
         (by rw [hE]; exact resolve_argTys hO hc.1.1.1) h
       exact ⟨a1, a3, a2⟩
@@ -645,14 +650,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       cases T with
       | ADTType s Ts =>
         simp only [Bool.and_eq_true] at hc
-        obtain ⟨a1, a2, a3, a4⟩ := up_guarded (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hTQ hdl htf hGtyp
+        obtain ⟨a1, a2, a3⟩ := up_guarded (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hTQ hdl htf hGtyp
           (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl)
-          (fun _ h => h) (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
+          (fun _ h => h) hfc (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
           (by rw [hE]; exact resolve_argTys hO hc.1.1.1.1.1.1) h hf
         exact ⟨a1, a3, a2⟩
       | _ => simp at hc
     · obtain ⟨a1, a2, a3⟩ := up_inv (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hTQ hdl
-        (fun _ => trivial) (fun _ _ _ => rfl)
+        (fun _ => trivial) (fun _ _ _ => rfl) hfc
         (hinvs _ hm) hE h
       exact ⟨a1, a3, a2⟩
   -- the types of the quantifiers in the bodies of functions have the same values as those of the query

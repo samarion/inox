@@ -966,7 +966,8 @@ structure LinkModelCtx0 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
             L.typFns L.nm (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) tenv v
   hUp :
       UpOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
-        (L.sig R) (codesT O R.program cd) (CodeTy O R L) (upV L L.targs)
+        (L.sig R) (codesT O R.program cd) (CodeTy O R L)
+        (upV L L.targs (L.sig R).kinds (codeUp O R L (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)))
         (keptPairs R L (linkProgram R r L0) L.sortPairs) (linkCT O cd R L)
   hQty :
       QTysOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)

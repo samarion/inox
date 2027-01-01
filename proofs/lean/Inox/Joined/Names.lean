@@ -1939,10 +1939,12 @@ theorem fvTy_unint {R : InputRead} {f f' : Id} {T : Ty} (hv : R.vars.lookup f = 
   simp [InputRead.fvTy, hv, h]
 
 /-- The sorts of the input, of their type arguments, that `μ` matches with datatypes of Logos, other
-than those of `exPairs`. -/
+than those of `exPairs`, those whose values are lowered along the types of their fields (`richTy`)
+included. -/
 def Link.sortPairs (L : Link) : List (Id × List Ty × Id) :=
   L.μ.filterMap fun
-    | (.ADTType s Ts, s') => if argTys Ts && !L.exPairs.contains s' then some (s, Ts, s') else none
+    | (.ADTType s Ts, s') | (.RefinementType _ (.ADTType s Ts) (.BooleanLiteral true), s') =>
+      if argTys Ts && !L.exPairs.contains s' then some (s, Ts, s') else none
     | _ => none
 
 /-- The type arguments of the instance `i` of a sort of the input, where they are of no type

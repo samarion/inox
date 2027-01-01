@@ -181,7 +181,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
     exact dataOk_of_check hsrc.1.1.1.1
   let Own (v' v : Value) : Prop := ∃ T g s' E', (T, g, s') ∈ ownFns R r L Q es ∧
     O.has_type (linkProgram R r L) E' v' (.ADTType s' []) = true ∧ LowOf O R L es F T v v'
-  let u0 (v' : Value) : Value := open Classical in if h : ∃ v, Own v' v then h.choose else upV L L.targs v'
+  let u0 (v' : Value) : Value := open Classical in if h : ∃ v, Own v' v then h.choose else upV L L.targs (L.sig R).kinds (fun _ i => .IntV i) v'
   have hu1 : ∀ v' T g s' E' v, (T, g, s') ∈ ownFns R r L Q es →
       O.has_type (linkProgram R r L) E' v' (.ADTType s' []) = true → LowOf O R L es F T v v' → LowOf O R L es F T (u0 v') v' := by
     intro v' T g s' E' v hm ht hg
@@ -192,7 +192,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
     obtain rfl : T1 = T := (hW _ hm).2.1 _ hm1 rfl
     rw [h0]; exact hg1
   have hu2 : ∀ v' s' E', typSortB (plainFns R r L Q es) s' = true →
-      O.has_type (linkProgram R r L) E' v' (.ADTType s' []) = true → u0 v' = upV L L.targs v' := by
+      O.has_type (linkProgram R r L) E' v' (.ADTType s' []) = true → u0 v' = upV L L.targs (L.sig R).kinds (fun _ i => .IntV i) v' := by
     intro v' s' E' hs ht
     refine dite_eq_right ?_
     rintro ⟨v, T1, g1, s1, E1, hm1, ht1, -⟩
@@ -216,9 +216,9 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
       have key := fun (E : Env) (hE : env_types E = []) =>
         up_typed (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
           (Cd := quotVals (cmpSorts R.program) O R L es F) (CT := linkCT O (linkCd O R.program) R L)
-          hO hTW hTQ hdl hCd hrep (sizeOf v' + 1) v' (by omega) s Ts s' E E' Ts hmT
+          hO hTW hTQ hdl hCd hrep (fun hn => by rw [hQ] at hn; cases hn) (sizeOf v' + 1) v' (by omega) s Ts s' E E' Ts hmT
           (by rw [hE]; exact resolve_argTys hO hc.1.1.1) ht
-      exact ⟨fun E hE => (key E hE).1, (key (.Env [] []) rfl).2.2.1, (key (.Env [] []) rfl).2.1⟩)
+      exact ⟨fun E hE => (key E hE).1, (key (.Env [] []) rfl).2.2, (key (.Env [] []) rfl).2.1⟩)
   have tf : ∀ (G : Graph) [G.Reads], (∀ T g s', (T, g, s') ∈ L.typFns → G g = none) →
       (∀ g, baseGraph (cmpSorts R.program) O R r L Q es F g = linkGraph (cmpSorts R.program) O R r L Q es F g →
         G g = linkGraph (cmpSorts R.program) O R r L Q es F g) →
