@@ -18,6 +18,8 @@ An expression that type checks at a substitution `σ0` of its type parameters ty
 substitution `σ` that gives each of them the image under `τ` of what `σ0` gives it, with the image of
 its type (`tcE_spec`, and `tcL_spec`, `tcP_spec` of lists and pairs). Unlike `tcE_rel`
 (TcESubst.lean), which relates two typings that are both given, this gives the second typing.
+The same holds of the type check of propositions, their operands and the predicates of types
+(`propTc_spec`, `operTc_spec`, `opersTc_spec`, `tyTc_spec`, `tysTc_spec`, `paramsTc_spec`).
 
 It asks:
 - `σ` and `σ0` compose through `τ` on the type parameters `X` that the expression mentions
@@ -30,9 +32,12 @@ It asks:
 - the fields of constructors mention only the type parameters of their sorts, and those that `τ`
   doesn't bind (`FieldsFit`, which `closedTC` gives);
 - the types that `τ` gives are types with an equality, so that the comparisons, the elements of bags and
-  the variables that assumptions read stay allowed (`TauOk`);
+  the variables that assumptions read stay allowed (`TauOk`, which `TauOk.of_eqTy` gives from the
+  first alone: the sorts whose related values are the same are sorts of bag elements and comparable,
+  `eqSorts_false_sub` and `eqSorts_false_comp`);
 - keys of `MapMerge` are first-order, which an image keeps only where `τ` gives first-order types: the
-  expression has no `MapMerge` (`mmE false`), or `τ` gives such types (`hfo`).
+  expression has no `MapMerge`, in the forms that the checks read, propositions and the predicates
+  of types included (`mmE false`), or `τ` gives such types (`hfo`).
 -/
 
 namespace Inox.Joined
@@ -358,7 +363,32 @@ def mmE (m : Bool) (e : Expr) : Bool :=
   | .FunctionInvocation _ _ args | .UninterpretedCall _ _ args => mmL m args
   | .Lambda _ b => mmE m b
   | .Application f args => mmE m f && mmL m args
+  | .PropAnd es | .PropOr es => mmL m es
+  | .PropNot a => mmE m a
+  | .PropImplies a b | .PropEquals a b => mmE m a && mmE m b
+  | .PropIf c a b => mmE m c && mmE m a && mmE m b
+  | .Forall ps b => mmPs m ps && mmE m b
   | _ => true
+/-- `mmE` of the predicates of a type, as `tyTc` reads them. -/
+def mmT (m : Bool) (T : Ty) : Bool :=
+  match T with
+  | .RefinementType _ u p => mmT m u && mmE m p
+  | .TupleType ts => mmTs m ts
+  | .SetType u | .BagType u => mmT m u
+  | .MapType u w => mmT m u && mmT m w
+  | .FunctionType ts u => mmTs m ts && mmT m u
+  | .PiType ps u | .SigmaType ps u => mmPs m ps && mmT m u
+  | _ => true
+/-- `mmT` of each type. -/
+def mmTs (m : Bool) (ts : List Ty) : Bool :=
+  match ts with
+  | [] => true
+  | t :: rest => mmT m t && mmTs m rest
+/-- `mmT` of the type of each parameter. -/
+def mmPs (m : Bool) (ps : List Param) : Bool :=
+  match ps with
+  | [] => true
+  | .Param _ t :: rest => mmT m t && mmPs m rest
 /-- `mmE` of each expression. -/
 def mmL (m : Bool) (es : List Expr) : Bool :=
   match es with
@@ -373,7 +403,15 @@ end
 
 mutual
 theorem mmE_true : ∀ e : Expr, mmE true e = true := by
-  intro e; cases e <;> simp [mmE, mmE_true, mmL_true, mmP_true]
+  intro e; cases e <;> simp [mmE, mmE_true, mmL_true, mmP_true, mmPs_true]
+theorem mmT_true : ∀ T : Ty, mmT true T = true := by
+  intro T; cases T <;> simp [mmT, mmE_true, mmT_true, mmTs_true, mmPs_true]
+theorem mmTs_true : ∀ ts : List Ty, mmTs true ts = true
+  | [] => rfl
+  | t :: ts => by simp [mmTs, mmT_true t, mmTs_true ts]
+theorem mmPs_true : ∀ ps : List Param, mmPs true ps = true
+  | [] => rfl
+  | .Param _ t :: ps => by simp [mmPs, mmT_true t, mmPs_true ps]
 theorem mmL_true : ∀ es : List Expr, mmL true es = true
   | [] => rfl
   | e :: es => by simp [mmL, mmE_true e, mmL_true es]
@@ -419,6 +457,13 @@ theorem CtxI.zip_append {τ : List (Id × Ty)} (hT : TauOk P τ) {Γ0 Γ : List 
   | y :: ids, a :: As => by
     simp only [List.map_cons, List.zip_cons_cons, List.cons_append]
     exact (CtxI.zip_append hT h ids As).cons hT y a
+
+theorem CtxI.append_map {τ : List (Id × Ty)} (hT : TauOk P τ) {Γ0 Γ : List (Id × Ty)} (h : CtxI P τ Γ0 Γ) :
+    ∀ L : List (Id × Ty), CtxI P τ (L ++ Γ0) (L.map (fun q => (q.1, img τ q.2)) ++ Γ)
+  | [] => by simpa using h
+  | (y, a) :: L => by
+    simp only [List.map_cons, List.cons_append]
+    exact (CtxI.append_map hT h L).cons hT y a
 
 /-- The fields of the constructors of `P` mention only the type parameters of their sorts and those
 that `τ` doesn't bind: `closedTC` gives it where `τ` binds only type parameters of functions
@@ -1473,5 +1518,434 @@ theorem tcP_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : Tau
 end
 
 end Spec
+
+/-! ## The type check of propositions at an instance -/
+
+section PropSpec
+variable {P : Program} {τ σ0 σ : List (Id × Ty)} {GT0 GT : List (Callee × List Ty × List Ty × Ty)}
+  {X : Id → Bool} {m : Bool}
+
+theorem zip_map_snd (f : Ty → Ty) : ∀ (ids : List Id) (L : List Ty),
+    ids.zip (L.map f) = (ids.zip L).map (fun q => (q.1, f q.2))
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | y :: ids, a :: L => by simp only [List.map_cons, List.zip_cons_cons, zip_map_snd f ids L]
+
+theorem paramCtx_img
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    {ps : List Param} (h : Inox.TypeSubst.psubst (Inox.TypeSubst.outS X) ps = ps) :
+    paramCtx σ ps = (paramCtx σ0 ps).map (fun q => (q.1, img τ q.2)) := by
+  rw [paramCtx, paramCtx, comp_map hR (psubst_types h), zip_map_snd]
+
+mutual
+/-- **`tcE_spec` of propositions**: a proposition that type checks at `σ0` does at `σ`. -/
+theorem propTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
+    (p : Expr) {Γ0 Γ : List (Id × Ty)} (hX : Inox.TypeSubst.esubst (Inox.TypeSubst.outS X) p = p)
+    (hm : mmE m p = true) (hC : CtxI P τ Γ0 Γ)
+    (h : propTc (pCs P) (pSs P) GT0 σ0 Γ0 p = true) : propTc (pCs P) (pSs P) GT σ Γ p = true := by
+  match p with
+  | .Forall ps b =>
+    simp only [Inox.TypeSubst.esubst, Expr.Forall.injEq] at hX
+    simp only [mmE, Bool.and_eq_true] at hm
+    rw [propTc, Bool.and_eq_true] at h ⊢
+    rw [paramCtx_img hR hX.1]
+    exact ⟨paramsTc_spec hI hF hT hR hfo ps hX.1 hm.1 hC h.1,
+      operTc_spec hI hF hT hR hfo b hX.2 hm.2 (hC.append_map hT _) h.2⟩
+  | .PropAnd es =>
+    simp only [Inox.TypeSubst.esubst, Expr.PropAnd.injEq] at hX
+    simp only [mmE] at hm
+    rw [propTc] at h ⊢; exact opersTc_spec hI hF hT hR hfo es hX hm hC h
+  | .PropOr es =>
+    simp only [Inox.TypeSubst.esubst, Expr.PropOr.injEq] at hX
+    simp only [mmE] at hm
+    rw [propTc] at h ⊢; exact opersTc_spec hI hF hT hR hfo es hX hm hC h
+  | .PropNot a =>
+    simp only [Inox.TypeSubst.esubst, Expr.PropNot.injEq] at hX
+    simp only [mmE] at hm
+    rw [propTc] at h ⊢; exact operTc_spec hI hF hT hR hfo a hX hm hC h
+  | .PropImplies a b =>
+    simp only [Inox.TypeSubst.esubst, Expr.PropImplies.injEq] at hX
+    simp only [mmE, Bool.and_eq_true] at hm
+    rw [propTc, Bool.and_eq_true] at h ⊢
+    exact ⟨operTc_spec hI hF hT hR hfo a hX.1 hm.1 hC h.1, operTc_spec hI hF hT hR hfo b hX.2 hm.2 hC h.2⟩
+  | .PropEquals a b =>
+    simp only [Inox.TypeSubst.esubst, Expr.PropEquals.injEq] at hX
+    simp only [mmE, Bool.and_eq_true] at hm
+    rw [propTc, Bool.and_eq_true] at h ⊢
+    exact ⟨operTc_spec hI hF hT hR hfo a hX.1 hm.1 hC h.1, operTc_spec hI hF hT hR hfo b hX.2 hm.2 hC h.2⟩
+  | .PropIf c a b =>
+    simp only [Inox.TypeSubst.esubst, Expr.PropIf.injEq] at hX
+    simp only [mmE, Bool.and_eq_true] at hm
+    rw [propTc, Bool.and_eq_true, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨operTc_spec hI hF hT hR hfo c hX.1 hm.1.1 hC h.1.1,
+      operTc_spec hI hF hT hR hfo a hX.2.1 hm.1.2 hC h.1.2⟩, operTc_spec hI hF hT hR hfo b hX.2.2 hm.2 hC h.2⟩
+  | .Assume .. | .Variable .. | .Let .. | .Application .. | .Lambda .. | .UninterpretedCall .. | .Error
+  | .FunctionInvocation .. | .IfExpr .. | .CharLiteral .. | .BVLiteral .. | .IntegerLiteral ..
+  | .FractionLiteral .. | .FPLiteral .. | .BooleanLiteral .. | .StringLiteral .. | .UnitLiteral
+  | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative
+  | .RoundTowardZero | .ADT .. | .IsConstructor .. | .ADTSelector .. | .Equals .. | .And .. | .Or ..
+  | .Implies .. | .Not .. | .StringConcat .. | .SubString .. | .StringLength .. | .Plus .. | .Minus ..
+  | .UMinus .. | .Times .. | .Division .. | .Remainder .. | .Modulo .. | .LessThan .. | .GreaterThan ..
+  | .LessEquals .. | .GreaterEquals .. | .BVNot .. | .BVAnd .. | .BVOr .. | .BVXor .. | .BVShiftLeft ..
+  | .BVAShiftRight .. | .BVLShiftRight .. | .BVNarrowingCast .. | .BVWideningCast ..
+  | .BVUnsignedToSigned .. | .BVSignedToUnsigned .. | .BVToInt .. | .IntToBV .. | .FPEquals ..
+  | .FPAdd .. | .FPSub .. | .FPUMinus .. | .FPFMA .. | .FPMul .. | .FPDiv .. | .FPAbs .. | .FPMax ..
+  | .FPMin .. | .FPRound .. | .Sqrt .. | .FPCast .. | .FPFromBinary .. | .FPToBV .. | .FPToReal ..
+  | .FPLessThan .. | .FPGreaterThan .. | .FPLessEquals .. | .FPGreaterEquals .. | .FPIsZero ..
+  | .FPIsInfinite .. | .FPIsNaN .. | .FPIsNegative .. | .FPIsPositive .. | .FPIsNormal ..
+  | .FPIsSubnormal .. | .Tuple .. | .TupleSelect .. | .FiniteSet .. | .SetAdd .. | .ElementOfSet ..
+  | .SubsetOf .. | .SetIntersection .. | .SetUnion .. | .SetDifference .. | .FiniteBag .. | .BagAdd ..
+  | .MultiplicityInBag .. | .BagIntersection .. | .BagUnion .. | .BagDifference .. | .FiniteMap ..
+  | .MapApply .. | .MapUpdated .. | .MapMerge .. | .PropAssume .. | .ExtEquals .. | .ExtElementOfSet ..
+  | .ExtSubsetOf .. => simp only [propTc, Bool.false_eq_true] at h
+termination_by (sizeOf p, 0)
+
+/-- `propTc_spec` of operands of propositions. -/
+theorem operTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
+    (e : Expr) {Γ0 Γ : List (Id × Ty)} (hX : Inox.TypeSubst.esubst (Inox.TypeSubst.outS X) e = e)
+    (hm : mmE m e = true) (hC : CtxI P τ Γ0 Γ)
+    (h : operTc (pCs P) (pSs P) GT0 σ0 Γ0 e = true) : operTc (pCs P) (pSs P) GT σ Γ e = true := by
+  rw [operTc, Bool.or_eq_true] at h ⊢
+  refine h.imp (fun h => ?_) (propTc_spec hI hF hT hR hfo e hX hm hC)
+  cases hx : tcE (pCs P) (pSs P) GT0 σ0 Γ0 e with
+  | none => rw [hx] at h; simp [isTy] at h
+  | some T =>
+    rw [hx] at h
+    rw [tcE_spec hI hF hT hR hfo e Γ0 Γ T hX hm hC hx]
+    exact isTy_img rfl h
+termination_by (sizeOf e, 1)
+
+/-- `operTc_spec` of each expression. -/
+theorem opersTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
+    (es : List Expr) {Γ0 Γ : List (Id × Ty)} (hX : Inox.TypeSubst.esubsts (Inox.TypeSubst.outS X) es = es)
+    (hm : mmL m es = true) (hC : CtxI P τ Γ0 Γ)
+    (h : opersTc (pCs P) (pSs P) GT0 σ0 Γ0 es = true) : opersTc (pCs P) (pSs P) GT σ Γ es = true := by
+  match es with
+  | [] => rw [opersTc]
+  | e :: es =>
+    simp only [Inox.TypeSubst.esubsts, List.cons.injEq] at hX
+    simp only [mmL, Bool.and_eq_true] at hm
+    rw [opersTc, Bool.and_eq_true] at h ⊢
+    exact ⟨operTc_spec hI hF hT hR hfo e hX.1 hm.1 hC h.1, opersTc_spec hI hF hT hR hfo es hX.2 hm.2 hC h.2⟩
+termination_by (sizeOf es, 2)
+
+/-- `propTc_spec` of the predicates of a type. -/
+theorem tyTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
+    (T : Ty) {Γ0 Γ : List (Id × Ty)} (hX : Inox.TypeSubst.dsubst (Inox.TypeSubst.outS X) T = T)
+    (hm : mmT m T = true) (hC : CtxI P τ Γ0 Γ)
+    (h : tyTc (pCs P) (pSs P) GT0 σ0 Γ0 T = true) : tyTc (pCs P) (pSs P) GT σ Γ T = true := by
+  match T with
+  | .RefinementType x u p =>
+    simp only [Inox.TypeSubst.dsubst, Ty.RefinementType.injEq, true_and] at hX
+    simp only [mmT, Bool.and_eq_true] at hm
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    rw [comp_one hR hX.1]
+    exact ⟨tyTc_spec hI hF hT hR hfo u hX.1 hm.1 hC h.1,
+      operTc_spec hI hF hT hR hfo p hX.2 hm.2 (hC.cons hT _ _) h.2⟩
+  | .TupleType ts =>
+    simp only [Inox.TypeSubst.dsubst, Ty.TupleType.injEq] at hX
+    simp only [mmT] at hm
+    rw [tyTc] at h ⊢; exact tysTc_spec hI hF hT hR hfo ts hX hm hC h
+  | .SetType u =>
+    simp only [Inox.TypeSubst.dsubst, Ty.SetType.injEq] at hX
+    simp only [mmT] at hm
+    rw [tyTc] at h ⊢; exact tyTc_spec hI hF hT hR hfo u hX hm hC h
+  | .BagType u =>
+    simp only [Inox.TypeSubst.dsubst, Ty.BagType.injEq] at hX
+    simp only [mmT] at hm
+    rw [tyTc] at h ⊢; exact tyTc_spec hI hF hT hR hfo u hX hm hC h
+  | .MapType u w =>
+    simp only [Inox.TypeSubst.dsubst, Ty.MapType.injEq] at hX
+    simp only [mmT, Bool.and_eq_true] at hm
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    exact ⟨tyTc_spec hI hF hT hR hfo u hX.1 hm.1 hC h.1, tyTc_spec hI hF hT hR hfo w hX.2 hm.2 hC h.2⟩
+  | .FunctionType ts u =>
+    simp only [Inox.TypeSubst.dsubst, Ty.FunctionType.injEq] at hX
+    simp only [mmT, Bool.and_eq_true] at hm
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    exact ⟨tysTc_spec hI hF hT hR hfo ts hX.1 hm.1 hC h.1, tyTc_spec hI hF hT hR hfo u hX.2 hm.2 hC h.2⟩
+  | .PiType ps u =>
+    simp only [Inox.TypeSubst.dsubst, Ty.PiType.injEq] at hX
+    simp only [mmT, Bool.and_eq_true] at hm
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    rw [paramCtx_img hR hX.1]
+    exact ⟨paramsTc_spec hI hF hT hR hfo ps hX.1 hm.1 hC h.1,
+      tyTc_spec hI hF hT hR hfo u hX.2 hm.2 (hC.append_map hT _) h.2⟩
+  | .SigmaType ps u =>
+    simp only [Inox.TypeSubst.dsubst, Ty.SigmaType.injEq] at hX
+    simp only [mmT, Bool.and_eq_true] at hm
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    rw [paramCtx_img hR hX.1, ← List.map_reverse]
+    exact ⟨paramsTc_spec hI hF hT hR hfo ps hX.1 hm.1 hC h.1,
+      tyTc_spec hI hF hT hR hfo u hX.2 hm.2 (hC.append_map hT _) h.2⟩
+  | .ADTType .. | .TypeParameter _ | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType .. | .FPType .. | .RoundingModeType | .PropType => simp [tyTc]
+termination_by (sizeOf T, 0)
+
+/-- `tyTc_spec` of each type. -/
+theorem tysTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
+    (Ts : List Ty) {Γ0 Γ : List (Id × Ty)} (hX : Inox.TypeSubst.dsubsts (Inox.TypeSubst.outS X) Ts = Ts)
+    (hm : mmTs m Ts = true) (hC : CtxI P τ Γ0 Γ)
+    (h : tysTc (pCs P) (pSs P) GT0 σ0 Γ0 Ts = true) : tysTc (pCs P) (pSs P) GT σ Γ Ts = true := by
+  match Ts with
+  | [] => rw [tysTc]
+  | T :: Ts =>
+    simp only [Inox.TypeSubst.dsubsts, List.cons.injEq] at hX
+    simp only [mmTs, Bool.and_eq_true] at hm
+    rw [tysTc, Bool.and_eq_true] at h ⊢
+    exact ⟨tyTc_spec hI hF hT hR hfo T hX.1 hm.1 hC h.1, tysTc_spec hI hF hT hR hfo Ts hX.2 hm.2 hC h.2⟩
+termination_by (sizeOf Ts, 0)
+
+/-- `tyTc_spec` of the types of parameters, each in the context of those before it. -/
+theorem paramsTc_spec (hI : InstR P τ GT0 GT σ0 σ) (hF : FieldsFit P τ) (hT : TauOk P τ)
+    (hR : ∀ x, X x = true → erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      img τ (erase (esubst (fun y => σ0.lookup y) (.TypeParameter x))))
+    (hfo : m = true → ∀ x, foTy (pSs P) (foSorts (pCs P) (pSs P)) (img τ (.TypeParameter x)) = true)
+    (ps : List Param) {Γ0 Γ : List (Id × Ty)} (hX : Inox.TypeSubst.psubst (Inox.TypeSubst.outS X) ps = ps)
+    (hm : mmPs m ps = true) (hC : CtxI P τ Γ0 Γ)
+    (h : paramsTc (pCs P) (pSs P) GT0 σ0 Γ0 ps = true) : paramsTc (pCs P) (pSs P) GT σ Γ ps = true := by
+  match ps with
+  | [] => rw [paramsTc]
+  | .Param x T :: ps =>
+    simp only [Inox.TypeSubst.psubst, List.cons.injEq, Param.Param.injEq, true_and] at hX
+    simp only [mmPs, Bool.and_eq_true] at hm
+    rw [paramsTc, Bool.and_eq_true] at h ⊢
+    rw [comp_one hR hX.1]
+    exact ⟨tyTc_spec hI hF hT hR hfo T hX.1 hm.1 hC h.1,
+      paramsTc_spec hI hF hT hR hfo ps hX.2 hm.2 (hC.cons hT _ _) h.2⟩
+termination_by (sizeOf ps, 0)
+end
+
+end PropSpec
+
+
+/-! ## Types with an equality are types of bag elements and comparable -/
+
+section Fix
+variable {α : Type} (ok : List α → α → Bool) (g : Nat → List α → List α)
+  (h0 : ∀ E, g 0 E = E) (hs : ∀ k E, g (k + 1) E = g k (E.filter (ok E)))
+include h0 hs
+
+theorem iter_fixed : ∀ k E, E.all (ok E) = true → g k E = E
+  | 0, E, _ => h0 E
+  | k + 1, E, h => by rw [hs, List.filter_eq_self.2 (fun a ha => List.all_eq_true.1 h a ha)]; exact iter_fixed k E h
+
+/-- Rounds from a list shorter than their number end at a list that `ok` holds of throughout. -/
+theorem iter_checked : ∀ k E, E.length < k → (g k E).all (ok (g k E)) = true
+  | 0, _, h => by omega
+  | k + 1, E, h => by
+    by_cases ha : E.all (ok E) = true
+    · rw [iter_fixed ok g h0 hs _ E ha]; exact ha
+    · rw [hs]
+      apply iter_checked k
+      have hlt : (E.filter (ok E)).length < E.length := by
+        apply List.length_filter_lt_length_iff_exists.2
+        simp only [List.all_eq_true, not_forall] at ha
+        obtain ⟨x, hx, hn⟩ := ha
+        exact ⟨x, hx, by simpa using hn⟩
+      omega
+
+/-- A list that `ok` holds of throughout, given the list itself, stays in the rounds from any list that
+holds it, where `ok` holds of more given more. -/
+theorem iter_sub (hmono : ∀ E E' s, (∀ x ∈ E, x ∈ E') → ok E s = true → ok E' s = true)
+    (Y : List α) (hY : ∀ s ∈ Y, ok Y s = true) : ∀ k E, (∀ x ∈ Y, x ∈ E) → ∀ x ∈ Y, x ∈ g k E
+  | 0, E, h => by rw [h0]; exact h
+  | k + 1, E, h => by
+    rw [hs]
+    apply iter_sub hmono Y hY k
+    intro x hx
+    exact List.mem_filter.2 ⟨h x hx, hmono Y E x h (hY x hx)⟩
+end Fix
+
+mutual
+theorem eqTy_mono {ss : List ADTSort} {E E' : List Id} {B B' : Bool} (hE : ∀ x ∈ E, x ∈ E')
+    (hB : B = true → B' = true) : ∀ T : Ty, eqTy ss E B T = true → eqTy ss E' B' T = true
+  | .TupleType ts, h => by simp only [eqTy] at h ⊢; exact eqTys_mono hE hB ts h
+  | .SetType u, h => by
+    simp only [eqTy, Bool.and_eq_true] at h ⊢; exact ⟨hB h.1, eqTy_mono hE hB u h.2⟩
+  | .BagType u, h => by simp only [eqTy] at h ⊢; exact eqTy_mono hE hB u h
+  | .MapType u w, h => by
+    simp only [eqTy, Bool.and_eq_true] at h ⊢
+    exact ⟨hB h.1, eqTy_mono hE hB u h.2.1, eqTy_mono hE hB w h.2.2⟩
+  | .ADTType s ts, h => by
+    simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    exact h.imp (fun h => ⟨hB h.1, h.2⟩) (fun h => ⟨⟨hE s h.1.1, h.1.2⟩, eqTys_mono hE hB ts h.2⟩)
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ => rfl
+  | .PropType, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [eqTy] at h
+theorem eqTys_mono {ss : List ADTSort} {E E' : List Id} {B B' : Bool} (hE : ∀ x ∈ E, x ∈ E')
+    (hB : B = true → B' = true) : ∀ ts : List Ty, eqTys ss E B ts = true → eqTys ss E' B' ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [eqTys, Bool.and_eq_true] at h ⊢; exact ⟨eqTy_mono hE hB t h.1, eqTys_mono hE hB ts h.2⟩
+end
+
+mutual
+theorem compTy_mono {E E' : List Id} (hE : ∀ x ∈ E, x ∈ E') :
+    ∀ T : Ty, compTy E T = true → compTy E' T = true
+  | .TupleType ts, h => by simp only [compTy] at h ⊢; exact compTys_mono hE ts h
+  | .SetType u, h | .BagType u, h => by simp only [compTy] at h ⊢; exact compTy_mono hE u h
+  | .MapType u w, h => by
+    simp only [compTy, Bool.and_eq_true] at h ⊢; exact ⟨compTy_mono hE u h.1, compTy_mono hE w h.2⟩
+  | .ADTType s ts, h => by
+    simp only [compTy, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    exact ⟨hE s h.1, compTys_mono hE ts h.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => rfl
+  | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [compTy] at h
+theorem compTys_mono {E E' : List Id} (hE : ∀ x ∈ E, x ∈ E') :
+    ∀ ts : List Ty, compTys E ts = true → compTys E' ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [compTys, Bool.and_eq_true] at h ⊢; exact ⟨compTy_mono hE t h.1, compTys_mono hE ts h.2⟩
+end
+
+mutual
+/-- Types whose related values are the same are comparable. -/
+theorem compTy_of_eqTy {ss : List ADTSort} {E E' : List Id} (hE : ∀ x ∈ E, x ∈ E') :
+    ∀ T : Ty, eqTy ss E false T = true → compTy E' T = true
+  | .TupleType ts, h => by simp only [eqTy] at h; simp only [compTy]; exact compTys_of_eqTys hE ts h
+  | .SetType u, h | .MapType u _, h => by simp [eqTy] at h
+  | .BagType u, h => by simp only [eqTy] at h; simp only [compTy]; exact compTy_of_eqTy hE u h
+  | .ADTType s ts, h => by
+    simp only [eqTy, Bool.false_and, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [compTy, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨hE s h.1.1, compTys_of_eqTys hE ts h.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ => rfl
+  | .PropType, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [eqTy] at h
+theorem compTys_of_eqTys {ss : List ADTSort} {E E' : List Id} (hE : ∀ x ∈ E, x ∈ E') :
+    ∀ ts : List Ty, eqTys ss E false ts = true → compTys E' ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [eqTys, Bool.and_eq_true] at h; simp only [compTys, Bool.and_eq_true]
+    exact ⟨compTy_of_eqTy hE t h.1, compTys_of_eqTys hE ts h.2⟩
+end
+
+theorem lookup_sort_mem : ∀ {ss : List ADTSort} {s : Id} {srt : ADTSort}, lookup_sort ss s = .Ok srt →
+    s ∈ ss.map fun | .Sort s _ _ _ => s
+  | [], _, _, h => by simp [lookup_sort] at h
+  | .Sort t tp inv eq :: ss, s, srt, h => by
+    simp only [lookup_sort] at h
+    split at h
+    · rename_i hst; subst hst; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_sort_mem h)
+
+theorem sortFieldsEq_mono {cs : List Constructor} {ss : List ADTSort} {E E' : List Id} {B B' : Bool}
+    (hE : ∀ x ∈ E, x ∈ E') (hB : B = true → B' = true) {s : Id}
+    (h : sortFieldsEq cs ss E B s = true) : sortFieldsEq cs ss E' B' s = true := by
+  unfold sortFieldsEq at h ⊢
+  split at h
+  · simp only [List.all_eq_true] at h ⊢
+    intro k hk
+    obtain ⟨c', s', fs⟩ := k
+    have := h _ hk
+    simp only [Bool.or_eq_true, List.all_eq_true] at this ⊢
+    exact this.imp id fun h t ht => eqTy_mono hE hB t (h t ht)
+  · cases h
+
+theorem sortFieldsEq_names {cs : List Constructor} {ss : List ADTSort} {E : List Id} {B : Bool} {s : Id}
+    (h : sortFieldsEq cs ss E B s = true) : s ∈ ss.map fun | .Sort s _ _ _ => s := by
+  unfold sortFieldsEq at h
+  split at h
+  · rename_i srt hl; exact lookup_sort_mem hl
+  · cases h
+
+/-- The sorts whose related values are the same have an equality for bags. -/
+theorem eqSorts_false_sub (cs : List Constructor) (ss : List ADTSort) :
+    ∀ x ∈ eqSorts cs ss false, x ∈ eqSorts cs ss true := by
+  have hY : ∀ s ∈ eqSorts cs ss false, sortFieldsEq cs ss (eqSorts cs ss false) true s = true :=
+    fun s hs => sortFieldsEq_mono (fun _ h => h) (fun h => by cases h) (eqSorts_ok hs)
+  have hsub := iter_sub (fun E s => sortFieldsEq cs ss E true s) (eqSortsIter cs ss true)
+    (fun _ => rfl) (fun _ _ => rfl) (fun E E' s hE h => sortFieldsEq_mono hE id h) _ hY
+    (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s) (fun x hx => sortFieldsEq_names (eqSorts_ok hx))
+  have hc := iter_checked (fun E s => sortFieldsEq cs ss E true s) (eqSortsIter cs ss true)
+    (fun _ => rfl) (fun _ _ => rfl) (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+    (by simp)
+  intro x hx
+  unfold eqSorts
+  dsimp only
+  rw [ite_eq_left hc]
+  exact hsub x hx
+
+theorem sortFieldsComp_of_eq {cs : List Constructor} {ss : List ADTSort} {E E' : List Id}
+    (hE : ∀ x ∈ E, x ∈ E') {s : Id} (h : sortFieldsEq cs ss E false s = true) :
+    sortFieldsComp cs E' s = true := by
+  unfold sortFieldsEq at h
+  unfold sortFieldsComp
+  split at h
+  · simp only [List.all_eq_true] at h ⊢
+    intro k hk
+    obtain ⟨c', s', fs⟩ := k
+    have := h _ hk
+    simp only [Bool.or_eq_true] at this ⊢
+    refine this.imp id fun h => ?_
+    revert h
+    generalize erase_all (param_types fs) = L
+    intro h
+    induction L with
+    | nil => rfl
+    | cons t L ih =>
+      simp only [List.all_cons, Bool.and_eq_true] at h
+      simp only [compTys, Bool.and_eq_true]
+      exact ⟨compTy_of_eqTy hE t h.1, ih h.2⟩
+  · cases h
+
+/-- The sorts whose related values are the same are comparable. -/
+theorem eqSorts_false_comp (cs : List Constructor) (ss : List ADTSort) :
+    ∀ x ∈ eqSorts cs ss false, x ∈ compSorts cs ss := by
+  have hY : ∀ s ∈ eqSorts cs ss false, sortFieldsComp cs (eqSorts cs ss false) s = true :=
+    fun s hs => sortFieldsComp_of_eq (fun _ h => h) (eqSorts_ok hs)
+  have hmono : ∀ E E' s, (∀ x ∈ E, x ∈ E') → sortFieldsComp cs E s = true → sortFieldsComp cs E' s = true := by
+    intro E E' s hE h
+    unfold sortFieldsComp at h ⊢
+    simp only [List.all_eq_true] at h ⊢
+    intro k hk
+    obtain ⟨c', s', fs⟩ := k
+    have := h _ hk
+    simp only [Bool.or_eq_true] at this ⊢
+    refine this.imp id fun h => ?_
+    revert h
+    generalize erase_all (param_types fs) = L
+    intro h
+    exact compTys_mono hE L h
+  have hsub := iter_sub (fun E s => sortFieldsComp cs E s) (compSortsIter cs)
+    (fun _ => rfl) (fun _ _ => rfl) hmono _ hY
+    (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s) (fun x hx => sortFieldsEq_names (eqSorts_ok hx))
+  have hc := iter_checked (fun E s => sortFieldsComp cs E s) (compSortsIter cs)
+    (fun _ => rfl) (fun _ _ => rfl) (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+    (by simp)
+  intro x hx
+  unfold compSorts
+  dsimp only
+  rw [ite_eq_left hc]
+  exact hsub x hx
+
+/-- **`TauOk` from types with an equality alone.** -/
+theorem TauOk.of_eqTy {P : Program} {τ : List (Id × Ty)}
+    (h : ∀ x, eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false (img τ (.TypeParameter x)) = true) :
+    TauOk P τ where
+  eqF := h
+  eqT x := eqTy_mono (eqSorts_false_sub _ _) (fun h => by cases h) _ (h x)
+  comp x := compTy_of_eqTy (eqSorts_false_comp _ _) _ (h x)
 
 end Inox.Joined
