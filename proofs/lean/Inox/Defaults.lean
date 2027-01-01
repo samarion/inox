@@ -221,6 +221,7 @@ theorem keeps_defaults {Γ : List (Id × Ty)} {r : TermSteps} (g : Id → Option
     decide_eq_false_iff_not] at h
   exact defaults_keeps g Ts h.1
 
+omit [FunTyping] in
 /-- The values of the variables of a query are those of constants: `varsModel` keeps those of bound variables. -/
 theorem varsModel_var {D : List Data} {M0 : SmtModel} {Γ : List (Id × Ty)} {vs : List Value} {s : native_String}
     {A : SmtType} : (varsModel D M0 Γ vs).values ⟨true, s, A⟩ = M0.values ⟨true, s, A⟩ := rfl
