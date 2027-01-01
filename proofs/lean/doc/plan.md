@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 00:32 (Zurich).
+Last update: January 2, 2027, 00:57 (Zurich).
 
 ## The goal
 
@@ -206,6 +206,9 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 00:57.** Joined the twenty-third batch: calls that Inox merges from the branches of a conditional, without the premise on reruns of the generator (`merge-reach-sites`).
+  What the generator makes twice of the same argument is now shown to agree (`CallHyp.argRunHyp`), and `CallHyp.enablesSemBP_of_checkOn` needs only the check on
+  the certificate, the kept conditions and calls, and `MergedSitesOk`. Its thread compiled the 245 modules of this part.
 - **January 2, 2027, 00:32.** The files of the generator's model compile after the merges into the twenty-third batch. `lets-tame-accept` isn't in it: its `GeneratorReach` still has a
   `sorry`, which its threads are closing.
 - **January 2, 2027, 00:16.** Joined the twenty-third batch: in the generator's model, calls merged from the branches of conditionals with the checker's reach of them
