@@ -60,7 +60,14 @@ given head and of the bodies of `let`s. -/
 macro "inv_tac" : tactic => `(tactic| (
   unfold backG at h
   split at h
-  all_goals first | (cases h; done) | exact .inl ⟨_, _, rfl⟩ | exact .inr ⟨_, _, _, rfl⟩ | skip
+  all_goals first
+    | (cases h; done)
+    | exact .inl ⟨_, _, rfl⟩
+    | exact .inr ⟨_, _, _, rfl⟩
+    | exact .inl ⟨_, _, _, rfl⟩
+    | exact .inr (.inl ⟨_, _, rfl⟩)
+    | exact .inr (.inr ⟨_, _, _, rfl⟩)
+    | skip
   all_goals exfalso
   all_goals first
     | (dsimp only at h; split_ifs at h <;> cases h; done)
@@ -86,6 +93,17 @@ theorem backG_implies_inv {t : SmtTerm} {a b : Expr} (h : backG tl al gl t = .Im
     (∃ x y, t = .imp x y) ∨ ∃ c b b', t = .ite (.xor c (.Boolean true)) b b' := by
   inv_tac
 
+theorem backG_call_inv {t : SmtTerm} {f : Id} {tps : List Ty} {args : List Expr}
+    (h : backG tl al gl t = .FunctionInvocation f tps args) :
+    (∃ s T, t = .UConst s T) ∨ (∃ g a, t = .Apply g a) ∨
+      ∃ c b b', t = .ite (.xor c (.Boolean true)) b b' := by
+  inv_tac
+
+theorem backG_propAssume_inv {t : SmtTerm} {x y : Expr} (h : backG tl al gl t = .PropAssume x y) :
+    (∃ c b b', t = .ite (.xor c (.Boolean false)) b b') ∨
+      ∃ c b b', t = .ite (.xor c (.Boolean true)) b b' := by
+  inv_tac
+
 end Heads
 
 section TrHeads
@@ -96,6 +114,12 @@ theorem andT_cases (ts : List SmtTerm) : andT ts = .Boolean true ∨ ∃ a r, an
 
 theorem orT_cases (ts : List SmtTerm) : orT ts = .Boolean false ∨ ∃ a r, orT ts = .or a r := by
   cases ts <;> simp [orT]
+
+theorem spine_eq_nonapp {h t : SmtTerm} {ts : List SmtTerm} (ht : ∀ f a, t ≠ .Apply f a)
+    (he : spine h ts = t) : ts = [] ∧ h = t := by
+  rcases List.eq_nil_or_concat ts with rfl | ⟨ts', a, rfl⟩
+  · exact ⟨rfl, he⟩
+  · rw [List.concat_eq_append, spine_append] at he; exact absurd he.symm (ht _ _)
 
 theorem spine_ne {h : SmtTerm} {ts : List SmtTerm} {t : SmtTerm}
     (ht : ∀ f a, t ≠ .Apply f a) (he : spine h ts = t) : h = t := by
@@ -161,6 +185,57 @@ theorem trM_xorTrue_inv {e : Expr} {c b b' : SmtTerm}
     | (simp only [SmtTerm.ite.injEq] at h; exact .inl ⟨_, _, _, .inr rfl, h.1⟩)
     | (right; left; exact ⟨_, _, _, rfl⟩)
     | (right; right; exact ⟨_, .inl rfl⟩) | (right; right; exact ⟨_, .inr rfl⟩)
+
+set_option hygiene false in
+macro "trinv2_tac" : tactic => `(tactic| (
+  cases e
+  all_goals simp only [trM] at h
+  all_goals first | (cases h; done) | skip
+  all_goals (repeat' (first | (split at h) | (split_ifs at h)))
+  all_goals first
+    | (cases h; done)
+    | (rcases andT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
+    | (rcases orT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
+    | skip))
+
+theorem trM_uconst_inv {e : Expr} {s : native_String} {T : SmtType} (h : trM D S Γ e = .UConst s T) :
+    (∃ x, e = .Variable x) ∨ (∃ f tps, e = .FunctionInvocation f tps []) ∨
+      (∃ x v b, e = .Let x v b) ∨ ∃ a, e = .BVUnsignedToSigned a ∨ e = .BVSignedToUnsigned a := by
+  trinv2_tac
+  all_goals first
+    | exact .inl ⟨_, rfl⟩
+    | exact .inr (.inr (.inl ⟨_, _, _, rfl⟩))
+    | exact .inr (.inr (.inr ⟨_, .inl rfl⟩))
+    | exact .inr (.inr (.inr ⟨_, .inr rfl⟩))
+    | skip
+  all_goals first
+    | (obtain ⟨hn, hh⟩ := spine_eq_nonapp (fun _ _ => by simp) h; cases hh; done)
+    | (obtain ⟨hn, hh⟩ := spine_eq_nonapp (fun _ _ => by simp) h
+       simp only [trsM_eq, List.map_eq_nil_iff] at hn; subst hn; exact .inr (.inl ⟨_, _, rfl⟩))
+    | (obtain ⟨hn, hh⟩ := spine_eq_nonapp (fun _ _ => by simp) h; simp [trsM] at hn)
+
+/-- The expressions whose printed terms may be applications. -/
+def callLike : Expr → Bool
+  | .FunctionInvocation _ _ _ | .Application _ _ | .ADT _ _ _ | .Tuple _ | .IsConstructor _ _
+  | .ADTSelector _ _ | .TupleSelect _ _ | .Let _ _ _ | .BVUnsignedToSigned _
+  | .BVSignedToUnsigned _ => true
+  | _ => false
+
+/-- The expressions whose printed terms may be marks of assumptions. -/
+def markLike : Expr → Bool
+  | .Assume _ _ | .PropAssume _ _ | .IfExpr _ _ _ | .PropIf _ _ _ | .Let _ _ _
+  | .BVUnsignedToSigned _ | .BVSignedToUnsigned _ => true
+  | _ => false
+
+theorem trM_apply_inv {e : Expr} {g a : SmtTerm} (h : trM D S Γ e = .Apply g a) :
+    callLike e = true := by
+  trinv2_tac
+  all_goals first | rfl | (exact absurd (spine_eq_nonapp (fun _ _ => by simp) (h.trans rfl)).2 (by simp))
+
+theorem trM_mark_inv {e : Expr} {c b b' : SmtTerm}
+    (h : trM D S Γ e = .ite (.xor c (.Boolean false)) b b') : markLike e = true := by
+  trinv2_tac
+  all_goals first | rfl | (exact absurd (spine_eq_nonapp (fun _ _ => by simp) h).2 (by simp))
 
 end TrHeads
 
@@ -451,6 +526,136 @@ theorem factsRead_bool (hR : ReadsBack tl al D S Γ) : ∀ (n : Nat) (e : Expr),
           (ih b (by first | (simp; done) | (simp; omega)) (hp.sub b (by simp [readSubs])) hab.2 false)
       · exact dflt (by simp) (by simp) (fun _ _ _ => rfl) (by simp)
     all_goals exact dflt (by simp) (by simp) (by simp) (by simp)
+
+theorem ite_xorTrue_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
+    (hk : infer D S Γ e = some .bool) {c b b' : SmtTerm}
+    (ht : trM D S Γ e = .ite (.xor c (.Boolean true)) b b') : False := by
+  rcases trM_xorTrue_inv ht with ⟨c0, a0, b0, rfl | rfl, hc⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
+  · simp only [infer] at hk
+    split at hk
+    · rename_i hc0 _ _
+      have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+      rw [hc] at this; cases this
+    · cases hk
+  · simp [infer] at hk
+  · have := hp.node; simp [printableNode] at this
+  all_goals (simp only [infer] at hk; split at hk <;> cases hk)
+
+/-- A printed Boolean reads as a call only where it is one. -/
+theorem rd_call_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
+    (hk : infer D S Γ e = some .bool) {f : Id} {tps : List Ty} {args : List Expr}
+    (h : rd tl al D S Γ e = .FunctionInvocation f tps args) :
+    ∃ f' tps' args', e = .FunctionInvocation f' tps' args' := by
+  rcases backG_call_inv tl al al.calls h with ⟨s, T, ht⟩ | ⟨g, a, ht⟩ | ⟨c, b, b', ht⟩
+  · rcases trM_uconst_inv ht with ⟨x, rfl⟩ | ⟨f', tps', rfl⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
+    · simp only [infer] at hk
+      cases hx : Γ.lookup x with
+      | none => simp [hx] at hk
+      | some T =>
+        have hc := hR.varNotCall x T hx
+        simp only [rd, back, trM, hx, backG, hc, Bool.false_eq_true, ↓reduceIte] at h
+        cases h
+    · exact ⟨_, _, _, rfl⟩
+    · have := hp.node; simp [printableNode] at this
+    all_goals (simp only [infer] at hk; split at hk <;> cases hk)
+  · have hcl := trM_apply_inv ht
+    cases e <;> simp only [callLike, Bool.false_eq_true] at hcl
+    case FunctionInvocation => exact ⟨_, _, _, rfl⟩
+    case Application fn xs =>
+      simp only [rd, back, trM] at h
+      split at h
+      · split at h
+        · rename_i s hs
+          rw [backG_spine_app _ _ _ _ _ _ _ (by rw [idOf_nm]; exact hR.apps _ _ s hs)] at h
+          cases h
+        · simp [backG] at h
+      · simp [backG] at h
+    case ADT =>
+      simp only [rd, back, trM] at h
+      split at h
+      · rw [backG_spine_ctor] at h; split_ifs at h <;> cases h
+      · simp [backG] at h
+    case Tuple =>
+      simp only [rd, back, trM] at h
+      split at h
+      · rw [backG_spine_ctor] at h; split_ifs at h <;> cases h
+      · simp [backG] at h
+    case IsConstructor =>
+      simp only [rd, back, trM] at h
+      split at h <;> simp [backG] at h
+    case ADTSelector =>
+      simp only [rd, back, trM] at h
+      split at h
+      · simp only [backG] at h; split_ifs at h <;> cases h
+      · simp [backG] at h
+    case TupleSelect =>
+      simp only [rd, back, trM] at h
+      split at h
+      · simp only [backG] at h; split_ifs at h <;> cases h
+      · simp [backG] at h
+    case Let => have := hp.node; simp [printableNode] at this
+    all_goals (simp only [infer] at hk; split at hk <;> cases hk)
+  · exact (ite_xorTrue_absurd hR hp hk ht).elim
+
+/-- A printed Boolean never reads as an assumption of a proposition. -/
+theorem rd_propAssume_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
+    (hk : infer D S Γ e = some .bool) {x y : Expr} (h : rd tl al D S Γ e = .PropAssume x y) : False := by
+  rcases backG_propAssume_inv tl al al.calls h with ⟨c, b, b', ht⟩ | ⟨c, b, b', ht⟩
+  · have hcl := trM_mark_inv ht
+    cases e <;> simp only [markLike, Bool.false_eq_true] at hcl
+    case Assume p q =>
+      simp only [infer] at hk
+      split at hk
+      · rename_i hpb
+        obtain ⟨-, -, pp, -, -, -, np⟩ := readsAs0 hR (hp.sub p (by simp [readSubs])) hpb
+        obtain ⟨-, -, pq, -⟩ := readsAs0 hR (hp.sub q (by simp [readSubs])) hk
+        simp only [rd, back] at pp np pq h
+        have hf := forallOf_of_noForallTop np
+        simp only [trM, backG_mark _ np pp, assumeOf, hf, pp, pq, Bool.or_false,
+          Bool.false_eq_true, ↓reduceIte] at h
+        cases h
+      · cases hk
+    case IfExpr c0 a0 b0 =>
+      simp only [trM, SmtTerm.ite.injEq] at ht
+      simp only [infer] at hk
+      split at hk
+      · rename_i hc0 _ _
+        have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+        rw [ht.1] at this; cases this
+      · cases hk
+    case PropIf => simp [infer] at hk
+    case PropAssume => have := hp.node; simp [printableNode] at this
+    case Let => have := hp.node; simp [printableNode] at this
+    all_goals (simp only [infer] at hk; split at hk <;> cases hk)
+  · exact ite_xorTrue_absurd hR hp hk ht
+
+theorem propFacts_of {x : Expr} (r : Bool) (h1 : ∀ f tps args, x ≠ .FunctionInvocation f tps args)
+    (h2 : ∀ p b, x ≠ .PropAssume p b) (h3 : infer D S Γ x = some .bool) :
+    propFacts x r = boolFacts x r := by
+  cases x
+  case FunctionInvocation f tps args => exact absurd rfl (h1 f tps args)
+  case PropAssume p b => exact absurd rfl (h2 p b)
+  all_goals first | (simp [infer] at h3; done) | (cases r <;> rfl) | (cases r <;> simp [propFacts])
+
+/-- The facts of the value `r` of a printed Boolean, as a proposition, read as facts of its
+reading. -/
+theorem factsRead_prop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
+    (hk : infer D S Γ e = some .bool) (r : Bool) :
+    FactsRead tl al D S Γ (propFacts e r) (propFacts (rd tl al D S Γ e) r) := by
+  by_cases hc : ∃ f tps args, e = .FunctionInvocation f tps args
+  · obtain ⟨f, tps, args, rfl⟩ := hc
+    simp only [propFacts]; exact FactsRead.nil _
+  have hnc : ∀ f tps args, e ≠ .FunctionInvocation f tps args := fun f tps args he => hc ⟨_, _, _, he⟩
+  have he : propFacts e r = boolFacts e r := by
+    refine propFacts_of r hnc (fun p b h => ?_) hk
+    subst h; have := hp.node; simp [printableNode] at this
+  have hr : propFacts (rd tl al D S Γ e) r = boolFacts (rd tl al D S Γ e) r := by
+    refine propFacts_of r (fun f tps args h => ?_) (fun p b h => rd_propAssume_absurd hR hp hk h)
+      (readsAs0 hR hp hk).1
+    obtain ⟨f', tps', args', rfl⟩ := rd_call_inv hR hp hk h
+    exact hnc f' tps' args' rfl
+  rw [he, hr]
+  exact factsRead_bool hR _ e (Nat.lt_succ_self _) hp hk r
 
 end Facts
 
