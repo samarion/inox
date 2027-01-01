@@ -1625,4 +1625,104 @@ theorem lv_zero : Lv o 0 := by
 
 end
 
+section
+variable {o : Ops} (hO : CallHyp o)
+include hO
+
+omit hO in
+/-- A chain on the path `p`, of terms known there. -/
+theorem ck_chainTail {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} {n : Nat} (hL : Lv o n) {r b : SmtTerm}
+    {fs : List SmtTerm} {xs : List SmtTerm} {pol : Option Bool} (isAnd : Bool) (hr : ∃ x T, r = .UConst x T)
+    (hb : b = p ∨ A b) (hxs : ∀ x ∈ xs, Der o D p A K x ∧ NoLets x) :
+    CK o D p A K ((if isAnd then andChain else orChain) o n r b fs xs pol) (fun _ => True) (fun _ _ => False) := by
+  have hm : CK o D b (fun _ => False) (· ∈ xs) ((if isAnd then andChain else orChain) o n r b fs xs pol)
+      (fun _ => True) (fun _ _ => False) := by
+    cases isAnd
+    · exact hL.2.2.2.2 D b _ _ r fs xs pol hr fun x hx => ⟨Der.of hx, (hxs x hx).2⟩
+    · exact hL.2.2.1 D b _ _ r fs xs pol hr fun x hx => ⟨Der.of hx, (hxs x hx).2⟩
+  exact (hm.child hb (fun _ _ _ _ _ h => h.elim) fun c ha hd hs u hu => ((hxs u hu).1 c ha hs).desc hd).mono
+    (fun _ h => h) fun _ _ h => h.elim
+
+theorem lv_chains {n : Nat} (hL : Lv o n) :
+    (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ NoLets x) →
+      CK o D p A K (andChain o (n + 1) r p fs xs pol) (fun _ => True) (fun _ _ => False)) ∧
+    (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ NoLets x) →
+      CK o D p A K (orChain o (n + 1) r p fs xs pol) (fun _ => True) (fun _ _ => False)) := by
+  refine ⟨fun D p A K r fs xs pol hr hxs => ?_, fun D p A K r fs xs pol hr hxs => ?_⟩
+  all_goals
+    have hdr : ∀ {A' K' : SmtTerm → Prop}, Der o D p A' K' r := by obtain ⟨x, T, rfl⟩ := hr; exact hO.der_uconst x T
+  · match xs, hxs with
+    | [], _ =>
+      rw [andChain]
+      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (hO.der_bool true))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    | [x], hxs =>
+      rw [andChain]
+      refine ck_bind (hL.1 D p A K fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    | x :: y :: ys, hxs =>
+      rw [andChain]
+      refine ck_bind (hL.1 D p A K fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      refine ck_bind (ck_fresh_blk hO) fun b hb => ?_
+      refine ck_define_bind hb (.inl rfl) (Der.of (.inl (.inr rfl))) ?_
+      refine ck_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl))) (hO.der_notC hdr)))
+        fun _ _ => ?_
+      refine ck_bind (ck_chainTail hL true hr (.inr (.inr rfl)) fun z hz => ⟨?_, (hxs z (by simp_all)).2⟩)
+        fun _ _ => ck_pure trivial fun _ h => h.elim
+      exact ((hxs z (by simp_all)).1.weaken (fun _ h => .inl h) fun _ h => .inl (.inl (.inl h)))
+      exact fun h => nomatch h
+  · match xs, hxs with
+    | [], _ =>
+      rw [orChain]
+      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (hO.der_bool false))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    | [x], hxs =>
+      rw [orChain]
+      refine ck_bind (hL.1 D p A K fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    | x :: y :: ys, hxs =>
+      rw [orChain]
+      refine ck_bind (hL.1 D p A K fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      refine ck_bind (ck_fresh_blk hO) fun b hb => ?_
+      refine ck_define_bind hb (.inl rfl) (hO.der_notC (Der.of (.inl (.inr rfl)))) ?_
+      refine ck_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl))) hdr))
+        fun _ _ => ?_
+      refine ck_bind (ck_chainTail hL false hr (.inr (.inr rfl)) fun z hz => ⟨?_, (hxs z (by simp_all)).2⟩)
+        fun _ _ => ck_pure trivial fun _ h => h.elim
+      exact ((hxs z (by simp_all)).1.weaken (fun _ h => .inl h) fun _ h => .inl (.inl (.inl h)))
+      exact fun h => nomatch h
+
+theorem lv_groups {n : Nat} (hL : Lv o n) :
+    (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ NoLets x) →
+      CK o D p A K (recAnd o (n + 1) p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
+    (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ NoLets x) →
+      CK o D p A K (recOr o (n + 1) p fs ps pol) (fun _ => True) (fun x u => u = x)) := by
+  refine ⟨fun D p A K fs ps pol hps => ?_, fun D p A K fs ps pol hps => ?_⟩
+  · rw [recAnd]
+    have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Der o D p A K x ∧ NoLets x := by
+      intro x hx
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+      exact ⟨hO.der_andC fun y hy => (hps y (mem_simpleGroups hg hy)).1,
+        noLets_andC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
+    split
+    · next x hx => exact ck_pure trivial fun u hu => hu ▸ (hg x (by rw [hx]; simp)).1
+    · refine ck_bind (ck_fresh hO _ _) fun r ⟨k, hk⟩ => ?_
+      have hr : ∃ x T, r = .UConst x T := hk ▸ hO.freshLeaf k _ _
+      refine ck_bind ((ck_chainTail hL true hr (.inl rfl) fun x hx => ⟨(hg x hx).1.weaken (fun _ h => h)
+        fun _ h => .inl h, (hg x hx).2⟩)) fun _ _ => ?_
+      exact ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
+  · rw [recOr]
+    have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Der o D p A K x ∧ NoLets x := by
+      intro x hx
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+      exact ⟨hO.der_orC fun y hy => (hps y (mem_simpleGroups hg hy)).1,
+        noLets_orC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
+    split
+    · next x hx => exact ck_pure trivial fun u hu => hu ▸ (hg x (by rw [hx]; simp)).1
+    · refine ck_bind (ck_fresh hO _ _) fun r ⟨k, hk⟩ => ?_
+      have hr : ∃ x T, r = .UConst x T := hk ▸ hO.freshLeaf k _ _
+      refine ck_bind ((ck_chainTail hL false hr (.inl rfl) fun x hx => ⟨(hg x hx).1.weaken (fun _ h => h)
+        fun _ h => .inl h, (hg x hx).2⟩)) fun _ _ => ?_
+      exact ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
+
+end
+
 end Inox.Rules.Coverage.Gen
