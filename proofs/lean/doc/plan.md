@@ -206,6 +206,7 @@ equal arguments.
 
 - **January 1, 2027, 15:47.** Joined the twenty-first batch: expressions of the query that are calls of predicates, under assumptions or
   not (`query-predicate-calls`). The link accepts them too, where a proposition of the input is lowered to them (`pqOk` with `qchain`).
+  Also the simplification of unfolded quotient equations under their hypotheses (`quot-eqv-unfold`).
   Not built yet. Still to join before the one build: marks on all lets, functions on bags, the quantifier steps for bags and exact
   sums, and the time of `Instantiation-0`.
 - **January 1, 2027, 15:14.** Joined the twenty-first batch: the equations of the query and the safety of its quantifiers read back (`eqCheckP_of`, `safeB_reads`, `quantSafe`), and classes of quotients
