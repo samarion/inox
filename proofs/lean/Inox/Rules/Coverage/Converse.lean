@@ -89,7 +89,7 @@ def whyStart [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   let r := oneEach r
   let tys := solverVarTys certificate checked
   let lams := (madeLams certificate checked { r with query := r.query.filter (!(letLamClauses []).contains ·) }).map
-    (renLams [])
+    (renLams ([] ++ own0.map Prod.swap))
   let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
   let R := R.addMade (letLamConstraints [] ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)

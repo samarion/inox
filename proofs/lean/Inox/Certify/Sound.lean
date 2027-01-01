@@ -520,7 +520,7 @@ theorem linkedWhy_sound [TypedLams] {certificate input : Logos.Sexp} {checked : 
   have hs1 : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted := ⟨rfl, rfl⟩
   generalize oneEach r = r1 at h hs1
   -- the input extended by the lambdas that the solver makes, of the same variables and functions
-  generalize letLamConstraints inner ++ lateMade input checked _ R _ _ (splitMade (solverVarTys input checked R) ((madeLams input checked _).map (renLams ren))).1 = made at h
+  generalize letLamConstraints inner ++ lateMade input checked _ R _ _ (splitMade (solverVarTys input checked R) ((madeLams input checked _).map _)).1 = made at h
   -- and the steps whose query has the variables of these lambdas
   generalize hr2 : withNamed r1 _ = r2 at h
   replace hs1 : r2.assums = r.assums ∧ r2.trusted = r.trusted :=
@@ -697,7 +697,7 @@ theorem existsAt_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   unfold existsAt at h
-  extract_lets new cs ω la own r' at h
+  extract_lets new cs ω la lb own r' at h
   split at h
   swap
   · simp at h
@@ -767,9 +767,13 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       (failed_shape R op) fun hI hK hR vs hs => by rw [← failed_interps]; exact inputSolution_failed hO hEC hRsp (hTW _).toTypingWF hR op hs
     rcases isSome_orElse h with h | h
     · exact at_ false h
-    · split at h
-      · exact at_ true h
-      · cases h
+    rcases isSome_orElse h with h | h
+    · exact at_ true h
+    split at h
+    · cases h
+    exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedAll_shape 10 R)
+      (fun hI hK hR vs hs => by
+        rw [← failedAll_interps]; exact inputSolution_failedAll hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}

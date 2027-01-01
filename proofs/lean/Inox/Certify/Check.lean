@@ -771,7 +771,8 @@ def oneEach (r : TermSteps) : TermSteps :=
 
 /-- The lambda `e` of the solver with the variables of `ren` in the places of the constants of the query that `ren` pairs them
 with: the constraint of a lambda that the solver makes says nothing of it (`inputSolution_addMade`), so that its lambda may read
-a variable of the input where the solver reads a constant of the same value. -/
+a variable of the input where the solver reads a constant of the same value, such as those that the link names (`own0` of
+`linkedWhy`). -/
 def renLams (ren : List (Id × Id)) (e : Expr) : Expr :=
   if ren.isEmpty then e else renVars 1000 (fun x => (ren.lookup x).getD x) e
 
@@ -800,7 +801,7 @@ def linkedWhy [TypedLams] [ByResults] (n : Nat) (certificate : Logos.Sexp) (chec
   let tys := solverVarTys certificate checked
   let named := ((readLowering certificate checked).map (·.vars)).getD []
   let lams := (madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }).map
-    (renLams ren)
+    (renLams (ren ++ own0.map Prod.swap))
   let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
   let opens := Thunk.mk fun _ => opensLams R
@@ -907,6 +908,15 @@ def repRen [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermS
   | lets => (chooseLets (fun R r own => Link.choose certificate checked R r own) R
       (withVars r (varConsts certificate checked)) lets).varRen
 
+/-- The names of the variables of the input `R` that lambdas of its constraints capture, with the constants that the lambdas of the
+query capture there: what the bodies of the two name at the same positions. -/
+def capturedNames (r : TermSteps) (R : InputRead) : List (Id × Id) :=
+  let r := withVars r ((r.lambdas.map (·.term)).foldl constTerms [])
+  let eqs := lamEqs r
+  ((Link.found R r).lams.flatMap fun (y, _, b) => match eqs.find? fun e => (sigOf e).params.head?.any (·.1 == y) with
+    | some e => (pairs 1000 b (bodyOf e)).vars
+    | none => []).eraseDups
+
 /-- The arm of the input `R'`, which is `R` with variables for those of its quantifiers, where its constraints have lambdas, and of its
 lets too (`letsWhy`): each variable is named as the one of the query that witnesses it in the link `L` of `R`, or in that of the
 extended input. -/
@@ -920,22 +930,25 @@ def existsAt [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
     let ω := (Link.choose certificate checked R' (withVars r cs)).ω
     -- what the lambdas of the query capture where the query doesn't mention the variable otherwise
     let la := Thunk.mk fun _ => (Link.choose certificate checked R (withVars r cs)).la.flatMap Prod.snd
+    let lb := Thunk.mk fun _ => capturedNames r R'
     let own := new.filterMap fun p =>
       let is (q : Id × Id) : Bool := q.1 == p.1 || failName q.1 == p.1
-      ((L.ω ++ ω).find? is <|> la.get.find? is).map fun q => (p.1, q.2)
+      ((L.ω ++ ω).find? is <|> la.get.find? is <|> lb.get.find? is).map fun q => (p.1, q.2)
     let r' := withVars r (cs ++ constsNamed r (own.map (·.2)))
     linkedWhy R.vars.length certificate checked r' R' own (caps := caps) <|>
       letsWhy R.vars.length certificate checked r' R' caps
   else none
 
 /-- The arms of the input `R` with the variables of the quantifiers that its constraints negate (`InputRead.opened`), and with those for
-where the bodies of its other quantifiers fail (`InputRead.failed`) if it has any, also in the place of these where functions are
-total. -/
+where the bodies of its other quantifiers fail (`InputRead.failed`) if it has any, also in the place of these, and then for those of
+the quantifiers in these bodies (`InputRead.failedAll`). -/
 def existsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (L : Link)
     (caps : Option Bool := none) : Option String :=
   existsAt certificate checked r R L R.opened caps <|>
     if R.failed.vars.length == R.opened.vars.length then none else
-      existsAt certificate checked r R L R.failed caps <|> if R.total then existsAt certificate checked r R L (R.failed true) caps else none
+      existsAt certificate checked r R L R.failed caps <|> existsAt certificate checked r R L (R.failed true) caps <|>
+        if (R.failedAll 10).vars.length == (R.failed true).vars.length then none else
+          existsAt certificate checked r R L (R.failedAll 10) caps
 
 /-- Whether a lambda of the input `R` captures a variable of a quantifier that its constraints negate: the query has a constant for
 the variable, so that only the arm that names it (`existsWhy`) is likely to link the lambda. -/

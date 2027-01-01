@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.NeverStuck
-public import Inox.Joined.SideTyping
+public import Inox.Joined.Decided
 public import Inox.Joined.LamInstances
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -20,7 +20,7 @@ import all Inox.Semantics
 # Quantifiers of the input whose instances never get stuck
 
 The bodies of the quantifiers of `nsQ` are expressions of `noStuck` that call functions whose bodies are so
-too (`Inox.Joined.NeverStuck`).
+too (`Inox.Joined.NeverStuck`), or have a value whatever the parameters are (`Inox.Joined.Decided`).
 -/
 
 namespace Inox.Joined
@@ -67,9 +67,10 @@ def selfEqOk (R : InputRead) : Bool :=
      dc.cmpS.all (dc.cmp.contains ·) &&
        (Inox.Quotient.ctors R.sorted).all (fun k => dc.ctorOk R.sorted (Inox.Quotient.ctorId k)))
 
-/-- What the input knows of the instances of its quantifiers: those of `nsOk` don't get stuck, and the oracle admits
+/-- What the input knows of the instances of its quantifiers: those of `nsOk` or
+`InputRead.decided` don't get stuck, and the oracle admits
 each admissible function value but where the input says otherwise (`InputRead.exact`), and typed values of comparable types
 are equal to themselves where `selfEqOk` holds. -/
-def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact, selfEqOk R⟩
+def nsQ (R : InputRead) : QInsts := ⟨fun ps b => nsOk R ps b || R.decided (.Forall ps b), !R.exact, selfEqOk R⟩
 
 end Inox.Joined

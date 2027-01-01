@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.Decided
 public import Inox.Joined.NegInput
 public import Inox.Joined.NamedLets
 import all Inox.FEval
@@ -34,11 +35,12 @@ def negQs : Nat → Bool → Expr → List Expr
     | .PropImplies a b => negQs n (!p) a ++ negQs n p b
     | .PropNot a => negQs n (!p) a
     | .PropIf _ a b | .IfExpr _ a b => negQs n p a ++ negQs n p b
-    | .Forall ps b => if p then [] else [.Forall ps b]
+    | .Forall ps b => if p || ps.isEmpty then [] else [.Forall ps b]
     | _ => []
 
-/-- The constraint `q` with the body of the quantifier `t` in the places of `t` of `negQs` where functions are total (`tot`), and
-with the quantifier or its body there where they are partial: the body may get stuck where the quantifier holds. -/
+/-- The constraint `q` with the body of the quantifier `t` in the places of `t` of `negQs` where functions are total or the body always
+holds or fails (`tot`, `bodyOk`), and with the quantifier over no variables of this body otherwise: it holds where the body gets stuck,
+as the quantifier does. -/
 def openQs (tot : Bool) (t : Expr) : Nat → Bool → Expr → Expr
   | 0, _, q => q
   | n + 1, p, q => match q with
@@ -46,12 +48,12 @@ def openQs (tot : Bool) (t : Expr) : Nat → Bool → Expr → Expr
     | .PropOr qs => .PropOr (qs.map (openQs tot t n p))
     | .PropImplies a b => .PropImplies (openQs tot t n (!p) a) (openQs tot t n p b)
     | .PropNot (.Forall ps b) => if p && exprEq 1000 (.Forall ps b) t then
-        if tot then .PropNot b else .PropAnd [.PropNot (.Forall ps b), .PropNot b] else .PropNot (.Forall ps b)
+        if tot then .PropNot b else .PropNot (.Forall [] b) else .PropNot (.Forall ps b)
     | .PropNot a => .PropNot (openQs tot t n (!p) a)
     | .PropIf c a b => .PropIf c (openQs tot t n p a) (openQs tot t n p b)
     | .IfExpr c a b => .IfExpr c (openQs tot t n p a) (openQs tot t n p b)
     | .Forall ps b => if !p && exprEq 1000 (.Forall ps b) t then
-        if tot then b else .PropOr [.Forall ps b, b] else .Forall ps b
+        if tot then b else .Forall [] b else .Forall ps b
     | q => q
 
 mutual
@@ -80,13 +82,18 @@ def posOk (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
   negOk false R ps && (param_types ps).all (typeHasValue R) &&
     (param_ids ps).all fun w => !occurs_free w (.Forall ps b)
 
+/-- Whether the body `b` of the quantifier of `ps` takes its place in the constraints of the input `R`, where the variables of `ps`
+are ones of the input: where functions are total, or the body always holds or fails. -/
+def bodyOk (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
+  R.total || (R.addVars (param_ids ps) (param_types ps)).decided b
+
 /-- The input `R` with the variables of the first quantifier of its constraints whose negation may be what makes these hold
 (`negQs`), of types that have values. -/
 def InputRead.openPosFirst (R : InputRead) : Option InputRead :=
   (R.query.flatMap (negQs 100 true)).findSome? fun t => match t with
     | .Forall ps b => if posOk R ps b then
         some { R.addVars (param_ids ps) (param_types ps) with
-          query := R.query.map fun q => if R.total then openQs true (.Forall ps b) 100 true q else openNegs (.Forall ps b) 100 q } else none
+          query := R.query.map fun q => if bodyOk R ps b then openQs true (.Forall ps b) 100 true q else openNegs (.Forall ps b) 100 q } else none
     | _ => none
 
 /-- `InputRead.openPosFirst`, at most `n` times. -/
@@ -156,11 +163,11 @@ theorem ftruth_map_ok {m M : Int} {f : Expr → Expr} (hf : ∀ q c, ftruth G O 
       · cases h
 
 omit [ByResults] in
-/-- The constraint with the body of a quantifier in its place has the truth of the constraint, with more fuel, where the body
-fails if the quantifier does and, where functions are total, holds if it does. -/
+/-- The constraint with the body of a quantifier in its place, or the quantifier over no variables of it, has the truth of the
+constraint, with more fuel, where that has the truth of the quantifier. -/
 theorem openQs_ok (hO : O.Sound) {tot : Bool} {m0 : Int} (h0 : 0 ≤ m0)
-    (hf : ∀ k M, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok false → ftruth G O P M env b = .Ok false)
-    (ht : tot = true → ∀ k M, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok true → ftruth G O P M env b = .Ok true) :
+    (hb : ∀ k M c, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok c →
+      ftruth G O P M env (if tot then b else .Forall [] b) = .Ok c) :
     ∀ {n : Nat} {p : Bool} {q : Expr} {c : Bool} {m M : Int}, m0 ≤ m → m + n ≤ M → ftruth G O P m env q = .Ok c →
       ftruth G O P M env (openQs tot (.Forall ps b) n p q) = .Ok c
   | 0, _, _, _, m, M, _, hM, h => by
@@ -169,12 +176,8 @@ theorem openQs_ok (hO : O.Sound) {tot : Bool} {m0 : Int} (h0 : 0 ≤ m0)
     have hM' : m + n ≤ M := by push_cast at hM; omega
     have up := fun {r} {e : Expr} (h : ftruth G O P m env e = .Ok r) =>
       (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega : m ≤ M) e env).ok h
-    have hb : tot = true → ∀ c, ftruth G O P m env (.Forall ps b) = .Ok c → ftruth G O P M env b = .Ok c := fun h1 c h => by
-      cases c
-      · exact hf _ _ (by omega) h
-      · exact ht h1 _ _ (by omega) h
     have ih := fun {p : Bool} {q : Expr} {c : Bool} (h : ftruth G O P m env q = .Ok c) =>
-      openQs_ok hO h0 hf ht (n := n) (p := p) hm hM' h
+      openQs_ok hO h0 hb (n := n) (p := p) hm hM' h
     unfold openQs
     split
     · rw [ftruthA] at h ⊢
@@ -198,12 +201,10 @@ theorem openQs_ok (hO : O.Sound) {tot : Bool} {m0 : Int} (h0 : 0 ≤ m0)
         split at h
         · next r hr =>
           cases h
+          have := hb _ M r (by omega) hr
           split
-          · next htot => exact propNot_ok (hb htot r hr)
-          · rw [ftruthA, ftruth_allA, propNot_ok (up hr)]
-            cases r
-            · simp [ftruth_allA, propNot_ok (hf _ M (by omega) hr)]
-            · rfl
+          · next htot => rw [ite_eq_left htot] at this; exact propNot_ok this
+          · next htot => rw [ite_eq_right htot] at this; exact propNot_ok this
         · cases h
         · cases h
       · exact up h
@@ -223,25 +224,20 @@ theorem openQs_ok (hO : O.Sound) {tot : Bool} {m0 : Int} (h0 : 0 ≤ m0)
       · cases h
     · obtain ⟨t, hc, h⟩ := ftruth_ite hO Inox.FLocal.asmC_local h
       refine ite_ok hO (by omega) (by push_cast at hM; omega) hc ?_
-      have ih := openQs_ok hO h0 hf ht (n := n) (p := p) (M := M - 1) hm (by push_cast at hM; omega) h
+      have ih := openQs_ok hO h0 hb (n := n) (p := p) (M := M - 1) hm (by push_cast at hM; omega) h
       cases t <;> simpa using ih
     · split
       · next he =>
         rw [Bool.and_eq_true] at he
         cases exprEq_eq _ _ _ he.2
-        split
-        · next htot => exact hb htot _ h
-        · rw [ftruthA, ftruth_anyA, up h]
-          cases c
-          · simp [ftruth_anyA, hf _ M (by omega) h]
-          · rfl
+        exact hb _ M c (by omega) h
       · exact up h
     · exact up h
 
 omit [ByResults] in
 /-- Some disjunct holds with the body of the quantifier where one does, if this is so for the last. -/
 theorem openNegsAny_true (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0)
-    (hb : ∀ k M, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok false → ftruth G O P M env b = .Ok false) {n : Nat}
+    (hb : ∀ k M c, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok c → ftruth G O P M env (.Forall [] b) = .Ok c) {n : Nat}
     {m M : Int} (hm : m0 ≤ m) (hM : m + n ≤ M)
     (hn : ∀ q, ftruth G O P m env q = .Ok true → ftruth G O P M env (openNegs (.Forall ps b) n q) = .Ok true) :
     ∀ {qs : List Expr}, ftruth_anyA (asmC G O P) G O P m env qs = .Ok true →
@@ -262,7 +258,7 @@ theorem openNegsAny_true (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0)
     rw [openNegsAny, ftruth_anyA]
     · split at h
       · next r hr =>
-        rw [openQs_ok hO h0 hb (fun h => by cases h) hm hM hr]
+        rw [openQs_ok hO h0 (tot := false) (by simpa using hb) hm hM hr]
         cases r
         · exact openNegsAny_true hO h0 hb hm hM hn (by simpa using h)
         · rfl
@@ -274,7 +270,8 @@ omit [ByResults] in
 /-- The constraint with the body of a quantifier holds where the constraint does, with more fuel: the body fails, or the
 quantifier doesn't. -/
 theorem openNegs_true (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0)
-    (hb : ∀ k M, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok false → ftruth G O P M env b = .Ok false) :
+    (hf : ∀ k M, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok false → ftruth G O P M env b = .Ok false)
+    (hb : ∀ k M c, m0 ≤ M → ftruth G O P k env (.Forall ps b) = .Ok c → ftruth G O P M env (.Forall [] b) = .Ok c) :
     ∀ {n : Nat} {q : Expr} {m M : Int}, m0 ≤ m → m + n ≤ M → ftruth G O P m env q = .Ok true →
       ftruth G O P M env (openNegs (.Forall ps b) n q) = .Ok true
   | 0, _, _, _, _, hM, h => by
@@ -283,7 +280,7 @@ theorem openNegs_true (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0)
     have hM' : m + n ≤ M := by push_cast at hM; omega
     have up := fun {r} {e : Expr} (h : ftruth G O P m env e = .Ok r) =>
       (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega : m ≤ M) e env).ok h
-    have ih := fun {q : Expr} (h : ftruth G O P m env q = .Ok true) => openNegs_true hO h0 hb (n := n) hm hM' h
+    have ih := fun {q : Expr} (h : ftruth G O P m env q = .Ok true) => openNegs_true hO h0 hf hb (n := n) hm hM' h
     unfold openNegs
     split
     · exact up h
@@ -324,7 +321,7 @@ theorem openNegs_true (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0)
       cases hn
       obtain ⟨t, hc, h⟩ := ftruth_ite hO Inox.FLocal.asmC_local h
       refine ite_ok hO (by omega) (by push_cast at hM; omega) hc ?_
-      have ih := openNegs_true hO h0 hb (n := n) (M := M - 1) hm (by push_cast at hM; omega) h
+      have ih := openNegs_true hO h0 hf hb (n := n) (M := M - 1) hm (by push_cast at hM; omega) h
       cases t <;> simpa using ih
     · split
       · next he =>
@@ -333,7 +330,7 @@ theorem openNegs_true (hO : O.Sound) {m0 : Int} (h0 : 0 ≤ m0)
         split at h
         · next c hc =>
           cases c
-          · exact propNot_ok (hb _ M (by omega) hc)
+          · exact propNot_ok (hf _ M (by omega) hc)
           · cases h
         · cases h
         · cases h
@@ -364,8 +361,80 @@ theorem params_opened {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     simp only [Bool.and_eq_true, env_bind]
     exact ⟨h1', h2'⟩
 
+omit [ByResults] in
+/-- An instance of a quantifier that holds or fails gets stuck with no fuel. -/
+theorem finstance_live {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {n m : Int} {env : Env} {ps : List Param} {vs : List Value}
+    {b : Expr} {c : Bool} (h : ftinstance G O P n env ps vs b = .Ok c) : finstance G O P m env ps vs b ≠ .Stuck := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [ftinstanceA] at h
+  simp only [finstanceA]
+  split at h
+  · next bs hbs =>
+    intro hs
+    cases hp : Inox.FMono.propForm b with
+    | false =>
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hp] at h
+      have up := fun {k : Int} (hk : k ≤ max n m) => Inox.FMono.feval_mono_allA (A := asmC G O P) (G := G) (P := P) hO (Asm.Le.refl _) hk b
+        (.Env tys (append_env bs vars))
+      cases hv : fevalA (asmC G O P) G O P n (.Env tys (append_env bs vars)) b with
+      | Ok v => have := (up (le_max_left n m)).ok hv; rw [(up (le_max_right n m)).stuck hs] at this; cases this
+      | Stuck => rw [hv] at h; cases h
+      | OutOfFuel => rw [hv] at h; cases h
+    | true => cases b <;> simp only [Inox.FMono.propForm, Bool.false_eq_true] at hp <;> rw [fevalA] at hs <;> cases hs
+  · cases h
+  · cases h
+
+omit [ByResults] in
+/-- The body `b` of the quantifier over `ps` in the environment with the values `xs` of its parameters after the variables `vars` of the
+input, which lack these, has the truth and the value of its instance at these values. -/
+theorem opened_truth {G : Graph} {O : Oracle} {P : Program} {vars : List Id} {vs xs : List Value} {bs : List Binding} {ps : List Param}
+    {b : Expr} (hbs : bind_all vars vs = .Ok bs) (hxl : (param_ids ps).length = xs.length) (hfr : ∀ z ∈ param_ids ps, z ∉ vars)
+    (m : Int) :
+    ftruth G O P m (.Env [] (bs ++ zipBinds (param_ids ps) xs)) b = ftruth G O P m (extEnv (.Env [] bs) ps xs) b ∧
+      feval G O P m (.Env [] (bs ++ zipBinds (param_ids ps) xs)) b = finstance G O P m (.Env [] bs) ps xs b := by
+  have hag : Inox.Local.Agree b (append_env (zipBinds (param_ids ps) xs) bs) (bs ++ zipBinds (param_ids ps) xs) := fun z _ => by
+    rw [append_env_eq]
+    by_cases hz : z ∈ param_ids ps
+    · obtain ⟨v, hv⟩ := lookup_bind_all_mem (bind_all_zip hxl) z hz
+      rw [lookup_append_of_ok hv, lookup_append_of_ne (keys_bind_all hbs z (hfr z hz)), hv]
+    · rw [lookup_append_fresh hbs (lookup_zipBinds_not hz), lookup_append_of_ne (keys_bind_all (bind_all_zip hxl) z hz)]
+  constructor
+  · rw [show extEnv (.Env [] bs) ps xs = .Env [] (append_env (zipBinds (param_ids ps) xs) bs) by simp [extEnv, bind_all_zip hxl]]
+    exact ((Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 b (Nat.lt_succ_self _) m [] _ _ hag).symm
+  · rw [show finstance G O P m (.Env [] bs) ps xs b = feval G O P m (.Env [] (append_env (zipBinds (param_ids ps) xs) bs)) b by
+      simp [finstanceA, bind_all_zip hxl]]
+    exact ((Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 b (Nat.lt_succ_self _) m [] _ _ hag).symm
+
+omit [ByResults] in
+/-- A quantifier over no variables fails where its body does, and holds where its body does if that doesn't get stuck. -/
+theorem forall_nil {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hpf : partialFns P = true)
+    {E : List Binding} {b : Expr} {c : Bool} {k : Int} (h : (c = true → ∀ m, feval G O P m (.Env [] E) b ≠ .Stuck) → ∃ m, ftruth G O P m (.Env [] E) b = .Ok c) :
+    ftruth G O P k (.Env [] E) (.Forall [] b) = .Ok c := by
+  have inst : ∀ m, ftinstance G O P m (.Env [] E) [] [] b = ftruth G O P m (.Env [] E) b := fun m => by
+    simp [ftinstanceA, param_ids, bind_all, append_env]
+  have inste : ∀ m, finstance G O P m (.Env [] E) [] [] b = feval G O P m (.Env [] E) b := fun m => by
+    simp [finstanceA, param_ids, bind_all, append_env]
+  refine (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 ?_
+  cases c with
+  | false =>
+    obtain ⟨m, hm⟩ := h fun h => by cases h
+    have hA := hTW.toAnswered
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨[], by twf, by (rw [(hTW.so hO).params_have_types]; twf), m, (inst m).trans hm⟩
+  | true =>
+    refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
+    cases vs with
+    | nil =>
+      obtain ⟨m, hm⟩ := h fun _ m hm => by
+        exact hns hpf ⟨[], by simp [param_ids, bind_all]⟩ ⟨m, (inste m).trans hm⟩
+      exact ⟨m, (inst m).trans hm⟩
+    | cons v vs =>
+      have := hvs (by twf)
+      have hA := hTW.toAnswered
+      rw [(hTW.so hO).params_have_types _ _ _ _ (by twf)] at this
+      simp at this
+
 /-- A solution of the input extends to one of the input with the variables of a quantifier of `posNegs`. -/
-theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) {R R' : InputRead}
+theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R R' : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     (h : R.openPosFirst = some R') {vs : List Value} (hsol : InputSolution O R vs) :
     R'.program = R.program ∧ ∃ xs, InputSolution O R' (vs ++ xs) := by
@@ -389,7 +458,7 @@ theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) {R R' : InputRead
     ⟨by simpa using (hfr w hw).1.1.1, (hfr w hw).1.1.2, (hfr w hw).1.2, (hfr w hw).2⟩
   obtain ⟨-, bs, hbs, -⟩ := id hsol
   have he : ∀ T ∈ param_types ps, erase T = T := fun T hT => inTy_erase (hTs T hT).1
-  have hc : capture (.Env [] bs) (.Forall ps (.BooleanLiteral true)) =
+  have hc0 : capture (.Env [] bs) (.Forall ps (.BooleanLiteral true)) =
       .Env [] (env_vars (capture (.Env [] bs) (.Forall ps (.BooleanLiteral true)))) := by
     simp [capture, env_vars]
   have hlen : (param_ids ps).length = (param_types ps).length := by
@@ -397,47 +466,61 @@ theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) {R R' : InputRead
     induction ps with
     | nil => rfl
     | cons p ps ih => cases p; simp [param_ids, param_types, ih]
-  -- the values, at which the body fails where the quantifier does and holds where it does
-  obtain ⟨xs, hxs, m1, hm1⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧ ∃ m1,
-      (∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok false) ∧
-        ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false ∨
-      (∀ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) ≠ .Ok false) ∧
-        (R.total = true → (∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true) →
-          ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok true) := by
+  -- the values, at which the body fails where the quantifier does
+  obtain ⟨xs, hxs, hx⟩ : ∃ xs, O.have_types R.program (.Env [] []) xs (param_types ps) = true ∧
+      ((∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok false) →
+        ∃ m1, ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false) := by
     by_cases hf : ∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok false
     · obtain ⟨m, hf⟩ := hf
       obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
-      rw [hc] at hxs
-      exact ⟨xs, params_closed hO hTW he hxs, m1, .inl ⟨⟨m, hf⟩, (finst_ok hm1).1⟩⟩
+      rw [hc0] at hxs
+      exact ⟨xs, params_closed hO hTW he hxs, fun _ => ⟨m1, (finst_ok hm1).1⟩⟩
     · obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
-      refine ⟨xs, hxs, ?_⟩
-      have hf' := fun m h => hf ⟨m, h⟩
-      by_cases ht : R.total = true ∧ ∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true
-      · obtain ⟨htot, m, ht⟩ := ht
-        obtain ⟨m1, hm1⟩ := forall_true hO ht xs (by rw [hc]; exact params_opened hO hTW _ he hxs) fun hp => by
-          rw [show partialFns R.program = false by simp [InputRead.program, partialFns, htot]] at hp; cases hp
-        exact ⟨m1, .inr ⟨hf', fun _ _ => (finst_ok hm1).1⟩⟩
-      · exact ⟨0, .inr ⟨hf', fun h1 h2 => absurd ⟨h1, h2⟩ ht⟩⟩
+      exact ⟨xs, hxs, fun h => absurd h hf⟩
   have hxl : (param_ids ps).length = xs.length :=
     hlen.trans ((Inox.Lowered.have_types_iff hO hTW).1 hxs).length_eq.symm
   obtain ⟨⟨h1, bs', hbs', hq'⟩, hb'⟩ :=
     inputSolution_addVars hO hTW hR hsol (fun T hT => (hTs T hT).1) hlen hxs hfr hbs
   cases hbs'.symm.trans hb'
-  have hbf : ∀ m, ftruth noGraph O R.program m (.Env [] (bs ++ zipBinds (param_ids ps) xs)) b =
-      ftruth noGraph O R.program m (extEnv (.Env [] bs) ps xs) b := fun m => by
-    rw [show extEnv (.Env [] bs) ps xs = .Env [] (append_env (zipBinds (param_ids ps) xs) bs) by
-      simp [extEnv, bind_all_zip hxl]]
-    refine ((Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 b (Nat.lt_succ_self _) m [] _ _ fun z _ => ?_).symm
-    rw [append_env_eq]
-    by_cases hz : z ∈ param_ids ps
-    · obtain ⟨v, hv⟩ := lookup_bind_all_mem (bind_all_zip hxl) z hz
-      have hn : z ∉ R.vars.map Prod.fst := (hfr z hz).1
-      rw [lookup_append_of_ok hv, lookup_append_of_ne (keys_bind_all hbs z hn), hv]
-    · rw [lookup_append_fresh hbs (lookup_zipBinds_not hz), lookup_append_of_ne (keys_bind_all (bind_all_zip hxl) z hz)]
+  have hbo := opened_truth (G := noGraph) (O := O) (P := R.program) (b := b) hbs hxl fun z hz => (hfr z hz).1
+  have hbf := fun m => (hbo m).1
+  have hbe := fun m => (hbo m).2
   have htf : ∀ m, ftruth noGraph O R.program m (.Env [] (bs ++ zipBinds (param_ids ps) xs)) (.Forall ps b) =
       ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) := fun m => by
     refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 _ (Nat.lt_succ_self _) m [] _ _ fun z hz => ?_
     exact lookup_append_fresh hbs (lookup_zipBinds_not fun hm => by rw [hnt z hm] at hz; cases hz)
+  -- where the quantifier holds, the body does too, if it holds or fails
+  have hT : bodyOk R ps b = true → (∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true) →
+      ∃ m1, ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok true := fun hok ⟨m, ht⟩ => by
+    obtain ⟨m1, hm1⟩ := forall_true hO ht xs (by rw [hc0]; exact params_opened hO hTW _ he hxs) fun hp => by
+      rw [bodyOk, Bool.or_eq_true] at hok
+      rcases hok with htot | hd
+      · rw [show partialFns R.program = false by simp [InputRead.program, partialFns, htot]] at hp; cases hp
+      · have : KeepsAdmitted O (R.addVars (param_ids ps) (param_types ps)).program := ‹KeepsAdmitted O R.program›
+        have hI : InterpsOk O R := inferInstance
+        have : InterpsOk O (R.addVars (param_ids ps) (param_types ps)) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+        obtain ⟨c, k, hk⟩ := decided_ok (R := R.addVars (param_ids ps) (param_types ps)) hO hRsp hTW
+          ⟨h1, _, hb', hq'⟩ hb' hd
+        rintro ⟨bs1, hbs1⟩ ⟨k', hk'⟩
+        refine finstance_live hO (n := k) (c := c) ?_ hk'
+        have := (hbf k).symm.trans hk
+        simp only [extEnv, hbs1] at this
+        simpa only [ftinstanceA, hbs1] using this
+    exact ⟨m1, (finst_ok hm1).1⟩
+  obtain ⟨m1, hm1⟩ : ∃ m1,
+      (∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok false) ∧
+        ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok false ∨
+      (∀ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) ≠ .Ok false) ∧
+        (bodyOk R ps b = true → (∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true) →
+          ftruth noGraph O R.program m1 (extEnv (.Env [] bs) ps xs) b = .Ok true) := by
+    by_cases hf : ∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok false
+    · obtain ⟨m1, hm1⟩ := hx hf
+      exact ⟨m1, .inl ⟨hf, hm1⟩⟩
+    · have hf' := fun m h => hf ⟨m, h⟩
+      by_cases ht : bodyOk R ps b = true ∧ ∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true
+      · obtain ⟨m1, hm1⟩ := hT ht.1 ht.2
+        exact ⟨m1, .inr ⟨hf', fun _ _ => hm1⟩⟩
+      · exact ⟨0, .inr ⟨hf', fun h1 h2 => absurd ⟨h1, h2⟩ ht⟩⟩
   refine ⟨xs, h1, _, hb', fun q hqm => ?_⟩
   obtain ⟨q1, h1, rfl⟩ := List.mem_map.mp hqm
   obtain ⟨n, hn⟩ := hq' q1 h1
@@ -453,11 +536,26 @@ theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) {R R' : InputRead
   refine ⟨max n (max m1 0) + 100, ?_⟩
   split
   · next htot =>
-    refine openQs_ok hO (Int.le_max_right m1 0) hf (fun _ k M hM hc => ?_) (Int.le_max_right _ _) (by simp) hn
-    rcases hm1 with ⟨⟨m, hf⟩, -⟩ | ⟨-, hm2⟩
-    · cases Inox.FMono.ftruth_detA hO hf ((htf _).symm.trans hc)
-    · exact up hM ((hbf m1).trans (hm2 htot ⟨_, (htf _).symm.trans hc⟩))
-  · exact openNegs_true hO (Int.le_max_right m1 0) hf (Int.le_max_right _ _) (by simp) hn
+    refine openQs_ok hO (Int.le_max_right m1 0) (fun k M c hM hc => ?_) (Int.le_max_right _ _) (by simp) hn
+    rw [ite_eq_left rfl]
+    cases c
+    · exact hf k M hM hc
+    · rcases hm1 with ⟨⟨m, hf⟩, -⟩ | ⟨-, hm2⟩
+      · cases Inox.FMono.ftruth_detA hO hf ((htf _).symm.trans hc)
+      · exact up hM ((hbf m1).trans (hm2 htot ⟨_, (htf _).symm.trans hc⟩))
+  · next hok =>
+    have hpf : partialFns R.program = true := by
+      cases ht : R.total
+      · simp [InputRead.program, partialFns, ht]
+      · exact absurd (by simp [bodyOk, ht]) hok
+    refine openNegs_true hO (Int.le_max_right m1 0) hf (fun k M c hM hc => ?_) (Int.le_max_right _ _) (by simp) hn
+    have hc' := (htf _).symm.trans hc
+    refine forall_nil hO hTW hpf fun hs => ?_
+    cases c
+    · exact ⟨M, hf k M hM hc⟩
+    · obtain ⟨m, hm⟩ := forall_true hO hc' xs (by rw [hc0]; exact params_opened hO hTW _ he hxs)
+        fun _ _ ⟨k', hk'⟩ => hs rfl k' ((hbe k').trans hk')
+      exact ⟨m, (hbf m).trans (finst_ok hm).1⟩
 
 theorem openPosFirst_vars {R R' : InputRead} (h : R.openPosFirst = some R') :
     ∃ qs ws, R' = { R with query := qs, vars := R.vars ++ ws } := by
@@ -469,7 +567,7 @@ theorem openPosFirst_vars {R R' : InputRead} (h : R.openPosFirst = some R') :
     · cases h
   · cases h
 
-theorem inputSolution_openPosAll {O : Oracle} (hO : O.Sound) : ∀ {n : Nat} {R : InputRead}
+theorem inputSolution_openPosAll {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) : ∀ {n : Nat} {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program → (ByResults.on → ResTold O R.program) →
     ∀ {vs : List Value}, InputSolution O R vs → ∃ xs, InputSolution O (R.openPosAll n) (vs ++ xs)
   | 0, _, _, _, _, _, _, h => ⟨[], by simpa [InputRead.openPosAll] using h⟩
@@ -477,12 +575,12 @@ theorem inputSolution_openPosAll {O : Oracle} (hO : O.Sound) : ∀ {n : Nat} {R 
     unfold InputRead.openPosAll
     split
     · next R' hR' =>
-      obtain ⟨hP, xs, hx⟩ := inputSolution_openPosFirst hO hTW hR hR' h
+      obtain ⟨hP, xs, hx⟩ := inputSolution_openPosFirst hO hRsp hTW hR hR' h
       have : KeepsAdmitted O R'.program := hP ▸ hK
       have : InterpsOk O R' := by
         obtain ⟨qs, vars, rfl⟩ := openPosFirst_vars hR'
         exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
-      obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO (n := n) (hP ▸ hTW) (hP ▸ hR) hx
+      obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO hRsp (n := n) (hP ▸ hTW) (hP ▸ hR) hx
       exact ⟨xs ++ ys, by rwa [← List.append_assoc]⟩
     · exact ⟨[], by simpa using h⟩
 
@@ -520,7 +618,10 @@ theorem openPosAll_interps (is : List Interpretation) : ∀ (n : Nat) (R : Input
             exact ih
           | true =>
             rw [hc] at h
-            simp only [h, hc, ite_true, Option.map_some]
+            have hb : bodyOk { R with interps := is } ps b = bodyOk R ps b := by
+              show (R.total || ({ R.addVars (param_ids ps) (param_types ps) with interps := is } : InputRead).decided b) = _
+              rw [decided_interps]; rfl
+            simp only [h, hc, hb, ite_true, Option.map_some]
             rfl
         | _ => exact ih
     unfold InputRead.openPosAll
@@ -608,7 +709,7 @@ theorem inputSolution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
     rw [h]
     exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
       InterpsOk.lams (R := R)⟩
-  obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO (n := 100) (by rw [hP]; exact hTW) (by rw [hP]; exact hR) hx
+  obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO hRsp (n := 100) (by rw [hP]; exact hTW) (by rw [hP]; exact hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
 omit [ByResults] in

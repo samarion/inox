@@ -399,11 +399,22 @@ theorem heldFacts_interps (R : InputRead) (is : List Interpretation) :
   simp only [InputRead.heldFacts, pathTypings, typings_interps, final_interps, pathsFrom_interps,
     depTy_interps, depsOn_interps]
 
+theorem nsQ_interps (R : InputRead) (is : List Interpretation) : nsQ { R with interps := is } = nsQ R := by
+  unfold nsQ
+  simp only [decided_interps]
+  rfl
+
+theorem sorted_interps (R : InputRead) (is : List Interpretation) :
+    { R with interps := is }.sorted = R.sorted := rfl
+
+theorem qdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    qdOf { R with interps := is } r L = qdOf R r L := rfl
+
 theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     guardOk { R with interps := is } r L = guardOk R r L := by
   funext q'
   unfold guardOk
-  simp only [sig_interps, ctx_interps, keptPairs_interps, lp_interps,
+  simp only [nsQ_interps, sorted_interps, qdOf_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps,
     heldFacts_interps, exs_interps, typGuards_interps, typedAsm_interps]
   rfl
 
@@ -569,21 +580,20 @@ theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     simp only [sig_interps, fkR_interps]
   funext e e'
   unfold quantP
-  simp only [h, sig_interps, ctx_interps, lp_interps, lowM_interps, guardElem_interps]
+  simp only [h, nsQ_interps, qdOf_interps, sig_interps, ctx_interps, lp_interps, lowM_interps, guardElem_interps]
   rfl
 
 theorem instHeld_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     instHeld { R with interps := is } r L = instHeld R r L := by
   funext e e'
   unfold instHeld Link.instPs Link.instKey Link.dfltOk
-  simp only [sig_interps, ctx_interps, exs_interps, wits_interps, typGuards_interps]
-  rfl
+  simp only [nsQ_interps, sig_interps, ctx_interps, exs_interps, wits_interps, typGuards_interps]
 
 theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowR { R with interps := is } r L = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [sig_interps, ctx_interps, keptPairs_interps, lp_interps,
+  simp only [nsQ_interps, sorted_interps, qdOf_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps,
     heldFacts_interps, exs_interps, wits_interps, falseQ_interps, typGuards_interps, guardOkN_interps,
     truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps,
     instHeld_interps]
@@ -639,15 +649,9 @@ theorem truthDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermS
     truthDefOk { R with interps := is } r L = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
-  simp only [decided_interps, truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
+  simp only [nsQ_interps, sorted_interps, qdOf_interps, decided_interps, truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
     exs_interps, typGuards_interps, lowerQuant_interps, lowM_interps, plowTo_interps]
   rfl
-
-theorem sorted_interps (R : InputRead) (is : List Interpretation) :
-    { R with interps := is }.sorted = R.sorted := rfl
-
-theorem qdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    qdOf { R with interps := is } r L = qdOf R r L := rfl
 
 theorem typFnsCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typFnsCheck { R with interps := is } r L = typFnsCheck R r L := by
@@ -721,7 +725,7 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
     fb_interps, finals_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, guardOkN_interps, droppedOk_interps,
     lowerOk_interps, lowerOkW_interps, plowOk_interps, pqOk_interps, letDefOk_interps, lowM_interps, truthDefOk_interps,
-    rapp_interps, gt_interps, wa_interps, lamFree_interps, wits_interps, sorted_interps, qdOf_interps,
+    rapp_interps, gt_interps, wa_interps, lamFree_interps, wits_interps, nsQ_interps, sorted_interps, qdOf_interps,
     typFnsCheck_interps]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl

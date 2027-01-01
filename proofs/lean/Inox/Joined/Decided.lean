@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.SideTyping
+public import Inox.Joined.DefinedFns
 public import Inox.Joined.WfTypes
 public import Inox.Bridge.Complete
 import all Inox.FEval
@@ -31,6 +31,16 @@ def bindTys (tot : Bool) (ps : List Param) (S : List (Id × Ty)) : List (Id × T
       S.filter fun p => !mem_id p.1 (param_ids ps)
   else []
 
+/-- The Boolean expression `e` has a value where the variables have values of the types `Γ` of which `K` says more: the functions
+that it calls have values at every argument (`sideCalls`), or have bodies with values. Where the variables are first-order, function
+values that it applies or passes to functions may be ones that have values at their arguments (`defdE`). -/
+def boolValued (R : InputRead) (K : Known) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  let GT := R.stepGt e
+  let W := (sideCalls R GT).filter fun q => !q.2.2.any arrowTy
+  isTy .BooleanType (tcE R.ctors R.sorts GT [] Γ e) && lamsPure R.ctors R.sorts GT [] Γ e &&
+    valuedIn W R.funs R.ctors R.sorts GT (defdRich W R.funs R.ctors R.sorts GT 8) 1000
+      (Γ.all fun p => foTy R.sorts (foSorts R.ctors R.sorts) (erase p.2)) [] K Γ e
+
 /-- Whether the proposition `e` holds or fails where the variables have values of the types `Γ` of which `K` says more, `n`
 deep: it is made of connectives of propositions, of quantifiers over types whose typing is well-founded (`wfTyB`), and of
 Boolean expressions that have a value (`valuedS`, `valuedIn`). `S` gives types of the variables for the semantics, and `GT` those
@@ -49,9 +59,7 @@ def decidedB (R : InputRead) (GT : List (Callee × List Ty × List Ty × Ty)) :
     | .PropIf c a b => decidedB R GT n K S Γ c && decidedB R GT n K S Γ a && decidedB R GT n K S Γ b
     | e => !propForm e && (isTy .BooleanType (tcE R.ctors R.sorts GT [] Γ e) &&
         valuedS R.funs R.ctors R.sorts GT 1000 [] S K Γ e ||
-      isTy .BooleanType (tcE R.ctors R.sorts (R.stepGt e) [] Γ e) &&
-        lamsPure R.ctors R.sorts (R.stepGt e) [] Γ e &&
-        valuedIn (sideCalls R (R.stepGt e)) R.funs R.ctors R.sorts (R.stepGt e) noRich 1000 false [] K Γ e)
+      boolValued R K Γ e)
 
 section
 variable {O : Oracle}
@@ -168,6 +176,48 @@ theorem tysV_bindTys (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {tot : Bo
     rw [Inox.Bridge.lookup_bind_not _ hbs fun hm => by rw [Inox.Canon.mem_id_iff.mpr hm] at h1; cases h1]
     exact hv
 
+theorem boolValued_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {K : Known} {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h : boolValued R K Γ e = true)
+    (hV : CtxV O R.program Γ vs) (hB : CtxBound Γ vs e) (hK : KnownV (.none O) O R.program [] K vs) :
+    ∃ c m, eval O R.program true m (.Env [] vs) e = .Ok (.BoolV c) := by
+  simp only [boolValued, Bool.and_eq_true] at h
+  obtain ⟨⟨hty, hp⟩, hv⟩ := h
+  have hGT := stepGt_sub hO hTW e
+  have hW := callsV_noArrow (R' := DefdV O R.program) (sideCalls_ok hO hTW hGT)
+  exact val_bool (P := R.program) hty <| valuedIn_sound (evalOk_of_sound hO) hW hGT
+    (defdRich_ok hO hGT hW 8) _ _ ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ e vs hv
+    ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hV hB
+    ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams, hK.calls, hK.tvals⟩
+    fun h => defdEnv_fo (P := R.program) h
+
+/-- The instances of a quantifier of `decidedB` at values of the types of its parameters hold or fail, where its body does
+wherever `decidedB` says so. -/
+theorem decidedB_inst (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) {GT : List (Callee × List Ty × List Ty × Ty)} {n : Nat}
+    (ih : ∀ {K : Known} {S Γ : List (Id × Ty)} {vs : List Binding} {e : Expr}, decidedB R GT n K S Γ e = true →
+      CtxV O R.program Γ vs → CtxBound Γ vs e → KnownV (.none O) O R.program [] K vs →
+      TysV O R.program S vs → ∃ c m, ftruth noGraph O R.program m (.Env [] vs) e = .Ok c)
+    {K : Known} {S Γ : List (Id × Ty)} {vs : List Binding} {ps : List Param} {b : Expr}
+    (h : decidedB R GT (n + 1) K S Γ (.Forall ps b) = true) (hV : CtxV O R.program Γ vs) (hB : CtxBound Γ vs (.Forall ps b))
+    (hK : KnownV (.none O) O R.program [] K vs) (hS : TysV O R.program S vs) {xs : List Value}
+    (hxs : O.params_have_types R.program (capture (.Env [] vs) (.Forall ps (.BooleanLiteral true))) xs ps = true) :
+    ∃ c m, ftinstance noGraph O R.program m (.Env [] vs) ps xs b = .Ok c := by
+  simp only [decidedB, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨-, hF⟩, hTs⟩, hb⟩ := h
+  have hc := params_tcvl hO hTW (hasTyFieldsB_ok hF) (fun T hT => by
+    have := List.all_eq_true.mp hTs T hT
+    rw [Bool.and_eq_true] at this
+    exact ⟨this.1, eqCovB_ok this.2⟩) hxs
+  have hlen := (param_ids_len ps).trans (tcvl_length hc)
+  obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' hlen
+  obtain ⟨c, m, hm⟩ := ih hb
+    (ctxV_bind hV (by rw [erase_all_erase_all]; exact hc) hbs)
+    (CtxBound.bind (param_ids_len ps) hbs fun x h1 h2 => hB x (by simp [occurs_free, h1, h2]))
+    (knownV_keep hK fun x hx => Inox.Bridge.lookup_bind_not _ hbs fun hm => by
+      rw [Inox.Canon.mem_id_iff.mpr hm] at hx; cases hx)
+    (tysV_bindTys hO hTW (fun h => by simp [InputRead.program, TotalFns, h]) hS hxs hbs)
+  exact ⟨c, m, by simp only [ftinstanceA, hbs]; exact hm⟩
+
 /-- **A proposition of `decidedB` holds or fails.** -/
 theorem decidedB_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT0 : GTSub R.program GT) :
@@ -190,9 +240,7 @@ theorem decidedB_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
     · -- a Boolean expression
       have hleaf : (!propForm e && (isTy .BooleanType (tcE R.ctors R.sorts GT [] Γ e) &&
             valuedS R.funs R.ctors R.sorts GT 1000 [] S K Γ e ||
-          isTy .BooleanType (tcE R.ctors R.sorts (R.stepGt e) [] Γ e) &&
-          lamsPure R.ctors R.sorts (R.stepGt e) [] Γ e &&
-          valuedIn (sideCalls R (R.stepGt e)) R.funs R.ctors R.sorts (R.stepGt e) noRich 1000 false [] K Γ e)) = true := by
+          boolValued R K Γ e)) = true := by
         cases e <;> simp only [propForm, Bool.true_eq_false] at hpf <;> exact h
       rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hleaf).2 with hleaf | hleaf
       · simp only [Bool.and_eq_true] at hleaf
@@ -200,14 +248,7 @@ theorem decidedB_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
           (.inl fun _ _ _ => trivial) _ _ _ e vs hleaf.2 ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self
           (fun x T a hx ha => (hV x T a hx ha).weak) hB hK hS
         exact ⟨c, m, ftruth_of_bool (Inox.Complete.feval_of_eval hO hRsp hTW.toAnswered hm)⟩
-      simp only [Bool.and_eq_true] at hleaf
-      obtain ⟨⟨hty, hp⟩, hv⟩ := hleaf
-      have hGT := stepGt_sub hO hTW e
-      obtain ⟨c, m, hm⟩ := val_bool (P := R.program) hty <| valuedIn_sound (evalOk_of_sound hO) (sideCalls_ok hO hTW hGT) hGT
-        rich_none _ _ ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ e vs hv
-        ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hV hB
-        ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams, hK.calls, hK.tvals⟩
-        (fun h => by cases h)
+      obtain ⟨c, m, hm⟩ := boolValued_ok hO hTW hleaf hV hB hK
       exact ⟨c, m, ftruth_of_bool (Inox.Complete.feval_of_eval hO hRsp hTW.toAnswered hm)⟩
     cases e <;> simp only [propForm, not_true_eq_false] at hpf <;>
       simp only [decidedB, propForm, Bool.not_true, Bool.false_and, Bool.and_eq_true, Bool.false_eq_true] at h
@@ -241,26 +282,15 @@ theorem decidedB_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
         up h3 ((le_max_right _ _).trans (le_max_right _ _))]
       cases c0 <;> rfl
     case Forall ps b =>
-      obtain ⟨⟨⟨hw, hF⟩, hTs⟩, hb⟩ := h
+      have h0 := h
+      obtain ⟨⟨⟨hw, -⟩, -⟩, -⟩ := h
       have hw' := fun xs => hTW.toAnswered.wfc (q := .params_have_types R.program (capture (.Env [] vs) (.Forall ps (.BooleanLiteral true))) xs ps)
         (wf_params_wfTy R.program hw _ xs)
       -- each instance at values of the types of the parameters holds or fails
       have inst : ∀ xs, O.params_have_types R.program (capture (.Env [] vs) (.Forall ps (.BooleanLiteral true))) xs ps = true →
-          ∃ c m, ftinstance noGraph O R.program m (.Env [] vs) ps xs b = .Ok c := by
-        intro xs hxs
-        have hc := params_tcvl hO hTW (hasTyFieldsB_ok hF) (fun T hT => by
-          have := List.all_eq_true.mp hTs T hT
-          rw [Bool.and_eq_true] at this
-          exact ⟨this.1, eqCovB_ok this.2⟩) hxs
-        have hlen := (param_ids_len ps).trans (tcvl_length hc)
-        obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' hlen
-        obtain ⟨c, m, hm⟩ := decidedB_ok hO hRsp hTW hGT0 n hb
-          (ctxV_bind hV (by rw [erase_all_erase_all]; exact hc) hbs)
-          (CtxBound.bind (param_ids_len ps) hbs fun x h1 h2 => hB x (by simp [occurs_free, h1, h2]))
-          (knownV_keep hK fun x hx => Inox.Bridge.lookup_bind_not _ hbs fun hm => by
-            rw [Inox.Canon.mem_id_iff.mpr hm] at hx; cases hx)
-          (tysV_bindTys hO hTW (fun h => by simp [InputRead.program, TotalFns, h]) hS hxs hbs)
-        exact ⟨c, m, by simp only [ftinstanceA, hbs]; exact hm⟩
+          ∃ c m, ftinstance noGraph O R.program m (.Env [] vs) ps xs b = .Ok c := fun xs hxs =>
+        decidedB_inst hO hTW (fun h => decidedB_ok hO hRsp hTW hGT0 n h)
+          (by simp only [decidedB, Bool.and_eq_true]; exact h0) hV hB hK hS hxs
       by_cases hf : ∃ xs, O.params_have_types R.program (capture (.Env [] vs) (.Forall ps (.BooleanLiteral true))) xs ps = true ∧
           ∃ m, ftinstance noGraph O R.program m (.Env [] vs) ps xs b = .Ok false
       · obtain ⟨xs, hxs, m, hm⟩ := hf
@@ -300,16 +330,17 @@ theorem decided_interps (R : InputRead) (is : List Interpretation) :
   simp only [decidedB_interps]
   rfl
 
-theorem decided_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+/-- What `decidedB` needs of the variables of the input, in a solution. -/
+theorem decided_vars (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
-    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (he : R.decided e = true) :
-    ∃ c m, ftruth noGraph O R.program m (.Env [] bs) e = .Ok c := by
-  simp only [InputRead.decided, Bool.and_eq_true] at he
-  obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs he.1
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (he : sideVars R e = true) :
+    GTSub R.program (instL (lamGtU R e)) ∧ CtxV O R.program (sideCtx R e) bs ∧ CtxBound (sideCtx R e) bs e ∧
+      KnownV (.none O) O R.program [] (decidedKnown R e) bs ∧ TysV O R.program (if R.total then sideTys R e else []) bs := by
+  obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs he
   obtain ⟨gt, hgt, hA, -⟩ := lamGtU_ext (instsOf_ok hO hTW) e
   have hGT : GTSub R.program (instL (lamGtU R e)) := ⟨_, gtOk_of_instances_ok hgt, hA⟩
   have hK := sideKnown_ok hO hTW h hbs (c := .BooleanLiteral true) ⟨0, by rw [fevalA]⟩ e
-  refine decidedB_ok hO hRsp hTW hGT _ he.2 hV hB ?_ ?_
+  refine ⟨hGT, hV, hB, ?_, ?_⟩
   · unfold decidedKnown
     dsimp only
     split
@@ -320,6 +351,39 @@ theorem decided_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmi
   · split
     · next ht => exact sideTys_ok hO hTW ht h hbs e
     · exact tysV_nil
+
+theorem decided_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (he : R.decided e = true) :
+    ∃ c m, ftruth noGraph O R.program m (.Env [] bs) e = .Ok c := by
+  simp only [InputRead.decided, Bool.and_eq_true] at he
+  obtain ⟨hGT, hV, hB, hK, hS⟩ := decided_vars hO hRsp hTW h hbs he.1
+  exact decidedB_ok hO hRsp hTW hGT _ he.2 hV hB hK hS
+
+/-- The instances of a quantifier that `InputRead.decided` accepts don't get stuck. -/
+theorem decided_inst (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {ps : List Param} {b : Expr} (he : R.decided (.Forall ps b) = true)
+    {xs : List Value}
+    (hxs : O.params_have_types R.program (capture (.Env [] bs) (.Forall ps (.BooleanLiteral true))) xs ps = true) (m : Int) :
+    finstance noGraph O R.program m (.Env [] bs) ps xs b ≠ .Stuck := by
+  simp only [InputRead.decided, Bool.and_eq_true] at he
+  obtain ⟨hGT, hV, hB, hK, hS⟩ := decided_vars hO hRsp hTW h hbs he.1
+  obtain ⟨c, k, hk⟩ := decidedB_inst hO hTW (fun h => decidedB_ok hO hRsp hTW hGT 999 h) he.2 hV hB hK hS hxs
+  intro hm
+  simp only [ftinstanceA] at hk
+  simp only [finstanceA] at hm
+  split at hk
+  · next cs hcs =>
+    simp only [hcs] at hm
+    by_cases hp : propForm b = true
+    · rw [feval_propForm hp] at hm; cases hm
+    rw [Bool.not_eq_true] at hp
+    have h1 := (ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left k m) _ _).ok hk
+    have h2 := (Inox.FMono.feval_mono_allA hO (Asm.Le.refl _) (le_max_right k m) b _).stuck hm
+    rw [ftruthA_leaf _ _ _ _ _ _ hp, h2] at h1
+    cases h1
+  all_goals cases hk
 
 end
 
