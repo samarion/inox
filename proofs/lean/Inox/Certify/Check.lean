@@ -499,12 +499,20 @@ def keepOk (r : TermSteps) : TermSteps := { r with skolems := okSkolems r }
 
 theorem keepOk_same (r : TermSteps) : (keepOk r).assums = r.assums ∧ (keepOk r).trusted = r.trusted := ⟨rfl, rfl⟩
 
+/-- `r` with only the guards of instances of quantifiers that are typing symbols of the link `L` in its steps too: the steps
+in their last form may read other functions. -/
+def keepGuards (R : InputRead) (L : Link) (r : TermSteps) : TermSteps :=
+  { r with guards := r.guards.filter (L.guardSyms R r).contains }
+
+theorem keepGuards_same (R : InputRead) (L : Link) (r : TermSteps) :
+    (keepGuards R L r).assums = r.assums ∧ (keepGuards R L r).trusted = r.trusted := ⟨rfl, rfl⟩
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
-constants (`keepOk`). The failures that nothing defines have the definitions of `failDefs`, and those of
+constants (`keepOk`), and so are the guards that the link doesn't have of them (`keepGuards`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
 first, and then lose them, so that they may be marked as never getting stuck. -/
 def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
@@ -513,7 +521,7 @@ def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rs := (startChoices r).map fun starts => { rg with starts }
-  (rs ++ rs.filterMap Inox.Rules.strictInsts).map fun r => keepOk (Inox.Rules.arranged r)
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).map fun r => keepOk (keepGuards R L (Inox.Rules.arranged r))
 
 /-- Whether the input `R` has quantifiers to name the constants of (`InputRead.opened`) and lambdas: another arm names these
 (`existsWhy`), so that the last choices needn't be tried before. -/
@@ -548,7 +556,7 @@ theorem choicesOn_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
-  rw [(keepOk_same _).1, (keepOk_same _).2, Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
+  rw [(keepOk_same _).1, (keepOk_same _).2, (keepGuards_same R L _).1, (keepGuards_same R L _).2, Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1

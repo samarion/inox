@@ -72,15 +72,13 @@ theorem linkedAt_accepts [ByResults] {n : Nat} {r r' : TermSteps} {R : InputRead
       (linkedStart n r R L0 tys late lets).2 = true)
     (hr : r' ∈ choicesOf (linkedStart n r R L0 tys late lets).1 r (linkedStart n r R L0 tys late lets).2)
     (h3 : rulesCheck (linkedStart n r R L0 tys late lets).1 r' (linkedStart n r R L0 tys late lets).2 = true)
-    (h4 : linkedCheck (linkedStart n r R L0 tys late lets).1 r' (linkedStart n r R L0 tys late lets).2 = true)
-    (h5 : ∀ g ∈ r'.guards, ((linkedStart n r R L0 tys late lets).2.guardSyms
-      (linkedStart n r R L0 tys late lets).1 r').contains g = true) :
+    (h4 : linkedCheck (linkedStart n r R L0 tys late lets).1 r' (linkedStart n r R L0 tys late lets).2 = true) :
     (linkedAt n r R L0 tys late lets).isSome = true := by
   rw [linkedAt_eq]
   generalize linkedStart n r R L0 tys late lets = P at *
   refine isSome_orElse_right (isSome_orElse_left (isSome_orElse_left ?_))
   unfold linkedArm
-  rw [h1, h2, linkedAt_arm_accepts hr h3 h4 h5]
+  rw [h1, h2, linkedAt_arm_accepts hr h3 h4]
   rfl
 
 /-- What `linkedWhy` links first: the steps, the input with the lambdas that the solver makes, the link that the
