@@ -454,7 +454,8 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   exact no_solution_of_admCheckQ hO hR hE hTA hTW hLL h hK is hid hIP.wf (interpsQuantOk_pure hIP C)
     (interpsQSkel_of_pure fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1)
     (fun _ _ _ _ _ _ _ _ _ _ _ ⟨_, _, _, _, hm, hp⟩ => by
-      rw [(hIP _ _ _ _ _ _ hm).1] at hp; cases hp)
+      have e : pure_expr R0.sorts _ = true := (hIP _ _ _ _ _ _ hm).1
+      rw [hp] at e; cases e)
     (fun f _ => inBody_pure hIP f) (interpLamsEnc_pure hIP) hfit hit hGd hno vs
 
 end Inox.BagInput
