@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.Coverage.GeneratorReach
+public import Inox.Rules.Coverage.GeneratorPrinted
 
 @[expose] public section
 
@@ -13,7 +14,10 @@ the source conditions whose generated forms define the blockers on its path (`Pa
 reads these conditions by their values (`red`) under the literals of the blocker, which its definition
 `(= b (and g c))` gives of the generated condition `c`. This file links the two where the generator keeps the
 structure of a condition (`Keep`): `rec` gives back the condition itself (`rec_keep`), and the literals of
-the generated forms give the source conditions their values (`Dec`, `dec_of_pathLits`).
+the generated forms give the source conditions their values (`Dec`, `dec_of_pathLits`). `dec_of_under` does it
+under the literals that the check makes of the blocker, following the definitions that the certificate prints
+(`PrintedAs`), and `site_red` puts it together for a site, with its call the plain source call where the
+generator keeps the arguments (`site_call_keep`).
 
 Where `rec` replaces a condition by a fresh Boolean symbol (a conjunction, a disjunction, an `ite` or an
 implication that mentions calls), the literals of the blocker are about that symbol, whose meaning the checker
@@ -318,6 +322,126 @@ theorem reachesW_of_site {start e₀ : SmtTerm} {P : List PathRow} (hO : Hyp o) 
   exact ⟨s, hc, reachesW_of_reach_dec w hK (fun x b hx => dec_of_pathLits hdef hlink hL hg (x, b) hx) hr, has⟩
 
 end
+
+/-! ## The literals under the blocker, as the check makes them -/
+
+/-- `PathLits`, with the number of blockers on the way. -/
+inductive PathLitsD (o : Ops) (start : SmtTerm) (P : List PathRow) : Nat → SmtTerm → List (SmtTerm × Bool) → Prop
+  | start : PathLitsD o start P 0 start []
+  | step {m : Nat} {g b cond : SmtTerm} {t : Tag} {L extra : List (SmtTerm × Bool)} : PathLitsD o start P m g L →
+      (b, g, cond, t) ∈ P → Origin o cond extra → PathLitsD o start P (m + 1) b (L ++ extra)
+
+theorem PathLits.depth {o : Ops} {start : SmtTerm} {P : List PathRow} {g : SmtTerm} {L : List (SmtTerm × Bool)}
+    (h : PathLits o start P g L) : ∃ m, PathLitsD o start P m g L := by
+  induction h with
+  | start => exact ⟨0, .start⟩
+  | step _ hr ho ih => obtain ⟨m, hm⟩ := ih; exact ⟨m + 1, .step hm hr ho⟩
+
+theorem holds_const {K : List (SmtTerm × Bool)} {s : native_String} {T : SmtType} (h : Holds K (.UConst s T)) :
+    (.UConst s T, true) ∈ K := by
+  cases h with
+  | lits h => exact h.self
+
+theorem holds_mono {K K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ K, l ∈ K') {t : SmtTerm} (h : Holds K t) :
+    Holds K' t := by
+  induction h with
+  | lits h => exact .lits fun l hl => hK l (h l hl)
+  | and _ _ ihx ihy => exact .and ihx ihy
+  | tt => exact .tt
+
+section
+variable {o : Ops} {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm}
+
+/-- **The definitions of the blockers, which `closeK` follows, give the conditions of the path their values**:
+where the literals `X` make the blocker `g` true, at the end of a path of `m` blockers, each defined (`defs`) as
+the conjunction of its path and its condition, seen through `w`, whose paths are constants, `closeK` with
+at least `m` rounds makes known what gives each source condition of the path its value. -/
+theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List PathRow}
+    {defs : List (SmtTerm × SmtTerm)}
+    (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
+    (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → Linked K w c extra)
+    {m : Nat} {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLitsD o start P m g L) :
+    ∀ N X, m ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) → ∀ l ∈ L, Dec K (w (plainOf l.1)) l.2 := by
+  induction hp with
+  | start => simp
+  | @step m g' b cond t L' extra _ hrow' hor ih =>
+    intro N X hN hb hX
+    obtain ⟨N', rfl⟩ : ∃ N', N = N' + 1 := ⟨N - 1, by omega⟩
+    have hsub := closeK_def defs hb (hrow _ _ _ _ hrow') N'
+    have hX' : ∀ l ∈ closeK defs N' (lits (w (andC [g', cond])) true), l ∈ K := fun l hl => hX l (hsub l hl)
+    have hin : ∀ l ∈ lits (w (andC [g', cond])) true, l ∈ K := fun l hl => hX' l (closeK_sub defs N' l hl)
+    obtain ⟨hg', hc⟩ := holds_path hF hw (.lits hin)
+    intro l hl
+    rcases List.mem_append.mp hl with hl | hl
+    · obtain ⟨s', T', hs'⟩ := hconst _ _ _ _ hrow'
+      have hF' : NoFalse (lits (w (andC [g', cond])) true) := fun h => hF (hin _ h)
+      have hg'' := (holds_path hF' hw (.lits fun l hl => hl)).1
+      rw [hs'] at hg''
+      have hmem := holds_const hg''
+      rw [← hs'] at hmem
+      exact ih N' _ (by omega) hmem hX' l hl
+    · exact hlink _ _ _ _ _ hrow' hor hc l hl
+
+/-- The same, under the literals that the check makes of the blocker (`Paths.under`, `Paths.withNorm`),
+where the path has no more blockers than `closeK` takes rounds. -/
+theorem dec_of_under (p : Paths) {g : SmtTerm} (hF : NoFalse (p.withNorm (p.under (w g)))) (hw : Homo w)
+    {start : SmtTerm} {P : List PathRow} (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ p.defs)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
+    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
+    {m : Nat} {L : List (SmtTerm × Bool)} (hp : PathLitsD o start P m g L)
+    (hm : m ≤ p.defs.length + p.ones.length) :
+    ∀ l ∈ L, Dec (p.withNorm (p.under (w g))) (w (plainOf l.1)) l.2 :=
+  dec_of_closeK hF hw (fun b g c t h => List.mem_append_left _ (hrow b g c t h)) hconst hlink hp _ _ hm
+    (by unfold lits; exact List.mem_cons_self)
+    fun l hl => withNorm_sub p _ l (under_sub p _ l hl)
+
+end
+
+/-- The definitions of the paths that a certificate prints, among the steps before a target, are those
+that the check reads (`doneDefs`). -/
+theorem defs_of_printed {w : SmtTerm → SmtTerm} {c : Clauses} {ts : List Eo.Term} {sts done : List Extend.Step}
+    (h : PrintedAs w c ts sts) (hd : ∀ st ∈ sts, st ∈ done) :
+    ∀ b g cond t, (b, g, cond, t) ∈ c.paths → (w b, w (andC [g, cond])) ∈ doneDefs done := by
+  intro b g cond t hx
+  obtain ⟨B, R, hs, hB, hR⟩ := h.paths _ hx
+  refine List.mem_filterMap.mpr ⟨_, hd _ hs, ?_⟩
+  simp [hB, hR]
+
+/-! ## The call of the certificate -/
+
+theorem forall₂_out_keep {o : Ops} : ∀ {l as : List SmtTerm}, List.Forall₂ (Out o) l as →
+    (∀ a ∈ l, ∀ fs, Keep o fs a) → as = l
+  | [], [], .nil, _ => rfl
+  | a :: _, _ :: _, .cons ho h, hk => by
+    rw [out_keep (hk a (by simp)) ho, forall₂_out_keep h (fun x hx => hk x (by simp [hx]))]
+
+/-- Where the generator keeps the arguments of a call, the call that it emits is the source's. -/
+theorem site_call_keep {o : Ops} {s : SmtTerm} {as : List SmtTerm} (h : List.Forall₂ (Out o) (argsOf s) as)
+    (hk : ∀ a ∈ argsOf s, ∀ fs, Keep o fs a) : withArgsOf s as = s := by
+  rw [forall₂_out_keep h hk, withArgsOf_argsOf]
+
+/-- **A site, under the literals that the check makes of its blocker**: the check reads the conditions of its
+path by their values (`red`), and where the generator keeps the arguments of the call and the call has no
+marks, the call that it emits is the plain source call, which evaluation reaches (`Reach`). So, where `w`
+is the substitution of the parameters on these source terms, the site meets the premise of
+`enablesSemBQ_of_reach`. -/
+theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
+    {start e₀ g fi : SmtTerm} {P : List PathRow}
+    (hK : Coherent (p.withNorm (p.under (w g)))) (hF : NoFalse (p.withNorm (p.under (w g))))
+    (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
+    (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w g' = .UConst s T)
+    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
+    (hdepth : ∀ m L, PathLitsD o start P m g L → m ≤ p.defs.length + p.ones.length)
+    (hs : Site o start e₀ P g fi) :
+    ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
+      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
+      ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
+  obtain ⟨L, s, hL, hr, hc, as, has, hfi⟩ := hs.reach hO
+  obtain ⟨m, hm⟩ := hL.depth
+  refine ⟨L, s, fun x v hx => red_of_dec hK (dec_of_under p hF hw hrow hconst hlink hm (hdepth m L hm) (x, v) hx),
+    hr, hc, fun hk hu => ?_⟩
+  rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 
 end Sites
 

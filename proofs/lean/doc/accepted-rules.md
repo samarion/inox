@@ -265,8 +265,17 @@ its condition hold (what `closeK` does with `(= b (and g c))`, `holds_path`), an
 generated condition give the source ones their values (`Linked`). That is so where the generator keeps the
 condition as it is (`Keep`, `rec_keep`: operators and calls, negations, and the simple `ite`, conjunctions,
 disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they are): `linked_pos`,
-`linked_neg`, `linked_andG`, `linked_orG`. Left to link: that the definitions of the blockers in the certificate
-are those of the model, renamed (`hdef`), and that the call of the certificate is `fi` up to `Paths.normCall`.
+`linked_neg`, `linked_andG`, `linked_orG`. `site_red` puts these together under the literals that the check makes of the blocker (`Paths.under`,
+`Paths.withNorm`): where the certificate prints the model's clauses through the view of the instance
+(`PrintedAs`, `View`, [`Coverage/GeneratorPrinted.lean`](../Inox/Rules/Coverage/GeneratorPrinted.lean), which
+gives the definitions of the blockers, `defs_of_printed`), `red` gives the conditions of the path their values,
+and where the generator keeps the arguments of the call (`Keep`), the call that it emits is the plain source
+call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. Its premises: the literals are coherent and don't make
+`false` true (what `clashK` doesn't see), the path has no more blockers than `closeK` takes rounds (the number of
+definitions and of single blockers), and the view is the substitution of the parameters on the source terms.
+A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
+symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
+could take back to the source call: another place where the check may not find the call.
 The body must be tame (`Tame`), which leaves out these gaps, where
 the checker looks less far than the generator:
 
