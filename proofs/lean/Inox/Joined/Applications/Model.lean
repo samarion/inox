@@ -158,6 +158,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (∀ g, L0.answers g = false → G g = none) := by
   intro vs hWI hSolIn
   have hq0 := linkCheck_noQuots hlink
+  have hgiOk0 := linkCheck_giOk hlink
   obtain ⟨hvsT, bs, hbs, hsol⟩ := id hSolIn
   have hvsO := hvsT
   have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -374,7 +375,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                           have hun : L.uk.find? (·.2.2 == g') = none :=
                             List.find?_eq_none.mpr fun q' hq' he =>
                               (Link.own_false hgfn).2.2 q' hq' (by simpa using he)
-                          simp [hl, hq, hc, hcf, ht, htD, typingGraph, gfGraph, hgn, nfGraph, hnn, ukGraph, hun] at h
+                          simp [hl, hq, hc, hcf, ht, htD, typingGraph, gfGraph, hgn, nfGraph, hnn, ukGraph, hun, giGraph] at h
                         | some t =>
                           exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_,
                             List.mem_append_right _ (List.mem_map.mpr
@@ -450,8 +451,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       exact h e he hpe.symm
   have hgfs : ∀ s ∈ freeSigs r, (s.app = true ∨ s.fail = true) → L.own s.name = false :=
     fun s hs hsa => hownF _ (fun p hp hpe => by
-      obtain ⟨⟨_, _, _, _, hsig⟩, -⟩ := gfCheck_spec (hgfnd.2 p hp)
-      obtain ⟨h1, h2, -⟩ := hsig s hs hpe.symm
+      obtain ⟨h1, h2⟩ : s.app = false ∧ s.fail = false := by
+        rcases (gfCheck_spec (hgfnd.2 p hp)).1 with ⟨_, _, _, -, hsig⟩ | ⟨-, _, _, _, -, -, hsig, -⟩
+        · exact ⟨(hsig s hs hpe.symm).1, (hsig s hs hpe.symm).2.1⟩
+        · exact ⟨(hsig s hs hpe.symm).1, (hsig s hs hpe.symm).2.1⟩
       rcases hsa with h | h
       · rw [h] at h1; cases h1
       · rw [h] at h2; cases h2) (fun p hp hpe => by
@@ -556,9 +559,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (codesT O R.program cd) (linkCT O cd R L0) := by
     have h := answersTruth_link (cd := cd) hO hTW hψ hψr hgtc hwac hnq
     rcases hLL with rfl | rfl <;> exact h
-  have hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 := by
-    have h := gfsTruth_link (cd := cd) (C := codesT O R.program cd) (D := dataOf r) hO (r := r)
-      (L := L) hgfnd
+  have hgiOk : giOk R r L = true := by
+    rcases hLL with rfl | rfl
+    · exact (giOk_accepted _ hgiOk0).1
+    · exact (giOk_accepted _ hgiOk0).2
+  have hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0
+      (codesT O R.program cd) (CodeTy O R L0) (linkCT O cd R L0) := by
+    have h := gfsTruth_link' (cd := cd) hO hTW hCC hψ hgtc hC.ctorInj hgfnd hgiOk
     rcases hLL with rfl | rfl <;> exact h
   have hArgsT : ArgsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
       (linkCT O cd R L0) := by
@@ -794,7 +801,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         htyp, htdc, hgnd, hgk, hSwF, hBI, hD, hIH0, hIH, hRH, hTr, hF, hFb, hC, hAB, hEqS, hKp, hU,
         hlc, hlcc, hlfc, hGsome, hAnsL, hAnsN, htysA, htys, hgfnd, hnfnd, huknd, hownF, hgfφ, hgfe,
         hgfs, hGf, hGn, hGe, hApp, hAppS, hAppsT, hAnsT, hGfsT, hArgsT, hCodesT, hConstsT, hCgW,
-        htf, htfe, hinvs, hGtyp, hTFt, hUp, hQty, hUc, hSrcL, hInl0, hInl⟩
+        htf, htfe, hinvs, hGtyp, hTFt, hUp, hQty, hUc, hSrcL, hInl0, hInl, hgiOk⟩
     obtain ⟨bs', hK1⟩ := linkModel_keyA hK0
     have hKR := linkModel_keyB hK1
     obtain ⟨-, hg, hDH, hpd, hbs', hl', hfkT, hvC, hEnv, hEnvO, hUnI, hUnG, hUnGS, hDc0, hUn, hUnT, hUnTy, hGF, hGFs0, hAppSem, hGFs, hTI, hlrc, hLams, hLift, hLamG, hLam', hLam, hLamC, hSb, hfacts', hFin, hRCw, hAW0adt, hAW0sub, hAWsub, hnd', hAW0, hAWadt, hwkN, hgkF, hAWnd, hAWty, hAW0has, hAWnone, hgnd', hAWgsub, hAWgnd, hAWgty, hAWgnone, hwg, hgwN, hAWw, hlen, hvs', hg2, hRef, hPS, hMerge, hSrc, hBase, hIL, hILA, hRCA, hILF, hvsT', hbodies, hSafe, hsrc', hfo, hDisp, hFailS, hW⟩ := hKR.toLinkModelCtx1
@@ -826,10 +833,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       NoAnswer (appGraph cd O R L (codesT O R.program cd) (dataOf r)) p.1 p.2 :=
     nf_noAnswer hLL hnfnd
   -- the values of the sorts of types that need no guard
-  have hFreeE : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,
+  have hFreeE : ∀ T T' k, L.freeElem R r T = some (T', k) → ∀ E w,
       O.has_type (linkProgram R r L0) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
         VK (L.sig R).cmap (codesT O R.program cd) k u w (linkCT O cd R L) := by
-    intro T T' k hfn hf E w hw
+    intro T T' k hf E w hw
     obtain ⟨-, h⟩ := guardUp_free_link hO hnq hTW hCC.1 hTQ (dataOk_of_check (by
         simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hC hrmF hLrefs
       (upOk_sub hUp (M' := lowM R r L) fun m hm => by
@@ -838,7 +845,48 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         exact (List.mem_filter.mp hm).1) hf E w
     obtain ⟨_, rfl, h⟩ := h hw
     obtain ⟨u, -, -, hu, ht⟩ := h rfl (.Env [] []) rfl
-    exact ⟨u, ht hfn, hu⟩
+    have her : erase T = T := by
+      have h := hf
+      unfold Link.freeElem at h
+      have hc := (Option.ite_none_right_eq_some.mp h).1
+      simp only [Bool.and_eq_true, Link.typesTcv] at hc
+      exact Inox.Lowered.tyEq_eq _ _ _ hc.1.1.1
+    exact ⟨u, ht.elim id fun h => her ▸ h.2, hu⟩
+  have hGuardE : ∀ g T T' k, L.guardTy R r g = some (T, T', k) → ∀ E w,
+      O.has_type (linkProgram R r L0) E w T' = true →
+      GuardVal (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (some g) w true →
+      ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
+        VK (L.sig R).cmap (codesT O R.program cd) k u w (linkCT O cd R L) := by
+    intro g T T' k hf E w hw hv
+    unfold Link.guardTy at hf
+    split at hf
+    swap
+    · cases hf
+    split at hf
+    swap
+    · cases hf
+    next her =>
+    split at hf
+    swap
+    · cases hf
+    next hgp =>
+    obtain ⟨hgg, he⟩ := Option.ite_none_right_eq_some.mp hf
+    cases he
+    cases beq_iff_eq.mp hgg
+    have hD := dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
+    obtain ⟨T1, hp, hg⟩ := guardUp_link hO hnq hTW hCC.1 hTQ hD hdm hC hrm hrmF hLrefs (tysGraph_appGraph htys) htys
+      (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+        unfold lowM at hm
+        rw [← hLp0] at hm
+        exact (List.mem_filter.mp hm).1)
+      (fun s Ts s' hm => qdOf_wf hO hD hLrefs s'
+        (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+      (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) rfl rfl _ _ _ _ _ hgp
+    cases hp
+    obtain ⟨bb, hb, h⟩ := (hg E w).2 hw
+    obtain ⟨u, -, -, hu, ht⟩ := h (guardVal_det hb hv) (.Env [] []) rfl
+    exact ⟨u, ht.elim id fun h => Inox.Lowered.tyEq_eq _ _ _ her ▸ h.2, hu⟩
   have hLcm : (L0.sig R).cmap = (L.sig R).cmap := by rcases hLL with rfl | rfl <;> rfl
   refine ⟨_, _, hGe, hFree, hGd, List.Forall₂.imp (fun _ _ k hc =>
       hTQ.det hO (q := .has_type _ _ _ _) (k hc)) hvsT0,
@@ -862,7 +910,17 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         by
           have h := appArgs_link (R := R) hO hψ hψr hgtc hwac hnq
           rcases hLL with rfl | rfl <;> exact h,
-        by rcases hLL with rfl | rfl <;> exact hFreeE, hq0, hAnsT,
+        by rcases hLL with rfl | rfl <;> exact hFreeE,
+        by
+          have hGT : ∀ g, L0.guardTy R r g = L.guardTy R r g := fun g => by
+            rcases hLL with rfl | rfl
+            · exact ((guardTy_inBs (L := { L0 with ur := [] }) g).trans
+                (guardTy_withUr (L := L0) (u := []) (f := L0.rf) g)).symm
+            · exact ((guardTy_inBs (L := L0.withRefs R r) g).trans (guardTy_withUr (L := L0) g)).symm
+          intro g T T' k h
+          rw [hGT] at h
+          have h := hGuardE g T T' k h
+          rcases hLL with rfl | rfl <;> exact h, hq0, hAnsT,
         fun hS tenv v => by
           have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
             rcases hLL with rfl | rfl <;> rfl

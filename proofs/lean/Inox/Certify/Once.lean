@@ -61,38 +61,40 @@ def tableOf (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) : List S
   (hintsOf certificate checked).map fun (tups, h) => stepsOf p tups h
 
 /-- `foldsWhy` of the reading `b`, and `f` with the typings closed. -/
-def foldsWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (b f : Reading) : Option String :=
+def foldsWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : Option Bool) (b f : Reading) :
+    Option String :=
   match b.steps.get with
   | .ok r =>
-    termsWhy certificate checked r <|>
+    termsWhy certificate checked caps r <|>
       if !r.foldable then none else
       match f.steps.get with
-      | .ok r' => termsWhy certificate checked r'
+      | .ok r' => termsWhy certificate checked caps r'
       | .error _ => none
   | .error _ => none
 
 /-- `hintedWhy` of the readings `s`. -/
-def hintedWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (s : Steps) : Option String :=
-  foldsWhyS certificate checked s.base s.fold <|>
+def hintedWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : Option Bool) (s : Steps) :
+    Option String :=
+  foldsWhyS certificate checked caps s.base s.fold <|>
     match s.base.steps.get with
-    | .ok r => if r.negs == 0 then none else foldsWhyS certificate checked s.nbase s.nfold
+    | .ok r => if r.negs == 0 then none else foldsWhyS certificate checked caps s.nbase s.nfold
     | .error _ => none
 
-theorem foldsWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
+theorem foldsWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : Option Bool)
     (tups : List SmtEval.native_String) (h : FnHints) :
-    foldsWhyS certificate checked (readingOf fun _ => termSteps checked tups h)
+    foldsWhyS certificate checked caps (readingOf fun _ => termSteps checked tups h)
       (readingOf fun _ => termSteps checked tups { h with fold := true }) =
-      foldsWhy certificate checked tups h := by
+      foldsWhy certificate checked caps tups h := by
   simp only [foldsWhyS, foldsWhy, readingOf, Thunk.get]
   cases termSteps checked tups h with
   | error e => rfl
   | ok r =>
     cases termSteps checked tups { h with fold := true } <;> rfl
 
-theorem hintedWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
+theorem hintedWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : Option Bool)
     (tups : List SmtEval.native_String) (h : FnHints) :
-    hintedWhyS certificate checked (stepsOf (parsed checked) tups h) =
-      hintedWhy certificate checked tups h := by
+    hintedWhyS certificate checked caps (stepsOf (parsed checked) tups h) =
+      hintedWhy certificate checked caps tups h := by
   simp only [hintedWhyS, stepsOf, termSteps_eq_P, foldsWhyS_eq, hintedWhy]
   rfl
 
@@ -102,8 +104,9 @@ def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Thun
     Option String :=
   inputWhy certificate <|> match acc.get with
     | .ok (checked, ss) => quotientWhy certificate checked <|>
-        ss.findSome? (hintedWhyS certificate checked) <|>
-        if _inst.on then none else encodedWhy certificate checked
+        inOrder (comparesClasses certificate)
+          ([some false, some true].findSome? fun caps => ss.findSome? (hintedWhyS certificate checked caps))
+          (if _inst.on then none else encodedWhy certificate checked)
     | .error _ => none
 
 /-- `solutionWhyWith`, with what `inputSolutionWhyW` takes. -/
@@ -151,14 +154,14 @@ theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
   | error e => rfl
   | ok checked =>
     simp only [Except.map]
-    rw [tableOf, List.findSome?_map]
-    have h1 : (hintsOf certificate checked).findSome?
-        ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
+    simp only [tableOf, List.findSome?_map]
+    have h1 : ∀ caps, (hintsOf certificate checked).findSome?
+        ((hintedWhyS certificate checked caps) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?
-          (fun (tups, h) => hintedWhy certificate checked tups h) :=
+          (fun (tups, h) => hintedWhy certificate checked caps tups h) := fun caps =>
       congrArg (fun f => (hintsOf certificate checked).findSome? f)
-        (funext fun (tups, h) => hintedWhyS_eq certificate checked tups h)
-    rw [h1]
+        (funext fun (tups, h) => hintedWhyS_eq certificate checked caps tups h)
+    simp only [h1]
 
 theorem partialWhyW_eq (certificate : Logos.Sexp) :
     partialWhyW certificate (Thunk.mk fun _ => acceptTable certificate) = partialWhy certificate := by

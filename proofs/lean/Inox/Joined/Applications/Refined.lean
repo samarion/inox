@@ -112,8 +112,14 @@ variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 that its calls are lowered to calls of. -/
 theorem gfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
     (hc : gfCheck R r L (f, g) = true) :
-    (∃ u Ts U, gfInfo R f = some (u, Ts, U) ∧ ∀ s ∈ freeSigs r, s.name = g →
-      s.app = false ∧ s.fail = false ∧ s.params.map Prod.snd = Ts ∧ s.ret = baseTy U) ∧
+    ((∃ u Ts U, gfInfo R f = some (u, Ts, U) ∧ ∀ s ∈ freeSigs r, s.name = g →
+      s.app = false ∧ s.fail = false ∧ s.params.map Prod.snd = Ts ∧ s.ret = baseTy U) ∨
+      (gfInfo R f = none ∧ ∃ ps Ts U, giInfo R f = some (ps, Ts, U) ∧
+        (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
+        (∀ s ∈ freeSigs r, s.name = g → s.app = false ∧ s.fail = false ∧
+          qArgsT (dataOf r) (foDatas (dataOf r)) Ts (s.params.map Prod.snd) = true ∧
+          resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s.ret = true) ∧
+        (∀ p ∈ L.nf, p.1 ≠ g) ∧ ∀ p ∈ L.uk, p.2.2 ≠ g)) ∧
     L.appTy R g = none ∧ (∀ p ∈ L.υ, p.2 ≠ g) ∧ (∀ m ∈ L.mg, m.h ≠ g ∧ m.c ≠ g) ∧
     (∀ p ∈ L.cs, p.1 ≠ g) ∧ (∀ q ∈ L.fps, q.1 ≠ g) ∧ L.lm.lookup g = none ∧
     L.lc.lookup g = none ∧ L.lf.lookup g = none ∧ (∀ t ∈ L.tysAll, t.1 ≠ g) ∧
@@ -125,15 +131,50 @@ theorem gfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
   refine ⟨?_, hT, hυ, hmg, hcs, hfps, hlm, hlc, hlf, htys, hφ, he⟩
   revert hi
   rcases h : gfInfo R f with _ | ⟨u, Ts, U⟩
-  · simp
+  · rcases h' : giInfo R f with _ | ⟨ps, Ts, U⟩
+    · simp
+    · intro hi
+      simp only [Bool.and_eq_true, List.all_eq_true] at hi
+      obtain ⟨⟨⟨hSD, hs⟩, hnf⟩, huk⟩ := hi
+      refine .inr ⟨rfl, ps, Ts, U, rfl, List.all_eq_true.mpr hSD, fun s hs0 hn => ?_,
+        fun p hp => by simpa using hnf p hp, fun p hp => by simpa using huk p hp⟩
+      have := hs s hs0
+      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true, Bool.not_eq_true'] at this
+      rcases this with h1 | ⟨⟨⟨ha, hf⟩, hq⟩, hr⟩
+      · exact absurd hn h1
+      · exact ⟨ha, hf, hq, hr⟩
   · intro hi
-    refine ⟨u, Ts, U, rfl, fun s hs hn => ?_⟩
+    refine .inl ⟨u, Ts, U, rfl, fun s hs hn => ?_⟩
     simp only [List.all_eq_true] at hi
     have := hi s hs
     simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true, Bool.not_eq_true'] at this
     rcases this with h1 | ⟨⟨⟨ha, hf⟩, hts⟩, hr⟩
     · exact absurd hn h1
     · exact ⟨ha, hf, Inox.Lowered.tysEqB_eq hts, Inox.Lowered.tyEq_eq _ _ _ hr⟩
+
+/-- The kinds of a function of `gfInfo` in the table of graph-answered calls. -/
+theorem gfuns_gf {R : InputRead} {L : Link} {f g u : Id} {Ts : List Ty} {U : Ty} {ks : List LK}
+    {k : LK} (hi : gfInfo R f = some (u, Ts, U)) (h : (L.sig R).gfuns f = some (g, ks, k)) :
+    L.gf.lookup f = some g ∧ ks = Ts.map primK ∧ k = primK (baseTy U) := by
+  simp only [Link.sig] at h
+  rcases hl : L.gf.lookup f with _ | g0 <;> simp only [hl, hi, reduceCtorEq] at h
+  simp only [Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- The kinds of a function of `giInfo` in the table of graph-answered calls: those of its
+parameters and result as a function value. -/
+theorem gfuns_gi {R : InputRead} {L : Link} {f g : Id} {ks : List LK} {k : LK}
+    (hi : gfInfo R f = none) (h : (L.sig R).gfuns f = some (g, ks, k)) :
+    L.gf.lookup f = some g ∧ ∃ ps Ts U, giInfo R f = some (ps, Ts, U) ∧
+      ks = Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)) ∧
+      k = resKindF L.τ (L.ds R) L.fg (L.cg R) (L.resData R) U := by
+  simp only [Link.sig] at h
+  rcases hl : L.gf.lookup f with _ | g0 <;> simp only [hl, hi, reduceCtorEq] at h
+  rcases hg : giInfo R f with _ | ⟨ps, Ts, U⟩ <;>
+    simp only [hg, funKinds, Option.map_some, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  exact ⟨rfl, ps, Ts, U, rfl, rfl, rfl⟩
 
 theorem all_basicTy {Ts : List Ty} (h : Ts.all keptTy = true) : Ts.all basicTy = true :=
   List.all_eq_true.mpr fun T hT => basicTy_of_keptTy (List.all_eq_true.mp h T hT)
@@ -316,45 +357,99 @@ theorem gf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g u : Id
     List.find?_eq_none.mpr fun q hq he => hfp q hq (by simpa using he), hlc, hlf]
   simp [typingGraph, ht, htD, gfGraph, hq, hi]
 
+/-- The graph answers a free function of `gf` of a function of `giInfo` that no other table
+answers by the graph of the applications of the closure that calls the function. -/
+theorem gi_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g : Id} {ps : List Id}
+    {Ts : List Ty} {U : Ty}
+    (hnd : (L.gf.map Prod.snd).Nodup) (hm : (f, g) ∈ L.gf) (hi0 : gfInfo R f = none)
+    (hi : giInfo R f = some (ps, Ts, U)) (hT : L.appTy R g = none)
+    (hυ : ∀ p ∈ L.υ, p.2 ≠ g) (hmg : ∀ m ∈ L.mg, m.h ≠ g ∧ m.c ≠ g) (hcs : ∀ p ∈ L.cs, p.1 ≠ g)
+    (hfp : ∀ q ∈ L.fps, q.1 ≠ g) (hl : L.lm.lookup g = none) (hlc : L.lc.lookup g = none)
+    (hlf : L.lf.lookup g = none) (hty : ∀ t ∈ L.tysAll, t.1 ≠ g) (hnf : ∀ p ∈ L.nf, p.1 ≠ g)
+    (huk : ∀ p ∈ L.uk, p.2.2 ≠ g) :
+    appGraph cd O R L C D g = some fun vs =>
+      appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R)
+        (L.argTyped R) (L.argsW cd O R C Ts) Ts U (.IntV (cd (.FunctionType Ts U) (giClo f ps Ts)) :: vs) := by
+  simp only [appGraph]
+  rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
+  simp only [mergeGraph]
+  have h1 : L.mg.any (·.h == g) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hmg m hm').1 (by simpa using he)
+  have h2 : L.mg.any (·.c == g) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hmg m hm').2 (by simpa using he)
+  have ht : L.tys.find? (·.1 == g) = none :=
+    List.find?_eq_none.mpr fun q hq he => hty q (List.mem_append_left _ hq) (by simpa using he)
+  have htD : L.tysD.find? (·.1 == g) = none :=
+    List.find?_eq_none.mpr fun q hq he => hty _
+      (List.mem_append_right _ (List.mem_map.mpr ⟨q, hq, rfl⟩)) (by simpa using he)
+  have hn : L.nf.find? (·.1 == g) = none :=
+    List.find?_eq_none.mpr fun q hq he => hnf q hq (by simpa using he)
+  have hu : L.uk.find? (·.2.2 == g) = none :=
+    List.find?_eq_none.mpr fun q hq he => huk q hq (by simpa using he)
+  obtain ⟨q, hq⟩ : ∃ q, L.gf.find? (·.2 == g) = some q := by
+    rcases h' : L.gf.find? (·.2 == g) with _ | q
+    · exact absurd (List.find?_eq_none.mp h' _ hm) (by simp)
+    · exact ⟨q, h'⟩
+  have hq1 : q = (f, g) := eq_of_nodup_map hnd (List.mem_of_find?_eq_some hq) hm
+    (by simpa using List.find?_some hq)
+  subst hq1
+  rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),
+    List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl,
+    List.find?_eq_none.mpr fun q hq he => hfp q hq (by simpa using he), hlc, hlf]
+  simp [typingGraph, ht, htD, gfGraph, hq, hi0, nfGraph, hn, ukGraph, hu, giGraph, hi]
+
 /-- The graph `G` answers the calls of the functions of the query that the functions of the input
 of `gf` are lowered to calls of only where these have values. -/
-def GfsTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) : Prop :=
+def GfsTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (Cd : Vals) (CT : DCodes) :
+    Prop :=
   ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∃ gg, G g = some gg ∧
-    ∀ tps tenv vs q, vs.length = ks.length → gg vs = .Ok q →
-      ∃ n, call O R.program true n f tps tenv vs = .Ok q
+    ∀ tps tenv vs vs' q, Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
+      VKs (L.sig R).cmap C ks vs vs' CT → gg vs' = .Ok q →
+      ∃ n v, call O R.program true n f tps tenv vs = .Ok v
 
-/-- The graph of the link answers these calls so. -/
+/-- The graph of the link answers these calls so, where it answers the calls of the functions of
+`giInfo` so. -/
 theorem gfsTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
-    {C : Codes} {D : List Data}
-    (hgf : (L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true) :
-    GfsTruth (appGraph cd O R L C D) O R L := by
+    {C : Codes} {D : List Data} {Cd : Vals} {CT : DCodes}
+    (hgf : (L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true)
+    (hgi : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → gfInfo R f = none →
+      ∃ gg, appGraph cd O R L C D g = some gg ∧
+        ∀ tps tenv vs vs' q, Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
+          VKs (L.sig R).cmap C ks vs vs' CT → gg vs' = .Ok q →
+          ∃ n v, call O R.program true n f tps tenv vs = .Ok v) :
+    GfsTruth (appGraph cd O R L C D) O R L C Cd CT := by
   intro f g ks k h
-  simp only [Link.sig] at h
-  split at h
-  · rename_i g0 u Ts U hl hi
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl, rfl⟩ := h
-    obtain ⟨⟨ps, pts, rt, hfl, hnd, hlen⟩, -, -, -⟩ := gfInfo_spec hi
-    have hm := Inox.Lowered.mem_of_lookup hl
-    obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
-      gfCheck_spec (hgf.2 _ hm)
-    refine ⟨_, gf_graph hgf.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
-      fun tps tenv vs q hvs hq => ?_⟩
-    unfold gfFn at hq
-    split at hq
-    · next hex =>
-      injection hq with hq
-      obtain ⟨⟨n, hn⟩, -⟩ := hex.choose_spec
-      rw [hq] at hn
-      have hpos : ¬ n ≤ 0 := fun h0 => by simp [unintSem, h0] at hn
-      obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by simp at hvs; omega)
-      refine ⟨n + 1, ?_⟩
-      rw [call_of_sem (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
-        ⟨pts, rt, hfl⟩) (by omega) hbs, show n + 1 - 1 = n by omega,
-        eval_unint_sem hO (eval_vars_sem (Inox.Lowered.bind_lookups hnd hbs))]
-      exact hn
-    · cases hq
-  · cases h
+  rcases hi : gfInfo R f with _ | ⟨u, Ts, U⟩
+  · exact hgi f g ks k h hi
+  obtain ⟨hl, rfl, rfl⟩ := gfuns_gf hi h
+  obtain ⟨⟨ps, pts, rt, hfl, hnd, hlen⟩, -, -, -⟩ := gfInfo_spec hi
+  have hm := Inox.Lowered.mem_of_lookup hl
+  obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
+    gfCheck_spec (hgf.2 _ hm)
+  refine ⟨_, gf_graph hgf.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
+    fun tps tenv vs vs' q _ hvks hq => ?_⟩
+  have hv' : vs' = vs := vks_primLike_eq (List.all_eq_true.mpr fun k hk => by
+    obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk; exact primK_primLike T) hvks
+  rw [hv'] at hq
+  have hvs : vs.length = (Ts.map primK).length := ((vks_length hvks).2).symm
+  unfold gfFn at hq
+  split at hq
+  · next hex =>
+    injection hq with hq
+    obtain ⟨⟨n, hn⟩, -⟩ := hex.choose_spec
+    rw [hq] at hn
+    have hpos : ¬ n ≤ 0 := fun h0 => by simp [unintSem, h0] at hn
+    obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by simp at hvs; omega)
+    refine ⟨n + 1, q, ?_⟩
+    rw [call_of_sem (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
+      ⟨pts, rt, hfl⟩) (by omega) hbs, show n + 1 - 1 = n by omega,
+      eval_unint_sem hO (eval_vars_sem (Inox.Lowered.bind_lookups hnd hbs))]
+    exact hn
+  · cases hq
 
 /-- What `nfCheck` checks of the function `f` of the failures of the applications that `g` makes. -/
 theorem nfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}

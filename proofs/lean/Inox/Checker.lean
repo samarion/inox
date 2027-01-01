@@ -1472,6 +1472,20 @@ def check (certificate : Sexp) : Check Checked := do
               sources := sources.push
                 (testers (.expr [.atom "=", Lowering.Tables.applied (.atom e.name) xs, body]))
         | _, _ => pure ()
+    -- the representation that the result of a call is built from is the call itself where the classes of the
+    -- quotients are read as their members (`quotientRead` reads it as what the body of the function builds)
+    for e in tables.session.toList do
+      if e.kind == "call-representation" then
+        let call := tables.session.toList.find? fun g =>
+          g.kind == "function" && g.descriptions == e.descriptions && g.sort == e.sort
+        let sorts := script.findSome? fun
+          | .expr [.atom "declare-fun", .atom f, .expr ss, _] => if f == e.name then some ss else none
+          | _ => none
+        if let (some g, some sorts) := (call, sorts) then
+          let xs := sorts.zipIdx.map fun (s, k) => (s!"inox.param.{e.name}.{k}", s)
+          typingParams := typingParams ++ (xs.map fun (x, s) => app "declare-fun" [.atom x, .expr [], s]).toArray
+          let applied (f : String) := Lowering.Tables.applied (.atom f) (xs.map (.atom ·.1))
+          sources := sources.push (.expr [.atom "=", applied e.name, applied g.name])
 
     let defining := (fresh.zip defValues).map fun (f, v) => f.isSome || v.isSome
     let facts ← Facts.make clauses defining tables.session ruleLines

@@ -1168,6 +1168,22 @@ theorem wrapF_stuck {o : Option (Id × Nat)} {f : List Value → Result Value} {
     (h : f vs = .Stuck) : wrapF o f vs = .Stuck := by
   cases o <;> simp only [wrapF, h]
 
+/-- The closure of the lambda of the parameters `ps`, of the types `Ts`, that calls the function `f` of
+the input on them, in the empty environment: its applications are the calls of `f`. -/
+def giClo (f : Id) (ps : List Id) (Ts : List Ty) : Value :=
+  .ClosureV (ps.zipWith .Param Ts) (.FunctionInvocation f [] (ps.map .Variable)) (.Env [] [])
+
+/-- The graph of a free function `g` of the query that calls of a function `f` of the input, whose
+body calls no uninterpreted function (`gfInfo`), are lowered to (`Link.gf`): what the graph of the
+applications of function values answers the code of the closure that calls `f` (`giClo`) and the
+arguments, the lowering of the value of the call at the values of the input that these stand for. -/
+noncomputable def giGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
+    (g : Id) : Option (List Value → Result Value) :=
+  (L.gf.find? (·.2 == g)).bind fun (f, _) => if (gfInfo R f).isSome then none else
+    (giInfo R f).map fun (ps, Ts, U) => fun vs =>
+    appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R)
+      (L.argTyped R) (L.argsW cd O R C Ts) Ts U (.IntV (cd (.FunctionType Ts U) (giClo f ps Ts)) :: vs)
+
 open Classical in
 /-- The graph of the free functions of the query that say where the applications of the codes of
 function values fail: whether the graph of the function that applies these codes has no answer. -/
@@ -1205,7 +1221,7 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
       .Ok (.IntV (cd (interpTy R (L.fn f) ((L.θs.lookup f).getD []))
         (interpAt R (L.fn f) ((L.θs.lookup f).getD []))))
     | none => (((mergeGraph O cd R L g).or (typingGraph cd O R L C D g)).or (gfGraph O R L g)).or
-        ((nfGraph cd O R L C g).or (ukGraph cd O R L C g))
+        ((nfGraph cd O R L C g).or ((ukGraph cd O R L C g).or (giGraph cd O R L C g)))
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl, fun _ => rfl⟩
