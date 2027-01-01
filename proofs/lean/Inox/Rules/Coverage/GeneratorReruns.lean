@@ -527,4 +527,142 @@ theorem CK.child {b : SmtTerm} {α : Type} {m : G α} {Q : α → Prop} {R : α 
 
 end
 
+/-! ## The steps of the generator -/
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (hO : CallHyp o)
+include hO
+
+theorem CallHyp.der_not {x : SmtTerm} (h : Der o D p A K x) : Der o D p A K (.not x) :=
+  fun c ha hs => hO.cl_not (h c ha hs)
+
+theorem CallHyp.der_eq {x y : SmtTerm} (hx : Der o D p A K x) (hy : Der o D p A K y) : Der o D p A K (.eq x y) :=
+  fun c ha hs => hO.cl_eq (hx c ha hs) (hy c ha hs)
+
+theorem CallHyp.der_and {x y : SmtTerm} (hx : Der o D p A K x) (hy : Der o D p A K y) : Der o D p A K (.and x y) :=
+  fun c ha hs => hO.cl_and (hx c ha hs) (hy c ha hs)
+
+theorem CallHyp.der_or {x y : SmtTerm} (hx : Der o D p A K x) (hy : Der o D p A K y) : Der o D p A K (.or x y) :=
+  fun c ha hs => hO.cl_or (hx c ha hs) (hy c ha hs)
+
+theorem CallHyp.der_bool (b : Bool) : Der o D p A K (.Boolean b) := fun _ _ _ => hO.cl_bool b
+
+theorem CallHyp.der_uconst (x : native_String) (T : SmtType) : Der o D p A K (.UConst x T) :=
+  fun _ _ _ => hO.cl_uconst x T
+
+theorem CallHyp.der_fresh (n : Nat) (pfx : String) (T : SmtType) : Der o D p A K (o.fresh n pfx T) :=
+  fun _ _ _ => hO.cl_fresh n pfx T
+
+theorem CallHyp.der_notC {x : SmtTerm} (h : Der o D p A K x) : Der o D p A K (notC x) :=
+  fun c ha hs => hO.cl_notC (h c ha hs)
+
+theorem CallHyp.der_andC {es : List SmtTerm} (h : ∀ e ∈ es, Der o D p A K e) : Der o D p A K (andC es) :=
+  fun c ha hs => hO.cl_andC fun e he => h e he c ha hs
+
+theorem CallHyp.der_orC {es : List SmtTerm} (h : ∀ e ∈ es, Der o D p A K e) : Der o D p A K (orC es) :=
+  fun c ha hs => hO.cl_orC fun e he => h e he c ha hs
+
+theorem CallHyp.der_andOf {es : List SmtTerm} (h : ∀ e ∈ es, Der o D p A K e) : Der o D p A K (andOf es) :=
+  fun c ha hs => hO.cl_andOf fun e he => h e he c ha hs
+
+theorem CallHyp.der_orOf {es : List SmtTerm} (h : ∀ e ∈ es, Der o D p A K e) : Der o D p A K (orOf es) :=
+  fun c ha hs => hO.cl_orOf fun e he => h e he c ha hs
+
+theorem CallHyp.der_impliesC (n : Nat) {l r : SmtTerm} (hl : Der o D p A K l) (hr : Der o D p A K r) :
+    Der o D p A K (impliesC n l r) := fun c ha hs => hO.cl_impliesC n (hl c ha hs) (hr c ha hs)
+
+theorem CallHyp.der_ifC {c x y : SmtTerm} (hc : Der o D p A K c) (hx : Der o D p A K x) (hy : Der o D p A K y) :
+    Der o D p A K (ifC c x y) := fun c' ha hs => hO.cl_ifC (hc c' ha hs) (hx c' ha hs) (hy c' ha hs)
+
+omit hO in
+theorem der_sub {t u : SmtTerm} (h : Der o D p A K t) (hs : SubT t u) : Der o D p A K u :=
+  fun c ha hk => hs.cl (h c ha hk)
+
+/-- A failure on `p` or a blocker below it, of a condition known under `p`. -/
+theorem CallHyp.ck_failure {g c : SmtTerm} (cs : String) (hg : g = p ∨ A g) (hc : Der o D p A K c) :
+    CK o D p A K (G.failure o g c cs) (fun _ => True) (fun _ _ => False) := by
+  unfold G.failure
+  split
+  · exact ck_guarded hg hc
+  · refine ck_bind (ck_fresh hO _ _) fun f hf => ?_
+    refine ck_bind (ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _)
+      (fun _ => List.prefix_refl _)) fun _ _ => ?_
+    refine ck_bind (ck_guarded hg (hO.der_eq (Der.of (.inl (.inr rfl))) (hO.der_not (hc.weaken (fun _ h => h)
+      fun _ h => .inl (.inl h))))) fun _ _ => ?_
+    exact ck_bind (ck_meaning _ _) fun _ _ => ck_defn _ _
+
+end
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {A : SmtTerm → Prop}
+
+theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
+    ∀ {l : List α} {l' : List β}, List.Forall₂ R l l' → ∀ {i : Nat} {a : α} {b : β}, l[i]? = some a → l'[i]? = some b →
+      R a b
+  | _, _, .nil, _, _, _, ha, _ => by simp at ha
+  | _, _, .cons h _, 0, _, _, ha, hb => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at ha hb; subst ha hb; exact h
+  | _, _, .cons _ hl, i + 1, _, _, ha, hb => by
+    simp only [List.getElem?_cons_succ] at ha hb; exact forall₂_getElem? hl ha hb
+
+theorem ck_mapM₂ {Kx : SmtTerm → Prop} {α β : Type} {f : α → G β} {Q : α → β → Prop} {R : β → SmtTerm → Prop} :
+    ∀ {l : List α}, (∀ a ∈ l, CK o D p A Kx (f a) (Q a) R) →
+      CK o D p A Kx (l.mapM f) (fun bs => List.Forall₂ Q l bs) (fun bs t => ∃ b ∈ bs, R b t)
+  | [], _ => ck_pure .nil fun _ ⟨_, h, _⟩ => by simp at h
+  | a :: l, h => by
+    rw [List.mapM_cons]
+    refine ck_bind (h a List.mem_cons_self) fun b hb => ?_
+    refine ck_bind ((ck_mapM₂ (Kx := fun t => Kx t ∨ R b t) fun a' ha' => (h a' (List.mem_cons_of_mem _ ha')).weakenK
+      (fun _ h => h) fun t ht => Der.of (Or.inl ht))) fun bs hbs => ck_pure (.cons hb hbs) ?_
+    rintro t ⟨x, hx, ht⟩
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact Der.of (.inl (.inr ht))
+    · exact Der.of (.inr ⟨x, hx, ht⟩)
+
+variable {K : SmtTerm → Prop} (hO : CallHyp o)
+include hO
+
+/-- **The operation of what `rec` makes of the arguments of a known term is known**: its calls are those of the
+arguments, and itself where the term is a call, which it picks to. -/
+theorem CallHyp.ck_mapArgs {r : SmtTerm → G SmtTerm} {e : SmtTerm} (hse : o.special e = false)
+    (hr : ∀ a ∈ argsOf e, CK o D p A K (r a) (Out o a) (fun x t => t = x)) (he : K e) :
+    CK o D p A K (mapArgsM r e) (fun res => ∃ as, res = withArgsOf e as ∧ List.Forall₂ (Out o) (argsOf e) as)
+      (fun res t => t = res) := by
+  unfold mapArgsM
+  refine ck_bind (ck_mapM₂ hr) fun as has => ck_pure ⟨as, rfl, has⟩ ?_
+  rintro t rfl c _ hs fi hfi
+  have hl : as.length = (argsOf e).length := has.length_eq.symm
+  cases hfi with
+  | here hc =>
+    rw [call_withArgsOf_out hO.toHyp hse has] at hc
+    refine .pick (hs e (.inl he) e (.here hc)) ?_
+    have hp : Picks o c p (withArgsOf e as) (withArgsOf e (argsOf e)) :=
+      .args hl fun i a b ha hb => .rerun (forall₂_getElem? has hb ha)
+    rwa [withArgsOf_self] at hp
+  | arg ha h =>
+    rw [argsOf_withArgsOf e as hl] at ha
+    exact hs _ (.inr ⟨_, ha, rfl⟩) fi h
+  | body hb h => exact hs e (.inl he) fi (.body (bodies_withArgsOf hl hb) h)
+
+/-- **The operation of a known term is known**, and so is the failure of its definedness. -/
+theorem CallHyp.ck_recOp {r : SmtTerm → G SmtTerm} {fs : List SmtTerm} {e : SmtTerm} (hse : o.special e = false)
+    (hr : ∀ a ∈ argsOf e, CK o D p A K (r a) (Out o a) (fun x t => t = x)) (he : K e) :
+    CK o D p A K (recOp o r p fs e) (fun _ => True) (fun res t => t = res) := by
+  unfold recOp
+  refine ck_bind (hO.ck_mapArgs hse hr he) fun res _ => ?_
+  have hres : Der o D p A (fun t => K t ∨ t = res) res := Der.of (.inr rfl)
+  split
+  · split
+    · exact ck_pure trivial fun _ h => h ▸ hres
+    · split
+      · next g' hg' =>
+        refine ck_bind (hO.ck_failure _ (.inl rfl) fun c ha hs fi hfi =>
+          hres c ha hs fi (hO.guardCalls _ _ hg' fi hfi)) fun _ _ => ck_pure trivial fun _ h => ?_
+        subst h; exact Der.of (.inl (.inr rfl))
+      · exact ck_pure trivial fun _ h => h ▸ hres
+  · exact ck_pure trivial fun _ h => h ▸ hres
+
+end
+
 end Inox.Rules.Coverage.Gen
