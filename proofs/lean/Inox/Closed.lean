@@ -186,7 +186,7 @@ theorem certify_sound_closed {certificate : Sexp}
       Joined.InputRead.InterpsOfTypes Semantics.Oracle.listing { R with interps := is } →
       Joined.InputRead.QuotientsAssumed Semantics.Oracle.listing { R with interps := is } →
       Certify.InterpsFit { R with interps := is } →
-      (∀ c ∈ Certify.certificatesOf certificate, Certify.BagInterpsPure c { R with interps := is }) →
+      (∀ c ∈ Certify.certificatesOf certificate, Certify.BagInterpsOk c R is) →
       ∀ vs, Joined.InputRead.CongruentValues Semantics.Oracle.listing { R with interps := is } vs →
         Joined.InputRead.CallsChecked Semantics.Oracle.listing { R with interps := is } vs →
         ¬ Joined.InputSolution Semantics.Oracle.listing { R with interps := is } vs :=
@@ -202,7 +202,7 @@ theorem certify_sound_closed_sem {certificate : Sexp}
       Joined.InputRead.InterpsOfTypes Semantics.Oracle.listing { R with interps := is } →
       Joined.InputRead.QuotientsAssumed Semantics.Oracle.listing { R with interps := is } →
       Certify.InterpsFit { R with interps := is } →
-      (∀ c ∈ Certify.certificatesOf certificate, Certify.BagInterpsPure c { R with interps := is }) →
+      (∀ c ∈ Certify.certificatesOf certificate, Certify.BagInterpsOk c R is) →
       ∀ vs, Joined.InputRead.CongruentValues Semantics.Oracle.listing { R with interps := is } vs →
         Joined.InputRead.CallsChecked Semantics.Oracle.listing { R with interps := is } vs →
         ¬ Joined.DecidedSolution Semantics.Oracle.listing { R with interps := is } vs :=

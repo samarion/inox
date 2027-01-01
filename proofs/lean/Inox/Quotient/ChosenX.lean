@@ -401,7 +401,7 @@ theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
-  | map _ _ _ ik ih1 ih2 ih3 => exact .map ih1 ih2 ih3 ik
+  | map _ _ _ i1 hC tx ih1 ih2 ih3 => exact .map ih1 ih2 ih3 i1 hC tx
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 (hB.boolRep h2 h3)
 
@@ -413,7 +413,7 @@ theorem hasS_of_boolRep {T : Shape} {v : Value} (h : HasS O P F (BoolRep O P Rep
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
-  | map _ _ _ ik ih1 ih2 ih3 => exact .map ih1 ih2 ih3 ik
+  | map _ _ _ i1 hC tx ih1 ih2 ih3 => exact .map ih1 ih2 ih3 i1 hC tx
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3.1
 
@@ -475,12 +475,14 @@ representations without a shape. The elements of bags and the keys and values of
 theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
     (hK : ∀ c s, ctorSort Ps c = some s → ∃ c', K c = some c')
     (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasX O Ps F Rep T x)
-    (hJ : ∀ f tps x, RS f tps = none → Rep f tps x → ∃ x', J x x') :
+    (hJ : ∀ f tps x, RS f tps = none → Rep f tps x → ∃ x', J x x')
+    (hM : ∀ {kt : Ty} {A B : Shape} {v : Value}, HasX O Ps F Rep (.map kt A B) v →
+      ∀ {a b xs d}, v = .MapV a b xs d → CountsSame.inS (fun _ => false) (erase a) = true) :
     ∀ (N : Nat) (T : Shape) (a : Value), sizeOf a < N → HasX O Ps F Rep T a →
       ∃ a', Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) a a'
   | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, T, a, sa, ha => by
-    have ih := lowQX_exists hO hL hK hRS hJ N
+    have ih := lowQX_exists hO hL hK hRS hJ hM N
     have hA := ha
     cases ha with
     | base h => exact ⟨_, .base h⟩
@@ -518,9 +520,10 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
             obtain ⟨p1, p2⟩ := p; cases e1; cases e2; exact l
         subst hq
         exact ⟨_, .bag (b' := b) hr⟩
-    | @map A B _ h0 =>
+    | @map kt0 A B _ h0 =>
       cases h0 with
-      | @map _ _ kt vt xs d hk hv hd ik =>
+      | @map _ _ _ kt vt xs d hk hv hd i1 hC tx =>
+        have hfree := hM hA rfl
         obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
           (R := fun e (e' : MapEntry) => ∃ x x' w w', e = .MapEntry x w ∧ e' = .MapEntry x' w' ∧
             Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) x x' ∧
@@ -549,7 +552,7 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
             obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
             obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
         subst hq
-        exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' rfl⟩
+        exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' rfl hfree⟩
     | @adt s c tps ss vs hs he _ hl h =>
       obtain ⟨c', hc'⟩ := hK c s hs
       obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by

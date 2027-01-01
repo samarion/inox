@@ -559,17 +559,29 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
-    (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
+    {Li : List LambdaEntry}
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas ({ R0 with interps := is } : InputRead).program) = true →
+      LambdaEntry.LambdaEntry ps b ctx ∈ certLams C R0 ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
+    (hLi : ∀ gt, instances_ok ({ R0 with interps := is } : InputRead).program gt gt = true → ∀ ps b tys,
+      declared_params R0.sorts (env_subst O tys) = true →
+      LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) ({ R0 with interps := is } : InputRead).program gt Li
+        (QLDS O ({ R0 with interps := is } : InputRead).program (withInterps C { R0 with interps := is } Re).program
+          ((lamsCertOf C R0 (withMerges C Re)).entries ++
+            nonPureEntries (withInterps C { R0 with interps := is } Re).program) R0.sorts C.names (sigOf C)) ps b tys)
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
+    (hQ : InterpsQuantOk C { R0 with interps := is })
+    (hQS : InterpsQSkel { R0 with interps := is })
+    (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
+      pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) C { R0 with interps := is }
       (withInterps C { R0 with interps := is } Re) plain)
     (hkS : InKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) C { R0 with interps := is }
       (withInterps C { R0 with interps := is } Re) plainS)
     (hKA : KeepsAdmitted (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) (withInterps C { R0 with interps := is } Re).program)
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) (withInterps C { R0 with interps := is } Re).program)
     (hin : exactFns C ≠ [] → O.AdmitsTyped ({ R0 with interps := is } : InputRead).program
       ((certLams C R0).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
@@ -585,15 +597,16 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA
   simp only [withMerges, withInterps] at this
-  refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit
-    (guardsOk_interps_r _ hGd) hk hkS
+  refine no_solution_of_checkVars (Li := Li) hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ ?_ hit hQ
+    (guardsOk_interps_r _ hGd) hQS hGP hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h9 h4 h8 h5 h6 h7 => hno O1 h1 h2
       (fun Q hp => h3 Q fun hx => by
         have := hp hx
         rw [progPartial_program] at this ⊢
         exact this) h9 h5 h6 h7 h4 h8
-  · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
+  · exact fun ps b ctx hm => (hL ps b ctx hm).imp_left (lamsCertOf_lams C R0 (withMerges C Re))
+  · exact hLi
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e
     have hm := lams_lamsCertOf C R0 (withMerges C Re)

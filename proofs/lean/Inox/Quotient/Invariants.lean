@@ -81,7 +81,7 @@ theorem noFn_hasS {F : Id → List Ty → Option (List Shape)} {T : Shape} {v : 
     exact ih _ hm
   | set _ ih => exact .set ih
   | bag _ _ ih => exact .bag ih
-  | map _ _ _ _ i1 i2 i3 => exact .map i1 i2 i3
+  | map _ _ _ _ _ _ i1 i2 i3 => exact .map i1 i2 i3
   | adt _ _ _ hl _ ih =>
     refine .adt fun v hv => ?_
     obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
@@ -122,8 +122,8 @@ theorem noFn_related {D : Rules} {Te : List TypeBinding → List TypeBinding →
   | map l r h1 h2 _ _ _ _ _ _ _ _ i1 i2 _ i3l i3r _ =>
     intro hT
     simp only [noFnT] at hT
-    exact ⟨.map (fun k v m => noFn_hasS hR (h1 k v m).1) (fun k v m => (i1 k v m hT).1) (i3l hT).1,
-      .map (fun k v m => noFn_hasS hR (h2 k v m).1) (fun k v m => (i2 k v m hT).2) (i3r hT).2⟩
+    exact ⟨.map (fun k v m => noFn_hasS hR (h1 k v m).1.1) (fun k v m => (i1 k v m hT).1) (i3l hT).1,
+      .map (fun k v m => noFn_hasS hR (h2 k v m).1.1) (fun k v m => (i2 k v m hT).2) (i3r hT).2⟩
   | clo => intro hT; simp [noFnT] at hT
   | opq => intro hT; simp [noFnT] at hT
   | prop => intro hT; simp [noFnT] at hT

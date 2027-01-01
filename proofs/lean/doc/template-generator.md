@@ -92,7 +92,29 @@ an order of all their steps (`orderedBy_join`, `inst_leveled`): the steps are `A
 `Leveled` (`Leveled.of_acyclic`). The steps of the instances need no positive case of `Leveled`:
 a call reaches another instance through its `Enables` steps, not through these.
 
-What the checker needs of the printing (`inst_leveled`'s hypotheses): the guarded clauses come in the
-order in which the generator makes them (the Scala change of the thread on that order), a clause
-whose translation defines a symbol of an instance is printed as `(=> g (= c rhs))` of a constant, and
-`RuleEnv.own` holds of exactly the symbols that the instances make.
+The constants that the checker reads as the instances' own (`RuleEnv.own`: the witnesses that
+differ, the probes and `ownDefs`) need only be among those that the instances make: the steps of
+fewer symbols are those of the model that are of them (`stepsOf_sub`, `OrderedBy.of_sub`). Since
+`ownDefs` takes only constants that one clause mentions, each has one definition, and then the
+order of the printed clauses doesn't matter (`OrderedBy.of_members`, `inst_leveled_unique`): the
+clause-order problem found earlier doesn't arise in the checker, and the printing stays as it is.
+What the checker needs of the printing otherwise: a clause whose translation defines an own
+constant is printed as `(=> g (= c rhs))` of a constant, and the printed clauses are the model's.
+
+The rank clauses of a body (`rankClauses`, `genBodyRanked`): `(=> b (or (> self r) diverges))` for
+each call that evaluating the body reaches (`bodySites`: the calls of each guarded clause under its
+guard, of each path under its guard, and of the result under the start) of a function that calls
+the body's function back. On the regression certificates, with the rank of each function and its
+callers read off the certificate, the model gives 2,333 of the 2,343 printed rank clauses (13,102
+of 19,431 clauses in all). The checker reads them as facts.
+
+**The meanings are ranked too** (`MRanked`, `genClauses_mranked`, `genBody_mranked`): the meaning
+that the generator stores for a symbol mentions another symbol that the instance makes only if a
+meaning of that symbol was stored before. So where a symbol has one meaning, the symbols of the
+instance that its meaning mentions have their first meanings before it (`MRanked.lt`): the
+definitions `(= c meaning)` of the symbols of one meaning, which `termStepsOfW` adds as steps
+(`addDefinitions`), have an order (`meaningSteps_acyclic` in `GeneratorBridge.lean`, for the definitions that are the
+model's meanings). The order of the first meanings also orders the guarded steps
+(`Ranked.orderedBy_first`, `firstMeaning_lt_of_idxOf`), so one rank per instance covers both
+kinds. Still to link: that `Checked.defined` holds the model's meanings, and that these steps keep
+levels across instances together with the steps of the other rules.

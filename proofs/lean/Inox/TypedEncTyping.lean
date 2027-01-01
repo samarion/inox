@@ -1566,13 +1566,132 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           simp only [enc]; rw [type_of]
           simp [eraseAll_subst_enc, hfi', eargs, hts', hu']
         · cases hT
-  | Forall _ _ => simp [anyE, gapE] at hg
-  | PropAnd _ => simp [anyE, gapE] at hg
-  | PropOr _ => simp [anyE, gapE] at hg
-  | PropImplies _ _ => simp [anyE, gapE] at hg
-  | PropNot _ => simp [anyE, gapE] at hg
-  | PropEquals _ _ => simp [anyE, gapE] at hg
-  | PropIf _ _ _ => simp [anyE, gapE] at hg
+  | Forall ps b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Forall ps b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Forall ps b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.Forall ps b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropAnd es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropAnd es)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropAnd es)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropAnd es) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropOr es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropOr es)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropOr es)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropOr es) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropImplies a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropImplies a b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropImplies a b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropImplies a b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropNot a =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropNot a)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropNot a)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropNot a) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropEquals a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropEquals a b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropEquals a b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropEquals a b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropIf c a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropIf c a b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropIf c a b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropIf c a b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
   | PropAssume _ _ => simp [anyE, gapE] at hg
   | ExtEquals _ _ => simp [anyE, gapE] at hg
   | ExtElementOfSet _ _ => simp [anyE, gapE] at hg

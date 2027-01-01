@@ -636,27 +636,54 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' (le_max_right _ _) hE hl hh'
         exact ⟨max B' 1, fun m hm' => hσX false bsY (fun h => by cases h) hgY _ _ _
           (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
-      refine plowT_sound (L := qLeaf R r L A) (γ := c) ?_ 1000 true q q' hpl hf
-      intro pos e e' hq he
-      unfold qLeaf at hq
-      rcases Bool.or_eq_true_iff.mp hq with hq | hq
-      · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
-        obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
-        exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
-      · split at hq
-        · cases pos
-          · -- a quantifier that fails
-            simp only [Bool.false_eq_true, ite_false] at hq
-            rw [← hLp0] at hq
-            obtain ⟨⟨B1, hE⟩, -⟩ := hcx
-            exact lowerForallN_sound hO hTW (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) hGoodX
-              (fun Γ vs bsY B hgY hEY e e' hl ⟨f1, hh⟩ => hLY bsY hgY B Γ vs hEY e e' f1 false hl hh)
-              hgX hE hq ⟨_, he⟩
-          · -- a quantifier that holds
-            simp only [ite_true] at hq
-            obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
-            exact passume_truth hO hN
-        · cases hq
+      -- the leaves, at any depth of quantifiers that fail
+      have hLeaf : ∀ (n : Nat) (c : LetCtx) (vars bsX : List Binding), Good bsX →
+          LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
+            (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vars bsX → c.top = false →
+          ∀ f pos e e', qLeaf R r L A n c pos e e' = true →
+            ftruth noGraph O R.program f (.Env [] vars) e = .Ok pos →
+            EvAt (fun m => ftruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
+              (linkProgram R r L0) m (Env.Env [] bsX) e') pos := by
+        intro n
+        induction n with
+        | zero =>
+          intro c vars bsX hgX hcx htf f pos e e' hq he
+          unfold qLeaf at hq
+          rcases Bool.or_eq_true_iff.mp hq with hq | hq
+          · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+            obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
+            exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
+          · split at hq
+            · cases pos
+              · simp at hq
+              · simp only [ite_true] at hq
+                obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
+                exact passume_truth hO hN
+            · cases hq
+        | succ n ihn =>
+          intro c vars bsX hgX hcx htf f pos e e' hq he
+          unfold qLeaf at hq
+          rcases Bool.or_eq_true_iff.mp hq with hq | hq
+          · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+            obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
+            exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
+          · split at hq
+            · cases pos
+              · -- a quantifier that fails
+                simp only [Bool.false_eq_true, ite_false] at hq
+                rw [← hLp0] at hq
+                exact lowerForallN_sound hO hTW (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) hQty hGoodX
+                  (fun Γ vs bsY B hgY hEY e e' hl ⟨f1, hh⟩ => hLY bsY hgY B Γ vs hEY e e' f1 false hl hh)
+                  (fun c vs bsY hgY hcY hcf e e' hl ⟨f1, hh⟩ =>
+                    plowT_sound hO Inox.FLocal.asmC_local (L := qLeaf R r L A n) (γ := c) (ihn c vs bsY hgY hcY hcf f1)
+                      1000 false e e' hl hh)
+                  hgX hcx hq ⟨_, he⟩
+              · -- a quantifier that holds
+                simp only [ite_true] at hq
+                obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
+                exact passume_truth hO hN
+            · cases hq
+      exact plowT_sound hO Inox.FLocal.asmC_local (L := qLeaf R r L A 5) (γ := c) (hLeaf 5 c vars bsX hgX hcx htf _) 1000 true q q' hpl hf
     case hWit =>
       -- Witness parameters evaluate to well-typed values under `witPlainFields`
       have href0 : L.refinements R = L0.refinements R := by rcases hLL with rfl | rfl <;> rfl
@@ -867,7 +894,13 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
           (keptPairs R L (linkProgram R r L0) L.sortPairs)
           (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
             lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' ||
-            instHeld R r L e e'
+            instHeld R r L e e' ||
+            (match e with
+              | .PropNot e0 => (R.failsOf e0).any fun p =>
+                holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
+                  (keptPairs R L (linkProgram R r L0) L.sortPairs)
+                  (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+              | _ => false)
         else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
         callLow R r L c.Γ true e e' || condsLow (L.sig R) c.Γ e e') = true →
       ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
@@ -896,16 +929,61 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     · next hct =>
       obtain rfl := ht hct
       simp only [Bool.or_eq_true] at hq
-      rcases hq with ((((hq | hq) | hq) | hq) | hq) | hq
+      rcases hq with (((((hq | hq) | hq) | hq) | hq) | hq) | hq
       · exact hHB f0 e e' hq hh
       · exact hLowE e e' hq ⟨_, hh⟩
       · exact ⟨0, fun m _ => hTvOf e e' true hq ⟨_, hh⟩ m⟩
       · exact hQP f0 e e' hq hh
       · exact hQ' hq
       · exact hIQ f0 e e' hq hh
+      · -- what the constraints say fails where the quantifier does
+        cases e with
+        | PropNot e0 =>
+          obtain ⟨p, hp, hq⟩ := List.any_eq_true.mp hq
+          obtain ⟨f2, h2⟩ := failsOf_true hO (queryProps_holds hO hsol hFin) (of_propNot hh) hp
+          exact hHB f2 p e' hq ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f2 0) p _).ok h2)
+        | _ => cases hq
     · rcases Bool.or_eq_true_iff.mp hq with hq | hq
       · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
       · exact hQ' hq
+  have hBI'' : ∀ c E, Inv c E → ∀ f0 : Int, ∀ (n : Nat) e e',
+      andLow (fun e e' => (trueLit e' || if c.top = true then
+        holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
+          (keptPairs R L (linkProgram R r L0) L.sortPairs)
+          (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
+            lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' ||
+            instHeld R r L e e'
+        else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
+        callLow R r L c.Γ true e e' || condsLow (L.sig R) c.Γ e e') n e e' = true →
+      ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
+      ∃ N : Int, ∀ m, N ≤ m →
+        feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e' =
+          .Ok (.BoolV true) := by
+    intro c E hI f0 n
+    induction n with
+    | zero => intro e e' h hh; exact hBI' c E hI f0 e e' (by simpa only [andLow] using h) hh
+    | succ n ih =>
+      intro e e' h hh
+      unfold andLow at h
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · exact hBI' c E hI f0 e e' h hh
+      · split at h
+        · next ps ps' _ =>
+          obtain ⟨hlen, hall⟩ := Bool.and_eq_true_iff.mp h
+          rw [ftruthA] at hh
+          have hps := Inox.PropContext.all_true hh
+          have hev : ∀ q ∈ ps.zip ps', ∃ N : Int, ∀ m, N ≤ m →
+              feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m
+                (Env.Env [] bs') q.2 = .Ok (.BoolV true) :=
+            fun q hq => ih q.1 q.2 (List.all_eq_true.mp hall q hq) (hps q.1 (List.of_mem_zip hq).1)
+          obtain ⟨N, hN⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
+            (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) ps' (fun g hg => by
+              have hl : ps'.length ≤ ps.length := by simp only [beq_iff_eq] at hlen; omega
+              rw [← List.map_snd_zip hl] at hg
+              obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hg
+              exact hev q hq)
+          exact ⟨N, fun m hm => by rw [fevalA]; exact feval_and_true (hN m hm)⟩
+        · cases h
   obtain ⟨N, hN⟩ := (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L neg))
     (X := letCtx (L.sig R) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) (Inv := Inv)
@@ -917,10 +995,10 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         exact fkR_relK hO hTW hE (fun a v h hv => opTyped_tcv hO hTW (PerLink.res (L := L0)) hE2 hD h hv)
           (fun a v h hv => hOpX false bs' (fun h => by cases h) hl' _ B1 c.Γ c.Δ
           vs a e' k (max f0 0) v (le_max_right _ _) hE2 hD h hv) hk'.2 hv)
-    (fun c E hI => hBI' c E hI f0)
+    (fun c E hI => hBI'' c E hI f0 4)
     (fun c E hI a a' ha hh => by
       obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
-      exact hBI' c E hI m a a' ha
+      exact hBI'' c E hI m 4 a a' ha
         ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm))
     (fun _ k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
       simp only [Bool.and_eq_true] at hf
@@ -1102,13 +1180,17 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
       rw [← hLp0] at h
       cases c
       · obtain ⟨f0, hc⟩ := hor.resolve_right (by simp [condPos])
+        obtain ⟨e1, he1, h⟩ := List.any_eq_true.mp h
+        -- what the constraints say of the failure of the quantifier holds
+        obtain ⟨f1, h1⟩ : ∃ f1, ftruth noGraph O R.program f1 (Env.Env [] bs) e1 = .Ok true := by
+          rcases List.mem_cons.mp he1 with rfl | he1
+          · exact ⟨f0, by rw [ftruthA, hc]; rfl⟩
+          · exact failsOf_true hO (queryProps_holds hO hsol hFin) hc he1
         rcases Bool.or_eq_true_iff.mp h with h | h
-        · obtain ⟨N, hN⟩ := hHB f0 (.PropNot e) q1 h (by
-            rw [ftruthA, (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) e _).ok hc]
-            rfl)
+        · obtain ⟨N, hN⟩ := hHB f1 e1 q1 h
+            ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f1 0) e1 _).ok h1)
           exact ⟨N, fun m hm => phe_of_eval (feval_implies_ok (feval_not_ok (hy m)) (hN m hm))⟩
-        · obtain ⟨N, hN⟩ := hPlowT f0 (.PropNot e) q1 h (by
-            rw [ftruthA, hc]; rfl)
+        · obtain ⟨N, hN⟩ := hPlowT f1 e1 q1 h h1
           exact ⟨N, fun m hm => phe_implies (feval_not_ok (hy m)) (hN m hm)⟩
       · exact ⟨0, fun m _ => phe_of_eval (feval_implies_false (feval_not_ok (hy m)))⟩
     · cases h
