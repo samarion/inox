@@ -751,6 +751,8 @@ structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   known : KSound M p.K0
   eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G O P D S s e
   alls : AllsOk G O P D S Γ env p.alls
+  gdefs : ∀ d ∈ p.gdefs, __smtx_model_eval M d.1 = SmtValue.Boolean true →
+    __smtx_model_eval M (.eq d.2.1 d.2.2) = SmtValue.Boolean true
 
 /-- What a true constant makes true: its definition, or its only blocker. -/
 theorem Ctx.close {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel}
