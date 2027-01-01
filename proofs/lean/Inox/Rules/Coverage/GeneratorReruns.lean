@@ -883,4 +883,77 @@ theorem CallHyp.ck_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtT
 
 end
 
+/-! ## The merged calls inside the run
+
+A conditional inside the run merges the calls of its branches, under a merged blocker `bm` of their blockers.
+What `rec` makes of a merged argument, under `bm`, reruns calls of the branches of the inner conditional
+(`ArgRun` of the fuel below, for the inner `MA`); those are calls of the branch clauses, which rerun, under
+their blockers, calls of the outer branches. -/
+
+/-- The merged blocker `bm` of a pair of calls `tc`, `ec` on the blockers `tb`, `eb` of the two sides of the
+conditional on `b1`: the disjunction of blockers `bl` of theirs, below `D.q`, under which the calls are known. -/
+structure MergeCtxR (o : Ops) (D : MA) (c : Clauses) (bm b1 tc ec : SmtTerm) (tb eb bl : List SmtTerm) : Prop where
+  defn : ∃ t, (.eq (orC bl) bm, t) ∈ c.defs
+  sub : ∀ b ∈ bl, b ∈ tb ∨ b ∈ eb
+  tcalls : ∀ b ∈ tb, Kn o D c b tc ∧ Side c b b1 true ∧ Desc c D.q b
+  ecalls : ∀ b ∈ eb, Kn o D c b ec ∧ Side c b b1 false ∧ Desc c D.q b
+
+section
+variable {o : Ops} {D : MA}
+
+theorem MergeCtxR.mono {c c' : Clauses} (hc : CSub c c') {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) : MergeCtxR o D c' bm b1 tc ec tb eb bl where
+  defn := let ⟨t, ht⟩ := h.defn; ⟨t, hc.defs _ ht⟩
+  sub := h.sub
+  tcalls b hb := ⟨(h.tcalls b hb).1.mono hc, (h.tcalls b hb).2.1.mono hc, (h.tcalls b hb).2.2.mono hc⟩
+  ecalls b hb := ⟨(h.ecalls b hb).1.mono hc, (h.ecalls b hb).2.1.mono hc, (h.ecalls b hb).2.2.mono hc⟩
+
+/-- The merged blocker is below `D.q`. -/
+theorem MergeCtxR.desc {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) : Desc c D.q bm := by
+  obtain ⟨t, hd⟩ := h.defn
+  exact .merged hd fun b hb => by
+    rcases h.sub b hb with hb | hb
+    · exact (h.tcalls b hb).2.2
+    · exact (h.ecalls b hb).2.2
+
+/-- **What reruns a call of the inner branches reruns one of the outer branches**, under a guard through the
+merged blocker, where the inner merged arguments are parts of the calls. -/
+theorem MergeCtxR.rerunAt {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
+    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
+    {g fi : SmtTerm} (hr : RerunAt o c bm b1 ta ea g fi) (hg : Sites.Through c bm g) :
+    RerunAt o c D.q D.b1 D.ta D.ea g fi := by
+  induction hr with
+  | taken hp hk =>
+    rename_i fi₀
+    obtain ⟨t', hd⟩ := h.defn
+    refine .merge (fun _ => fi₀) hd hg (fun b hb _ => ?_) (fun b _ _ => hp b) (fun b hb hx => ?_)
+    · rcases h.sub b hb with hb | hb
+      · exact (h.tcalls b hb).2.2
+      · exact (h.ecalls b hb).2.2
+    · rcases h.sub b hb with hb | hb
+      · obtain ⟨hc, hs, _⟩ := h.tcalls b hb
+        rcases hk with ⟨hi, _⟩ | ⟨hi, he | hs'⟩
+        · exact hc _ (hta _ hi)
+        · subst he; exact hc _ (hta _ hi)
+        · exact (hx ⟨b1, .inr ⟨hs', hs⟩⟩).elim
+      · obtain ⟨hc, hs, _⟩ := h.ecalls b hb
+        rcases hk with ⟨hi, he | hs'⟩ | ⟨hi, _⟩
+        · subst he; exact hc _ (hea _ hi)
+        · exact (hx ⟨b1, .inl ⟨hs', hs⟩⟩).elim
+        · exact hc _ (hea _ hi)
+  | pick _ hp ih => exact .pick (ih hg) hp
+  | merge f hd hg' hq hp _ ih =>
+    exact .merge f hd hg' (fun b hb he => (hq b hb he).trans h.desc) hp
+      fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))
+
+theorem MergeCtxR.kn {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
+    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
+    {g t : SmtTerm} (hr : Reruns o c bm g b1 ta ea t) (hg : Sites.Through c bm g) : Kn o D c g t :=
+  fun fi hfi => h.rerunAt hta hea (hr fi hfi) hg
+
+end
+
 end Inox.Rules.Coverage.Gen
