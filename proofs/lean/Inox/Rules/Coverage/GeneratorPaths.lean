@@ -305,8 +305,12 @@ theorem free_letOf {e b : SmtTerm} {marks : List SmtTerm} (h : letOf e = some (m
 
 /-- The definitions of the paths that the state holds are of blockers, on paths of blockers, under
 conditions that mention no blocker. -/
-def Inv (isB : SmtTerm → Prop) (s : St) : Prop :=
-  ∀ q ∈ s.clauses.paths, isB q.1 ∧ isB q.2.1 ∧ Free isB q.2.2.1
+structure Inv (isB : SmtTerm → Prop) (s : St) : Prop where
+  paths : ∀ q ∈ s.clauses.paths, isB q.1 ∧ isB q.2.1 ∧ Free isB q.2.2.1
+  /-- the constructions of quotients that their symbols stand for mention no blocker -/
+  builds : ∀ x ∈ s.builds, Free isB x.2
+  /-- the representatives read mention no blocker -/
+  reads : ∀ x ∈ s.reads, Free isB x.2
 
 /-- `m` keeps `Inv` and gives what `Q` says. -/
 def Ok (isB : SmtTerm → Prop) {α : Type} (m : G α) (Q : α → Prop) : Prop :=
@@ -330,13 +334,13 @@ theorem ok_modifyC {f : Clauses → Clauses} (hf : ∀ c, (f c).paths = c.paths)
     Ok isB (G.modifyC f) (fun _ => True) := by
   intro s hs
   rw [modifyC_run]
-  refine ⟨trivial, fun q hq => hs q ?_⟩
+  refine ⟨trivial, ⟨fun q hq => hs.paths q ?_, hs.builds, hs.reads⟩⟩
   simpa [hf] using hq
 
 theorem ok_fresh (o : Ops) (pfx : String) (T : SmtType) :
     Ok isB (G.fresh o pfx T) (fun r => ∃ n, r = o.fresh n pfx T) := by
   intro s hs
-  exact ⟨⟨s.next, rfl⟩, hs⟩
+  exact ⟨⟨s.next, rfl⟩, ⟨hs.paths, hs.builds, hs.reads⟩⟩
 
 theorem ok_guarded (b e : SmtTerm) (t : Tag) : Ok isB (G.guarded b e t) (fun _ => True) :=
   ok_modifyC fun _ => rfl
@@ -368,10 +372,10 @@ theorem ok_define {g id c : SmtTerm} (cs role : String) (hg : isB g) (hid : isB 
   refine ok_bind (Q := fun _ => True) ?_ fun _ _ => ok_meaning _ _
   intro s hs
   rw [modifyC_run]
-  refine ⟨trivial, fun q hq => ?_⟩
+  refine ⟨trivial, ⟨fun q hq => ?_, hs.builds, hs.reads⟩⟩
   simp only [List.mem_append, List.mem_singleton] at hq
   rcases hq with hq | rfl
-  · exact hs q hq
+  · exact hs.paths q hq
   · exact ⟨hid, hg, hc⟩
 
 theorem mem_facts {next : SmtTerm → List SmtTerm} : ∀ {fs ps : List SmtTerm} {q : SmtTerm × List SmtTerm},
@@ -430,6 +434,16 @@ structure Good (o : Ops) (isB : SmtTerm → Prop) : Prop where
   leaf : ∀ t, isB t → ∃ s T, t = SmtTerm.UConst s T
   freshB : ∀ n, isB (o.fresh n "b" .Bool)
   freshFree : ∀ n pfx T, pfx ≠ "b" → Free isB (o.fresh n pfx T)
+  /-- the invariant of a construction mentions only what it and its symbol do -/
+  invFree : ∀ res v inv, o.invariant res v = some inv → Free isB res → Free isB v → Free isB inv
+  /-- the value that a read of a representative is of is a part of it -/
+  quotArgFree : ∀ e x, o.quotArg e = some x → Free isB e → Free isB x
+  /-- a read of a representative mentions only what it and the representation do -/
+  reselectFree : ∀ e r, Free isB e → Free isB r → Free isB (o.reselect e r)
+  /-- the read of a representative of a value mentions only what the value does -/
+  repSelFree : ∀ re, Free isB re → Free isB (o.repSel re)
+  /-- the call of an equivalence mentions only what the equality and the representatives do -/
+  eqvFree : ∀ e r1 r2, Free isB e → Free isB r1 → Free isB r2 → Free isB (o.eqvCall e r1 r2)
 
 theorem ok_fresh_b {o : Ops} (hG : Good o isB) : Ok isB (G.fresh o "b" .Bool) isB :=
   ok_mono (ok_fresh o "b" .Bool) fun _ ⟨n, h⟩ => h ▸ hG.freshB n
@@ -452,6 +466,83 @@ theorem ok_recOp {o : Ops} {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List 
         · exact ok_bind (ok_failure o p _ _) fun _ _ => ok_pure hres
         · exact ok_pure hres
     · exact ok_pure hres
+
+theorem ok_noteBuild (cls : Option SmtTerm) (v : SmtTerm) {res : SmtTerm} (hr : Free isB res) :
+    Ok isB (G.noteBuild cls v res) (fun _ => True) := by
+  unfold G.noteBuild; split
+  · refine fun s hs => ⟨trivial, ⟨hs.paths, fun x hx => ?_, hs.reads⟩⟩
+    change x ∈ s.builds ++ [(v, res)] at hx
+    simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | rfl
+    · exact hs.builds x hx
+    · exact hr
+  · exact ok_pure trivial
+
+theorem ok_noteRead (p re : SmtTerm) {rep : SmtTerm} (hr : Free isB rep) :
+    Ok isB (G.noteRead p re rep) (fun _ => True) := by
+  refine fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, fun x hx => ?_⟩⟩
+  change x ∈ s.reads ++ [((p, re), rep)] at hx
+  simp only [List.mem_append, List.mem_singleton] at hx
+  rcases hx with hx | rfl
+  · exact hs.reads x hx
+  · exact hr
+
+theorem ok_get : Ok isB (get : G St) (Inv isB) := fun _ hs => ⟨hs, hs⟩
+
+theorem mem_of_lookup {α β : Type} [BEq α] {a : α} {b : β} :
+    ∀ {l : List (α × β)}, l.lookup a = some b → ∃ a', (a', b) ∈ l
+  | [], h => by simp at h
+  | (a', b') :: l, h => by
+    simp only [List.lookup] at h
+    split at h
+    · cases h; exact ⟨a', List.mem_cons_self⟩
+    · obtain ⟨a'', h⟩ := mem_of_lookup h; exact ⟨a'', List.mem_cons_of_mem _ h⟩
+
+theorem ok_quotRep {o : Ops} (hG : Good o isB) {p re : SmtTerm} (hre : Free isB re) :
+    Ok isB (quotRep o p re) (Free isB) := by
+  unfold quotRep
+  refine ok_bind ok_get fun st hst => ?_
+  split
+  · next rr h => obtain ⟨_, h⟩ := mem_of_lookup h; exact ok_pure (hst.builds _ h)
+  · split
+    · next rep h => obtain ⟨_, h⟩ := mem_of_lookup h; exact ok_pure (hst.reads _ h)
+    · refine ok_bind (ok_fresh_free hG (by decide) _) fun rep hrep => ok_bind (ok_guarded _ _ _) fun _ _ =>
+        ok_bind (ok_meaning _ _) fun _ _ => ?_
+      refine ok_bind (Q := fun _ => True) ?_ fun _ _ => ok_bind (ok_noteRead p re hrep) fun _ _ => ok_pure hrep
+      unfold G.readValue
+      split
+      · exact ok_pure trivial
+      · exact ok_bind (ok_fresh _ _ _) fun _ _ => ok_bind (ok_guarded _ _ _) fun _ _ => ok_meaning _ _
+
+theorem ok_own {α : Type} {m : G α} {Q : α → Prop} (hm : Ok isB m Q) : Ok isB (G.own m) Q := by
+  unfold G.own
+  refine ok_bind ok_get fun st hst => ?_
+  refine ok_bind (Q := fun _ => True) (fun _ _ => ⟨trivial, ⟨hst.paths, (fun _ h => by cases h),
+    (fun _ h => by cases h)⟩⟩) fun _ _ => ?_
+  exact ok_bind hm fun a ha => ok_bind (Q := fun _ => True)
+    (fun _ hs => ⟨trivial, ⟨hs.paths, hst.builds, hst.reads⟩⟩) fun _ _ => ok_pure ha
+
+theorem ok_recCons {o : Ops} (hG : Good o isB) {r : SmtTerm → G SmtTerm} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm}
+    (hL : Leafy isB) (hr : ∀ a, Free isB a → Ok isB (r a) (Free isB))
+    (he : Free isB e) : Ok isB (recCons o r p fs e) (Free isB) := by
+  unfold recCons
+  refine ok_bind (Q := Free isB) ?_ fun res hres => ?_
+  · unfold mapArgsM
+    exact ok_bind (ok_mapM fun a _ => hr a (he.arg ‹_›)) fun as has =>
+      ok_pure (free_withArgsOf hL he has.2 has.1)
+  refine ok_bind (ok_fresh_free hG (by split <;> decide) _) fun v hv => ?_
+  refine ok_bind (ok_guarded _ _ _) fun _ _ => ok_bind (ok_meaning _ _) fun _ _ =>
+    ok_bind (ok_noteBuild _ _ hres) fun _ _ => ?_
+  split
+  · split
+    · exact ok_pure hv
+    · split
+      · next inv hinv =>
+        exact ok_bind (hr inv (hG.invFree _ _ _ hinv hres hv)) fun c _ =>
+          ok_bind (ok_failure o p c _) fun _ _ => ok_pure hv
+      · exact ok_pure hv
+  · exact ok_pure hv
 
 /-- **The generator keeps its paths apart**: on a path of a blocker, of an expression that mentions
 no blocker, what each case gives mentions no blocker, and the paths that it defines are of blockers,
@@ -505,7 +596,34 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       all_goals try dsimp only
       all_goals first
         | exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he
+        | (split
+           · next x hx =>
+             exact ok_bind (hrec p fs x none hp (hG.quotArgFree _ _ hx he)) fun x' hx' =>
+               ok_bind (ok_quotRep hG hx') fun r hr => ok_pure (hG.reselectFree _ _ he hr)
+           · split
+             · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
+             · exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he)
         | skip
+      case eq a b =>
+        have ha : Free isB a := he.arg (by simp [argsOf])
+        have hb : Free isB b := he.arg (by simp [argsOf])
+        cases hq : o.quotEq (.eq a b)
+        rotate_left
+        · exact ok_bind (hrec p fs a none hp ha) fun re1 h1 => ok_bind (hrec p fs b none hp hb) fun re2 h2 =>
+            ok_bind (ok_fresh_free hG (by decide) _) fun qe hqe => ok_bind (ok_guarded _ _ _) fun _ _ =>
+            ok_bind (ok_meaning _ _) fun _ _ =>
+            ok_bind (hrec p fs _ none hp (hG.repSelFree _ h1)) fun r1 hr1 =>
+            ok_bind (hrec p fs _ none hp (hG.repSelFree _ h2)) fun r2 hr2 =>
+            ok_bind (hrec p fs _ none hp (hG.eqvFree _ _ _ he hr1 hr2)) fun _ _ =>
+            ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure hqe
+        · dsimp only
+          split
+          · next x hx =>
+            exact ok_bind (hrec p fs x none hp (hG.quotArgFree _ _ hx he)) fun x' hx' =>
+              ok_bind (ok_quotRep hG hx') fun r hr => ok_pure (hG.reselectFree _ _ he hr)
+          · split
+            · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
+            · exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he
       case not x =>
         exact ok_bind (hrec p fs x _ hp (he.arg (by simp [argsOf]))) fun x' hx' => ok_pure (free_not hL hx')
       case imp l r =>
@@ -533,9 +651,9 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
           refine ok_bind (hrec p fs c none hp hc) fun c' hc' => ?_
           refine ok_bind (ok_define _ _ hp hb1 hc') fun _ _ => ?_
           refine ok_bind (ok_define _ _ hp hb2 (free_notC hL hc')) fun _ _ => ?_
-          refine ok_bind (hrec b1 _ t pol hb1 ht) fun t' ht' => ?_
+          refine ok_bind (ok_own (hrec b1 _ t pol hb1 ht)) fun t' ht' => ?_
           refine ok_bind (ok_guarded _ _ _) fun _ _ => ?_
-          refine ok_bind (hrec b2 _ el pol hb2 hel) fun el' hel' => ?_
+          refine ok_bind (ok_own (hrec b2 _ el pol hb2 hel)) fun el' hel' => ?_
           refine ok_bind (ok_guarded _ _ _) fun _ _ => ?_
           exact ok_bind (ok_meaning _ _) fun _ _ => ok_pure hr
     · cases ms with
@@ -616,14 +734,14 @@ blocker. -/
 theorem genClauses_paths {o : Ops} (hG : Good o isB) {start e : SmtTerm} (hs : isB start)
     (he : Free isB e) (pol : Option Bool) (next : Nat) :
     ∀ q ∈ (genClauses o start e pol next).1.paths, isB q.1 ∧ isB q.2.1 ∧ Free isB q.2.2.1 := by
-  have h := ((ok_gen hG 1000).1 start [] e pol hs he) { next } (fun _ h => by simp at h)
+  have h := ((ok_gen hG (genFuel e)).1 start [] e pol hs he) { next } ⟨fun _ h => by simp at h, fun _ h => by simp at h, fun _ h => by simp at h⟩
   simp only [genClauses]
-  exact h.2
+  exact h.2.paths
 
 theorem genBody_paths {o : Ops} (hG : Good o isB) {start call e : SmtTerm} (hs : isB start)
     (he : Free isB e) (failing : Bool) (next : Nat) :
     ∀ q ∈ (genBody o start call e failing next).1.paths, isB q.1 ∧ isB q.2.1 ∧ Free isB q.2.2.1 := by
-  have h := ((ok_gen hG 1000).1 start [] e none hs he) { next } (fun _ h => by simp at h)
+  have h := ((ok_gen hG (genFuel e)).1 start [] e none hs he) { next } ⟨fun _ h => by simp at h, fun _ h => by simp at h, fun _ h => by simp at h⟩
   simp only [genBody]
-  exact h.2
+  exact h.2.paths
 

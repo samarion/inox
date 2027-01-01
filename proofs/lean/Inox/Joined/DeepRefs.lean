@@ -175,53 +175,71 @@ theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L
   · exact .inl ⟨x, List.mem_append_right _ hx, hxt⟩
   exact .inr ⟨[], trivial, h⟩
 
-/-- The typings of the terms of the calls `cs` of the typing symbols of types all of whose sort's values
-are what a value of the type is lowered to (`Link.freeElem`), at these types: they hold whatever the term
-is. -/
-def freeRefs (R : InputRead) (r : TermSteps) (L : Link) (cs : List SmtTerm) : List TRef :=
+/-- The type of the query and the kind of the lowerings of the values of the type `T` of the input, where all the
+values of that type of the query are such lowerings (`Link.freeElem`), and all those of its sort are
+values of it. -/
+def freeTy (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) : Option (Ty × LK) :=
   let D := dataOf r
   let ns := Inox.TypedTerms.plainNames (L.refinements R) D
-  let Ts := L.tys.filterMap fun (g, _, T) =>
-    if isFnTy T then none else match L.freeElem R r T with
-      | some (T', k) =>
-        if fieldDataN ns D && fieldTyN ns T' && bindsTy D T' && smtNoReal (trT D T') then some (nm g, T, T', k)
-        else none
-      | none => none
-  if Ts.isEmpty then [] else cs.flatMap fun
-    | .Apply (.UConst n _) z => Ts.filterMap fun (g, T, T', k) =>
-      if n = g ∧ __smtx_typeof z = trT D T' ∧ trT D T' ≠ .None then some ⟨[], [], z, k, T, T'⟩ else none
-    | _ => []
+  match L.freeElem R r T with
+    | some (T', k) =>
+      if fieldDataN ns D && fieldTyN ns T' && bindsTy D T' && smtNoReal (trT D T') then some (T', k) else none
+    | none => none
 
-/-- The typings of `freeRefs` hold. -/
-theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+/-- The term `z`, as one that holds a value of the type `T`, where `freeTy` gives the others and its sort is that
+of the type. -/
+def freeRef (D : List Data) (z : SmtTerm) (T T' : Ty) (k : LK) : Option TRef :=
+  if __smtx_typeof z = trT D T' ∧ trT D T' ≠ .None then some ⟨[], [], z, k, T, T'⟩ else none
+
+/-- The typings of the terms of the calls `cs` of the typing symbols of types all of whose sort's values
+are what a value of the type is lowered to (`freeTy`), at these types: they hold whatever the term
+is. So do those of the counterexamples of quantifiers, which the script gives no typing, at the types of these and
+of the quantifiers of the link. -/
+def freeRefs (R : InputRead) (r : TermSteps) (L : Link) (cs : List SmtTerm) : List TRef :=
+  let D := dataOf r
+  let Ts := L.tys.filterMap fun (g, _, T) => (freeTy R r L T).map fun (T', k) => (nm g, T, T', k)
+  let zs := r.fresh.filterMap fun
+    | .skolem c _ _ => some (__eo_to_smt c)
+    | _ => none
+  let Us := if zs.isEmpty then [] else
+    (L.qe.map (·.1) ++ (L.tys.map (·.2.2)).filter fun T => !L.qe.any fun q => tyEq 100 q.1 T).filterMap fun T =>
+      (freeTy R r L T).map (T, ·)
+  (if Ts.isEmpty then [] else cs.flatMap fun
+    | .Apply (.UConst n _) z => Ts.filterMap fun (g, T, T', k) => if n = g then freeRef D z T T' k else none
+    | _ => []) ++
+  zs.flatMap fun z => Us.filterMap fun (T, T', k) => freeRef D z T T' k
+
+/-- The typings that the typing symbols of the link give the counterexamples of quantifiers, which the script gives
+none, each unless the call of the symbol is false: of the types that not all values of their sorts are of
+(`Link.guardTy`, `freeTy`), such as those of function values where functions are total. -/
+def guardRefs (R : InputRead) (r : TermSteps) (L : Link) : List (List SmtTerm × TRef) :=
+  let D := dataOf r
+  let S := sigsR r
+  let zs := r.fresh.filterMap fun
+    | .skolem c _ _ => some (__eo_to_smt c)
+    | _ => none
+  if zs.isEmpty then [] else
+  let ns := Inox.TypedTerms.plainNames (L.refinements R) D
+  let Ts := L.tys.filterMap fun (g, _) => match L.guardTy R r g, S.find? (fun s => s.name == g) with
+    | some (T, T', k), some s =>
+      if fieldDataN ns D && fieldTyN ns T' && bindsTy D T' && smtNoReal (trT D T') && (freeTy R r L T).isNone &&
+          !s.prop && Inox.Lowered.tysEqB (s.params.map Prod.snd) [T'] then some (s, T, T', k) else none
+    | _, _ => none
+  zs.flatMap fun z => Ts.filterMap fun (s, T, T', k) =>
+    (freeRef D z T T' k).map fun t => ([.not (.Apply (.UConst (nm s.name) (s.toDef D).ty) z)], t)
+
+/-- The typing of `freeRef` holds. -/
+theorem freeRef_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G) {M : SmtModel}
-    (hw : model_wf M) (cs : List SmtTerm) :
-    RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (freeRefs R r L cs) := by
-  intro t ht
-  unfold freeRefs at ht
-  simp only at ht
-  split at ht
-  · cases ht
-  obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
-  split at ht
-  swap
-  · cases ht
-  next n _ z =>
-  obtain ⟨⟨g, T, T', k⟩, hT, ht⟩ := List.mem_filterMap.mp ht
-  simp only at ht
-  split at ht
-  swap
-  · cases ht
-  next hz =>
-  obtain ⟨-, hz⟩ := hz
+    (hw : model_wf M) {T T' : Ty} {k : LK} (hT : freeTy R r L T = some (T', k)) {z : SmtTerm} {t : TRef}
+    (ht : freeRef (dataOf r) z T T' k = some t) :
+    RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M t := by
+  obtain ⟨hz, ht⟩ := Option.ite_none_right_eq_some.mp ht
   cases ht
-  obtain ⟨⟨g0, k0, T0⟩, -, hT⟩ := List.mem_filterMap.mp hT
+  unfold freeTy at hT
   simp only at hT
-  split at hT
-  · cases hT
-  next hfn =>
   split at hT
   swap
   · cases hT
@@ -237,10 +255,92 @@ theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   have hFT := Inox.Bridge.fragTy_of_kind hFo hb.1
   obtain ⟨h1, h2⟩ := canonical_of_typeof hty hw hz.1 hz.2
   obtain ⟨w, hwe, hwT, hwn⟩ := QBindTy.value_of_typeof hD (qTyB_spec hb.2) hFT hR h1 h2
-  obtain ⟨v, hv, hvk⟩ := hL.free _ _ _ (by simpa using hfn) hf (.Env [] []) w
+  obtain ⟨v, hv, hvk⟩ := hL.free _ _ _ hf (.Env [] []) w
     (typed_plainOn hO hTW hD hns (progData_programWithR _ _ _ _ _) plainOn_programWithR _ _ _ _
       (Nat.lt_succ_self _) hT1 hFT hwT hwn)
   exact ⟨[], trivial, v, w, hwe.symm, hwT, ⟨hv, vk_all hvk⟩, hvk⟩
+
+/-- The typings of `freeRefs` hold. -/
+theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G) {M : SmtModel}
+    (hw : model_wf M) (cs : List SmtTerm) :
+    RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (freeRefs R r L cs) := by
+  intro t ht
+  rcases List.mem_append.mp ht with ht | ht
+  · split at ht
+    · cases ht
+    obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
+    split at ht
+    swap
+    · cases ht
+    obtain ⟨⟨g, T, T', k⟩, hT, ht⟩ := List.mem_filterMap.mp ht
+    obtain ⟨-, hr⟩ := Option.ite_none_right_eq_some.mp ht
+    obtain ⟨⟨_, _, _⟩, -, hT⟩ := List.mem_filterMap.mp hT
+    obtain ⟨_, hF, he⟩ := Option.map_eq_some_iff.mp hT
+    cases he
+    exact freeRef_ok hO hTW hty hD hFo hL hw hF hr
+  · obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
+    obtain ⟨⟨T, T', k⟩, hT, ht⟩ := List.mem_filterMap.mp ht
+    split at hT
+    · cases hT
+    obtain ⟨_, -, hT⟩ := List.mem_filterMap.mp hT
+    obtain ⟨_, hF, he⟩ := Option.map_eq_some_iff.mp hT
+    cases he
+    exact freeRef_ok hO hTW hty hD hFo hL hw hF ht
+
+/-- The typings of `guardRefs` hold. -/
+theorem guardRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G) {M : SmtModel}
+    (hw : model_wf M)
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M) {V : ValSig} :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (guardRefs R r L) := by
+  intro Gs t ht
+  unfold guardRefs at ht
+  dsimp only at ht
+  split at ht
+  · cases ht
+  obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
+  obtain ⟨⟨s, T, T', k⟩, hT, ht⟩ := List.mem_filterMap.mp ht
+  obtain ⟨t', ht, he⟩ := Option.map_eq_some_iff.mp ht
+  cases he
+  obtain ⟨⟨g, k0, T0⟩, -, hT⟩ := List.mem_filterMap.mp hT
+  dsimp only at hT
+  split at hT
+  swap
+  · cases hT
+  next T1 T1' k1 s1 hg hs =>
+  obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp hT
+  cases he
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨⟨⟨⟨⟨hns, hT1⟩, hb⟩, hR⟩, -⟩, hprop⟩, hA⟩ := hc
+  have hA := Inox.Lowered.tysEqB_eq hA
+  obtain ⟨hz, ht⟩ := Option.ite_none_right_eq_some.mp ht
+  cases ht
+  simp only [bindsTy, Bool.and_eq_true] at hb
+  have hFT := Inox.Bridge.fragTy_of_kind hFo hb.1
+  obtain ⟨h1, h2⟩ := canonical_of_typeof hty hw hz.1 hz.2
+  obtain ⟨w, hwe, hwT, hwn⟩ := QBindTy.value_of_typeof hD (qTyB_spec hb.2) hFT hR h1 h2
+  have hname : s.name = g := by simpa using List.find?_some hs
+  obtain ⟨g0, k2, T2, hf⟩ : ∃ g0 k2 T2, L.tys.find? (·.1 == g) = some (g0, k2, T2) := by
+    unfold Link.guardTy at hg
+    split at hg
+    · next h => exact ⟨_, _, _, h⟩
+    · cases hg
+  have hGg := hG _ _ _ _ hf
+  rw [← hname] at hGg
+  rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
+    (List.mem_of_find?_eq_some hs) hprop hA hwT hwe.symm with hn | hb
+  · exact .inl ⟨_, List.mem_singleton_self _, hn⟩
+  obtain ⟨v, hv, hvk⟩ := hL.guarded _ _ _ _ hg (.Env [] []) w
+    (typed_plainOn hO hTW hD hns (progData_programWithR _ _ _ _ _) plainOn_programWithR _ _ _ _
+      (Nat.lt_succ_self _) hT1 hFT hwT hwn) (hname ▸ guardVal_graph hGg hb)
+  exact .inr ⟨[], trivial, v, w, hwe.symm, hwT, ⟨hv, vk_all hvk⟩, hvk⟩
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -424,5 +524,15 @@ theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSt
 
 theorem freeRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (cs : List SmtTerm) : freeRefs { R with interps := is } r L cs = freeRefs R r L cs := rfl
+
+theorem guardRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    guardRefs { R with interps := is } r L = guardRefs R r L := by
+  have hg : L.guardTy { R with interps := is } r = L.guardTy R r := by
+    funext g
+    unfold Link.guardTy
+    rw [guardElem_interps, lowM_interps, sig_interps, freeElem_interps]
+  unfold guardRefs
+  rw [hg]
+  rfl
 
 end Inox.Joined

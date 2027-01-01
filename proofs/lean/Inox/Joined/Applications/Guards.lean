@@ -585,57 +585,6 @@ theorem heldN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {ok : Exp
         exact ⟨N, fun m hm => by rw [fevalA]; exact hN m hm⟩
       · cases h
 
-/-- A proposition holds where the Boolean expression `propBool` of it is true: its conjunctions
-where each of their operands does, and its conditionals where the branch that their condition takes
-does. -/
-theorem ftruth_of_propBool {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} :
-    ∀ (k : Nat) (e : Expr), sizeOf e < k →
-      feval_boolA (asmC G O P) G O P m env (propBool e) = .Ok true → ftruth G O P m env e = .Ok true
-  | 0, _, hk, _ => absurd hk (Nat.not_lt_zero _)
-  | k + 1, e, hk, h => by
-    cases e
-    case PropAnd es =>
-      simp only [Expr.PropAnd.sizeOf_spec] at hk
-      simp only [propBool] at h
-      have h' := feval_boolA_true h
-      rw [fevalA] at h'
-      rw [ftruthA]
-      refine ftruth_allA_of fun e he => ?_
-      have := List.sizeOf_lt_of_mem he
-      refine ftruth_of_propBool k e (by omega) ?_
-      have hm : propBool e ∈ es.attach.map (fun ⟨e, _⟩ => propBool e) :=
-        List.mem_map.mpr ⟨⟨e, he⟩, List.mem_attach _ _, rfl⟩
-      unfold feval_boolA
-      rw [and_true_mem h' _ hm]
-    case PropIf c a b =>
-      simp only [Expr.PropIf.sizeOf_spec] at hk
-      simp only [propBool] at h
-      have h' := feval_boolA_true h
-      rw [fevalA] at h'
-      rw [ftruthA]
-      cases hc : feval_boolA (asmC G O P) G O P m env c with
-      | Ok t =>
-        rw [hc] at h'
-        rw [ftruth_of_boolA hc]
-        cases t
-        · simp only [Bool.false_eq_true, ↓reduceDIte] at h' ⊢
-          exact ftruth_of_propBool k b (by omega) (by unfold feval_boolA; rw [h'])
-        · simp only [↓reduceDIte] at h' ⊢
-          exact ftruth_of_propBool k a (by omega) (by unfold feval_boolA; rw [h'])
-      | Stuck => rw [hc] at h'; cases h'
-      | OutOfFuel => rw [hc] at h'; cases h'
-    all_goals
-      simp only [propBool] at h
-      exact ftruth_of_boolA h
-
-/-- The assumption of a proposition holds where the Boolean expression `propBool` of it is true. -/
-theorem feval_propAssume_of_propBool {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {m : Int}
-    {env : Env} {g : Expr} (h : feval_boolA (asmC G O P) G O P m env (propBool g) = .Ok true) :
-    feval G O P m env (.PropAssume g (.BooleanLiteral true)) = .Ok (.BoolV true) := by
-  have ht := ftruth_of_propBool _ g (Nat.lt_succ_self _) h
-  have has : (asmC G O P).as env g = some true := (Inox.FMono.asmC_as_iff hO).2 ⟨m, ht⟩
-  rw [fevalA, has, fevalA]
-
 /-- The conditions that `guardOkN` accepts are true, where those that `guardOk` accepts are. -/
 theorem guardOkN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {R : InputRead}
     {r : TermSteps} {L : Link}
@@ -1188,10 +1137,9 @@ theorem guardUp_alpha {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : 
   simp only [env_types] at hE
   subst hE
   refine ⟨u, fun hd => hdet (hd.inv hTW.rhs_sq (QEquiv.sq_equivalence.symm (tyAlpha_sqE h vars u))),
-    hhas, hvk, fun hf => ?_⟩
-  rw [← tyAlpha_has_type hTW h vars u]
-  exact htyp ((isFnTy_erase_eq T1).symm.trans
-    ((congrArg isFnTy (tyAlpha_erase h)).trans ((isFnTy_erase_eq T).trans hf)))
+    hhas, hvk, ?_⟩
+  rw [← tyAlpha_has_type hTW h vars u, ← isFnTy_erase_eq T, ← tyAlpha_erase h, isFnTy_erase_eq]
+  exact htyp
 
 /-- The parameters of the quantifiers that `lowerForallG` lowers are of `GuardUp`: where the graph
 answers a typing symbol by `typingGS`, a value `w` of the sort of the parameter at which it is
@@ -1305,7 +1253,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       data_param_up hO hTW hU hWF hWW hk E' hE w
     refine ⟨T', rfl, fun E' w => ⟨(hp (E := .Env [] []) E' rfl w).1, fun hw => ?_⟩⟩
     exact ⟨true, rfl, fun _ E hE => ((hp E' hE w).2 hw).imp fun u h =>
-      ⟨hTW.not_false (q := .has_type R.program E u T) h.1, h.2.1, h.2.2, fun _ => h.1⟩⟩
+      ⟨hTW.not_false (q := .has_type R.program E u T) h.1, h.2.1, h.2.2, .inl h.1⟩⟩
   case h_1 y g0 hγ =>
   have hq := List.find?_some hγ
   simp only [Bool.and_eq_true] at hq
@@ -1355,9 +1303,16 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         fun h => h.2.2) (hf.inv hTW.rhs_sq (Inox.QEquiv.sq_equivalence.symm
           (sq_has_type_closed (P := R.program) (v := .ClosureV ps b e) (tys := []) (E := [])
             (E' := vars) hcl)))
+    have hty : O.has_type R.program (.Env [] vars) (.ClosureV ps b e) T = true ∨
+        isFnTy T = true ∧ O.has_type R.program (.Env [] vars) (.ClosureV ps b e) (erase T) = true :=
+      ht0.imp (fun h => by
+        have := hTW.respecting _ _ (sq_has_type_closed (P := R.program) (v := .ClosureV ps b e)
+          (tys := []) (E := []) (E' := vars) hcl)
+        simp only [Oracle.answer] at this
+        exact this.symm.trans h) fun h => ⟨hfn, has_type_erase_env hTW h.2.1⟩
     refine ⟨_, ht', ?_⟩
     cases hgf : (L.sig R).gfn T with
-    | none => exact ⟨.any _, vk_any.mpr (.code hj' hB'), fun h => by rw [hfn] at h; cases h⟩
+    | none => exact ⟨.any _, vk_any.mpr (.code hj' hB'), hty⟩
     | some g =>
     simp only [Link.sig] at hgf
     split at hgf
@@ -1378,7 +1333,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         exact ht0.elim (fun h => has_type_erase_isFn hO hTW hfn (fnOk_spec (by simpa using hTot)
           ((loose_erase he).symm.trans hlo)) h E)
           fun h => has_type_erase_env hTW h.2.1),
-      vk_code_of hj2 hb2, fun h => by rw [hfn] at h; cases h⟩
+      vk_code_of hj2 hb2, hty⟩
   -- a parameter of a type of tuples
   refine ⟨T', rfl, guardUp_tup hO hTW hD (progData_programWithR _ _ _ _ _)
     (fun g1 k1 T1 hf hal => hGa _ _ _ _ hf hal) hg hcl ?_ hs

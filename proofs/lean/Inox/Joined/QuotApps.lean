@@ -199,30 +199,6 @@ theorem cmpA_kindTys (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s
     exact ⟨cmpT_kindTy hcmp k h.1, cmpA_kindTys hcmp ks h.2⟩
 end
 
-mutual
-/-- All-types generalization of `cmpT_kindTy`: the type of any `repKindA` kind satisfies `cmpTA`
-with no `infKey` / `keyKindInf` / `sortFreeTy` restriction on map keys. -/
-theorem cmpTA_kindTy (hcmp : ∀ s, E s = true → Inox.Quotient.cmpTA EC false (.ADTType (σ s) (D s)) = true)
-    (k : LK) (hk : Inox.Lowered.repKindA E k = true) :
-    Inox.Quotient.cmpTA EC false (Inox.Lowered.kindTy σ D k) = true := by
-  cases k with
-  | mset A e => exact cmpTA_kindTy hcmp e hk
-  | mmap A B k w =>
-    simp only [Inox.Lowered.repKindA, Bool.and_eq_true] at hk
-    simp only [Inox.Lowered.kindTy, Inox.Quotient.cmpTA, Bool.and_eq_true]
-    exact ⟨cmpTA_kindTy hcmp k hk.1.1, cmpTA_kindTy hcmp w hk.1.2⟩
-  | data s => exact hcmp _ hk
-  | tuple ks => exact cmpAA_kindTys hcmp ks hk
-  | _ => simp [Inox.Lowered.kindTy, Inox.Quotient.cmpTA]
-theorem cmpAA_kindTys (hcmp : ∀ s, E s = true → Inox.Quotient.cmpTA EC false (.ADTType (σ s) (D s)) = true) :
-    ∀ ks : List LK, Inox.Lowered.repKindsA E ks = true →
-      Inox.Quotient.cmpAA EC false (Inox.Lowered.kindTys σ D ks) = true
-  | [], _ => rfl
-  | k :: ks, h => by
-    simp only [Inox.Lowered.repKindsA, Inox.Lowered.kindTys, Inox.Quotient.cmpAA, Bool.and_eq_true] at h ⊢
-    exact ⟨cmpTA_kindTy hcmp k h.1, cmpAA_kindTys hcmp ks h.2⟩
-end
-
 theorem shapeA_get : ∀ {ts : List Ty} {i : Nat} {S : Shape}, (shapeA ts)[i]? = some S →
     ∃ t, ts[i]? = some t ∧ S = shapeT t
   | [], _, _, h => by simp [shapeA] at h

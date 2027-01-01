@@ -63,6 +63,11 @@ structure EncCfg where
   ucallOk : Id → List Ty → Bool := fun _ _ => true
   /-- The types of the keys of maps that the encoder takes, as written (`Sig.keyTy`). -/
   keyOk : Ty → Bool := fun _ => true
+  /-- Whether the encoder takes quantifiers and propositions, in the bodies of lambdas whose types it doesn't
+  know beforehand, such as those of the interpretations of uninterpreted functions. -/
+  quant : Bool := false
+  /-- The types of the parameters of quantifiers that the encoder takes, where it takes quantifiers. -/
+  qParamOk : Ty → Bool := fun _ => false
 
 mutual
 /-- The kind of the values of a type. -/
@@ -261,8 +266,9 @@ def gapE (K : EncCfg) : Expr → Bool
   | .FunctionInvocation g tps _ => !K.callOk g tps
   | .UninterpretedCall f tps _ => !K.ucallOk f tps
   | .FiniteMap _ _ kt _ => !K.keyOk kt
-  | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | .Forall ps _ => !(K.quant && (param_types ps).all K.qParamOk)
+  | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _ => !K.quant
+  | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
@@ -274,7 +280,8 @@ theorem gapE_of_anyE {p : Expr → Bool} {q : Ty → Bool} {e : Expr} (h : anyE 
   cases e <;> simp_all [anyE]
 
 /-- The expressions that `gapE` leaves are no propositions. -/
-theorem propForm_of_gapE {K : EncCfg} {e : Expr} (h : gapE K e = false) : Inox.FMono.propForm e = false := by
+theorem propForm_of_gapE {K : EncCfg} (hq : K.quant = false) {e : Expr} (h : gapE K e = false) :
+    Inox.FMono.propForm e = false := by
   cases e <;> simp_all [gapE, Inox.FMono.propForm]
 
 /-- The tree of a bag, as the encoder reads the operand of an operation: its field `tree`, which
@@ -377,7 +384,8 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
   | .Assume a0 a1 => .Assume (enc ctx a0) (enc ctx a1)
   | .Variable a0 => .Variable a0
   | .Application a0 a1 => .Application (enc ctx a0) (encL ctx a1)
-  | .Forall a0 a1 => .Forall (encParams N a0) (enc ctx a1)
+  | .Forall a0 a1 => .Forall (encParams N a0) (enc (append_params (zip_params (param_ids a0)
+      (erase_all (subst_types sub (param_types a0)))) ctx) a1)
   | .UninterpretedCall a0 a1 a2 => .UninterpretedCall a0 (encTys N a1) (encL ctx a2)
   | .Error => .Error
   | .FunctionInvocation a0 a1 a2 => .FunctionInvocation a0 (encTys N a1) (encL ctx a2)
@@ -555,6 +563,19 @@ noncomputable def bagOkAt (ctx : List Param) (b : Expr) : Bool :=
   | some (.BagType t) => K.elemOk t
   | _ => true
 
+/-- An operand of a proposition has a truth that the encoding keeps: it is a Boolean, or a proposition by its
+form (`Inox.FMono.propForm`), as `TruthKind` asks with `cl = true`. -/
+noncomputable def truthOk (ctx : List Param) (a : Expr) : Bool :=
+  match type_of P gt sub ctx a with
+  | some .BooleanType => true
+  | some .PropType => Inox.FMono.propForm a
+  | _ => false
+
+/-- `truthOk` of each operand. -/
+noncomputable def truthsOk (ctx : List Param) : List Expr → Bool
+  | [] => true
+  | a :: es => truthOk P gt sub ctx a && truthsOk ctx es
+
 mutual
 /-- Whether the elements of the bags that the expression builds or reads, in the context `ctx`,
 pass `K.elemOk`: the type of the elements of the operands of the operations on bags and the type
@@ -575,7 +596,9 @@ noncomputable def bagsOk (ctx : List Param) : Expr → Bool
   | .Assume a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .Variable _ => true
   | .Application a0 a1 => bagsOk ctx a0 && bagsOkL ctx a1
-  | .Forall _ a1 => bagsOk ctx a1
+  | .Forall ps a1 => truthOk P gt sub (append_params (zip_params (param_ids ps)
+      (erase_all (subst_types sub (param_types ps)))) ctx) a1 && bagsOk (append_params (zip_params (param_ids ps)
+      (erase_all (subst_types sub (param_types ps)))) ctx) a1
   | .UninterpretedCall _ _ a2 => bagsOkL ctx a2
   | .Error => true
   | .FunctionInvocation _ _ a2 => bagsOkL ctx a2
@@ -668,12 +691,13 @@ noncomputable def bagsOk (ctx : List Param) : Expr → Bool
   | .MapApply a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .MapUpdated a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
   | .MapMerge a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
-  | .PropAnd a0 => bagsOkL ctx a0
-  | .PropOr a0 => bagsOkL ctx a0
-  | .PropImplies a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
-  | .PropNot a0 => bagsOk ctx a0
-  | .PropEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
-  | .PropIf a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .PropAnd a0 => truthsOk P gt sub ctx a0 && bagsOkL ctx a0
+  | .PropOr a0 => truthsOk P gt sub ctx a0 && bagsOkL ctx a0
+  | .PropImplies a0 a1 => truthOk P gt sub ctx a0 && truthOk P gt sub ctx a1 && bagsOk ctx a0 && bagsOk ctx a1
+  | .PropNot a0 => truthOk P gt sub ctx a0 && bagsOk ctx a0
+  | .PropEquals a0 a1 => truthOk P gt sub ctx a0 && truthOk P gt sub ctx a1 && bagsOk ctx a0 && bagsOk ctx a1
+  | .PropIf a0 a1 a2 => truthOk P gt sub ctx a0 && truthOk P gt sub ctx a1 && truthOk P gt sub ctx a2 &&
+      bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
   | .PropAssume a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .ExtEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .ExtElementOfSet a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
@@ -846,7 +870,9 @@ theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
   | .Assume a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; fv_tac
   | .Variable _, ctx, x => by fv_tac
   | .Application a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_encL hK a1 ctx x; fv_tac
-  | .Forall a0 a1, ctx, x => by have h1 := fv_enc hK a1 ctx x; fv_tac
+  | .Forall a0 a1, ctx, x => by
+    have h1 := fv_enc hK a1 (append_params (zip_params (param_ids a0) (erase_all (subst_types sub (param_types a0)))) ctx) x
+    fv_tac
   | .UninterpretedCall _ a1 a2, ctx, x => by have h2 := fv_encL hK a2 ctx x; fv_tac
   | .Error, ctx, x => by fv_tac
   | .FunctionInvocation _ a1 a2, ctx, x => by have h2 := fv_encL hK a2 ctx x; fv_tac
@@ -1223,6 +1249,20 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   type of the elements of their bags. -/
   dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → noBag N (K.elemTy t) = true →
     Te (K.bag (erase t)) (K.elemTy t)
+  /-- The types of the parameters of quantifiers that the encoder takes are types of parameters of quantifiers of the
+  signature (`ParamKind`), at the kinds of their erasures. -/
+  quant : ∀ t, K.qParamOk t = true → ParamKind S N Te t (encTy N t) (kindOf K (erase (subst_type sub t)))
+
+/-- An operand that `truthOk` accepts has a type, and a truth that its encoding keeps, as `TruthKind` asks of the
+operands of propositions with `cl = true`. -/
+theorem truthOk_spec {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param} {a : Expr}
+    (h : truthOk P gt sub ctx a = true) :
+    ∃ U, type_of P gt sub ctx a = some U ∧ TruthKind (kindOf K U) a false true := by
+  unfold truthOk at h
+  split at h
+  · next hU => exact ⟨_, hU, .inl rfl⟩
+  · next hU => exact ⟨_, hU, .inr (.inl h)⟩
+  · cases h
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=

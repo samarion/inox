@@ -42,7 +42,7 @@ def propE : Expr → Bool
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
 
-theorem gapE_of_propE (K : EncCfg) : ∀ e : Expr, propE e = true → gapE K e = true := by
+theorem gapE_of_propE (K : EncCfg) (hq : K.quant = false) : ∀ e : Expr, propE e = true → gapE K e = true := by
   intro e h; cases e <;> simp_all [propE, gapE]
 
 /-- The types of the variables of a context don't mention the datatype of the encoder. -/
@@ -835,7 +835,7 @@ theorem noBag_type_of {p : Expr → Bool}
 /-- An expression that type checks, without propositions (`gapFree`, at any configuration `K'`),
 passes `bagsOk` at a configuration `K` that takes the bags of the types with an equality without the
 datatype of the encoder, under the hypotheses of `noBag_type_of`. -/
-theorem bagsOk_of_typed {K' : EncCfg}
+theorem bagsOk_of_typed {K' : EncCfg} (hq : K'.quant = false)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
     (hgt : InstResults (noBag N) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → noBag N u = true)
@@ -847,11 +847,11 @@ theorem bagsOk_of_typed {K' : EncCfg}
     bagsOk K (.Program fs cs ss is' eqv ft) gt sub ctx e = true := by
   have hg' : anyE (gapE K') (nbq N) e = false := by simpa [gapFree] using hg
   exact (typed_lt (K := K) hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg' hT).2
-    ⟨gapE_of_propE K', hK⟩
+    ⟨gapE_of_propE K' hq, hK⟩
 
 /-- `bagsOk_of_typed` at the configuration of a coverage, where the sorts of the program satisfy
 `EqSorts` (`fitCheck_eqSorts`). -/
-theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
+theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg} (hq : K'.quant = false)
     (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
@@ -861,7 +861,7 @@ theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
     (hg : gapFree C.names K' e = true)
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) :
     bagsOk (K_of C) (.Program fs cs ss is' eqv ft) gt sub ctx e = true := by
-  refine bagsOk_of_typed hcs hgt hsub (fun t hn hb => ?_) hctx hg hT
+  refine bagsOk_of_typed hq hcs hgt hsub (fun t hn hb => ?_) hctx hg hT
   simp only [bag_elem_type] at hb
   show okTy C (erase t) = true
   exact okTy_eq_type hgen hn hb

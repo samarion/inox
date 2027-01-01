@@ -245,6 +245,37 @@ theorem setUnfold_eval_self {A : Asm} {G : Graph} (hO : O.Sound) (hK : KeyEq O P
     rw [fevalA, feval_boolA, hc1]
     simp [hb]
 
+/-- The unfolded typing of a set that names its rest only, `(ite (= q ∅) true b)`, holds where `b`
+holds of the sets that are not empty. -/
+theorem setUnfold_eval_plain {A : Asm} {G : Graph} (hO : O.Sound) (hK : KeyEq O P m κ L) {bs : List Binding}
+    {q : Expr} {B0 : Ty} {b : Expr} {B : Ty} {xs : List Value}
+    (hq : fevalA A G O P m (.Env [] bs) q = .Ok (.SetV B xs)) (hL : ∀ x ∈ xs, L x)
+    (hne : xs ≠ [] → fevalA A G O P m (.Env [] bs) b = .Ok (.BoolV true)) :
+    feval_boolA A G O P m (.Env [] bs) (.IfExpr (.Equals q (.FiniteSet [] B0))
+      (.BooleanLiteral true) b) = .Ok true := by
+  have hF : fevalA A G O P m (.Env [] bs) (.FiniteSet [] B0) = .Ok (.SetV (O.resolve [] B0) []) := by
+    rw [fevalA]; simp [feval_listA, set_insert_all, env_types]
+  have hc0 : fevalA A G O P m (.Env [] bs) (.Equals q (.FiniteSet [] B0)) = (match O.value_eq P m
+      (.SetV B xs) (.SetV (O.resolve [] B0) []) with
+      | .Ok s => .Ok (.BoolV s) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) := by
+    rw [fevalA, hq, hF]
+    rfl
+  obtain ⟨c, hc, hk⟩ := hK.set hO (A := B) (B := O.resolve [] B0) hL (ys := []) (by simp)
+  rw [hc] at hc0
+  cases xs with
+  | nil =>
+    obtain rfl : c = true := hk.mpr (by simp)
+    rw [feval_boolA, fevalA, feval_boolA, hc0]
+    simp [fevalA]
+  | cons x0 xs0 =>
+    have hcf : c = false := Bool.eq_false_iff.mpr fun h => by
+      have := (hk.mp h (κ x0)).mp (.head _)
+      cases this
+    subst hcf
+    rw [feval_boolA, fevalA, feval_boolA, hc0]
+    simp only [Bool.false_eq_true, dite_false]
+    simp [hne (by simp)]
+
 end
 
 section
