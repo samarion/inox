@@ -43,6 +43,13 @@ def three (f : Expr → Expr → Expr → Expr) : Option Expr → Option Expr �
   | some a, some b, some c => some (f a b c)
   | _, _, _ => none
 
+/-- The truth value of `e` where it is a Boolean literal or the negation of one, which it has in
+every environment. -/
+def invLitOf : Expr → Option Bool
+  | .BooleanLiteral b => some b
+  | .Not (.BooleanLiteral b) => some !b
+  | _ => none
+
 /-- `e` where each variable has the value of its expression, the first bound first. -/
 def letsP : List (Id × Expr) → Expr → Expr
   | [], e => e
@@ -156,8 +163,8 @@ def go (Y B : List Id) (e : Expr) : Option Expr :=
   | .Implies a b => match go Y B a with
     | some (.BooleanLiteral false) => some (.BooleanLiteral true)
     | a' => two .Implies a' (go Y B b)
-  | .And es => (atList Y B es).map .And
-  | .Or es => (atList Y B es).map .Or
+  | .And es => (atAnd Y B es).map .And
+  | .Or es => (atOr Y B es).map .Or
   | .Tuple es => (atList Y B es).map .Tuple
   | .Application f es => match go Y B f, atList Y B es with
     | some f', some es' => some (.Application f' es')
@@ -182,6 +189,20 @@ def atList (Y B : List Id) : List Expr → Option (List Expr)
   | e :: es => match go Y B e, atList Y B es with
     | some e', some es' => some (e' :: es')
     | _, _ => none
+/-- `go` of the conjuncts `es`, up to the first that is false: the conjunction evaluates no other,
+so they may select fields of other constructors, as the invariant of a sort does under a test of
+the constructor. -/
+def atAnd (Y B : List Id) : List Expr → Option (List Expr)
+  | [] => some []
+  | e :: es => match go Y B e with
+    | some e' => if invLitOf e' == some false then some [e'] else (atAnd Y B es).map (e' :: ·)
+    | none => none
+/-- `go` of the disjuncts `es`, up to the first that is true, as for `atAnd`. -/
+def atOr (Y B : List Id) : List Expr → Option (List Expr)
+  | [] => some []
+  | e :: es => match go Y B e with
+    | some e' => if invLitOf e' == some true then some [e'] else (atOr Y B es).map (e' :: ·)
+    | none => none
 /-- The parameters `ps` that have the value of `Y` as their arguments, the others, and the arguments
 of the latter. -/
 def atArgs (Y B : List Id) : List Id → List Expr →
@@ -285,6 +306,15 @@ theorem varIn_eq {e : Expr} (h : varIn Y e = true) : ∃ y ∈ Y, e = .Variable 
   unfold varIn at h
   split at h
   · exact ⟨_, by simpa using h, rfl⟩
+  · cases h
+
+/-- An expression of `invLitOf` evaluates to its truth value. -/
+theorem boolA_lit {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e : Expr}
+    {b : Bool} (h : invLitOf e = some b) : feval_boolA A G O P fuel env e = .Ok b := by
+  unfold invLitOf at h
+  split at h
+  · cases h; rw [feval_boolA, fevalA]
+  · cases h; rw [feval_boolA, fevalA, feval_boolA, fevalA]
   · cases h
 
 section
@@ -583,12 +613,12 @@ theorem go_le : ∀ (e : Expr) {ty : Bool} {Y B : List Id} {e' : Expr} {E1 E2 : 
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
     rw [fevalA, fevalA]
-    exact (atList_le es hs hE).2.1
+    exact atAnd_le es hs hE
   | .Or es =>
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
     rw [fevalA, fevalA]
-    exact (atList_le es hs hE).2.2
+    exact atOr_le es hs hE
   | .Tuple es =>
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -735,6 +765,70 @@ theorem atList_le : ∀ (es : List Expr) {ty : Bool} {Y B : List Id} {es' : List
       split
       · exact .refl _
       · exact h4
+/-- `atAnd` keeps the value of the conjunction. -/
+theorem atAnd_le : ∀ (es : List Expr) {ty : Bool} {Y B : List Id} {es' : List Expr} {E1 E2 : Env},
+    atAnd fs cn ns nil callee ty Y B es = some es' → AtRel cn fields tps vs ns nil ty Y B E1 E2 →
+    Inox.Bridge.Le (feval_andA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
+      (feval_andA A noGraph O (.Program fs cs ss is fe ft) m E1 es)
+  | [], ty, Y, B, es', E1, E2, h, hE => by
+    simp only [atAnd, Option.some.injEq] at h
+    subst h
+    simp only [feval_andA]
+    exact .refl _
+  | e :: es, ty, Y, B, es', E1, E2, h, hE => by
+    simp only [atAnd] at h
+    split at h
+    · next e' he =>
+      have h1 := go_le e he hE
+      split at h
+      · next hl =>
+        cases h
+        have h0 := boolA_lit (A := A) (G := noGraph) (O := O) (P := .Program fs cs ss is fe ft) (fuel := n)
+          (env := E2) (by simpa using hl)
+        rw [feval_andA, h0]
+        conv => rhs; rw [feval_andA, (at_bool h1).ok h0]
+        simp only [Bool.false_eq_true, ↓reduceDIte]
+        exact .refl _
+      · obtain ⟨es'', hs, rfl⟩ := Option.map_eq_some_iff.mp h
+        have h3 := atAnd_le es hs hE
+        rw [feval_andA, feval_andA]
+        le_step (at_bool h1)
+        split
+        · exact h3
+        · exact .refl _
+    · cases h
+/-- `atOr` keeps the value of the disjunction. -/
+theorem atOr_le : ∀ (es : List Expr) {ty : Bool} {Y B : List Id} {es' : List Expr} {E1 E2 : Env},
+    atOr fs cn ns nil callee ty Y B es = some es' → AtRel cn fields tps vs ns nil ty Y B E1 E2 →
+    Inox.Bridge.Le (feval_orA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
+      (feval_orA A noGraph O (.Program fs cs ss is fe ft) m E1 es)
+  | [], ty, Y, B, es', E1, E2, h, hE => by
+    simp only [atOr, Option.some.injEq] at h
+    subst h
+    simp only [feval_orA]
+    exact .refl _
+  | e :: es, ty, Y, B, es', E1, E2, h, hE => by
+    simp only [atOr] at h
+    split at h
+    · next e' he =>
+      have h1 := go_le e he hE
+      split at h
+      · next hl =>
+        cases h
+        have h0 := boolA_lit (A := A) (G := noGraph) (O := O) (P := .Program fs cs ss is fe ft) (fuel := n)
+          (env := E2) (by simpa using hl)
+        rw [feval_orA, h0]
+        conv => rhs; rw [feval_orA, (at_bool h1).ok h0]
+        simp only [↓reduceDIte]
+        exact .refl _
+      · obtain ⟨es'', hs, rfl⟩ := Option.map_eq_some_iff.mp h
+        have h4 := atOr_le es hs hE
+        rw [feval_orA, feval_orA]
+        le_step (at_bool h1)
+        split
+        · exact .refl _
+        · exact h4
+    · cases h
 /-- `letsP` of the arguments of `atArgs` has the value of its body where its variables have the values
 of the parameters. -/
 theorem atArgs_le : ∀ (es : List Expr) {ty : Bool} {Y B ps Y' B' : List Id} {l : List (Id × Expr)}

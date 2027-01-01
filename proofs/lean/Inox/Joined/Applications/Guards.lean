@@ -1616,6 +1616,29 @@ theorem dataKindTy_vk {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   | .TupleType _, h, _, _, _ | .SetType _, h, _, _, _ | .PropType, h, _, _, _ | .PiType _ _, h, _, _, _
   | .SigmaType _ _, h, _, _, _ => by simp [dataKindTy] at h
 
+omit [ByResults] in
+/-- Types that are the same up to the names of the variables they bind have the same values where the
+variables that they mention have the same. -/
+theorem has_type_tyAlphaV {O : Oracle} {P PW : Program} (hTW : O.TypingWF PW) {T U : Ty}
+    (h : tyAlphaV T U = true) {bs bs' : List Binding}
+    (hag : ∀ z ∈ fvT U, lookup_var bs z = lookup_var bs' z) (v : Value) :
+    O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] bs') v U := by
+  unfold tyAlphaV at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · cases Inox.Lowered.tyEq_eq _ _ _ h
+    exact Inox.TypedTerms.has_type_agree hTW hag
+  split at h
+  swap
+  · cases h
+  next qs hpq =>
+  have hd : ∀ x y, IdPair.IdPair x y ∈ qs → x = y ∧ occurs_free_type x U = true := fun x y hm => by
+    simpa using List.all_eq_true.mp h _ hm
+  exact hTW.respecting _ _ (.inr (.step (.has_type (Equivalent.eqv_refl _) ⟨[], [], _, bs', [], rfl, rfl, qs,
+    (Inox.Alpha.pair_ok (tys := []) 100).2 _ _ _ _ hpq,
+    Inox.Local.rel_agree (fun x y hm => (hd x y hm).1)
+      (pe := fun z => occurs_free_type z U = true) (fun x y hm => (hd x y hm).2)
+      fun z hz => hag z (fvT_sound U hz)⟩)))
+
 /-- The values of the types that `Link.upTy` accepts have lowerings of the type of the query, of the SMT
 values of those at the kinds of their typing symbols. -/
 theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -1626,9 +1649,23 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
     Inox.TypedTerms.UpOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program cd) CT
       (L.upTy R) := by
   intro T k' k A h bs v v' ht hr w hw hvw
-  simp only [Link.upTy, Bool.and_eq_true, Bool.or_eq_true] at h
-  obtain ⟨hp, ⟨hf, hk⟩ | ⟨⟨hfn, hA⟩, hk⟩⟩ := h
+  simp only [Link.upTy, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at h
+  obtain ⟨hp, (⟨hf, hk⟩ | ⟨⟨hfn, hA⟩, hk⟩) | ⟨hk, U, -, hU, hfU⟩⟩ := h
   all_goals replace hp := lowOk_of_plain hp
+  rotate_left 2
+  · have htU : O.has_type R.program (.Env [] bs) v U.1 = true := by
+      rw [has_type_tyAlphaV hTW hU (bs := bs) (bs' := bs) (fun _ _ => rfl)]; exact ht
+    have hvh := lower_vhL (K := (L.sig R).cmap) (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm hRC
+      (codesT_all (O := O) (P := R.program) cd) (ownReps_plain codesT_plain) (sizeOf v + 1) v (by omega)
+      (sizeOf (env_types (Env.Env [] bs)) + sizeOf U.1 + 1) U.1 A (.Env [] bs) (by omega) htU
+      (by rw [show env_types (Env.Env [] bs) = [] from rfl, resolve_nil hO]; exact hfU)
+    have hl := lowerT_low R.ctors R.sorts (allCd O R.program cd) (L.sig R).ctors U.1 v
+    obtain ⟨u, hu, htr⟩ := vk_low (K := (L.sig R).cmap) hD hKD (sig_low L R)
+      hp hr (hvh _ hl).1
+      hl (hvh _ hl).2 hw hvw
+    obtain ⟨h1, h2⟩ := hvh u hu
+    cases k <;> simp at hk
+    exact ⟨u, htr, h2, vk_any_of_vr h1, vk_any_of_vr h1⟩
   · have hvh := lower_vhL (K := (L.sig R).cmap) (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm hRC
       (codesT_all (O := O) (P := R.program) cd) (ownReps_plain codesT_plain) (sizeOf v + 1) v (by omega)
       (sizeOf (env_types (Env.Env [] bs)) + sizeOf T + 1) T A (.Env [] bs) (by omega) ht
