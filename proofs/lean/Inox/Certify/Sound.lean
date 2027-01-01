@@ -1360,9 +1360,8 @@ theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}
       · exact ⟨[], Ls, h⟩
   rcases isSome_orElse h with h | h
   · exact key Ls h
-  · split at h
-    · cases h
-    · exact key _ h
+  · obtain ⟨Fs, -, h⟩ := isSome_findSome? h
+    exact key _ h
 
 theorem totalFns_of_part {P : Program} (h : partFns P = false) : Inox.Joined.totalFns P = true := by
   obtain ⟨_, _, _, _, _, ft⟩ := P
