@@ -10,6 +10,7 @@ src/it/resources/regression/tip/UNSAT/STLCTerms.scala-3.tip
 src/it/resources/regression/smtlib3/bags/split-preserves-content.smt3
 src/it/resources/regression/smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3
 src/it/resources/regression/smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3
+src/it/resources/regression/smtlib3/inductive-unrolling/merged-calls-without-cycle.smt3
 src/it/resources/regression/smtlib3/inductive-unrolling/size-negative.smt3
 src/it/resources/regression/smtlib3/inductive-unrolling/sort-preserves-content-1.smt3
 src/it/resources/regression/smtlib3/map-merge/element-in-mask.smt3
