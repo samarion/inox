@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.CaseClauses
 public import Inox.Certify.NestClauses
 public import Inox.Certify.SetClauses
 public import Inox.Reached.BodyInstN
@@ -24,10 +25,12 @@ import all Inox.FEval
 
 Where a certificate refutes that two bags are equal, it takes the element at which they differ, a
 counterexample of `∀ x, get x a = get x b` for the trees `a` and `b` of the two, and the steps state that the
-quantifier holds where its instance there does. `extX` states that the equivalence of the bags holds of two such trees
-whose constructions have classes (`repItems`) where the instance holds, and `extX_holds` proves it in the intended models
-where equal multiplicities at all own elements make two such trees equivalent (`ExtOk`). The elements may be of any
-type; where they are of a quotient, the quantifier may range over those that are their own classes only.
+quantifier holds where its instance there does. `extX` states that two such trees whose constructions have classes
+(`repItems`, also through the definitions of the steps) are equivalent where the instance holds: with the equivalence of
+the query where it has a function for it, and as the equality of their classes otherwise. `extX_holds` proves it in the
+intended models where equal multiplicities at all own elements make the classes of two such trees the same (`ExtOk`).
+The elements may be of any type; where they are of a quotient, the quantifier may range over those that are their own
+classes only.
 -/
 
 namespace Inox.Certify
@@ -46,12 +49,12 @@ section
 variable [FunTyping] [FunCodes]
 
 /-- Two representations of the quotient `e.q` whose constructions have classes, and at which the function `e.g`
-gives the same results for every own value of the type `e.U`, are equivalent. -/
+gives the same results for every own value of the type `e.U`, are equivalent: their classes are the same. -/
 def ExtOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (qs : List ClassSig) (e : ExtSig) : Prop :=
   ∀ a b w w', ClassOf G O P D e.q (.ADTV e.q.c [] [a]) w → ClassOf G O P D e.q (.ADTV e.q.c [] [b]) w' →
     (∀ x, HasV D x e.U → Own G O P D qs x → ∀ n m u v, fcall G O P n e.g [] [] [x, a] = .Ok u →
       fcall G O P m e.g [] [] [x, b] = .Ok v → trV D u = trV D v) →
-    ∃ n, fcall G O P n e.q.f [] [] [a, b] = .Ok (.BoolV true)
+    trV D w = trV D w'
 
 end
 
@@ -88,28 +91,60 @@ def extClause (s : Sig) (U : Ty) : SmtTerm → Option (SmtTerm × SmtTerm × Smt
 def ClassShape.con (k : ClassShape) (a : SmtTerm) : SmtTerm := .Apply (.DtCons (nm k.d.name) k.d.decl k.i) a
 
 /-- The items of the quotient `q` whose representations may be one of the terms `ts`: the classes of the
-constructions of these, and the variables, their parts, and the classes whose fields these are. -/
-def repItems (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
+constructions of these and of the terms whose fields these are, and the variables, their parts, and the classes whose
+fields these are. -/
+def baseItems (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id) (q : ClassSig)
     (k : ClassShape) (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
-  let cons := ts.map fun a => k.cls D (k.con a)
+  let cons := ts.flatMap fun a => k.cls D (k.con a) :: match a with
+    | .Apply _ x => if decide (k.sel x = a) then [k.cls D x] else []
+    | _ => []
   (if ns.contains q then allItems D S Γ F V qs ns norm J cs q k cons else []) ++
     testedItems D q k Γ ps (cons ++ ts.filterMap fun a => (appOf a).map Prod.snd)
 
-/-- The clauses of the entry `e` for the clauses `cl` of the steps. -/
+/-- The items, among those that `base` gives, of the terms `ts` that are applications `(h c)` to a term `c` of
+the datatype of `q` that a case of `cs` defines as `u`: those of `(h u)`, under the guard of the case. -/
+def defItems (q : ClassSig) (cs : List (SmtTerm × List (SmtTerm × SmtTerm)))
+    (base : List SmtTerm → List (List SmtTerm × SmtTerm × SmtTerm)) (ts : List SmtTerm) :
+    List (List SmtTerm × SmtTerm × SmtTerm) :=
+  ts.flatMap fun a => match a with
+    | .Apply h c =>
+      if decide (__smtx_typeof c = trT D (.ADTType q.d [])) then
+        cs.flatMap fun p => (p.2.filter fun d => decide (d.1 = c)).flatMap fun d =>
+          (base [.Apply h d.2]).filterMap fun i =>
+            if decide (i.2.2 = .Apply h d.2) then some (p.1 :: i.1, i.2.1, a) else none
+      else []
+    | _ => []
+
+/-- The items of the quotient `q` whose representations may be one of the terms `ts` (`baseItems`), also
+through the definitions of `cs` (`defItems`). -/
+def repItems (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id) (q : ClassSig)
+    (k : ClassShape) (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  let base := baseItems D S qs Γ F V ns norm J cs ps q k
+  base ts ++ defItems D q cs base ts
+
+/-- The equivalence of the representations `a` and `b` where the query has a function for it, and the equality
+of their classes `x` and `y` otherwise. -/
+def extConcl (k : ClassShape) (a b x y : SmtTerm) : SmtTerm := if k.hasF then k.eqv D a b else .eq x y
+
+/-- The clauses of the entry `e` for the clauses `cl` of the steps: the equivalence of the two trees where the
+query has a function for it, and the equality of their classes otherwise. -/
 def extClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id)
     (cl : List SmtTerm) (e : ExtSig) : List SmtTerm :=
   match classShape D S e.q, S.find? (·.name == e.g) with
   | some k, some s =>
-    if k.hasF && !k.sf.prop && !s.prop && tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [e.U, k.T]) &&
+    if (!k.hasF || !k.sf.prop) && !s.prop && tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [e.U, k.T]) &&
         qs.contains e.q then
-      cl.filterMap fun c => (extClause D S qs s e.U c).bind fun (p, a, b) =>
-        if !decide (__smtx_typeof (k.eqv D a b) = .Bool) then none else
-        let I := repItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
-        match I.find? fun i => decide (i.2.2 = a), I.find? fun i => decide (i.2.2 = b) with
-        | some i, some j => some (impsOf (p :: (i.1 ++ j.1)) (k.eqv D a b))
-        | _, _ => none
+      cl.flatMap fun c => match extClause D S qs s e.U c with
+        | some (p, a, b) =>
+          let I := repItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
+          (I.filter fun i => decide (i.2.2 = a)).flatMap fun i =>
+            (I.filter fun j => decide (j.2.2 = b)).filterMap fun j =>
+            let t := extConcl D k a b i.2.1 j.2.1
+            if decide (__smtx_typeof t = .Bool) then some (impsOf (p :: (i.1 ++ j.1)) t) else none
+        | none => []
     else []
   | _, _ => []
 
@@ -258,6 +293,53 @@ theorem extClause_holds (hty : LogosTyping) (hD : DataOk D) {s : Sig} (hs : s �
   rw [evalEq, eval_cls hgS hgn hgp hgs (fun m => callsOk_push (hC m) y _ _) hx hcl hvx, hvx, eval_eq_trV']
   simp
 
+omit [FunTyping] [FunCodes] in
+/-- An application is a function of the value of its argument. -/
+theorem eval_apply_arg (M : SmtModel) (h : SmtTerm) {a b : SmtTerm}
+    (e : __smtx_model_eval M a = __smtx_model_eval M b) :
+    __smtx_model_eval M (.Apply h a) = __smtx_model_eval M (.Apply h b) := by
+  cases h <;> simp only [__smtx_model_eval, e]
+
+/-- The items of `defItems` are those of `base`, where the definitions of the cases hold. -/
+theorem defItems_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {q : ClassSig} {k : ClassShape}
+    (hk : classShape D S q = some k) {cs : List (SmtTerm × List (SmtTerm × SmtTerm))} (hcs : ∀ p ∈ cs, CaseOk M p)
+    {base : List SmtTerm → List (List SmtTerm × SmtTerm × SmtTerm)}
+    (hb : ∀ ts, ∀ it ∈ base ts, TestedOk G O P D q M it) (ts : List SmtTerm) :
+    ∀ it ∈ defItems D q cs base ts, TestedOk G O P D q M it := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, hD, hvd, -⟩ := classShape_spec hk
+  intro it hit
+  obtain ⟨a, -, hit⟩ := List.mem_flatMap.mp hit
+  split at hit
+  swap
+  · cases hit
+  next h c =>
+  split at hit
+  swap
+  · cases hit
+  next hc =>
+  obtain ⟨p, hp, hit⟩ := List.mem_flatMap.mp hit
+  obtain ⟨d, hd, hit⟩ := List.mem_flatMap.mp hit
+  obtain ⟨hd, hdc⟩ := List.mem_filter.mp hd
+  obtain ⟨i, hi, hit⟩ := List.mem_filterMap.mp hit
+  split at hit
+  swap
+  · cases hit
+  next hir =>
+  cases hit
+  obtain ⟨hib, hio⟩ := hb _ i hi
+  have hcp := hcs p hp
+  refine ⟨List.forall_mem_cons.mpr ⟨hcp.1, hib⟩, fun hg => ?_⟩
+  obtain ⟨x, w, h1, h2, h3, h4, h5, h6⟩ := hio fun g hg' => hg g (List.mem_cons_of_mem _ hg')
+  have hde := hcp.2 (hg _ List.mem_cons_self) d hd
+  have hdc := of_decide_eq_true hdc
+  have hir := of_decide_eq_true hir
+  obtain ⟨v, hv, hve⟩ := val_of_typed hty hD hvd hw (of_decide_eq_true hc)
+  rw [evalEq, hdc, hve] at hde
+  have he := eq_of_eval_eq hde (trV_ne_regLan (dataOk_of_check hD) hv)
+  refine ⟨x, w, h1, h2, h3, h4, h5, ?_⟩
+  rw [← h6, hir]
+  exact eval_apply_arg M h (hve.trans he)
+
 /-- **The clauses of the bags that agree at every element hold** in the intended models. -/
 theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {es : List ExtSig} {ps : List Id}
     (hE : ∀ e ∈ es, ExtOk G O P (dataOf r) qs e)
@@ -301,26 +383,30 @@ theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {
   swap
   · cases hc
   next hcond =>
-  simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at hcond
-  obtain ⟨⟨⟨⟨hkf, hfp⟩, hsp⟩, hps⟩, hqe⟩ := hcond
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at hcond
+  obtain ⟨⟨⟨hkf, hsp⟩, hps⟩, hqe⟩ := hcond
   have hps := Ty.TupleType.inj (tyBeq_eq _ _ hps)
   have hsm := List.mem_of_find?_eq_some hs
   have hsn : s.name = e.g := by simpa using List.find?_some hs
-  obtain ⟨c', hc', hc⟩ := List.mem_filterMap.mp hc
-  obtain ⟨⟨p, ta, tb⟩, hcl, hc⟩ := Option.bind_eq_some_iff.mp hc
-  dsimp only at hc
-  split at hc
-  · cases hc
-  next het =>
+  obtain ⟨c', hc', hc⟩ := List.mem_flatMap.mp hc
   split at hc
   swap
   · cases hc
-  next i j hi hj =>
+  next p ta tb hcl =>
+  dsimp only at hc
+  obtain ⟨i, hi, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨j, hj, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next het =>
   cases hc
-  have hit : ∀ {t it}, (repItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k [ta, tb]).find?
-      (fun i => decide (i.2.2 = t)) = some it → TestedOk G O P (dataOf r) e.q M it ∧ it.2.2 = t := fun h => by
-    refine ⟨?_, by simpa using List.find?_some h⟩
-    rcases List.mem_append.mp (List.mem_of_find?_eq_some h) with h | h
+  have hbase : ∀ ts, ∀ it ∈ baseItems (dataOf r) (sigsR r) qs
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (freeFineData (dataOf r) qs
+        (ns.flatMap (·.bad)).eraseDups) (ns.flatMap (·.bad)).eraseDups ns (normCall (Inox.Rules.pathsI r))
+        (leastGuards J) (defCases r) ps e.q k ts, TestedOk G O P (dataOf r) e.q M it := by
+    intro ts it h
+    rcases List.mem_append.mp h with h | h
     · split at h
       swap
       · cases h
@@ -334,6 +420,13 @@ theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {
         obtain ⟨v', h1, -, h2⟩ := hvars _ hqe x hx
         cases hv.symm.trans h1
         exact h2) (fun y hy T v w a b c => hparts _ hqe y hy T v w a b c) hw hC hV hk _ h
+  have hit : ∀ {t it}, it ∈ (repItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k [ta, tb]).filter
+      (fun i => decide (i.2.2 = t)) → TestedOk G O P (dataOf r) e.q M it ∧ it.2.2 = t := fun h => by
+    obtain ⟨h, ht⟩ := List.mem_filter.mp h
+    refine ⟨?_, of_decide_eq_true ht⟩
+    rcases List.mem_append.mp h with h | h
+    · exact hbase _ _ h
+    · exact defItems_ok hty hw hk (defCases_ok hsat) hbase _ _ h
   obtain ⟨⟨hib, hio⟩, rfl⟩ := hit hi
   obtain ⟨⟨hjb, hjo⟩, rfl⟩ := hit hj
   obtain ⟨fx, hf, hdn, -, -, -, -, hsf, hfn, hfs, hD, -, -⟩ := classShape_spec hk
@@ -358,12 +451,12 @@ theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {
     cases e
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.1
-  have het : __smtx_typeof (k.eqv (dataOf r) i.2.2 j.2.2) = .Bool := by simpa using het
+  have het := of_decide_eq_true het
   refine (impsOf_holds (eval_bool hty hw het) (List.forall_mem_cons.mpr ⟨eval_bool hty hw hpb,
     fun g hg => (List.mem_append.mp hg).elim (hib g) (hjb g)⟩)).2 fun hgs => ?_
   have hp := hgs p List.mem_cons_self
-  obtain ⟨a, wa, hca, hwa, -, -, -, hea⟩ := hio fun g hg => hgs g (List.mem_cons_of_mem _ (List.mem_append_left _ hg))
-  obtain ⟨b, wb, hcb, hwb, -, -, -, heb⟩ := hjo fun g hg => hgs g (List.mem_cons_of_mem _ (List.mem_append_right _ hg))
+  obtain ⟨a, wa, hca, hwa, -, -, hia, hea⟩ := hio fun g hg => hgs g (List.mem_cons_of_mem _ (List.mem_append_left _ hg))
+  obtain ⟨b, wb, hcb, hwb, -, -, hib', heb⟩ := hjo fun g hg => hgs g (List.mem_cons_of_mem _ (List.mem_append_right _ hg))
   have hrep : ∀ {x}, HasV (dataOf r) (.ADTV e.q.c [] [x]) (.ADTType e.q.d []) → HasV (dataOf r) x k.T := fun h => by
     obtain ⟨c1, us, d, i, fs, e, hc, hd, hus⟩ := hasV_data h
     cases e
@@ -372,16 +465,30 @@ theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {
     cases hus with | cons h _ => exact h
   have haT := hrep hca
   have hbT := hrep hcb
-  obtain ⟨n, hn⟩ := hE e he a b wa wb hwa hwb
+  have hcw := hE e he a b wa wb hwa hwb
     fun x hx ho n m u v hu hv => extClause_holds hty hDo hsm hsp hps hok hw hC hcl hct hp haT hbT hea heb hx ho
       (by rw [hsn]; exact hu) (by rw [hsn]; exact hv)
-  have h := (hC n).1 k.sf (hsf hkf) hfp [] [a, b] (.BoolV true) (by rw [hfs hkf]; exact .cons haT (.cons hbT .nil))
-    (by rw [hfn hkf]; exact hn)
-  simp only [List.map_cons, List.map_nil] at h
-  simp only [ClassShape.eqv, ClassShape.head]
-  rw [eval_spine M _ _ rfl]
-  simp only [List.map_cons, List.map_nil, hea, heb]
-  exact h
+  have hkq := classShape_hasF hk
+  have hkp := classShape_prop hk
+  unfold extConcl
+  split
+  · next hkF =>
+    -- the equivalence of the query gives what the classes do
+    have hfp : k.sf.prop = false := hkf.resolve_left (by rw [hkF]; decide)
+    obtain ⟨n, β, hn, hβ⟩ := (hok _ hqe).eqv (hkq ▸ hkF) a b wa wb hca hcb hwa hwb
+    obtain rfl := hβ.mpr hcw
+    rcases hn with hn | ⟨hqp, -⟩
+    swap
+    · rw [hkp hkF hqp] at hfp; cases hfp
+    have h := (hC n).1 k.sf (hsf hkF) hfp [] [a, b] (.BoolV true) (by rw [hfs hkF]; exact .cons haT (.cons hbT .nil))
+      (by rw [hfn hkF]; exact hn)
+    simp only [List.map_cons, List.map_nil] at h
+    simp only [ClassShape.eqv, ClassShape.head]
+    rw [eval_spine M _ _ rfl]
+    simp only [List.map_cons, List.map_nil, hea, heb]
+    exact h
+  · rw [evalEq, hia, hib', eval_eq_trV', hcw]
+    simp
 
 end Sound
 
