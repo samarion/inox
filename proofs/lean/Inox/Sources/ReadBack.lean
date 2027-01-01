@@ -38,9 +38,11 @@ What Inox must print for this is stated as premises:
   the functions of no parameters are, the dispatchers of applications are the functions that the
   hints name as such, the predicates of the hints are predicates, the function values of the hints
   are variables of their types, the tuples are the datatypes that the hints name as such, and the
-  constructors and the fields have the names that the reader gives them;
+  constructors and the fields of the datatypes other than tuples have the names that the reader
+  gives them;
 - `Printable`: the expression has no `let`, which the lowering inlines, nor assumption of a
-  proposition, calls no dispatcher directly, and its sets of no or one element are of a type that
+  proposition, calls no dispatcher directly, names no constructor, test or field of a datatype of
+  tuples, and its sets of no or one element are of a type that
   reads back (`setTyOf`).
 -/
 
@@ -755,11 +757,11 @@ structure ReadsBack (tl : List native_String) (al : BackHints) (D : List Data) (
   vars : ∀ x T, al.vars.lookup x = some T → Γ.lookup x = some T ∧ findSig S x = none
   /-- The datatypes of the tuples are those of the hints. -/
   tuples : ∀ Ts s dd, trT D (.TupleType Ts) = .Datatype s dd → tl.contains s = true
-  /-- The constructors and the fields have the names that the reader gives them, of datatypes that
-  are not those of tuples. -/
-  ctors : ∀ c d i fs, findCtor D c = some (d, i, fs) →
+  /-- The constructors and the fields of the datatypes other than tuples have the names that the
+  reader gives them, and these datatypes are not those of tuples for the reader either. -/
+  ctors : ∀ c d i fs, findCtor D c = some (d, i, fs) → d.tuple = false →
     c = ctorName (nm d.name) i ∧ tl.contains (nm d.name) = false
-  sels : ∀ x d i j T, findSel D x = some (d, i, j, T) →
+  sels : ∀ x d i j T, findSel D x = some (d, i, j, T) → d.tuple = false →
     x = fieldName (nm d.name) i j ∧ tl.contains (nm d.name) = false
 
 /-- The type that the reader gives the set `FiniteSet es A`, of no or one element, that Inox prints
@@ -772,12 +774,19 @@ def setTyOf (tl : List native_String) (al : BackHints) (D : List Data) (S : List
   | _ => tyOf tl (trT D A)
 
 /-- What the node `e` of a printed expression must be: no `let`, which the lowering inlines, no
-direct call of a dispatcher, and a set of no or one element of a type that reads back as that
+direct call of a dispatcher, no constructor, test or field of a datatype of tuples, which Inox
+prints as tuples, and a set of no or one element of a type that reads back as that
 type up to signedness (`setTyOf`). -/
 def printableNode (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) : Expr → Bool
   | .Let _ _ _ | .PropAssume _ _ => false
   | .FunctionInvocation f _ _ => !al.apps.contains f
+  | .ADT c _ _ | .IsConstructor _ c => match findCtor D c with
+    | some (d, _, _) => !d.tuple
+    | none => true
+  | .ADTSelector _ x => match findSel D x with
+    | some (d, _, _, _) => !d.tuple
+    | none => true
   | .FiniteSet es A =>
     decide (kind D (setTyOf tl al D S Γ bk es A) = (kind D A).map K.unsign) &&
       (!es.isEmpty || decide (trT D (setTyOf tl al D S Γ bk es A) = trT D A))
@@ -2390,7 +2399,9 @@ theorem rb_adt (hR : ReadsBack tl al D S Γ) {c : Id} {args : List Expr} {k : K}
     split at h
     · rename_i hargs
       simp only [Option.some.injEq] at h; subst h
-      obtain ⟨hcn, htl⟩ := hR.ctors c d i fs hc
+      have hnt : d.tuple = false := by
+        have := hp.node; simp only [printableNode, hc] at this; simpa using this
+      obtain ⟨hcn, htl⟩ := hR.ctors c d i fs hc hnt
       have hfu : ∀ T ∈ fs.map Prod.snd, tyUnsigned T = true := fun T hT => by
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
         exact hR.ctorsUnsigned c d i fs hc f hf
@@ -2430,7 +2441,9 @@ theorem rb_isConstructor (hR : ReadsBack tl al D S Γ) {a : Expr} {c : Id} {k : 
     split at h
     · rename_i ha
       simp only [Option.some.injEq] at h; subst h
-      obtain ⟨hcn, -⟩ := hR.ctors c d i fs hc
+      have hnt : d.tuple = false := by
+        have := hp.node; simp only [printableNode, hc] at this; simpa using this
+      obtain ⟨hcn, -⟩ := hR.ctors c d i fs hc hnt
       obtain ⟨ia, ta, -, -, -, sa, -⟩ := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
       simp only [back] at ia ta ⊢
       simp only [tr, trM, substSmt, hc, backG, ← hcn]
@@ -2450,7 +2463,9 @@ theorem rb_adtSelector (hR : ReadsBack tl al D S Γ) {a : Expr} {x : Id} {k : K}
   · rename_i d i j T hx
     split at h
     · rename_i ha
-      obtain ⟨hxn, htl⟩ := hR.sels x d i j T hx
+      have hnt : d.tuple = false := by
+        have := hp.node; simp only [printableNode, hx] at this; simpa using this
+      obtain ⟨hxn, htl⟩ := hR.sels x d i j T hx hnt
       have hku := kind_unsign T k h (hR.selsUnsigned x d i j T hx)
       obtain ⟨ia, ta, -, -, -, sa, -⟩ := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
       simp only [back] at ia ta ⊢
