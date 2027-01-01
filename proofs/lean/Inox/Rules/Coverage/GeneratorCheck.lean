@@ -247,6 +247,100 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {F
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 
+/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions and
+calls of the bodies of its instances are kept. -/
+theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {Fs : List Found}
+    (h : printedCheckOn r o Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀) :
+    ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
+      enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
+  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO h) fun I hI => by
+    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
+    exact hk F hF
+
+/-! ## The search for the instances
+
+What the proof doesn't read: it finds, for each call that a start activates and each equation of its function,
+the views that print the rows of the template as `define` steps, by matching the template's rows against the
+steps, the fresh symbols and the parameters being the variables of the patterns. -/
+
+/-- A binding of the variables of the patterns: a name and a sort, and a term. -/
+abbrev Binding := List (native_String × SmtType × SmtTerm)
+
+/-- Matches the pattern `p` against `t`, where the constants that `pv` says are variables. -/
+partial def matchT (pv : native_String → Bool) (σ : Binding) : SmtTerm → SmtTerm → Option Binding
+  | .UConst s T, t =>
+    if pv s then
+      match σ.find? (fun e => e.1 == s && e.2.1 == T) with
+      | some e => if e.2.2 == t then some σ else none
+      | none => some ((s, T, t) :: σ)
+    else if t == .UConst s T then some σ else none
+  | p, t =>
+    let ps := argsOf p
+    let ts := argsOf t
+    if ps.isEmpty then (if p == t then some σ else none)
+    else if ps.length != ts.length || withArgsOf p ts != t then none
+    else (ps.zip ts).foldlM (fun σ (x, y) => matchT pv σ x y) σ
+
+/-- The names of the constants of `t`. -/
+def constNames (t : SmtTerm) : List native_String :=
+  (match t with | .UConst s _ => [s] | _ => []) ++ (argsOf t).attach.flatMap fun a => constNames a.1
+termination_by sizeOf t
+decreasing_by exact argsOf_lt a.2
+
+/-- The left side and the body with its marks of an equation. -/
+def bodyOf (e : Equation) : Option (SmtTerm × SmtTerm) :=
+  match __eo_to_smt e.term with
+  | .eq lhs rhs =>
+    match e.source.map __eo_to_smt with
+    | some (.eq _ src) => if plainOf src == rhs then some (lhs, src) else none
+    | some _ => none
+    | none => some (lhs, rhs)
+  | _ => none
+
+/-- The instance of the equation `e` (the `ei`-th) for the start `st` of the call `call`, if the rows of its
+template are printed: each row is matched against the first `define` step that prints it, with the blockers
+that the row mentions seen as their own rows. -/
+def findOne (r : TermSteps) (o : Ops) (ei : Nat) (e : Equation) (st call : SmtTerm) : Option Found := do
+  let (lhs, e₀) ← bodyOf e
+  let params := e.params.map (·.1)
+  let fixed := (constNames e₀ ++ constNames lhs).filter fun s => !params.contains s
+  let mstart := SmtTerm.UConst (native_string_lit "m.start") .Bool
+  let mcall := SmtTerm.UConst (native_string_lit "m.call") (__smtx_typeof lhs)
+  let cl := (genBody o mstart mcall e₀ true 0).1
+  -- the variables: the parameters, and the symbols of the template that are not the body's own
+  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++
+    cl.paths.flatMap fun (b, g, c, _) => constNames b ++ constNames g ++ constNames c
+  let pv (s : native_String) : Bool := params.contains s || (made.contains s && !fixed.contains s)
+  let σ0 ← matchT pv [(native_string_lit "m.start", .Bool, st)] lhs call
+  let defs : List (Nat × SmtTerm × SmtTerm) := r.fresh.zipIdx.filterMap fun (s, i) => match s with
+    | .define c rhs => some (i, __eo_to_smt c, __eo_to_smt rhs)
+    | _ => none
+  -- the rows, each blocker bound to the certificate's constant (`w`) and to its expanded row (`v`)
+  let (σw, σx, k) ← cl.paths.foldlM (init := (σ0, ([] : Binding), 0)) fun (σw, σx, k) x => do
+    let (b, g, c, _) := x
+    let row := substSmt (σx ++ σw) (andC [g, c])
+    defs.findSome? fun (i, B, R) => do
+      let σw' ← matchT pv σw b B
+      let σw'' ← matchT pv σw' row R
+      let .UConst s T := b | none
+      some (σw'', (s, T, R) :: σx, max k (i + 1))
+  some { ei, e₀, lhs, start := mstart, call := mcall, σw, σv := σx ++ σw, failing := true, next := 0, k }
+
+/-- The instances of the certificate that the search finds. -/
+def findAll (r : TermSteps) (o : Ops) : List Found :=
+  (pathsOf r).eqs.zipIdx.flatMap fun (e, ei) =>
+    (startCands r).filterMap fun (st, call) =>
+      match bodyOf e with
+      | some (lhs, _) => if smtHead lhs == smtHead call then findOne r o ei e st call else none
+      | none => none
+
+/-- **The check of `PrintedThroughViews`** on a certificate, with the generator's operations `o`. -/
+def printedCheck (r : TermSteps) (o : Ops) : Bool := printedCheckOn r o (findAll r o)
+
+theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} (hO : Hyp o) (h : printedCheck r o = true) :
+    PrintedThroughViews r ((findAll r o).map (Found.inst r o)) :=
+  printedThroughViews_of_checkOn hO h
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
