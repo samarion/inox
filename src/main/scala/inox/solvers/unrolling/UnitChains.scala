@@ -165,7 +165,7 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
   * check, and how many of each are chained, for a report.
   *
   * The system property `inox.chains.fail` lists the kinds that fail, separated by commas (`all`
-  * for all of them; `Mono` and `Groups` for the checks of the order of the steps), and
+  * for all of them; `Mono`, `Groups`, `Steps` and `Levels` for the checks of the order of the steps), and
   * `inox.chains.report` names a file to which the counts are written when the
   * JVM exits, and every ten seconds while it runs. */
 object ChainCheck {
@@ -301,6 +301,47 @@ object ChainCheck {
       }
     }
 
+  private var stepChecks = 0
+  private var stepUnordered = 0
+  private var stepTwice = 0
+  private var stepLoops = 0
+  private val stepSamples = mutable.ArrayBuffer.empty[String]
+
+  /** Records a check of the order of `steps` steps in rounds (`stepsInOrderB` in
+    * `proofs/lean/Inox/Rules/Coverage/GeneratorLeveled.lean`), where `remaining` are left, `twice`
+    * are the steps of the symbols of more than one, and `loops` loops remain once the blockers of
+    * calls are cut, the smallest of which is `loop`. */
+  def recordSteps(steps: Int, remaining: Int, twice: Seq[String], loops: Int, loop: => Option[String]): Unit =
+    if (report.isDefined) synchronized {
+      stepChecks += 1
+      if (remaining > 0) stepUnordered += 1
+      if (twice.nonEmpty) stepTwice += 1
+      if (loops > 0) stepLoops += 1
+      if ((remaining > 0 || twice.nonEmpty || loops > 0) && stepSamples.size < 20) {
+        stepSamples += s"left=$remaining of $steps loops=$loops twice=${twice.take(3).mkString(" | ")}" +
+          loop.map(l => " smallest loop: " + l.take(3000)).getOrElse("")
+      }
+    }
+
+  private var levelChecks = 0
+  private var levelBlocks = 0
+  private var levelFailures = 0
+  private val levelKinds = MutableOrderedMap.empty[String, Int]
+  private val levelSamples = mutable.ArrayBuffer.empty[String]
+
+  /** Records a check of the levels of the steps (`stepsLeveledB` in
+    * `proofs/lean/Inox/Rules/Coverage/GeneratorLeveled.lean`) in `levels` levels, where `inBlocks`
+    * steps share their level with another symbol, with the kinds of the mentions that break it and the
+    * one of the smallest block, `sample`. */
+  def recordLevels(levels: Int, inBlocks: Int, failures: Seq[String], sample: => Option[String]): Unit =
+    if (report.isDefined) synchronized {
+      levelChecks += 1
+      if (inBlocks > 0) levelBlocks += 1
+      if (failures.nonEmpty) levelFailures += 1
+      for (k <- failures) levelKinds(k) = levelKinds.getOrElse(k, 0) + 1
+      if (failures.nonEmpty && levelSamples.size < 20) levelSamples ++= sample.map(_.take(4000))
+    }
+
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
     try {
@@ -327,6 +368,11 @@ object ChainCheck {
         out.println(s"GROUPS $kind $n")
         for (s <- samples) out.println(s"  GROUPS $kind $s")
       }
+      out.println(s"STEPS checks=$stepChecks withoutOrder=$stepUnordered withTwice=$stepTwice withLoops=$stepLoops")
+      for (s <- stepSamples) out.println(s"  STEPS $s")
+      out.println(s"LEVELS checks=$levelChecks withBlocks=$levelBlocks withFailures=$levelFailures")
+      for ((k, n) <- levelKinds) out.println(s"LEVELS $k $n")
+      for (s <- levelSamples) out.println(s"  LEVELS $s")
       out.println(s"MONO blocks=$monoBlocks")
       for ((kind, (n, samples)) <- monoKinds) {
         out.println(s"MONO $kind $n")

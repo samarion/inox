@@ -447,6 +447,7 @@ trait RuleChecker { self: Templates =>
     }
     val (all, cycles, left) = orderOf(sts)
     checkGroupsInOrder(all, left.isEmpty)
+    checkStepLevels(all, left)
     ChainCheck.recordOrder(all.size, cycles.size, left.size, (left ++ cycles).headOption.map(showCycle(all, _)))
     if (cycles.nonEmpty) for ((kind, part, st) <- cutConjuncts(all, cycles)) {
       ChainCheck.recordCut(kind, asString(part) + " of " + asString(st.symbol) + " <- " + asString(st.parts.head))
@@ -705,6 +706,123 @@ trait RuleChecker { self: Templates =>
       if (unordered.isEmpty) None else Some(loop))
     if (breaks.nonEmpty && ChainCheck.failing("Groups")) {
       fail(s"The groups of steps are not in order (groupsInOrderB), ${breaks.head._1}: ${breaks.head._2}")
+    }
+  }
+
+  /** Checks `stepsInOrderB` and `stepsLeveledB` of `proofs/lean/Inox/Rules/Coverage/GeneratorLeveled.lean`
+    * of the steps `all` (see [[orderOf]]), read as the checker reads them: the blockers of a target make
+    * one step, the same step twice is one, and a value that isn't a proposition and that its definition
+    * defines under a guard is defined without it (as [[orderOf]] reads it).
+    *
+    * `stepsInOrderB`: rounds that each take the steps that mention the symbol of no other step of the
+    * rest, or are [[Rule.Enables]] steps of the targets at which a template is unfolded (`Cut`), take
+    * them all, and no two steps have the same symbol. `stepsLeveledB`: the rounds of `stepLevels`,
+    * which take a block of steps, of the smallest reach, where no step is ready, give levels at which
+    * each step that isn't cut mentions no symbol of a higher level, and where it mentions another
+    * one of its own level, it introduces a Boolean and mentions those of its level only positively
+    * (`posStepB`). [[ChainCheck]] reports both, and fails on them where `Steps` or `Levels` is one of
+    * [[ChainCheck.failing]]. */
+  private def checkStepLevels(all: Seq[Step], left: Seq[Seq[Encoded]]): Unit = {
+    def cut(st: Step): Boolean = st.kind == "Enables" && starts(st.symbol)
+    def unguardedDef(st: Step): Step = st match {
+      case Step("Define" | "Local", s, Seq(_, value), _, _, _, _) if isProposition(s).contains(false) =>
+        st.copy(parts = Seq(value), mentions = constantsOf(value).getOrElse(OrderedSet.empty))
+      case _ => st
+    }
+    val (enables, others) = all.partition(_.kind == "Enables")
+    val sts: IndexedSeq[Step] = (others.map(unguardedDef).distinctBy(st => (st.kind, st.symbol, st.parts)) ++
+      enables.orderedGroupBy(_.symbol).toSeq.map { case (_, ss) =>
+        ss.head.copy(parts = ss.flatMap(_.parts).distinct, mentions = ss.flatMap(_.mentions).toOrderedSet)
+      }).toIndexedSeq
+    def show(st: Step): String =
+      s"${st.kind}${if (cut(st)) " (cut)" else ""} ${asString(st.symbol)} <- " + st.parts.map(asString).mkString(", ")
+
+    // `stepsInOrderB`
+    var rest = sts.indices.toOrderedSet
+    var changed = true
+    while (changed) {
+      val ready = rest.filter(i => cut(sts(i)) || !rest.exists(j => sts(j).symbol != sts(i).symbol && sts(i).mentions(sts(j).symbol)))
+      changed = ready.nonEmpty
+      rest = rest -- ready
+    }
+    val twice = sts.orderedGroupBy(_.symbol).toSeq.collect { case (_, ss) if ss.size > 1 => ss.map(show).mkString("; ") }
+    val loop = if (left.isEmpty) None else Some {
+      val smallest = left.minBy(_.size)
+      s"${smallest.size} symbol(s): " + smallest.flatMap(s => sts.filter(_.symbol == s)).map(show).mkString("; ")
+    }
+    ChainCheck.recordSteps(sts.size, rest.size, twice, left.size, loop)
+    if ((rest.nonEmpty || twice.nonEmpty) && ChainCheck.failing("Steps")) {
+      fail(s"The steps are not in order (stepsInOrderB): ${rest.size} left" +
+        twice.headOption.map(", twice: " + _).getOrElse("") + loop.map(": " + _).getOrElse(""))
+    }
+
+    // `stepsLeveledB`: the levels in rounds (`stepLevels`)
+    val edges: IndexedSeq[Seq[Int]] = sts.map { st =>
+      if (cut(st)) Seq.empty else sts.indices.filter(j => sts(j).symbol != st.symbol && st.mentions(sts(j).symbol))
+    }
+    def reach(rem: Set[Int], from: Int): Seq[Int] = {
+      val seen = scala.collection.mutable.LinkedHashSet(from)
+      var frontier = Seq(from)
+      while (frontier.nonEmpty) {
+        frontier = frontier.flatMap(edges).filter(j => rem(j) && seen.add(j)).distinct
+      }
+      seen.toSeq
+    }
+    val level = scala.collection.mutable.ArrayBuffer.fill(sts.size)(0)
+    var rem: Seq[Int] = sts.indices
+    var lvl = 0
+    while (rem.nonEmpty) {
+      val remSet = rem.toSet
+      val ready = rem.filter(i => !edges(i).exists(remSet))
+      val blk = if (ready.nonEmpty) ready else {
+        val x = rem.head
+        val best = reach(remSet, x).foldLeft(x)((b, z) => if (reach(remSet, z).size < reach(remSet, b).size) z else b)
+        reach(remSet, best)
+      }
+      for (i <- blk) level(i) = lvl
+      val blkSet = blk.toSet
+      rem = rem.filterNot(blkSet)
+      lvl += 1
+    }
+    // the level of a symbol is that of its first step in the rounds
+    val rank: Map[Encoded, Int] = sts.indices.sortBy(level).foldLeft(Map.empty[Encoded, Int]) { (m, i) =>
+      if (m.contains(sts(i).symbol)) m else m + (sts(i).symbol -> level(i))
+    }
+    def levelOf(s: Encoded): Set[Encoded] = sts.map(_.symbol).filter(s2 => rank(s2) == rank(s)).toSet
+    def noneIn(cs: Set[Encoded], e: Encoded): Boolean = constantsOf(e).exists(ms => !ms.exists(cs))
+    def posTerm(cs: Set[Encoded], e: Encoded): Boolean = shapeOf(e) match {
+      case Some(Shape.And(xs)) => noneIn(cs, e) || xs.forall(posTerm(cs, _))
+      case Some(Shape.Or(xs)) => noneIn(cs, e) || xs.forall(posTerm(cs, _))
+      case _ if constantsOf(e).contains(OrderedSet(e)) => isProposition(e).contains(true) || noneIn(cs, e)
+      case _ => noneIn(cs, e)
+    }
+    def posStep(cs: Set[Encoded], st: Step): Boolean = (st.kind, st.parts) match {
+      case ("Define" | "Local", Seq(v)) => posTerm(cs, v)
+      case ("Define" | "Local", Seq(g, v)) => noneIn(cs, g) && posTerm(cs, v)
+      case ("Enables", bs) => bs.forall(posTerm(cs, _))
+      case _ => false
+    }
+    val failures = for {
+      st <- sts if !cut(st)
+      s2 <- st.mentions.toSeq if s2 != st.symbol && rank.contains(s2)
+      why <- {
+        val (r, r2) = (rank(st.symbol), rank(s2))
+        if (r2 > r) Some("mentions a higher level")
+        else if (r2 < r) None
+        else if (!isProposition(st.symbol).contains(true)) Some(s"${st.kind} of a non-Boolean in a block")
+        else if (!posStep(levelOf(st.symbol), st)) Some(s"${st.kind} not positive in its block")
+        else None
+      }
+    } yield (why, st, s2)
+    val sample = if (failures.isEmpty) None else Some {
+      val (why, st, s2) = failures.minBy { case (_, st, _) => levelOf(st.symbol).size }
+      val block = levelOf(st.symbol)
+      s"$why: ${show(st)} mentions ${asString(s2)}; its block of ${block.size} symbol(s): " +
+        sts.filter(x => block(x.symbol)).map(show).mkString("; ")
+    }
+    ChainCheck.recordLevels(lvl, sts.count(st => levelOf(st.symbol).size > 1), failures.map(_._1), sample)
+    if (failures.nonEmpty && ChainCheck.failing("Levels")) {
+      fail("The steps have no levels (stepsLeveledB), " + sample.get)
     }
   }
 
