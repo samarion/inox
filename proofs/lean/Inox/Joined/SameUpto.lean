@@ -561,7 +561,7 @@ theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
     have z : ∀ v, same_count O P n [] v = 0 := fun v => by rw [same_count.eq_def]
     have hc := fun v hv => same_count_rb hE (v := v) hv h hx hy
     rw [sameR, same_upto.eq_def]
-    simp only [not_le.mpr hn, ite_false, dite_false, Bool.and_eq_true]
+    simp only [not_le.mpr hn, dite_false, Bool.and_eq_true]
     exact ⟨same_counts_of hr hx fun v hv => by rw [z, Int.zero_add, hc v hv],
       same_counts_of hr hy fun v hv => by rw [z, Int.zero_add, hc v hv]⟩
   eq {_ s _ c _ _ _ _} hn hs hF := by

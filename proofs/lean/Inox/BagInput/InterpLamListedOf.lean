@@ -56,11 +56,19 @@ theorem enc_nonPure_qskel {N : Bags.Names} {K : EncCfg} {P : Program} {gt : List
 theorem encLamBody_nonPure_qskel {N : Bags.Names} {K : EncCfg} {P : Program} {gt : List Inst}
     {sub ctx : List Param} {ss ss' : List ADTSort} {e : Expr} (h : qskel ss e = true) (hp : pure_expr ss e = false) :
     pure_expr ss' (encLamBody N K P gt sub ctx e) = false := by
-  rcases encLamBody_cases (N := N) (K := K) (P := P) (gt := gt) (sub := sub) ctx e with e' | ⟨t, d, -, -, -, e'⟩ <;>
-    rw [e']
+  rcases encLamBody_cases (N := N) (K := K) (P := P) (gt := gt) (sub := sub) ctx e with e' | ⟨t, d, -, -, -, e'⟩ |
+    ⟨us, d, ht, -, -, e'⟩ <;> rw [e']
   · exact enc_nonPure_qskel h hp
   · simp [pure_expr, pure_exprs, enc_nonPure_qskel (ss' := ss') (N := N) (K := K) (P := P) (gt := gt) (sub := sub)
       (ctx := ctx) h hp]
+  · exfalso
+    rcases qskel_cases h with hp' | ⟨ps, b, rfl, -, -⟩ | ⟨es, hes, -⟩ | ⟨a, b, hab, -, -⟩ | ⟨a, rfl, -⟩ |
+        ⟨a, b, c, rfl, -, -, -⟩
+    · rw [hp'] at hp; cases hp
+    all_goals first
+      | (rcases hes with rfl | rfl <;> exact absurd (propForm_of_typed ht (by simp)) (by simp [Inox.FMono.propForm]))
+      | (rcases hab with rfl | rfl <;> exact absurd (propForm_of_typed ht (by simp)) (by simp [Inox.FMono.propForm]))
+      | exact absurd (propForm_of_typed ht (by simp)) (by simp [Inox.FMono.propForm])
 
 variable {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 

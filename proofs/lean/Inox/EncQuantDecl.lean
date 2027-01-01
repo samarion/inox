@@ -308,9 +308,10 @@ end
 /-- The body of a closure, as the encoder gives it, has no lambdas where the expression has none. -/
 theorem nl_encLamBody {ctx : List Param} {b : Expr} (h : anyE isLam noTy b = false) :
     anyE isLam noTy (encLamBody N K P gt sub ctx b) = false := by
-  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ <;> rw [e]
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ | ⟨us, d, -, -, -, e⟩ <;> rw [e]
   · exact nl_enc b ctx h
   · simp [anyE, anyL, isLam, nl_enc b ctx h]
+  · exact anyE_tupleBody (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (nl_enc b ctx h)
 
 end NoLam
 

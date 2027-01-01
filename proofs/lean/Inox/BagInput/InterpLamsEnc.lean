@@ -208,7 +208,7 @@ theorem interpLamsEnc_of (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : Fi
   obtain ⟨hlen, hdp⟩ := hCQ _ _ _ _ _ _ hmem hpure
   obtain ⟨hlk, hT, hcov⟩ := hIC _ _ _ _ _ _ hmem hpure
   obtain ⟨gi, hgi, ⟨U0, hU0⟩, hLm, hfree, hcl', hTy⟩ := hLe _ _ _ _ _ _ hmem hpure hlk hT hcov
-  have hzt := param_types_zip (ids := qs) (ts := erase_all pts) (by rw [erase_all_length]; exact hlen)
+  have hzt := param_types_zip (ids := qs) (ts := erase_all pts) (by rw [Joined.erase_all_length]; exact hlen)
   have hnz : noTPPs (zip_params qs (erase_all pts)) = true := noTPPs_zip_of (noTPs_erase_of hntp)
   have hcl : entryClosed (zip_params qs (erase_all pts)) b [] = true := by
     simp [entryClosed, hnz, hnte, noTPPs]
@@ -265,19 +265,8 @@ theorem interpLamsEnc_of (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : Fi
       unfold dropBodyOk
       cases hda : dropsAt C.names (sigOf C) (.FunctionType [] (erase u))
       · simp
-      · obtain ⟨A, d, hu, hdd, hdt⟩ := dropsAt_fn hda
-        have hA' : erase A = A := by
-          have := erase_erase u
-          rw [hu] at this
-          simpa only [erase, Ty.BagType.injEq] using this
-        rw [hu] at hU0
-        obtain ⟨args, he⟩ := encLamBody_drop (N := C.names) (K := K_of C) hU0 hdd
-          (by change (sigOf C).dropTys (encTy C.names (erase A)) = true; rw [hA']; exact hdt)
-          (by change noBag C.names (erase A) = true; rw [hA']; exact dropsAt_noBag (hu ▸ hda))
-        have hKe : (K_of C).elemTy A = A := hA'
-        rw [hKe] at he
-        rw [hu, he]
-        simp [isDropCallAt, hdd, Inox.Input.tyEq, tyBeq_refl]
+      · rw [encLamBody_isDropCallAt hU0 (erase_erase u) hda rfl (fun _ _ _ => rfl) (fun _ => rfl)]
+        rfl
   refine ⟨Te, true, false, ctxKinds (K_of C) [], _, _, encTBs C.names tys, hEnc,
     tysAt_free hO hTe (tysRel_of_declared hO hW hd), fun hcmp => ?_, fun x kx hx _ => by simp [ctxKinds, ctx_type] at hx,
     qLt_qLD hO hDe hq, qLt_qLS hq⟩

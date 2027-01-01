@@ -76,7 +76,7 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
       (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program
       ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := by
   intro qa qb GT f Ts U qs pts r c T' y B q xs v hGT hf hx hl hk hT' hr hlq hv
-  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl1, -, -, -, hfp, -,
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl1, -, -, -, -, hfp, -,
     -, -, -, -, hgt, -⟩ := guardCheck_spec hk
   rw [hT', Option.some.injEq] at hT1'
   subst hT1'

@@ -1016,7 +1016,7 @@ program accepts. -/
 theorem guardInsts_ok {f : Id} (hg : guardCheck C R0 Re f = true) :
     (guardInsts R0 (resGuard R0 f)).all isInstance = true ∧
       instances_ok R0.program (guardInsts R0 (resGuard R0 f)) (guardInsts R0 (resGuard R0 f)) = true := by
-  obtain ⟨-, -, -, T, T', y, B, B', p, p', ks, k, hT, -, hr, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h0, -⟩ :=
+  obtain ⟨-, -, -, T, T', y, B, B', p, p', ks, k, hT, -, hr, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h0, -⟩ :=
     guardCheck_spec hg
   rw [resGuard_eq hT hr]
   obtain ⟨-, h1, h2, -⟩ := guardTyped_spec h0
@@ -1083,7 +1083,7 @@ theorem gtOk_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
         exact ⟨hd, f', us, ps, pts, r, body, by rw [pIs_program]; exact hl', hlen, hTU, hcT⟩
       · rw [hg] at hl'
         refine ⟨hd, f', us, _, pts, r, _, by rw [pIs_program]; exact hl', by rw [freshNames_length, hlen], hTU, ?_⟩
-        obtain ⟨-, -, -, T, T'', y', B1, B', p, p', ks, k, hT, hT'', hr, hr'', -, -, -, hrp, hlenT, -, -, -, hfvp, -, -,
+        obtain ⟨-, -, -, T, T'', y', B1, B', p, p', ks, k, hT, hT'', hr, hr'', -, -, -, hrp, hlenT, -, -, -, -, hfvp, -, -,
           -, -, -, h0, -⟩ := guardCheck_spec hgc
         rw [hT'] at hT''
         cases hT''

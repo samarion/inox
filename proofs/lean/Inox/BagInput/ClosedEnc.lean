@@ -161,17 +161,16 @@ theorem encLamBody_ann (hK : ∀ t, noTP t = true → noTP (K.elemTy t) = true) 
     (hb : anyE isAsmE (fun t => !noTP t) b = false) (hctx : CtxC ctx)
     (ih : anyE (fun _ => false) (fun t => !noTP t) (enc N K P gt sub ctx b) = false) :
     anyE (fun _ => false) (fun t => !noTP t) (encLamBody N K P gt sub ctx b) = false := by
-  unfold encLamBody
-  split
-  · next t ht =>
-    have := type_of_noTP_closed hcl hok hg (noTPE_of hb) hctx ht
-    simp only [noTP] at this
-    split
-    · split
-      · simp [anyE, anyL, noTP_encTy_eq, hK t this, ih]
-      · exact ih
-    · exact ih
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, ht, -, -, e⟩ | ⟨us, d, ht, -, -, e⟩ <;> rw [e]
   · exact ih
+  · have := type_of_noTP_closed hcl hok hg (noTPE_of hb) hctx ht
+    simp only [noTP] at this
+    simp [anyE, anyL, noTP_encTy_eq, hK t this, ih]
+  · have hus := type_of_noTP_closed hcl hok hg (noTPE_of hb) hctx ht
+    simp only [noTP] at hus
+    refine anyE_tupleBody (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun A hA => ?_) ih
+    obtain ⟨u, hu, t, ht, rfl, -⟩ := rebuildTs_elem hA
+    simp [noTP_encTy_eq, hK t (noTP_bagElemOf (noTPs_of_mem hus hu) ht)]
 
 mutual
 /-- **What the encoder makes of an expression without type parameters**, in a context without type parameters, has
