@@ -681,4 +681,287 @@ theorem readUnintFunTy_some {certificate : Sexp} {t : Table} {c : Ctx} {f f' : I
       (repeat' split at h) <;> simp_all [throw, throwThe, MonadExceptOf.throw, isArrowTy] <;>
         (obtain ⟨h1, h2⟩ := h; first | exact h1.symm | (subst h2; rfl))
 
+/-! ## Over the lists of the variables -/
+
+theorem except_mapM_forall₂ {ε α β : Type} {f : α → Except ε β} : ∀ {xs : List α} {ys : List β},
+    xs.mapM f = .ok ys → List.Forall₂ (fun x y => f x = .ok y) xs ys
+  | [], ys, h => by
+    simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h; subst h; exact .nil
+  | x :: xs, ys, h => by
+    simp only [List.mapM_cons, bind, Except.bind, pure, Except.pure] at h
+    split at h
+    · cases h
+    · rename_i y hy
+      split at h
+      · cases h
+      · rename_i zs hzs
+        simp only [Except.ok.injEq] at h
+        subst h
+        exact .cons hy (except_mapM_forall₂ hzs)
+
+theorem except_filterMapM_loop {ε α β : Type} {f : α → Except ε (Option β)} :
+    ∀ {as : List α} {bs r : List β}, List.filterMapM.loop f as bs = .ok r →
+      ∀ p ∈ r, p ∈ bs ∨ ∃ a ∈ as, f a = .ok (some p)
+  | [], bs, r, h, p, hp => by
+    simp only [List.filterMapM.loop, pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    exact .inl (List.mem_reverse.1 hp)
+  | a :: as, bs, r, h, p, hp => by
+    simp only [List.filterMapM.loop, bind, Except.bind] at h
+    split at h
+    · cases h
+    · rename_i o ho
+      cases o with
+      | none =>
+        rcases except_filterMapM_loop h p hp with h1 | ⟨a', ha', h2⟩
+        · exact .inl h1
+        · exact .inr ⟨a', List.mem_cons_of_mem _ ha', h2⟩
+      | some b =>
+        rcases except_filterMapM_loop h p hp with h1 | ⟨a', ha', h2⟩
+        · rcases List.mem_cons.1 h1 with rfl | h1
+          · exact .inr ⟨a, List.mem_cons_self, ho⟩
+          · exact .inl h1
+        · exact .inr ⟨a', List.mem_cons_of_mem _ ha', h2⟩
+
+theorem except_filterMapM_mem {ε α β : Type} {f : α → Except ε (Option β)} {as : List α} {r : List β}
+    (h : as.filterMapM f = .ok r) : ∀ p ∈ r, ∃ a ∈ as, f a = .ok (some p) := fun p hp =>
+  (except_filterMapM_loop h p hp).resolve_left (by simp)
+
+theorem lookup_mem' {α β : Type} [BEq α] [LawfulBEq α] {l : List (α × β)} {a : α} {b : β}
+    (h : l.lookup a = some b) : (a, b) ∈ l := by
+  obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.1 h
+  simp
+
+theorem nodup_keys_eq {α β : Type} {l : List (α × β)} (hn : (l.map (·.1)).Nodup) :
+    ∀ {a : α} {b b' : β}, (a, b) ∈ l → (a, b') ∈ l → b = b' := by
+  induction l with
+  | nil => intro _ _ _ h; cases h
+  | cons q l ih =>
+    intro a b b' h h'
+    rw [List.map_cons] at hn
+    obtain ⟨hq, hn⟩ := List.nodup_cons.1 hn
+    simp only [List.mem_cons] at h h'
+    rcases h with h | h <;> rcases h' with h' | h'
+    · rw [← h] at h'; cases h'; rfl
+    · exact absurd (List.mem_map.2 ⟨_, h', by rw [← h]⟩) hq
+    · exact absurd (List.mem_map.2 ⟨_, h, by rw [← h']⟩) hq
+    · exact ih hn h h'
+
+theorem readVar_fst {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {x x' : Id} {s : Sexp} {T : Ty}
+    (h : readVar c t rv (x, s) = .ok (x', T)) : x' = x := by
+  unfold readVar at h
+  simp only at h
+  (repeat' split at h) <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+
+theorem readRefinedVar_fst {c : Ctx} {t : Table} {extEqs : Bool} {x x' : Id} {s : Sexp} {T : Ty} {e : Expr}
+    (h : readRefinedVar c t extEqs (x, s) = some (x', T, e)) : x' = x := by
+  unfold readRefinedVar at h
+  simp only [bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, _, _, _, h⟩ := h
+  split at h
+  · cases h
+  · simp only [Option.some.injEq, Prod.mk.injEq] at h
+    exact h.1.symm
+
+theorem readSigVarTy_fst {c : Ctx} {rv : List (String × Ty × Expr)} {x x' : Id} {s : Sexp} {T : Ty}
+    (h : readSigVarTy c rv (x, s) = some (x', T)) : x' = x := by
+  unfold readSigVarTy at h
+  simp only at h
+  (repeat' split at h) <;> simp_all
+
+theorem readSetVarTy_fst {c : Ctx} {rv : List (String × Ty × Expr)} {x x' : Id} {s : Sexp} {T : Ty}
+    (h : readSetVarTy c rv (x, s) = some (x', T)) : x' = x := by
+  unfold readSetVarTy at h
+  simp only at h
+  (repeat' split at h) <;> simp_all
+
+theorem readRefVarTy_fst {c : Ctx} {rv : List (String × Ty × Expr)} {x x' : Id} {s : Sexp} {T : Ty}
+    (h : readRefVarTy c rv (x, s) = some (x', T)) : x' = x := by
+  unfold readRefVarTy at h
+  simp only at h
+  (repeat' split at h) <;> simp_all
+
+theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} :
+    ∀ {xs : List α} {ys : List β}, List.Forall₂ R xs ys → ∀ y ∈ ys, ∃ x ∈ xs, R x y
+  | _, _, .nil, _, h => by cases h
+  | _, _, .cons hxy h, y, hy => by
+    rcases List.mem_cons.1 hy with rfl | hy
+    · exact ⟨_, List.mem_cons_self, hxy⟩
+    · obtain ⟨x, hx, h'⟩ := forall₂_mem_right h y hy
+      exact ⟨x, List.mem_cons_of_mem _ hx, h'⟩
+
+theorem nodup_keys_inj {α β : Type} {l : List (α × β)} (hn : (l.map (·.1)).Nodup) {p q : α × β}
+    (hp : p ∈ l) (hq : q ∈ l) (h : p.1 = q.1) : p = q := by
+  obtain ⟨a, b⟩ := p
+  obtain ⟨a', b'⟩ := q
+  simp only at h
+  subst h
+  rw [nodup_keys_eq hn hp hq]
+
+/-- Of a list of distinct names, the list of the readings `f` that keep the names maps each name to
+its reading. -/
+theorem lookup_filterMap {α β γ : Type} [BEq α] [LawfulBEq α] {f : α × β → Option (α × γ)}
+    (hf : ∀ {a a' b c}, f (a, b) = some (a', c) → a' = a) {l : List (α × β)}
+    (hl : ∀ {p q}, p ∈ l → q ∈ l → p.1 = q.1 → p = q) {x : α} {s : β} (hx : (x, s) ∈ l) :
+    (l.filterMap f).lookup x = (f (x, s)).map Prod.snd := by
+  have key : ∀ b, (l.filterMap f).lookup x = some b → f (x, s) = some (x, b) := by
+    intro b hb
+    obtain ⟨⟨y, s'⟩, hy, hfy⟩ := List.mem_filterMap.1 (lookup_mem' hb)
+    have := hf hfy
+    subst this
+    rw [hl hx hy rfl]
+    exact hfy
+  cases h : f (x, s) with
+  | none =>
+    cases hb : (l.filterMap f).lookup x with
+    | none => rfl
+    | some b => rw [key b hb] at h; cases h
+  | some r =>
+    obtain ⟨x', b⟩ := r
+    have := hf h
+    subst this
+    have hm : (x', b) ∈ l.filterMap f := List.mem_filterMap.2 ⟨_, hx, h⟩
+    cases hb : (l.filterMap f).lookup x' with
+    | none =>
+      rw [List.lookup_eq_none_iff] at hb
+      have := hb _ hm
+      simp at this
+    | some b' =>
+      have := key b' hb
+      rw [h] at this
+      cases this
+      rfl
+
+theorem mem_readUnintVars {unints : List (String × List Sexp × Sexp)} {x : String} {s : Sexp}
+    (h : (x, s) ∈ readUnintVars unints) : (x, [], s) ∈ unints := by
+  obtain ⟨⟨f, ps, ret⟩, hq, hf⟩ := List.mem_filterMap.1 h
+  unfold readUnintVar at hf
+  simp only at hf
+  split at hf
+  · rename_i he
+    simp only [List.isEmpty_iff] at he
+    simp only [Option.some.injEq, Prod.mk.injEq] at hf
+    obtain ⟨rfl, rfl⟩ := hf
+    subst he
+    exact hq
+  · cases hf
+
+/-- `ReadsVars` over the lists of the types of the variables that `readInputKindsRaw` reads, where the
+names of the variables that the input declares and of its uninterpreted functions are distinct. -/
+theorem readsVars_lists {certificate : Sexp} {t : Table} {c : Ctx} {extEqs : Bool} {intVars : List Id}
+    {declared : List (String × Sexp)} {unints : List (String × List Sexp × Sexp)}
+    {funTys vars : List (Id × Ty)}
+    (hK : (declared.map (·.1) ++ unints.map (·.1)).Nodup)
+    (hu : readUnintFunTys certificate t c unints = .ok funTys)
+    (hv : readVars c t (readRefinedVars c t extEqs declared) (declared ++ readUnintVars unints) =
+      .ok vars) :
+    ∀ x T T', (x, T) ∈ vars ++ funTys.map (fun (f, T) => (f, plainTy T)) →
+      ((funTys ++ readVarFunTys c extEqs intVars funTys declared ++
+          readSigVarTys c (readRefinedVars c t extEqs declared) (declared ++ readUnintVars unints) ++
+          readSetVarTys c (readRefinedVars c t extEqs declared) declared ++
+          readRefVarTys c (readRefinedVars c t extEqs declared) declared).filter
+        fun (_, T) => !Inox.Lowered.tyEq 100 (varTy T) T).lookup x = some T' → varTy T' = T := by
+  rw [List.nodup_append] at hK
+  obtain ⟨hD, hU, hDU⟩ := hK
+  have P1 : ∀ {p q}, p ∈ declared → q ∈ declared → p.1 = q.1 → p = q := nodup_keys_inj hD
+  have P2 : ∀ {p q : String × List Sexp × Sexp}, p ∈ unints → q ∈ unints → p.1 = q.1 → p = q :=
+    fun hp hq h => nodup_keys_inj hU hp hq h
+  have P3 : ∀ {p q}, p ∈ declared → q ∈ unints → p.1 ≠ q.1 := fun hp hq =>
+    hDU _ (List.mem_map_of_mem hp) _ (List.mem_map_of_mem hq)
+  set rv := readRefinedVars c t extEqs declared
+  set ds := declared ++ readUnintVars unints
+  -- the names of `ds` are distinct, and distinct from those of the uninterpreted functions with
+  -- parameters
+  have Pds : ∀ {p q}, p ∈ ds → q ∈ ds → p.1 = q.1 → p = q := by
+    intro p q hp hq h
+    obtain ⟨a, b⟩ := p
+    obtain ⟨a', b'⟩ := q
+    simp only at h
+    subst h
+    rcases List.mem_append.1 hp with hp | hp <;> rcases List.mem_append.1 hq with hq | hq
+    · exact P1 hp hq rfl
+    · exact absurd rfl (P3 hp (mem_readUnintVars hq))
+    · exact absurd rfl (P3 hq (mem_readUnintVars hp))
+    · have := P2 (mem_readUnintVars hp) (mem_readUnintVars hq) rfl
+      simp only [Prod.mk.injEq] at this
+      rw [this.2.2]
+  have Pfun : ∀ {x s ps ret}, (x, s) ∈ ds → (x, ps, ret) ∈ unints → ps ≠ [] → False := by
+    intro x s ps ret hp hq hps
+    rcases List.mem_append.1 hp with hp | hp
+    · exact P3 hp hq rfl
+    · have := P2 (mem_readUnintVars hp) hq rfl
+      simp only [Prod.mk.injEq] at this
+      exact hps this.2.1.symm
+  have hrv : ∀ {x s}, (x, s) ∈ declared → rv.lookup x = (readRefinedVar c t extEqs (x, s)).map Prod.snd :=
+    fun hx => lookup_filterMap readRefinedVar_fst P1 hx
+  have hfun : ∀ {x T}, (x, T) ∈ funTys → ∃ ps ret, (x, ps, ret) ∈ unints ∧ ps ≠ [] ∧
+      readUnintFunTy certificate t c (x, ps, ret) = .ok (some (x, T)) := by
+    intro x T h
+    obtain ⟨⟨f, ps, ret⟩, hq, hf⟩ := except_filterMapM_mem hu _ h
+    obtain ⟨rfl, hps, -⟩ := readUnintFunTy_some hf
+    exact ⟨ps, ret, hq, hps, hf⟩
+  have hds : ∀ {x T}, (x, T) ∈ vars → ∃ s, (x, s) ∈ ds ∧ readVar c t rv (x, s) = .ok (x, T) := by
+    intro x T h
+    obtain ⟨⟨y, s⟩, hy, hr⟩ := forall₂_mem_right (except_mapM_forall₂ hv) _ h
+    have := readVar_fst hr
+    subst this
+    exact ⟨s, hy, hr⟩
+  intro x T T' hx hl
+  have hm := (List.mem_filter.1 (lookup_mem' hl)).1
+  simp only [List.mem_append] at hm
+  rcases List.mem_append.1 hx with hx | hx
+  · obtain ⟨s, hs, hr⟩ := hds hx
+    rcases hm with (((hm | hm) | hm) | hm) | hm
+    · obtain ⟨ps, ret, hq, hps, -⟩ := hfun hm
+      exact (Pfun hs hq hps).elim
+    · obtain ⟨⟨y, s'⟩, hy, hf⟩ := List.mem_filterMap.1 hm
+      obtain ⟨rfl, -⟩ := readVarFunTy_some hf
+      have := Pds hs (List.mem_append_left _ hy) rfl
+      simp only [Prod.mk.injEq, true_and] at this
+      subst this
+      exact readVarFunTy_agree hf hr (hrv hy)
+    · obtain ⟨⟨y, s'⟩, hy, hf⟩ := List.mem_filterMap.1 hm
+      have := readSigVarTy_fst hf
+      subst this
+      have := Pds hs hy rfl
+      simp only [Prod.mk.injEq, true_and] at this
+      subst this
+      exact readSigVarTy_agree hf hr
+    · obtain ⟨⟨y, s'⟩, hy, hf⟩ := List.mem_filterMap.1 hm
+      have := readSetVarTy_fst hf
+      subst this
+      have := Pds hs (List.mem_append_left _ hy) rfl
+      simp only [Prod.mk.injEq, true_and] at this
+      subst this
+      exact readSetVarTy_agree hf hr
+    · obtain ⟨⟨y, s'⟩, hy, hf⟩ := List.mem_filterMap.1 hm
+      have := readRefVarTy_fst hf
+      subst this
+      have := Pds hs (List.mem_append_left _ hy) rfl
+      simp only [Prod.mk.injEq, true_and] at this
+      subst this
+      exact readRefVarTy_agree hf hr
+  · obtain ⟨⟨f, T0⟩, h0, he⟩ := List.mem_map.1 hx
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨ps, ret, hq, hps, hf0⟩ := hfun h0
+    rcases hm with (((hm | hm) | hm) | hm) | hm
+    · obtain ⟨ps', ret', hq', -, hf⟩ := hfun hm
+      have := P2 hq hq' rfl
+      simp only [Prod.mk.injEq] at this
+      obtain ⟨-, rfl, rfl⟩ := this
+      rw [hf0] at hf
+      cases hf
+      exact varTy_arrow (readUnintFunTy_some hf0).2.2
+    all_goals
+      obtain ⟨⟨y, s'⟩, hy, hf⟩ := List.mem_filterMap.1 hm
+      first
+        | (obtain ⟨rfl, -⟩ := readVarFunTy_some hf
+           exact (Pfun (List.mem_append_left _ hy) hq hps).elim)
+        | (have := readSigVarTy_fst hf; subst this; exact (Pfun hy hq hps).elim)
+        | (have := readSetVarTy_fst hf; subst this
+           exact (Pfun (List.mem_append_left _ hy) hq hps).elim)
+        | (have := readRefVarTy_fst hf; subst this
+           exact (Pfun (List.mem_append_left _ hy) hq hps).elim)
+
 end Inox.Joined

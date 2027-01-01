@@ -6046,6 +6046,15 @@ def readUnintFunTys (certificate : Sexp) (t : Table) (c : Ctx) (unints : List (S
     Except String (List (Id × Ty)) :=
   unints.filterMapM (readUnintFunTy certificate t c)
 
+/-- An uninterpreted function without parameters, as a variable of the sort of its result. -/
+def readUnintVar (q : String × List Sexp × Sexp) : Option (String × Sexp) :=
+  match q with
+  | (f, ps, ret) => if ps.isEmpty then some (f, ret) else none
+
+/-- The uninterpreted functions without parameters, as variables of the sorts of their results. -/
+def readUnintVars (unints : List (String × List Sexp × Sexp)) : List (String × Sexp) :=
+  unints.filterMap readUnintVar
+
 /-- A variable of function values, of its type, where its sort is one of function values. -/
 def readVarFunTy (c : Ctx) (extEqs : Bool) (intVars : List Id) (funTys : List (Id × Ty)) (p : String × Sexp) :
     Option (Id × Ty) :=
@@ -6379,8 +6388,7 @@ def readInputKindsRaw (certificate0 : Sexp) :
     | .expr [.atom x, .atom "variable", _, _, sort] => some (x, unintApps us 1000 sort)
     | _ => none
   -- the uninterpreted functions without parameters are variables of the sorts of their results
-  let unintVars : List (String × Sexp) := unints.filterMap fun (f, ps, ret) =>
-    if ps.isEmpty then some (f, ret) else none
+  let unintVars := readUnintVars unints
   -- those with parameters are variables of function values, whose results may be refined, and
   -- refined by their parameters where those are named
   let funTys ← readUnintFunTys certificate t c unints
