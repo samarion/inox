@@ -506,8 +506,8 @@ theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink
     · cases h
   · cases h
 
-/-- The lambdas that `lamsCertOf` encodes are those of the input. -/
-theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h : e ∈ certLams C R0) :
+/-- The lambdas of the functions of the input are encoded by `lamsCertOf`. -/
+theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h : e ∈ funLamsC R0) :
     e ∈ (lamsCertOf C R0 Re).lams := by
   obtain ⟨ps, b, ctx⟩ := e
   simp only [LamsCert.lams, lamsCertOf, List.map_map, List.mem_append, List.mem_map, List.mem_filter]
@@ -516,10 +516,14 @@ theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h 
   · exact .inl ⟨_, ⟨h, hc⟩, rfl⟩
 
 /-- The entries of the certificate of the lambdas of the input are lambdas of the input. -/
-theorem lams_lamsCertOf (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry}
-    (h : e ∈ (lamsCertOf C R0 Re).lams) : e ∈ certLams C R0 := by
-  simp only [LamsCert.lams, lamsCertOf, List.map_map, List.mem_append, List.mem_map, List.mem_filter] at h
-  rcases h with ⟨⟨_, _, _⟩, ⟨h, -⟩, rfl⟩ | ⟨⟨_, _, _⟩, ⟨h, -⟩, rfl⟩ <;> exact h
+theorem allCerts_lamsCertOf (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry}
+    (h : e ∈ (lamsCertOf C R0 Re).allCerts.map Prod.fst) : e ∈ certLams C R0 := by
+  simp only [LamsCert.allCerts, lamsCertOf, List.map_map, List.map_append, List.mem_append, List.mem_map,
+    List.mem_filter] at h
+  rcases h with (⟨⟨_, _, _⟩, ⟨h, -⟩, rfl⟩ | ⟨⟨_, _, _⟩, ⟨h, -⟩, rfl⟩) | ⟨⟨_, _, _⟩, h, rfl⟩
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ h
 
 /-- An oracle that admits no closures without a type check lists only lambdas of any input: that of the
 semantics is one (`lamsIn_intended`). -/
@@ -561,7 +565,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hid : InterpsDeclared { R0 with interps := is })
     {Li : List LambdaEntry}
     (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas ({ R0 with interps := is } : InputRead).program) = true →
-      LambdaEntry.LambdaEntry ps b ctx ∈ certLams C R0 ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
+      LambdaEntry.LambdaEntry ps b ctx ∈ funLamsC R0 ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
     (hLi : ∀ gt, instances_ok ({ R0 with interps := is } : InputRead).program gt gt = true → ∀ ps b tys,
       declared_params R0.sorts (env_subst O tys) = true →
       LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) ({ R0 with interps := is } : InputRead).program gt Li
@@ -587,7 +591,10 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
       (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
-      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re) ∧
+        CarriesLams O O1 C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) { R0 with interps := is }
+          (withInterps C { R0 with interps := is } Re) ((lamsCertOf C R0 (withMerges C Re)).insts C R0)
+          ((lamsCertOf C R0 (withMerges C Re)).instsE C R0 Re) (lamsCertOf C R0 (withMerges C Re)).allCerts (lamEntries Re)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
@@ -609,8 +616,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   · exact hLi
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e
-    have hm := lams_lamsCertOf C R0 (withMerges C Re)
-      (LamsCert.allCerts_fst (lamsCertOf C R0 (withMerges C Re)) ▸ List.mem_map_of_mem (f := Prod.fst) hm)
+    have hm := allCerts_lamsCertOf C R0 (withMerges C Re) (List.mem_map_of_mem (f := Prod.fst) hm)
     exact List.mem_map.2 ⟨_, hm, rfl⟩
 
 end Inox.BagInput

@@ -2,6 +2,7 @@
 module
 
 public import Inox.BagInput.EncodedAdmits
+public import Inox.Joined.TypesLamsOf
 import all Inox.Semantics
 
 @[expose] public section
@@ -14,22 +15,6 @@ of the input that it encodes are (`encOracle_typesLams`): that the function has 
 gives equal results at equal arguments is proved of the input, whose bags are those of the semantics, and holds
 of its encoding. So nothing has to be known of what the body does with the trees of the encoder.
 -/
-
-namespace Inox.Joined
-
-open Inox.Semantics
-
-/-- Inox types the closures of the lambdas `lams` of `P` at the types of their parameters and bodies, where the
-values that they capture are of the types of their variables and admissible there, and the closures are admissible. -/
-def _root_.Inox.Semantics.Oracle.TypesLams (O : Oracle) (P : Program)
-    (lams : List (List Param × Expr × List Param)) : Prop :=
-  ∀ ps b ctx, (ps, b, ctx) ∈ lams → ∀ (vs : List Binding) (Ts : List Ty) (U : Ty),
-    CtxTyped O P ctx ps b vs → CtxAdm O P ctx ps b vs → erase_all (param_types ps) = erase_all Ts →
-    BodyTyped P ctx ps b U →
-    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
-    ∀ E, O.has_type P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (.FunctionType (erase_all Ts) (erase U)) = true
-
-end Inox.Joined
 
 namespace Inox.BagInput
 open Inox.Semantics Inox.Encoded Inox.Input Inox.Joined
@@ -52,8 +37,9 @@ variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value 
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S0 : Sig}
   {G : List (Ty × Kind)} {L : List LambdaEntry}
 
-/-- **The oracle of the encoded program types the closures of the lambdas of `typedLams`**, where that of the input
-types those of the lambdas `Cc` (`hnat`), which it admits (`hin`), and the encoding of a function of a type of `G'`
+/-- **The oracle of the encoded program types the closures of the lambdas of `typedLams`**, where those of
+the lambdas `Cc` of the input have values of their types (`hnat`) and are congruent (`hcg`), and the oracle of the input
+admits them (`hin`), and the encoding of a function of a type of `G'`
 is of what the encoder makes of the type (`hpair`). -/
 theorem encOracle_typesLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
     {Gi Ge : List Inst} (hGi : InstsHold Ps Gi) (hGe : InstsHold P Ge)
@@ -70,7 +56,10 @@ theorem encOracle_typesLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
           admissible (encOracle O Ps P N R E T0 S0 G L) Ps ((encOracle O Ps P N R E T0 S0 G L).lambdas Ps)
             T v = true)
     (hin : O.AdmitsTyped Ps (Cc.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
-    (hnat : O.TypesLams Ps (Cc.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
+    (hnat : O.RunsLams Ps (Cc.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
+    (hcg : ∀ ts u ks k, (.FunctionType ts u, .fn ks k) ∈ G' → ∀ f f',
+      RelE (encOracle O Ps P N R E T0 S0 G L) P N R E T0 S0 (.fn ks k) f f' →
+      admissible O Ps (O.lambdas Ps) (.FunctionType ts u) f = true → FnRuns O Ps ts u f → O.congruent Ps f = true)
     (hpair : ∀ ts u ks k, (.FunctionType ts u, .fn ks k) ∈ G' → ∀ f f',
       RelE (encOracle O Ps P N R E T0 S0 G L) P N R E T0 S0 (.fn ks k) f f' →
       admissible (encOracle O Ps P N R E T0 S0 G L) P ((encOracle O Ps P N R E T0 S0 G L).lambdas P)
@@ -152,11 +141,12 @@ theorem encOracle_typesLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
     exact ⟨T, v, e2, hv, ha⟩
   have hmc : (ps, b, ctx) ∈ Cc.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx) :=
     List.mem_map.2 ⟨_, hl, rfl⟩
-  have := hnat ps b ctx hmc vars (param_types ps) u hct0 hca0 rfl hty
-    (admissible_of_admitted (hin ps b ctx hmc vars u hct0 hca0 hty)) []
-  rw [hpt, he2.2] at this
+  have hadm0 := admissible_of_admitted (hin ps b ctx hmc vars u hct0 hca0 hty)
+  have hrun := hnat ps b ctx hmc vars (param_types ps) u hct0 hca0 rfl hty hadm0
+  rw [hpt, he2.2] at hrun
+  rw [admissible_erase hpf] at hadm0
   rw [encOracle_has_type]
-  exact this
+  exact hT.detC _ _ (hrun.hasType (hcg _ _ _ _ hTk _ _ ⟨f0, hrel ▸ hg, e⟩ hadm0 hrun) [])
 
 end
 
