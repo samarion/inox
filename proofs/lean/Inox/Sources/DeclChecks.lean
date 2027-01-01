@@ -339,13 +339,177 @@ theorem selsUnsigned_of (r : TermSteps) :
   obtain ⟨hd, c, fs, hc, hf⟩ := findSel_spec h
   exact dataOf_unsigned r d hd _ (List.mem_of_getElem? hc) _ (List.mem_of_getElem? hf)
 
+/-- The types of a list of named types have no signed bit-vectors. -/
+def NamedU (vs : List (α × Ty)) : Prop := ∀ p ∈ vs, tyUnsigned p.2 = true
+
+theorem namedU_fnTys {α : Type} (tl : List native_String) (l : List (α × FnTy)) :
+    NamedU (l.map fun p => (p.1, fnTy tl p.2)) := by
+  intro p hp
+  obtain ⟨q, -, rfl⟩ := List.mem_map.mp hp
+  exact tyUnsigned_fnTy tl _
+
+theorem lookup_namedU {vs : List (native_String × Ty)} (hv : NamedU vs) {x : native_String} {T : Ty}
+    (h : vs.lookup x = some T) : tyUnsigned T = true :=
+  hv _ (mem_of_lookup h)
+
+theorem argTypes_unsigned (tl : List native_String) {vs : List (native_String × Ty)} (hv : NamedU vs)
+    {t : SmtTerm} {s : native_String} {Ts : List Ty} (h : argTypes tl vs t = some (s, Ts)) :
+    ∀ T ∈ Ts, tyUnsigned T = true := by
+  unfold argTypes at h
+  split at h
+  · dsimp only at h
+    split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl⟩ := h
+      intro T hT
+      simp only [List.map_map, List.mem_map, Function.comp] at hT
+      obtain ⟨q, -, rfl⟩ := hT
+      obtain ⟨a, A⟩ := q
+      simp only
+      split
+      · cases hl : vs.lookup _ with
+        | some U => simpa using lookup_namedU hv hl
+        | none => simpa using tyUnsigned_tyOf tl A
+      · simpa using tyUnsigned_tyOf tl A
+    · cases h
+  · cases h
+
+theorem forall_mem_append' {α : Type} {P : α → Prop} {l1 l2 : List α} (h1 : ∀ p ∈ l1, P p)
+    (h2 : ∀ p ∈ l2, P p) : ∀ p ∈ l1 ++ l2, P p := fun p hp => by
+  rcases List.mem_append.mp hp with hp | hp
+  · exact h1 p hp
+  · exact h2 p hp
+
+theorem argTypes_all (tl : List native_String) {vs : List (native_String × Ty)} (hv : NamedU vs)
+    (t : SmtTerm) : ∀ p ∈ (argTypes tl vs t).toList, ∀ T ∈ p.2, tyUnsigned T = true := by
+  intro p hp
+  simp only [Option.mem_toList] at hp
+  exact argTypes_unsigned tl hv hp
+
+theorem fnArgHeads_unsigned (tl : List native_String) {vs : List (native_String × Ty)} (hv : NamedU vs)
+    (t : SmtTerm) : ∀ p ∈ fnArgHeads tl vs t, ∀ T ∈ p.2, tyUnsigned T = true := by
+  fun_induction fnArgHeads tl vs t
+  all_goals first
+    | (intro p hp; simp at hp; done)
+    | assumption
+    | ((repeat' apply forall_mem_append') <;> first | assumption | exact argTypes_all tl hv _)
+
+theorem fnArgs_unsigned (r : TermSteps) : ∀ p ∈ fnArgs r, ∀ T ∈ p.2, tyUnsigned T = true := by
+  intro p hp
+  simp only [fnArgs, List.mem_flatMap] at hp
+  obtain ⟨t, -, hp⟩ := hp
+  exact fnArgHeads_unsigned _ (namedU_fnTys _ _) t p hp
+
+theorem fnRet_unsigned {T B : Ty} (h : fnRet T = some B) (hT : tyUnsigned T = true) :
+    tyUnsigned B = true := by
+  cases T <;> simp only [fnRet, reduceCtorEq] at h
+  simp only [Option.some.injEq] at h; subst h
+  simp only [tyUnsigned, Bool.and_eq_true] at hT
+  exact hT.2
+
+theorem tysUnsigned_mem {Ts : List Ty} (h : tysUnsigned Ts = true) : ∀ T ∈ Ts, tyUnsigned T = true := by
+  induction Ts with
+  | nil => intro T hT; cases hT
+  | cons U Ts ih =>
+    simp only [tysUnsigned, Bool.and_eq_true] at h
+    intro T hT
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact ih h.2 T hT
+
+/-- The signature of a function of an equation is of unsigned types. -/
+theorem sigOf_unsigned (e : Equation) :
+    tyUnsigned (sigOf e).ret = true ∧ ∀ p ∈ (sigOf e).params, tyUnsigned p.2 = true := by
+  unfold sigOf
+  split
+  · refine ⟨?_, ?_⟩
+    · simp only [retOf]
+      cases hf : (fnApps e.tuples e.fns).find? _ with
+      | none => simpa using tyUnsigned_tyOf _ _
+      | some q =>
+        have hq := namedU_fnTys e.tuples e.fns.apps q (List.mem_of_find?_eq_some hf)
+        cases hr : fnRet q.2 with
+        | none => simpa [hr] using tyUnsigned_tyOf _ _
+        | some B => simpa [hr] using fnRet_unsigned hr hq
+    · intro p hp
+      obtain ⟨q, -, rfl⟩ := List.mem_map.mp hp
+      cases hl : (fnVars e.tuples e.fns).lookup q.1 with
+      | some T => simpa using lookup_fnVars hl
+      | none => simpa using tyUnsigned_tyOf _ _
+  · exact ⟨rfl, fun p hp => by simp at hp⟩
+
+theorem freeSig_unsigned (tl : List native_String) (h : native_String × SmtType) :
+    tyUnsigned (freeSig tl h).ret = true ∧ ∀ p ∈ (freeSig tl h).params, tyUnsigned p.2 = true := by
+  refine ⟨tyUnsigned_tyOf _ _, fun p hp => ?_⟩
+  simp only [freeSig, List.mem_map] at hp
+  obtain ⟨q, -, rfl⟩ := hp
+  exact tyUnsigned_tyOf _ _
+
+theorem zip_params_unsigned {As : List Ty} (hA : ∀ T ∈ As, tyUnsigned T = true) (f : Nat × Ty → Id) :
+    ∀ p ∈ ((List.range As.length).zip As).map (fun p => (f p, p.2)), tyUnsigned p.2 = true := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+  exact hA _ (List.of_mem_zip hq).2
+
+/-- The signature of a function that no equation defines is of unsigned types, where the hints
+are. -/
+theorem freeSigH_unsigned (tl : List native_String) {apps fails ords : List (native_String × Ty)}
+    {fargs : List (native_String × List Ty)} (ha : NamedU apps) (hf : NamedU fails) (ho : NamedU ords)
+    (hg : ∀ p ∈ fargs, ∀ T ∈ p.2, tyUnsigned T = true) (h : native_String × SmtType) :
+    tyUnsigned (freeSigH tl apps h fails ords fargs).ret = true ∧
+      ∀ p ∈ (freeSigH tl apps h fails ords fargs).params, tyUnsigned p.2 = true := by
+  have fnU : ∀ {vs : List (native_String × Ty)}, NamedU vs → ∀ {As B},
+      vs.lookup h.1 = some (.FunctionType As B) →
+        tysUnsigned As = true ∧ tyUnsigned B = true := fun hv _ _ hl => by
+    have := lookup_namedU hv hl
+    simpa [tyUnsigned] using this
+  unfold freeSigH
+  split
+  · rename_i As B hl
+    obtain ⟨hAs, hB⟩ := fnU ha hl
+    refine ⟨hB, fun p hp => ?_⟩
+    rcases List.mem_cons.mp hp with rfl | hp
+    · simp [tyUnsigned, hAs, hB]
+    · exact zip_params_unsigned (tysUnsigned_mem hAs) _ p hp
+  · split
+    · rename_i As B hl
+      obtain ⟨hAs, hB⟩ := fnU hf hl
+      refine ⟨rfl, fun p hp => ?_⟩
+      rcases List.mem_cons.mp hp with rfl | hp
+      · simp [tyUnsigned, hAs, hB]
+      · exact zip_params_unsigned (tysUnsigned_mem hAs) _ p hp
+    · split
+      · rename_i As B hl
+        obtain ⟨hAs, hB⟩ := fnU ho hl
+        refine ⟨rfl, fun p hp => ?_⟩
+        simp only [List.mem_singleton] at hp; subst hp
+        simp [tyUnsigned, hAs, hB]
+      · split
+        · rename_i As hl
+          split
+          · refine ⟨(freeSig_unsigned tl h).1, ?_⟩
+            exact zip_params_unsigned (hg _ (mem_of_lookup hl)) (fun p => "@p" ++ toString p.1)
+          · exact freeSig_unsigned tl h
+        · exact freeSig_unsigned tl h
+
+/-- **The functions that the reader reads are of unsigned types.** -/
+theorem sigsUnsigned_of (r : TermSteps) :
+    ∀ s ∈ sigsR r, tyUnsigned s.ret = true ∧ ∀ p ∈ s.params, tyUnsigned p.2 = true := by
+  intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
+    exact sigOf_unsigned e
+  · simp only [freeSigs, List.mem_map] at hs
+    obtain ⟨h, -, rfl⟩ := hs
+    exact freeSigH_unsigned _ (namedU_fnTys _ _) (namedU_fnTys _ _) (namedU_fnTys _ _)
+      (fnArgs_unsigned r) h
+
 /-- **The agreements of `ReadsBack` that the reader builds.** Given those that are about the
-program (`SigOk`, `FoData`, the unsigned types of its functions, the dispatchers, the
+program (`SigOk`, `FoData`, the dispatchers, the
 function values of the hints, the tuples and the names of the constructors and the fields), the
 hints of the certificate agree with its program and the variables of its query. -/
 theorem readsBack_of {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r)) (hF : FoData (dataOf r))
-    (sigsUnsigned : ∀ s ∈ sigsR r, tyUnsigned s.ret = true ∧ ∀ p ∈ s.params, tyUnsigned p.2 = true)
     (apps : ∀ As B s, findApp (sigsR r) As B = some s → (appIds r).apps.contains s.name = true)
     (vars : ∀ x T, (appIds r).vars.lookup x = some T →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
@@ -360,7 +524,7 @@ theorem readsBack_of {r : TermSteps}
   sig := hS
   fo := hF
   varsUnsigned x T h := (mem_varsOf (mem_of_lookup h)).1
-  sigsUnsigned := sigsUnsigned
+  sigsUnsigned := sigsUnsigned_of r
   ctorsUnsigned := ctorsUnsigned_of r
   selsUnsigned := selsUnsigned_of r
   varNotCall x T h := by
