@@ -32,7 +32,7 @@ furthest, or that leaves the fewest facts. With `--remaining` it prints the clau
 and with `--links` where the lowering of the input to the query stops (`census`).
 
 Where functions of the input assume something about function values, it names them: the theorems take
-the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`).
+a premise on these assumptions (`Inox.Certify.FoundedInputs`).
 
 With `--total` it goes by `Inox.Certify.certifyTotal` (`Inox.Certify.certifyTotal_sound`), whose
 classes of function values are of those with the same results, in inputs where functions are total.
@@ -310,7 +310,7 @@ def diagnose [Inox.Joined.ByResults] (certificate : Logos.Sexp) (acc : Except St
     | none => { stage := 0, why := refused }
 
 /-- The functions of the input of `certificate` that assume something about function values, for which the theorems of
-the certificates take the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`). -/
+the certificates take a premise on these assumptions (`Inox.Certify.FoundedInputs`). -/
 def assuming (certificate : Logos.Sexp) : List String :=
   match Inox.Joined.readInput certificate with
   | .error _ => []
