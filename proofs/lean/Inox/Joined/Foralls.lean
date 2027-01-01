@@ -6494,8 +6494,14 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       if acc.any (fun u => u.2.1 == t.2.1 || u.2.2 == t.2.2) then acc else acc ++ [t]) [] }
   -- the element and the rest of the unfolded typings of the sets that witness parameters of
   -- quantifiers, and of their elements that are sets
+  -- (those that the facts split a set into too, `(=> g (= s (set.union (set.insert e empty) rest)))`,
+  -- where the query keeps the set and names its rest only, as that of a counterexample)
+  let splitIds := (splitsOf r.facts).filterMap fun (s, e, rest, _) =>
+    match asConst (__eo_to_smt s), asConst (__eo_to_smt e), asConst (__eo_to_smt rest) with
+    | some (a, _), some (b, _), some (c, _) => some (idOf a, idOf b, idOf c)
+    | _, _, _ => none
   let L : Link := { L with sw := (swOf (L.wkeys R) ((queryOf r.tuples (appIds r) r.query).flatMap
-    (setUnfolds 40))).filter fun t => !L.sd.any fun u => u.2.1 == t.2.2.1 || u.2.2 == t.2.2.2 }
+    (setUnfolds 40) ++ splitIds)).filter fun t => !L.sd.any fun u => u.2.1 == t.2.2.1 || u.2.2 == t.2.2.2 }
   -- the functions of the input whose bodies call uninterpreted functions, matched with free
   -- functions of the query: the graph answers the calls of these by the evaluation of the
   -- uninterpreted functions (`gfCheck`), as the query has no code of their interpretations
