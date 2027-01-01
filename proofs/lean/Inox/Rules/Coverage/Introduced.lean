@@ -350,15 +350,6 @@ theorem placeRounds_complete : ∀ {n : Nat} {sts : List Step}, sts.length ≤ n
       exact placeRounds_complete (by omega) (ha.sublist fun _ h => List.mem_of_mem_filter h)
         fun st h => hname st (List.mem_of_mem_filter h)
 
-theorem filterMap_range_getElem? : ∀ l : List Step,
-    (List.range l.length).filterMap (l.toArray[·]?) = l
-  | [] => rfl
-  | a :: l => by
-    have h := filterMap_range_getElem? l
-    simp only [List.getElem?_toArray] at h ⊢
-    rw [List.length_cons, List.range_succ_eq_map, List.filterMap_cons]
-    simp [List.filterMap_map, h]
-
 /-- `orderSteps` keeps the steps, and puts them in an order where they have one. -/
 theorem orderSteps_spec (sts : List Step) :
     (orderSteps sts).Perm sts ∧ (Acyclic sts → (∀ st ∈ sts, ∃ s, symName st = some s) →

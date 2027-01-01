@@ -69,10 +69,10 @@ def searchFrom (next : Array (List Nat)) (roots : List Nat) : List (List Nat) :=
       out := out.push left.reverse
   return out.toList
 
-/-- The steps with those that depend on each other next to each other, after those that they
+/-- The places of the steps in an order with those that depend on each other next to each other, after those that they
 depend on: the strongly connected components of the graph of what their clauses mention, in the
 order of their dependencies (Kosaraju's algorithm). -/
-def componentOrder (sts : List Step) : List Step := Id.run do
+def componentPlaces (sts : List Step) : List Nat := Id.run do
   let arr := sts.toArray
   let mut byName : Std.HashMap native_String Nat := {}
   for h : j in [0:arr.size] do
@@ -87,7 +87,24 @@ def componentOrder (sts : List Step) : List Step := Id.run do
           users := users.modify k (j :: ·)
           uses := uses.modify j (k :: ·)
   let leaving := (searchFrom users (List.range arr.size)).flatten.reverse
-  return ((searchFrom uses leaving).map fun comp => (comp.mergeSort (· ≤ ·)).filterMap (arr[·]?)).flatten
+  return ((searchFrom uses leaving).map fun comp => comp.mergeSort (· ≤ ·)).flatten
+
+/-- The steps in the order of `componentPlaces`, which has the place of each step once: the test of that only
+saves a proof about the search. -/
+def componentOrder (sts : List Step) : List Step :=
+  let places := componentPlaces sts
+  if places.mergeSort (· ≤ ·) == List.range sts.length then places.filterMap (sts.toArray[·]?) else sts
+
+theorem componentOrder_perm (sts : List Step) : (componentOrder sts).Perm sts := by
+  unfold componentOrder
+  dsimp only
+  split
+  · next h =>
+    have hp := (List.mergeSort_perm (componentPlaces sts) (· ≤ ·)).symm
+    rw [eq_of_beq h] at hp
+    have := hp.filterMap (sts.toArray[·]?)
+    rwa [filterMap_range_getElem?] at this
+  · exact .refl _
 
 /-- The steps in the order of `orderSteps`, and those that it doesn't place, which are on a cycle
 or after one, in that of `componentOrder`. -/

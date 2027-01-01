@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 06:00 (Zurich).
+Last update: January 1, 2027, 06:58 (Zurich).
 
 ## The goal
 
@@ -104,7 +104,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
-2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`). `EnablesMeant` is proved for steps whose loops are cut. The premises of the other
+2. Prove that the template generator only gives blocks of steps that are positive (`PosBlock`), the premise of the `Enables` rules whose blocker joins its own
+   step. That such blocks have an intended model is proved, with and without the cut of the loops (`intendedCheck_arranged_of_positive`, eighteenth batch). The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
@@ -190,6 +191,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 06:58.** Eighteenth batch, first change: steps that depend on each other only positively have an intended model, also where the cut of
+  the loops leaves no order.
 - **January 1, 06:00.** The full build of `seventeenth-batch` is running. New in it: the counterexamples of the query are justified in two ways, which hold at every type; the third, for integers alone, is removed with about 200 lines
   of proof, and no certificate needs it (495 of 509, 42 of 42, 84 of 87 and 83 of 88, measured with the sixteenth batch without it). Merged: a second reading of certificates that keeps lets around assumptions
   (`bag-eq-cover`), witnesses at lambdas that capture variables of existential quantifiers (`function-value-witnesses-tenth`), function bodies that assume negated quantifiers (`negated-quantifier-assumptions`), and the

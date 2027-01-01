@@ -129,7 +129,11 @@ integration suite 243 are, of 6376 (the counts of a run depend on how far the so
   the check asks, and a block of several steps is fresh together, `blockMonoB` included, and its
   `Enables` steps mean what the check asks with the block done), and proves that the check then
   accepts the steps (`intendedCheck_of_blocks`, which `intendedCheck_of_ordered` is the case of
-  blocks of one step of). `RuleChecker` checks `blockMonoB` on the blocks of the steps at each
+  blocks of one step of). A block whose constants occur only positively in the blockers and right-hand sides of its steps,
+  as parts of conjunctions and disjunctions, and not in its guards, is monotone, so the check accepts the steps in any order
+  where each block of several is of this shape, and so it does once their loops are cut
+  ([`PositiveBlocks.lean`](../Inox/Rules/Coverage/PositiveBlocks.lean), `intendedCheck_arranged_of_positive`). That the template
+  generator only gives such blocks is not proved. `RuleChecker` checks `blockMonoB` on the blocks of the steps at each
   refutation, with the later blockers (`MONO` lines of the report, and `-Dinox.chains.fail=Mono`
   fails on a block without a start that isn't monotone). On the unit suite all 11 blocks have a start of a call,
   and all are monotone. On the integration suite, 7 of 41 blocks have no start; they are blocks of
