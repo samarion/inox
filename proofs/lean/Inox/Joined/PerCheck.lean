@@ -383,14 +383,14 @@ theorem levelParts_succ (k : Nat) : levelParts P GT N (k + 1) =
 /-! ## What the lambdas of a level give -/
 
 /-- What the classes by results need of the oracle: the semantics gives the types that the link
-tells the values of exactly to the values of a class (`ResTold`), and the types of the closures that it
-admits are determined. -/
+tells the values of exactly to the values of a class (`ResTold`), and, where functions are total, the types
+of the closures that it admits are determined. -/
 structure ResultsOk (O : Oracle) (P : Program) : Prop where
   told : ResTold O P
-  det : TypesDetR O P
-  /-- a function value that needn't terminate is the same as itself as a function, at the types of `selfFn`
-  (`perS_selfFn`) -/
-  loose : ∀ T v, selfFn ByResults.looses (pCs P) (pSs P) T = true → perTy P T = true → erase T = T →
+  det : partFns P = false → TypesDetR O P
+  /-- a function value that needn't terminate, or data that hold some, is the same as itself as a function, at the types of
+  `selfResTy` (`perS_self`) -/
+  loose : ∀ T v, selfResTy ByResults.looses (pCs P) (pSs P) true T = true → perTy P T = true → erase T = T →
     TCV O P T v → PerS O P T v v
 
 /-- The interpretation of each uninterpreted function of `N` is the same as itself as a function, at the types that
@@ -572,7 +572,7 @@ theorem clo_valued (hM : CallMono O P) {Q : List (Id × Ty) → Parts} (htot : T
 /-- The parts of the levels up to `N`, and none above. -/
 def cutParts (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (N : KeptFns) (K k : Nat) :
     List (Id × Ty) → Parts :=
-  if k ≤ K then levelParts P GT N k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩
+  if k ≤ K then levelParts P GT N k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, fun _ _ => false, false⟩
 
 omit hGT [KeepsAdmitted O P] in
 /-- The interpretations of the uninterpreted functions of `N` keep the relation of functions. -/
@@ -634,7 +634,7 @@ theorem levels_cut (hM : CallMono O P) {K : Nat}
     | zero => exact ⟨_, _, _, levelParts_zero⟩
     | succ k => exact ⟨_, _, _, levelParts_succ k⟩
   have hc : ∀ k, (k ≤ K ∧ cutParts P GT N K k = levelParts P GT N k) ∨
-      cutParts P GT N K k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩ := by
+      cutParts P GT N K k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, fun _ _ => false, false⟩ := by
     intro k
     by_cases h : k ≤ K
     · exact .inl ⟨h, by simp only [cutParts, h, ite_true]⟩
@@ -646,9 +646,11 @@ theorem levels_cut (hM : CallMono O P) {K : Nat}
     rcases hc (k + 1) with ⟨hk, e⟩ | e
     · exact ⟨hk, by rwa [e] at h⟩
     · rw [e] at h; cases h
-  refine ⟨fun k σ => ?_, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
+  refine ⟨fun k σ => ?_, fun k σ _ _ => ?_, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
     fun k σ f hg tps Ts U hf => ?_, fun σ Γ ps b => ?_, fun k σ Γ ps b U h hU => ?_, fun {Ts U v} hp he hv => ?_,
     fun k σ Γ ps b U ht h hU tys vs vs' h0 hag hE hV hC hB xs ys hxy => ?_⟩
+  · rcases hc k with ⟨-, e⟩ | e <;> rw [e]
+    obtain ⟨_, _, _, h⟩ := hform k; rw [h]; rfl
   · rcases hc k with ⟨-, e⟩ | e <;> rw [e]
     obtain ⟨_, _, _, h⟩ := hform k; rw [h]; rfl
   · rcases hc k with ⟨-, e⟩ | e <;> rw [e] at h ⊢
@@ -795,7 +797,7 @@ theorem recParts_ok {L : List (Bool × Ty)} {n : Nat} {S0 S : List Id} (hS : rec
   have hcall : ∀ {k σ g}, (recParts P GT N S L k σ).call g = true → callKept GT N S g = true ∧ unintFo P GT L g = true := by
     intro k σ g h
     cases k <;> simpa only [recParts, Bool.and_eq_true] using h
-  refine ⟨fun k σ => by cases k <;> rfl, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
+  refine ⟨fun k σ => by cases k <;> rfl, fun k σ _ _ => by cases k <;> rfl, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
     fun k σ f hg tps Ts U hf => ?_, fun k σ Γ ps b U h hU => ?_, fun {Ts U v} hp he hv => ⟨he, hp, hv⟩⟩
   · cases k <;> simpa only [recParts, hg] using h
   · subst hS

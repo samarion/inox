@@ -11,6 +11,7 @@ public import Inox.Joined.TotalOps
 public import Inox.MonoAll
 public import Inox.Lowered.Mk
 public import Inox.Joined.Known
+public import Inox.Joined.ApplyAdmitted
 public import Inox.TypeSubst
 public import Inox.Joined.ShTy
 public import Inox.Joined.LamsMono
@@ -150,6 +151,34 @@ def letS (y : Id) (o : Option Ty) (S : List (Id × Ty)) : List (Id × Ty) :=
   | some U => (y, U) :: S.filter (·.1 != y)
   | none => S.filter (·.1 != y)
 
+/-- The value of `b`, of the type `T`, isn't zero: a literal, or a number that `K` knows isn't. -/
+def nzK (K : Known) (T : Option Ty) (b : Expr) : Bool :=
+  nzLit b || match T with
+    | some .IntegerType => K.isnt (.IntV 0) b
+    | some .RealType => K.isnt (.RealV 0 1) b
+    | _ => false
+
+/-- The types for the semantics of arguments `es` that the checker gives the types `As`: these themselves where they are of
+`sh`, and those of `H` otherwise. -/
+def semArgs (sh : Ty → Bool) (H : Expr → Option Ty) : List Expr → List Ty → List (Option Ty)
+  | a :: es, T :: As => (if sh T then some T else H a) :: semArgs sh H es As
+  | _, _ => []
+
+/-- The types for the semantics of the parameters `ids`, where those of the arguments are `l`. -/
+def semPars (ids : List Id) (l : List (Option Ty)) : List (Id × Ty) :=
+  if ids.Nodup then (ids.zip l).filterMap fun p => p.2.map (p.1, ·) else []
+
+/-- The types of `l` are all there, and are `Ts`. -/
+def allTys : List (Option Ty) → List Ty → Bool
+  | [], [] => true
+  | some T :: l, U :: Ts => ebeq T U && allTys l Ts
+  | _, _ => false
+
+/-- What is known of a call of `g` at the type arguments `θ`, whose arguments are of the types `As` for the checker and `l`
+for the semantics. -/
+def Known.semCall (K : Known) (g : Callee) (θ As : List Ty) (l : List (Option Ty)) : Option ValuedCall :=
+  K.calls.find? fun w => w.fn == g && ebeqs w.θ θ && ebeqs w.Ts As && allTys l w.Ts
+
 mutual
 /-- The expression has a value, as found within `n` of its nested expressions and calls, where the
 variables of `S` have values of their types for the semantics. -/
@@ -180,9 +209,9 @@ def valuedS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | .Equals a b => bothTy (foTy ss (foSorts cs ss)) (ty a) (ty b) && V a && V b
     | .Plus a b | .Minus a b | .Times a b => bothTy numTy (ty a) (ty b) && V a && V b
     | .UMinus a => bothTy numTy (ty a) (ty a) && V a
-    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzLit b && bothTy numTy (ty a) (ty b)) && V a && V b
+    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy numTy (ty a) (ty b)) && V a && V b
     | .Remainder a b | .Modulo a b =>
-      (bothTy bvTy (ty a) (ty b) || nzLit b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
+      (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
     | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
     | .BVLShiftRight a b => bothTy bvTy (ty a) (ty b) && V a && V b
     | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a =>
@@ -236,10 +265,17 @@ def valuedS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
         | _ => false
       | none => false
     | .FunctionInvocation f tps es => es.all V && match tcL cs ss GT σ Γ es with
-      | some As => match lookup_fun fs f with
+      | some As =>
+        let l := if S.isEmpty then [] else semArgs (shTy ss (shSorts cs ss) true fun _ => true) (hasTyE fs cs ss GT n σ S F Γ) es As
+        let θ := erase_all (tps.map (esubst fun x => σ.lookup x))
+        !S.isEmpty && (F.semCall (.DefinedFun f) θ As l).isSome || !F.seen.contains f && match lookup_fun fs f with
         | .Ok (.FunDef _ tparams xs _ _ b) => xs.length == As.length &&
-          valuedS fs cs ss GT n (tparams.zip (erase_all (tps.map (esubst fun x => σ.lookup x)))) [] {} (xs.zip As) b
+          valuedS fs cs ss GT n (tparams.zip θ) (semPars xs l) (F.inBody f tparams) (xs.zip As) b
         | _ => false
+      | none => false
+    | .UninterpretedCall f tps es => !S.isEmpty && es.all V && match tcL cs ss GT σ Γ es with
+      | some As => (F.semCall (.UninterpretedFun f) (erase_all (tps.map (esubst fun x => σ.lookup x))) As
+          (semArgs (shTy ss (shSorts cs ss) true fun _ => true) (hasTyE fs cs ss GT n σ S F Γ) es As)).isSome
       | none => false
     | _ => false
 
@@ -254,7 +290,7 @@ def hasTyE (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     Nat → List (Id × Ty) → List (Id × Ty) → Known → List (Id × Ty) → Expr → Option Ty
   | 0, _, _, _, _, _ => none
   | n + 1, σ, S, F, Γ, e =>
-    if S.isEmpty then none else
+    if S.isEmpty then none else (F.tyOf e).or <|
     match e with
     | .Variable x => match S.lookup x with
       | some T => some T
@@ -298,6 +334,30 @@ def hasTyE (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
         if valuedS fs cs ss GT n σ S F Γ e then some T else shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
       | _ => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
     | .Lambda _ _ => F.lams S e
+    | .FunctionInvocation f tps es =>
+      if (tcE cs ss GT σ Γ e).any (shTy ss (shSorts cs ss) true fun _ => true) then
+        shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
+      else if es.all (valuedS fs cs ss GT n σ S F Γ) then match tcL cs ss GT σ Γ es with
+        | some As =>
+          let l := semArgs (shTy ss (shSorts cs ss) true fun _ => true) (hasTyE fs cs ss GT n σ S F Γ) es As
+          let θ := erase_all (tps.map (esubst fun x => σ.lookup x))
+          match (F.semCall (.DefinedFun f) θ As l).bind (·.U) with
+          | some U => some U
+          | none => if F.seen.contains f then none else match lookup_fun fs f with
+            | .Ok (.FunDef _ tparams xs _ _ b) => if xs.length == As.length then
+                hasTyE fs cs ss GT n (tparams.zip θ) (semPars xs l) (F.inBody f tparams) (xs.zip As) b
+              else none
+            | _ => none
+        | none => none
+      else none
+    | .UninterpretedCall f tps es =>
+      if (tcE cs ss GT σ Γ e).any (shTy ss (shSorts cs ss) true fun _ => true) then
+        shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
+      else if es.all (valuedS fs cs ss GT n σ S F Γ) then match tcL cs ss GT σ Γ es with
+        | some As => (F.semCall (.UninterpretedFun f) (erase_all (tps.map (esubst fun x => σ.lookup x))) As
+            (semArgs (shTy ss (shSorts cs ss) true fun _ => true) (hasTyE fs cs ss GT n σ S F Γ) es As)).bind (·.U)
+        | none => none
+      else none
     | _ => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
 end
 
@@ -496,6 +556,42 @@ theorem nzLit_sem {e : Expr} (h : nzLit e = true) {m : Int} {env : Env} {v : Val
     obtain ⟨n', d', hr, -, hn⟩ := real_total n h.2
     rw [eval, hr] at hv; cases hv; exact hn h.1
 
+/-- The value of an expression of `nzK` isn't zero. -/
+theorem nzK_sem (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
+    {Γ : List (Id × Ty)} {K : Known} {vs : List Binding} (hK : KnownV A O P tys K vs) {e : Expr}
+    (h : nzK K (tcE (pCs P) (pSs P) GT σ Γ e) e = true) (hV : Val A O P GT σ tys Γ vs e) {m : Int} {v : Value}
+    (he : eval O P true m (.Env tys vs) e = .Ok v) : NzV v := by
+  unfold nzK at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · exact nzLit_sem h he
+  obtain ⟨v', ⟨m', he'⟩, hv⟩ := hV
+  have h1 := (hO.eval (le_max_left m m') _ _).ok he
+  rw [(hO.eval (le_max_right m m') _ _).ok he'] at h1
+  cases h1
+  split at h
+  · next hT =>
+    have hv := hv _ hT
+    cases hv; rename_i hv
+    cases v <;> simp only [baseV, Bool.false_eq_true] at hv
+    exact fun h0 => Known.isnt_ok hO hK h he (by rw [h0])
+  · next hT =>
+    have hv := hv _ hT
+    cases hv; rename_i hv
+    cases v <;> simp only [baseV, Bool.false_eq_true] at hv
+    rename_i n d _
+    simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq] at hv
+    intro h0
+    subst h0
+    refine Known.isnt_ok hO hK h he ?_
+    have : d = 1 := by
+      have h1 := hv.2
+      unfold gcd at h1
+      split at h1
+      · omega
+      · simpa [Inox.Semantics.abs, gcd] using h1
+    rw [this]
+  · cases h
+
 /-- The values of a first-order type compare. -/
 theorem cmp_fo (hO : EvalOk O P) {T : Ty} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
     (m : Int) : Cmp O P m (TCVA A P T) := fun _ _ hx hy =>
@@ -622,6 +718,132 @@ theorem tysV_cons {S : List (Id × Ty)} {vs : List Binding} (h : TysV O P S vs) 
     obtain ⟨-, h2⟩ := lookup_filter_some (q := fun z => z != y) hx
     obtain ⟨v, hv, ht⟩ := h.2 x U h2
     exact ⟨v, by simp [lookup_var, hxy, hv], ht⟩
+
+/-- The values `xs` are of the types that `l` gives for the semantics. -/
+def OptTys (O : Oracle) (P : Program) (l : List (Option Ty)) (xs : List Value) : Prop :=
+  List.Forall₂ (fun o x => ∀ T, o = some T → O.has_type P (.Env [] []) x T = true) l xs
+
+theorem allTys_ok : ∀ {l : List (Option Ty)} {Ts : List Ty} {xs : List Value}, allTys l Ts = true → OptTys O P l xs →
+    List.Forall₂ (fun x T => O.has_type P (.Env [] []) x T = true) xs Ts
+  | [], [], _, _, h => by cases h; exact .nil
+  | some T :: l, U :: Ts, _, h, hx => by
+    simp only [allTys, Bool.and_eq_true] at h
+    obtain rfl := ebeq_sound h.1
+    cases hx with
+    | cons h1 h2 => exact .cons (h1 _ rfl) (allTys_ok h.2 h2)
+  | none :: _, _, _, h, _ => by simp [allTys] at h
+  | [], _ :: _, _, h, _ => by simp [allTys] at h
+  | some _ :: _, [], _, h, _ => by simp [allTys] at h
+
+/-- The types of `semArgs` are those of the values of the arguments. -/
+theorem semArgs_ok (hO : EvalOk O P) {sh : Ty → Bool} {H : Expr → Option Ty} {env : Env}
+    (hsh : ∀ {T : Ty} {v : Value}, sh T = true → TCVA A P T v → O.has_type P (.Env [] []) v T = true) :
+    ∀ {es : List Expr} {As : List Ty} {xs : List Value} {m : Int},
+      (∀ a ∈ es, ∀ T, H a = some T → ∃ v m, eval O P true m env a = .Ok v ∧ O.has_type P (.Env [] []) v T = true) →
+      eval_list O P true m env es = .Ok xs → TCVLA A P As xs → OptTys O P (semArgs sh H es As) xs
+  | [], _, xs, m, _, h, hx => by
+    rw [eval_list] at h; cases h; exact .nil
+  | a :: es, As, xs, m, hH, h, hx => by
+    rw [eval_list] at h
+    split at h
+    rotate_left
+    · cases h
+    · cases h
+    next v hv =>
+    split at h
+    rotate_left
+    · cases h
+    · cases h
+    next ws hws =>
+    cases h
+    cases hx with
+    | @cons T Ts _ _ h1 h2 =>
+      refine .cons (fun U hU => ?_) (semArgs_ok hO hsh (fun a ha => hH a (.tail _ ha)) hws h2)
+      split at hU
+      · next hs => cases hU; exact hsh hs h1
+      · obtain ⟨w, k, hw, hT⟩ := hH a (.head _) U hU
+        have h1 := eval_up hO (le_max_left m k) hv
+        rw [eval_up hO (le_max_right m k) hw] at h1
+        cases h1; exact hT
+
+/-- The parameters of `semPars` are bound to values of the types that it gives. -/
+theorem semPars_ok : ∀ {ids : List Id} {l : List (Option Ty)} {xs : List Value} {bs : List Binding}, OptTys O P l xs →
+    bind_all ids xs = .Ok bs → ∀ x T, (semPars ids l).lookup x = some T →
+      ∃ v, lookup_var bs x = .Ok v ∧ O.has_type P (.Env [] []) v T = true := by
+  intro ids l xs bs hl hb x T h
+  unfold semPars at h
+  split at h
+  rotate_left
+  · simp at h
+  next hnd =>
+  induction ids generalizing l xs bs with
+  | nil => simp at h
+  | cons y ids ih =>
+    cases hl with
+    | nil => simp at h
+    | @cons o v l xs hv hl =>
+      simp only [bind_all] at hb
+      split at hb
+      rotate_left
+      · cases hb
+      · cases hb
+      next bs' hbs =>
+      cases hb
+      obtain ⟨hy, hnd⟩ := List.nodup_cons.mp hnd
+      have hz : ((ids.zip l).filterMap fun p => p.2.map (p.1, ·)).lookup y = none := by
+        rw [List.lookup_eq_none_iff]
+        intro p hp
+        obtain ⟨q, hq, he⟩ := List.mem_filterMap.mp hp
+        obtain ⟨T, -, rfl⟩ := Option.map_eq_some_iff.mp he
+        have := (List.of_mem_zip (a := q.1) (b := q.2) hq).1
+        simpa using fun h : y = q.1 => hy (h ▸ this)
+      by_cases hxy : x = y
+      · subst hxy
+        cases o with
+        | none => rw [List.zip_cons_cons, List.filterMap_cons_none (by rfl), hz] at h; cases h
+        | some U =>
+          rw [List.zip_cons_cons, List.filterMap_cons_some (b := (x, U)) (by rfl)] at h
+          simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at h
+          subst h
+          exact ⟨v, by simp [lookup_var], hv _ rfl⟩
+      · have hb : (x == y) = false := by simpa using hxy
+        have h' : ((ids.zip l).filterMap fun p => p.2.map (p.1, ·)).lookup x = some T := by
+          cases o with
+          | none => rwa [List.zip_cons_cons, List.filterMap_cons_none (by rfl)] at h
+          | some U =>
+            rw [List.zip_cons_cons, List.filterMap_cons_some (b := (y, U)) (by rfl)] at h
+            simpa only [List.lookup_cons, hb] using h
+        obtain ⟨w, hw, hT⟩ := ih hl hbs hnd h'
+        exact ⟨w, by simp [lookup_var, hxy, hw], hT⟩
+
+theorem semPars_nil {ids : List Id} : semPars ids [] = [] := by simp [semPars]
+
+theorem Known.semCall_ok {tys : List TypeBinding} {K : Known} {vs : List Binding} (h : KnownV A O P tys K vs)
+    {g : Callee} {θ As : List Ty} {l : List (Option Ty)} {w : ValuedCall} (hw : K.semCall g θ As l = some w)
+    {σ : List (Id × Ty)} (hag : TyAgree σ tys) {tps : List Ty} (hθ : erase_all (tps.map (esubst fun x => σ.lookup x)) = θ)
+    {xs : List Value} (hx : TCVLA A P As xs) (hl : OptTys O P l xs) :
+    ∃ n r, calledAt O P n g tps tys xs = .Ok r ∧ ∀ U, w.U = some U → O.has_type P (.Env [] []) r U = true := by
+  have hm := List.mem_of_find?_eq_some hw
+  have hc := List.find?_some hw
+  simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨⟨⟨rfl, h1⟩, h2⟩, h3⟩ := hc
+  exact h.calls w hm tps tys xs ((tyAgree_map hag tps).trans (hθ.trans (ebeqs_sound h1).symm))
+    ((ebeqs_sound h2).symm ▸ hx.weak) (allTys_ok h3 hl)
+
+/-- A call has the value of the body of the function. -/
+theorem eval_call_body (hO : EvalOk O P) {f nm : Id} {tparams ids : List Id} {tps ptys : List Ty} {res : Ty} {b : Expr}
+    (hg : lookup_fun (pFs P) f = .Ok (.FunDef nm tparams ids ptys res b)) {xs : List Value} {bs : List Binding}
+    (hbs : bind_all ids xs = .Ok bs) {tys : List TypeBinding} {vs : List Binding} {es : List Expr} {m : Int}
+    (hm : eval_list O P true m (.Env tys vs) es = .Ok xs) {k : Int} {r : Value}
+    (hk : eval O P true k (.Env (bind_types tparams tps tys) bs) b = .Ok r) :
+    ∃ m, eval O P true m (.Env tys vs) (.FunctionInvocation f tps es) = .Ok r := by
+  refine ⟨max m (max k 0 + 1), ?_⟩
+  rw [eval, up_list hO (le_max_left _ _) es hm]
+  obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+  simp only [pFs] at hg
+  have hn : ¬ (max m (max k 0 + 1) ≤ 0) := by omega
+  simp only [call, hn, hg, hbs, dite_false, env_types]
+  exact eval_up hO (by omega) hk
 
 /-- A function value that terminates, of a program of total functions, has a value at arguments of
 the types of its parameters. -/
@@ -892,6 +1114,37 @@ theorem lamsOk_call [EvalAdmits A P] {GT : List (Callee × List Ty × List Ty ×
   · rw [zip_map_erase]
     exact this
 
+theorem callInterp_up (hO : EvalOk O P) {m k : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding}
+    {xs : List Value} {v : Value} (hm : m ≤ k) (h : callInterp O P true m f tps tenv xs = .Ok v) :
+    callInterp O P true k f tps tenv xs = .Ok v := by
+  obtain ⟨_, _, _, is, _, _⟩ := P
+  unfold callInterp at h ⊢
+  split at h
+  · cases h
+  next hn =>
+  rw [dite_eq_right (show ¬ k ≤ 0 by omega)]
+  dsimp only at h ⊢
+  split at h
+  · next hl =>
+    split at h
+    · next hb => exact eval_up hO (by omega) h
+    all_goals cases h
+  all_goals cases h
+
+/-- The parameters of a function bound to values of the types of the arguments, for its body. -/
+theorem callArgsCtx {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {es : List Expr} {As : List Ty}
+    (hAs : tcL (pCs P) (pSs P) GT σ Γ es = some As) {xs : List Value} (hx : TCVLA A P As xs) {ids : List Id}
+    (hl : ids.length = As.length) {bs : List Binding} (hbs : bind_all ids xs = .Ok bs) {b : Expr} :
+    CtxVA (.none O) P (ids.zip As) bs ∧ CtxBound (ids.zip As) bs b := by
+  have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
+  constructor
+  · have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
+      (by rw [tcL_erased' hAs]; exact hx.weak) hbs
+    rwa [List.append_nil, hap] at this
+  · have := CtxBound.bind (Γ := []) (vs := []) (b := b) hl hbs fun x _ _ => by
+      simp [ibVarTy, lookup_var]
+    rwa [List.append_nil, hap] at this
+
 set_option maxHeartbeats 1600000 in
 mutual
 /-- An expression of `valuedS` has a value, where the type parameters of `σ` are bound as in `tys`,
@@ -911,6 +1164,14 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
       refine ⟨v, ⟨m, hm⟩, fun T hT => ?_⟩
       have := tcva_eval_sub hO.rest hO.call m hGT hT hL hRt hV hB hag v hm
       rwa [tcE_erased' hT] at this
+    have hsem : S ≠ [] → ∀ {l : List Expr} {As : List Ty} {xs : List Value} {m : Int}, (∀ a ∈ l, a ∈ valKids e) →
+        eval_list O P true m (.Env tys vs) l = .Ok xs → TCVLA A P As xs →
+        OptTys O P (semArgs (shTy (pSs P) (shSorts (pCs P) (pSs P)) true fun _ => true)
+          (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) l As) xs := fun hne _ _ _ _ hl h hx =>
+      semArgs_ok hO (fun {T v} hT hv => (has_type_sh (hS.1 hne).1 (hS.1 hne).2.1 (hS.1 hne).2.1 _ T v []
+          (Nat.lt_succ_self _) hT).mpr (tcv_valTy hv))
+        (fun a ha T hT => hasTyE_sound hO hGT n hag hTI S F Γ a vs hT (fun Δ ps b hm => hL Δ ps b (.kid (hl a ha) hm))
+          hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) h hx
     have IH : ∀ {a : Expr}, valuedS (pFs P) (pCs P) (pSs P) GT n σ S F Γ a = true →
         (∀ x, occurs_free x a = true → occurs_free x e = true) →
         (_ : a ∈ valKids e := by kid_mem) → Val A O P GT σ tys Γ vs a :=
@@ -1117,7 +1378,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := numTy) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := num_div hT hv hw (nzLit_sem hn e2)
+        obtain ⟨r, hr⟩ := num_div hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Remainder a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -1129,7 +1390,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzLit_sem hn e2)).1
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).1
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Modulo a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -1141,7 +1402,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzLit_sem hn e2)).2
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).2
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
         | BVLShiftRight a b =>
@@ -1838,6 +2099,8 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
           · cases hT
           next Ts' U' As' hU hA' =>
           cases hA'
+          split at hU
+          case isFalse => cases hU
           obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hU
           cases he
           split at hT
@@ -1877,31 +2140,46 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
       · cases h
       next As hAs =>
       obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+        obtain ⟨hne, h⟩ := h
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
+        simp only [hne, Bool.false_eq_true, ↓reduceIte] at hw
+        obtain ⟨k, r, hr, -⟩ := Known.semCall_ok hF hw hag rfl hx
+          (hsem (by simpa using hne) (fun a ha => by simp [valKids, ha]) hm hx)
+        refine ⟨r, max m k, ?_⟩
+        rw [eval, up_list hO (le_max_left _ _) es hm]
+        exact (hO.call _ _ _ (le_max_right _ _) _ _ _ _).ok hr
+      obtain ⟨-, h⟩ := Bool.and_eq_true_iff.mp h
       split at h
       rotate_left
       · cases h
       next g tparams ids ptys res b hg =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨hl, h⟩ := h
-      obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
-      have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n (tyAgree_bind (by assumption) tparams tps) (.inl fun _ _ _ => trivial) [] {} (ids.zip As) b bs h
-        (lamsOk_none.root (.inl fun _ _ _ => trivial)) rooted_self (by
-          have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
-            (by rw [tcL_erased' hAs]; exact hx.weak) hbs
-          rwa [List.append_nil, hap] at this)
-        (by
-          have := CtxBound.bind (Γ := []) (vs := []) (b := b) hl hbs fun x _ _ => by
-            simp [ibVarTy, lookup_var]
-          rwa [List.append_nil, hap] at this)
-        knownV_nil tysV_nil
-      refine ⟨r, max m (max k 0 + 1), ?_⟩
-      rw [eval, up_list hO (le_max_left _ _) es hm]
-      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-      simp only [pFs] at hg
-      have hn : ¬ (max m (max k 0 + 1) ≤ 0) := by omega
-      simp only [call, hn, hg, hbs, dite_false, env_types]
-      exact eval_up hO (by omega) hk
+      obtain ⟨hln, h⟩ := h
+      obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hln.trans (tcvl_length hx))
+      obtain ⟨hV', hB'⟩ := callArgsCtx hAs hx hln hbs (b := b)
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n (tyAgree_bind (by assumption) tparams tps) (.inl fun _ _ _ => trivial) _ _ (ids.zip As) b bs h
+        (lamsOk_none.root (.inl fun _ _ _ => trivial)) rooted_self hV' hB' (knownV_inBody hF) (by
+          split
+          · rw [semPars_nil]; exact tysV_nil
+          · next h0 =>
+            have hne : S ≠ [] := by simpa using h0
+            exact ⟨fun _ => hS.1 hne, semPars_ok (hsem hne (fun a ha => by simp [valKids, ha]) hm hx) hbs⟩)
+      exact ⟨r, eval_call_body hO hg hbs hm hk⟩
+    case UninterpretedCall f tps es =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+      obtain ⟨⟨hne, h1⟩, h⟩ := h
+      split at h
+      rotate_left
+      · cases h
+      next As hAs =>
+      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
+      obtain ⟨k, r, hr, -⟩ := Known.semCall_ok hF hw hag rfl hx (hsem (by simpa using hne) (fun a ha => by simp [valKids, ha]) hm hx)
+      refine ⟨r, max m k, ?_⟩
+      rw [eval_uninterpreted, up_list hO (le_max_left _ _) es hm]
+      exact callInterp_up hO (le_max_right _ _) hr
   termination_by n => n
 
 theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) :
@@ -1968,7 +2246,25 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
         refine ⟨v :: xs, max m k, ?_, .cons htv hxs⟩
         rw [eval_list, eval_up hO (le_max_left m k) hv]
         simp only [(up_list hO (le_max_right m k) l) hk]
-    cases e <;> simp only [hasTyE, hne, Bool.false_eq_true, ↓reduceIte] at h
+    have hvals : ∀ {l : List Expr} {As : List Ty}, (∀ a ∈ l, a ∈ valKids e) →
+        l.all (valuedS (pFs P) (pCs P) (pSs P) GT n σ S F Γ) = true → tcL (pCs P) (pSs P) GT σ Γ l = some As →
+        ∃ xs, (∃ m, eval_list O P true m (.Env tys vs) l = .Ok xs) ∧ TCVLA A P As xs := fun hl h hAs =>
+      valued_list hO (fun a ha => valuedS_sound hO hGT n hag hTI S F Γ a vs (List.all_eq_true.mp h a ha)
+        (fun Δ ps b hm => hL Δ ps b (.kid (hl a ha) hm)) hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) hAs
+    have hsem : ∀ {l : List Expr} {As : List Ty} {xs : List Value} {m : Int}, (∀ a ∈ l, a ∈ valKids e) →
+        eval_list O P true m (.Env tys vs) l = .Ok xs → TCVLA A P As xs →
+        OptTys O P (semArgs (shTy (pSs P) (shSorts (pCs P) (pSs P)) true fun _ => true)
+          (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) l As) xs := fun hl h hx =>
+      semArgs_ok hO (fun {T v} hT hv => (has_type_sh hSo hTW hTW _ T v [] (Nat.lt_succ_self _) hT).mpr (tcv_valTy hv))
+        (fun a ha T hT => hasTyE_sound hO hGT n hag hTI S F Γ a vs hT (fun Δ ps b hm => hL Δ ps b (.kid (hl a ha) hm))
+          hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) h hx
+    rw [hasTyE.eq_def] at h
+    simp only [hne, Bool.false_eq_true, ↓reduceIte] at h
+    rcases Option.or_eq_some_iff.mp h with h' | ⟨-, h'⟩
+    · exact Known.tyOf_ok hF h'
+    replace h := h'
+    clear h'
+    cases e <;> dsimp only at h
     case Variable x =>
       cases hU : S.lookup x with
       | some U =>
@@ -2150,6 +2446,62 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
         · exact hsh h
       · exact hsh h
     case Lambda ps b => exact hF.lams S _ _ vs _ h hne' hS (.inl rfl)
+    case FunctionInvocation f tps es =>
+      split at h
+      · exact hsh h
+      split at h
+      rotate_left
+      · cases h
+      next hes =>
+      split at h
+      rotate_left
+      · cases h
+      next As hAs =>
+      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := hvals (fun a ha => by simp [valKids, ha]) hes hAs
+      have hl := hsem (fun a ha => by simp [valKids, ha]) hm hx
+      split at h
+      · next U hU =>
+        cases h
+        obtain ⟨w, hw, hU⟩ := Option.bind_eq_some_iff.mp hU
+        obtain ⟨k, r, hr, hT⟩ := Known.semCall_ok hF hw hag rfl hx hl
+        refine ⟨r, max m k, ?_, hT _ hU⟩
+        rw [eval, up_list hO (le_max_left _ _) es hm]
+        exact (hO.call _ _ _ (le_max_right _ _) _ _ _ _).ok hr
+      split at h
+      · cases h
+      split at h
+      rotate_left
+      · cases h
+      next g tparams ids ptys res b hg =>
+      split at h
+      rotate_left
+      · cases h
+      next hln =>
+      replace hln := beq_iff_eq.mp hln
+      obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hln.trans (tcvl_length hx))
+      obtain ⟨hV', hB'⟩ := callArgsCtx (O := O) hAs hx hln hbs (b := b)
+      obtain ⟨r, k, hk, hT⟩ := hasTyE_sound (A := .none O) hO hGT n (tyAgree_bind (by assumption) tparams tps) (.inl fun _ _ _ => trivial) _ _ (ids.zip As) b bs h
+        (lamsOk_none.root (.inl fun _ _ _ => trivial)) rooted_self hV' hB' (knownV_inBody hF)
+        ⟨fun _ => hS.1 hne', semPars_ok hl hbs⟩
+      obtain ⟨k, hk⟩ := eval_call_body hO hg hbs hm hk
+      exact ⟨r, k, hk, hT⟩
+    case UninterpretedCall f tps es =>
+      split at h
+      · exact hsh h
+      split at h
+      rotate_left
+      · cases h
+      next hes =>
+      split at h
+      rotate_left
+      · cases h
+      next As hAs =>
+      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := hvals (fun a ha => by simp [valKids, ha]) hes hAs
+      obtain ⟨w, hw, hU⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨k, r, hr, hT⟩ := Known.semCall_ok hF hw hag rfl hx (hsem (fun a ha => by simp [valKids, ha]) hm hx)
+      refine ⟨r, max m k, ?_, hT _ hU⟩
+      rw [eval_uninterpreted, up_list hO (le_max_left _ _) es hm]
+      exact callInterp_up hO (le_max_right _ _) hr
     all_goals exact hsh h
   termination_by n => n
 end
@@ -2232,9 +2584,9 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
     | .Equals a b => bothTy (foTy ss (foSorts cs ss)) (ty a) (ty b) && V a && V b
     | .Plus a b | .Minus a b | .Times a b => bothTy numTy (ty a) (ty b) && V a && V b
     | .UMinus a => bothTy numTy (ty a) (ty a) && V a
-    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzLit b && bothTy numTy (ty a) (ty b)) && V a && V b
+    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy numTy (ty a) (ty b)) && V a && V b
     | .Remainder a b | .Modulo a b =>
-      (bothTy bvTy (ty a) (ty b) || nzLit b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
+      (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
     | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
     | .BVLShiftRight a b => bothTy bvTy (ty a) (ty b) && V a && V b
     | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a =>
@@ -2372,23 +2724,6 @@ theorem arrowArgs_none {R : Ty → Value → Prop} : ∀ {Ts : List Ty} {xs : Li
 theorem callsV_append {R : Ty → Value → Prop} {W W' : List (Callee × List Ty × List Ty)} (h : CallsV O P R W)
     (h' : CallsV O P R W') : CallsV O P R (W ++ W') := fun q hq =>
   (List.mem_append.mp hq).elim (h q) (h' q)
-
-theorem callInterp_up (hO : EvalOk O P) {m k : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding}
-    {xs : List Value} {v : Value} (hm : m ≤ k) (h : callInterp O P true m f tps tenv xs = .Ok v) :
-    callInterp O P true k f tps tenv xs = .Ok v := by
-  obtain ⟨_, _, _, is, _, _⟩ := P
-  unfold callInterp at h ⊢
-  split at h
-  · cases h
-  next hn =>
-  rw [dite_eq_right (show ¬ k ≤ 0 by omega)]
-  dsimp only at h ⊢
-  split at h
-  · next hl =>
-    split at h
-    · next hb => exact eval_up hO (by omega) h
-    all_goals cases h
-  all_goals cases h
 
 /-- A call of a function of the program without type arguments reads no type bindings. -/
 theorem call_no_tys {n : Int} {f : Id} {tenv : List TypeBinding} {xs : List Value} :
@@ -2743,7 +3078,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := numTy) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := num_div hT hv hw (nzLit_sem hn e2)
+        obtain ⟨r, hr⟩ := num_div hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Remainder a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -2755,7 +3090,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzLit_sem hn e2)).1
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).1
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Modulo a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -2767,7 +3102,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzLit_sem hn e2)).2
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).2
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
         | BVLShiftRight a b =>
@@ -3480,6 +3815,8 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           · cases hT
           next Ts' U' As' hU hA' =>
           cases hA'
+          split at hU
+          case isFalse => cases hU
           obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hU
           cases he
           split at hT

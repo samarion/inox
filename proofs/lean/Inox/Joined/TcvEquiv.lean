@@ -202,11 +202,11 @@ theorem tcE_norm_lt (cs : List Constructor) (ss : List ADTSort) (σ : List (Id �
   | n + 1 => by
     obtain ⟨he, hl, hp⟩ := tcE_norm_lt cs ss σ n
     refine ⟨fun e Γ h => ?_, fun es Γ h => ?_, fun es Γ k v h => ?_⟩
-    · cases e <;> (try simp at h) <;>
+    · cases e <;> (simp at h) <;>
         simp (disch := omega) only [tcE, he, hl, hp, findInst_norm, findInterp_norm, assumedAt_norm,
           invOk_norm, eqOk_norm]
-    · cases es <;> (try simp at h) <;> simp (disch := omega) only [tcL, he, hl]
-    · rcases es with _ | ⟨⟨a, b⟩, es⟩ <;> (try simp at h) <;> simp (disch := omega) only [tcP, he, hp]
+    · cases es <;> (simp at h) <;> simp (disch := omega) only [tcL, he, hl]
+    · rcases es with _ | ⟨⟨a, b⟩, es⟩ <;> (simp at h) <;> simp (disch := omega) only [tcP, he, hp]
 
 theorem tcE_norm (cs : List Constructor) (ss : List ADTSort) (σ Γ : List (Id × Ty)) (e : Expr) :
     tcE cs ss (instL (GT.map tupInst)) σ Γ e = tcE cs ss GT σ Γ e :=

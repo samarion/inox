@@ -25,6 +25,8 @@ step hold, the run of the term after the step follows the run before it, at any 
 check, so they may diverge and, with `S`, get stuck.
 -/
 
+set_option linter.unusedSectionVars false
+
 namespace Inox.Joined.Follow
 
 open Inox.Semantics Inox.Bridge
@@ -168,13 +170,34 @@ theorem sim_adt (hI : invsFixed P = true) (W : Two O P S GT σ Γ tys vs vs') {c
               (by rw [hTs]; exact .cons (by rw [← erase_all_erase_all]; exact (by rw [erase_all_erase_all]; exact hT)) .nil)
               (fun tparams => tyAgree_bind W.tys tparams tps)
             follow hc with b b' N' hb hr' hg'
-            obtain ⟨bb, rfl⟩ := boolInv_call (invsBool_lookup hI hl) hr'
-            have hi := hb.inv
-            simp only at hi
-            subst hi
-            cases bb
-            · exact .stuck
-            · exact .ok hA
+            rcases invsFixed_lookup hI hl with hbi | ⟨rfl, hE⟩
+            · obtain ⟨bb, rfl⟩ := boolInv_call hbi hr'
+              have hi := hb.inv
+              simp only at hi
+              subst hi
+              cases bb
+              · exact .stuck
+              · exact .ok hA
+            · have hnil : erase_all (List.map (esubst fun x => List.lookup x σ) tps) = [] := by
+                have h0 := hF
+                simp only [ctorTys, pCs, pSs, hk, hl] at h0
+                split at h0
+                · next hc =>
+                  simp only [Bool.and_eq_true, beq_iff_eq, List.length_nil] at hc
+                  exact List.eq_nil_of_length_eq_zero hc.2.symm
+                · cases h0
+              have hyx' := vr_eq (B := false) _ (Nat.lt_succ_self _)
+                (hA (t := erase_all (O.resolve_all tys tps))) hT
+                (by
+                  rw [hnil]
+                  simp only [eqTy, eqTys, Bool.false_and, Bool.false_or, Bool.and_true,
+                    sortArity, pSs, pCs, hl, List.length_nil, Nat.le_refl, decide_true]
+                  exact decide_eq_true hE)
+              cases hyx'
+              have h1 := (hO.call true n (max n N') (le_max_left _ _) inv tps tys _).ok hr'
+              rw [hg' _ (le_max_right _ _)] at h1
+              cases h1
+              repeat' (first | exact .ok hA | exact .stuck | exact .oof | split)
           · cases hni
         · cases hni
       · cases hs
@@ -449,6 +472,8 @@ theorem sim_lambda (W : Two O P S GT σ Γ tys vs vs') {ps : List Param} {b b' :
     Run O P S n tys vs vs' (.Lambda ps b) (.Lambda ps b') := by
   unfold Run
   simp only [tcE] at ht
+  split at ht
+  case isFalse => cases ht
   obtain ⟨U, hb, _⟩ := Option.map_eq_some_iff.1 ht
   open_eval
   exact .ok (.clo GT W.gt σ Γ Fs hb W.val W.tys W.env.dom W.env.rel hB hX rfl rfl)

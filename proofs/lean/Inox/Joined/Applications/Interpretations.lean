@@ -560,13 +560,21 @@ theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
   simp only [h, sig_interps, ctx_interps, lp_interps, lowM_interps, guardElem_interps]
   rfl
 
+theorem instHeld_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    instHeld { R with interps := is } r L = instHeld R r L := by
+  funext e e'
+  unfold instHeld Link.instPs Link.instKey Link.dfltOk
+  simp only [sig_interps, ctx_interps, exs_interps, wits_interps, typGuards_interps]
+  rfl
+
 theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowR { R with interps := is } r L = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [sig_interps, ctx_interps, keptPairs_interps, lp_interps,
     heldFacts_interps, exs_interps, wits_interps, falseQ_interps, typGuards_interps, guardOkN_interps,
-    truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps]
+    truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps,
+    instHeld_interps]
   rfl
 
 theorem plowTo_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

@@ -240,18 +240,18 @@ theorem prop_checks_interps_lt : ∀ n : Nat,
     obtain ⟨hp, ho, hos, ht, hts, hps⟩ := prop_checks_interps_lt n
     have hP : ∀ p ctx, sizeOf p < n + 1 → Semantics.prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
         Semantics.prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p := fun p ctx h => by
-      cases p <;> (try simp at h) <;> first
+      cases p <;> (simp at h) <;> first
         | simp (disch := omega) only [Semantics.prop_checks, ho, hos, hps]
         | (unfold Semantics.prop_checks; rfl)
     refine ⟨hP, fun e ctx h => ?_, fun es ctx h => ?_, fun t ctx h => ?_, fun ts ctx h => ?_,
       fun ps ctx h => ?_⟩
     · rw [operand_checks, operand_checks, hP e ctx h, type_of_interps (is := is) (js := js)]
-    · cases es <;> (try simp at h) <;> simp (disch := omega) only [operands_check, ho, hos]
-    · cases t <;> (try simp at h) <;> first
+    · cases es <;> (simp at h) <;> simp (disch := omega) only [operands_check, ho, hos]
+    · cases t <;> (simp at h) <;> first
         | simp (disch := omega) only [preds_check, ho, ht, hts, hps]
         | (unfold preds_check; rfl)
-    · cases ts <;> (try simp at h) <;> simp (disch := omega) only [all_preds_check, ht, hts]
-    · rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;> (try simp at h) <;>
+    · cases ts <;> (simp at h) <;> simp (disch := omega) only [all_preds_check, ht, hts]
+    · rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;> (simp at h) <;>
         simp (disch := omega) only [params_check, ht, hps]
 
 theorem prop_checks_interps (ctx : List Param) (p : Expr) :

@@ -1654,10 +1654,22 @@ def tabKeyOf : Ty → Option Ty
   | _ => none
 
 /-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
-ones. -/
+ones, characters to the unsigned bit-vectors of 16 bits of their codes, rounding modes to those of 3
+bits, and floating-point numbers to those of their bits. -/
 def lowKeyTy : Ty → Ty
   | .BVType _ w => .BVType false w
+  | .CharType => .BVType false 16
+  | .RoundingModeType => .BVType false 3
+  | .FPType e s => .BVType false (e + s)
   | T => T
+
+/-- The values that the keys of a type of keys of tables are lowered to: all those of the lowered type
+of keys, but for rounding modes, whose codes are 5 of the 8 bit-vectors of 3 bits, and for
+floating-point numbers, whose bits are the canonical patterns of their format. -/
+def lowTagKeys : Ty → List Value
+  | .RoundingModeType => [0, 1, 2, 3, 4].map (Value.BVV false 3)
+  | .FPType e s => (fpTabBits e s true).map (Value.BVV false (e + s))
+  | T => tagKeys (lowKeyTy T)
 
 /-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
 there is one: of `qArg`, and either without maps over Booleans or bit-vectors (`qArgF`) or, where
@@ -4467,7 +4479,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
     swap
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     next hfix =>
-    haveI := Follow.asmsSim_of_fixed hfix
+    have := Follow.asmsSim_of_fixed hfix
     cases h : stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
@@ -4767,7 +4779,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       swap
       · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
       next hfix =>
-      haveI := Follow.asmsSim_of_fixed hfix
+      have := Follow.asmsSim_of_fixed hfix
       exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])

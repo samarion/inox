@@ -821,8 +821,8 @@ theorem awit_vh {cd : Ty → Value → Int} {CT : DCodes} {O : Oracle} (hO : O.S
     (hM : dataMapOk R.ctors R.sorts K D L.μ = true) (hRC : RefCtors R.funs R.ctors R.sorts K D Rf I L.μ)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrep : OwnReps R.ctors L.μ C) (hw : AWitV O R.program (L.wits R).ek v T')
     (hek : (L.wits R).ek T' = none)
-    (hc : (witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T ||
-      witFnTyOk (L.wits R) T' T || (witCollOk T' T && adtWitOk R L y)) = true) {w : Value} (hvw : LowOf cd K v w) :
+    (hc : (witTyEq T' T || (fieldTyOk L.μ T' T && witOk R L y) || witTupOk D T' T ||
+      witFnTyOk (L.wits R) T' T || (witCollOk T' T && witOk R L y)) = true) {w : Value} (hvw : LowOf cd K v w) :
     (VR K C v w ∨ VK K C .any v w CT ∧ ∃ U k, CollV v U k) ∧ HasV D w T ∧
       (fieldTyOk L.μ T' T = true ∨
         (T' = T ∧ ∀ {P : Program}, O.TypingWF P → ∀ E, O.has_type P E w T = true) ∨

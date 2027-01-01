@@ -391,13 +391,18 @@ theorem callLow_inBs : callLow R r (L.withInBs bs) = callLow R r L := by
   rw [pqLow0_inBs, sig_inBs]
   rfl
 
+theorem instHeld_inBs : instHeld R r (L.withInBs bs) = instHeld R r L := by
+  funext e e'
+  unfold instHeld Link.instPs Link.instKey Link.dfltOk
+  simp only [typGuards_inBs, sig_inBs, ctx_inBs, lamSub_inBs, ω_inBs, wits_inBs]
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [keptPairs_inBs, falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantP_inBs, quantProp_inBs,
     sig_inBs, ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs,
-    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs, callLow_inBs]
+    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs, callLow_inBs, instHeld_inBs]
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
   funext q q'

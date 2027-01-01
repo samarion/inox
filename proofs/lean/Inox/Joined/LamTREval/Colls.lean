@@ -694,11 +694,9 @@ theorem stepAt_colls {e : Expr}
     · rename_i he
       have hc : (O.withAnswers qs).assumption_holds P (capture (.Env tys vs1) p) p = true →
           (O.withAnswers qt).assumption_holds P (capture (.Env tys vs2) p) p = true := fun h => by
-        rcases (Bool.or_eq_true ..).mp he with he | he
-        · rw [← capture_eqVars hE he tys]; exact hS.mono h
-        · exact hS.asm hQ.1 he hE hG1 hG2 hag htys
-            ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (by simp [occurs_free, hx]),
-              fun x hx => (hB.out L h).2 x (by simp [occurs_free, hx])⟩⟩ hI h
+        exact hS.asm hQ.1 ((Bool.or_eq_true ..).mp he) hE hG1 hG2 hag htys
+          ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (by simp [occurs_free, hx]),
+            fun x hx => (hB.out L h).2 x (by simp [occurs_free, hx])⟩⟩ hI h
       rw [eval] at hv
       wa at hv
       simp only [dite_true] at hv

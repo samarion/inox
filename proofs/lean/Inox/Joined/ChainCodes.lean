@@ -31,6 +31,8 @@ of them as itself: this is a step of its own, which each other step is one of (`
 a class is the relation `PerT` (`sameW_iff_per`), which application keeps by definition.
 -/
 
+set_option linter.unusedSectionVars false
+
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
@@ -277,7 +279,7 @@ theorem sameW_per (on : ByResults.on) (hW : Worlds Ws A O P) {T : Ty} {a b : Val
   | symm _ ih => exact perT_symm _ _ _ ih
   | trans _ _ ih1 ih2 => exact perT_trans _ _ _ _ ih1 ih2
 
-theorem selfW_of_per (on : ByResults.on) (hW : Worlds Ws A O P) {T : Ty} {a : Value}
+theorem selfW_of_per (_on : ByResults.on) (hW : Worlds Ws A O P) {T : Ty} {a : Value}
     (h : ∀ W, Ws W → PerS W P T a a) : SelfW Ws A P T a :=
   ⟨(hW.ask hW.mem).tcv (perT_tcv _ _ _ (h O hW.mem)), fun _ => h⟩
 

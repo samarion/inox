@@ -351,7 +351,7 @@ theorem pk_mmap_vk {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option
       fun a ha => ?_, ⟨d, pk_own_vk.mpr ⟨hd, rfl⟩⟩,
       fun a b hab => ⟨b, pk_own_vk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩)
     · exact Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩)
-    · exact Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩)
+    · exact .inl (Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩))
 
 /-- A value of a kind of `PK` is of that kind. -/
 theorem has_pk {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :

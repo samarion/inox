@@ -350,11 +350,33 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
 
 /-! ## What the input gives of them -/
 
-/-- Whether the counterexamples of the quantifiers of the query are ones: there are none, or each
-is at a variable that the link gives any value (`cxCheck`), or the base clauses make its instance
-hold only where its quantifier does (`cxVacCheck`). -/
-def cxsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  r.skolems.isEmpty || cxCheck R r L || cxVacCheck r
+/-- The quantifier of the counterexample is one that the query assumes (`Paths.alls`): it
+holds in the models that agree with a solution (`eval_allForall`), whatever its instance. -/
+def cxAllB (r : TermSteps) : Term × Term × Term × Term → Bool :=
+  fun (_, _, q, _) => match __eo_to_smt q with
+    | .not (.exists s _ _) => (pathsOf r).alls.any fun a =>
+      paramsB [(a.1, a.2.1)] [.Var s a.2.1] && smtNoReal a.2.1 &&
+        decide (__eo_to_smt q = .not (.exists s a.2.1 (.not
+          (substSmt (bindParams [(a.1, a.2.1)] [.Var s a.2.1]) a.2.2))))
+    | _ => false
 
+/-- Whether a counterexample of a quantifier of the query is one whatever the input: the base clauses make its
+instance hold only where its quantifier does (`cxVacB`), or the query assumes the quantifier (`cxAllB`). -/
+def cxQueryB (r : TermSteps) (s : Term × Term × Term × Term) : Bool :=
+  cxVacB r s || cxAllB r s
+
+/-- Whether a counterexample of a quantifier of the query is one: it is at a variable that the link
+gives any value (`cxFreeB`), or one whatever the input (`cxQueryB`). -/
+def cxOkB (R : InputRead) (r : TermSteps) (L : Link) (s : Term × Term × Term × Term) : Bool :=
+  cxFreeB R r L s || cxQueryB r s
+
+/-- Whether the counterexamples of the quantifiers of the query are ones, each for its own reason (`cxOkB`). -/
+def cxsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  r.skolems.all (cxOkB R r L)
+
+/-- The counterexamples of the query that are shown to be ones. The arm of quotients doesn't choose the values
+of the variables of the query, so there `cxQueryB` has to hold. -/
+def okSkolems (R : InputRead) (r : TermSteps) (L : Link) : List (Term × Term × Term × Term) :=
+  r.skolems.filter fun s => if L.quots.isNone then cxOkB R r L s else cxQueryB r s
 
 end Inox.Certify

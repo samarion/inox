@@ -306,7 +306,7 @@ theorem tcE_lambda_inv {cs : List Constructor} {ss : List ADTSort}
     ∃ U, tcE cs ss GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U := by
   simp only [tcE] at h
-  obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp (ite_none_some h)
   exact ⟨U, hU⟩
 
 /-! ## The lambdas of the bodies of equivalent closures -/
