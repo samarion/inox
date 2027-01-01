@@ -864,7 +864,7 @@ theorem callsOk_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc =>
     interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
     (fun s hs hfl _f _vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _)
-    fun s hs s' hs' hf vs => (failInterp_noFail hS hs hf.2.2.2.2.1 _ _).trans
+    fun _ hs _ hs' hf vs => (failInterp_noFail hS hs hf.2.2.2.2.1 _ _).trans
       (callFailInterp_fail hS hs hs' hf vs _)
 
 omit [FunTyping] [FunCodes] in
