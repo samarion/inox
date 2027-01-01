@@ -101,12 +101,42 @@ def exactLamsCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 
   (exactFns C).isEmpty || exactFnsCheck C && encLamsCheck R0.program Re.program Gi Ge C.names C.sig C.elems g
     (argFnTyCheck C false (argSorts C)) Cc (exactFns C) es && otherLamsCheck Re.program Ge C.names (exactFns C) es
 
-/-- Whether a function of the input at the type and kind `p` gives equal results at equal arguments: because values of
-the types of its parameters that are equal are not told apart (`congTy`), or because they share their encodings
-(`crossKs`). -/
-def congFn (C : Coverage) (R0 : InputRead) : Ty × Kind → Bool
-  | (.FunctionType ts u, .fn ks k) => congTys R0.ctors R0.sorts ts && congTy R0.ctors R0.sorts u ||
-    crossKs ks && foKind (foOf C.sig) k && elemsFo C.sig.sig.foElem k
+/-- Whether the constructor `c` of `s`, at fields that the encoder gives (`o`), has fields of kinds of `crossK` and no
+equality of its own. -/
+def crossCtor (R0 : InputRead) (X : Id → Bool) (s c : Id) (o : Option (Id × List (Id × Kind))) : Bool :=
+  match o with
+  | some (s', fs) => s' != s || (sort_equality R0.program c).isNone && crossKs X (fs.map Prod.snd)
+  | none => true
+
+/-- The sorts of the input whose values that are the same share their encodings (`CrossSorts`). -/
+def crossSorts (C : Coverage) (R0 : InputRead) : List Id :=
+  keepAll (fun X s => R0.ctors.all fun
+      | .Constructor c _ _ =>
+        crossCtor R0 X.contains s c (C.sig.sig.ctors c) && crossCtor R0 X.contains s c (C.sig.sig.pctors c))
+    (R0.sorts.length + 1) (R0.sorts.map fun | .Sort s _ _ _ => s)
+
+theorem crossSorts_ok {C : Coverage} {R0 : InputRead} :
+    CrossSorts (sigOf C) R0.program (crossSorts C R0).contains := by
+  intro c c' s0 fs0 hl s fs hc hs
+  have hk := List.contains_iff_mem.1 hs
+  unfold crossSorts at hk
+  have hk := keepAll_all _ _ _ hk
+  have hm := List.all_eq_true.1 hk _ (Inox.TypeOfSubst.lookup_ctor_mem hl)
+  obtain ⟨_, _, e⟩ := (Inox.Simplified.lookup_ctor_mem hl).2
+  cases e
+  simp only [Bool.and_eq_true] at hm
+  have key : ∀ {o}, crossCtor R0 (crossSorts C R0).contains s c o = true → o = some (s, fs) →
+      sort_equality R0.program c = none ∧ crossKs (crossSorts C R0).contains (fs.map Prod.snd) = true := by
+    rintro _ h rfl
+    simpa [crossCtor] using h
+  exact hc.elim (key hm.1) (key hm.2)
+
+/-- Whether a function of the input at the type and kind `p` gives equal results at equal arguments: these share their
+encodings (`crossK`), or functions whose results are of a type of `congTy` don't tell them apart (`congTy`), or they are
+tuples of such values. -/
+def congFn (C : Coverage) (R0 : InputRead) (X : Id → Bool) : Ty × Kind → Bool
+  | (.FunctionType ts u, .fn ks k) => crossKs X ks && foKind (foOf C.sig) k && elemsFo C.sig.sig.foElem k ||
+    outcomeTy R0.ctors R0.sorts u && mixKs X (congTy R0.ctors R0.sorts) ts ks
   | _ => false
 
 /-- The lambdas `es` of the encoded input that `varOracle` types (`varOracle_lams`): those that encode lambdas of
@@ -114,8 +144,9 @@ the certificate `Cc` of the input at types of `exactFns` whose functions are als
 their encodings are (`argFnTyCheck`), and that give equal results at equal arguments (`congFn`). -/
 def typedExact (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re : InputRead) (Gi Ge : List Inst)
     (Cc : List (LambdaEntry × LamCert)) (es : List LamEntry) : List LamEntry :=
+  let X := crossSorts C R0
   typedLams R0.program Re.program Gi Ge C.names C.sig C.elems g (argFnTyCheck C false (argSorts C)) Cc
-    ((exactFns C).filter fun p => argFnTyCheck C true (argSorts C) p.1 p.2 && congFn C R0 p) es
+    ((exactFns C).filter fun p => argFnTyCheck C true (argSorts C) p.1 p.2 && congFn C R0 X.contains p) es
 
 /-- The oracle `O1` types the lambdas of `typedExact` that encode lambdas of the certificate `Cc` whose closures have
 values of their types under the oracle `O` of the input (`FnRuns`). -/
@@ -581,8 +612,6 @@ theorem varOracle_lams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     · obtain ⟨hm, hg⟩ := List.mem_filter.1 hm
       obtain ⟨hg, hcf⟩ := Bool.and_eq_true_iff.1 hg
       simp only [congFn, Bool.or_eq_true, Bool.and_eq_true] at hcf
-      rcases hcf with hcf | ⟨⟨hks, hk1⟩, hk2⟩
-      · exact hrun.cong hcf.1 hcf.2
       rw [← hvo] at hr
       change RelE (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
         (sigOf C) (.fn ks k) f f' at hr
@@ -600,10 +629,22 @@ theorem varOracle_lams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (hna (G := fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
           (fun _ _ h => ⟨_, exactFns_sub _ h⟩) ⟨_, _, _, hgg⟩)
         (hdt.imp id fun h => h _ _ _ _ hft he) hts hu he hkf
-        ⟨hk1, elemsFo_mono (fun _ h => foElem_sigOf h) _ hk2⟩ hks hr
+        hr
         (by rw [r0, hlS, ← hae]; exact hadf)
         (by rw [r0, Inox.Bridge.resolve_all_empty hO1]; exact (splice_answer_of (q := .function_has_type R0.program (.Env [] []) f ts u) rfl).trans hrun.typed)
         (by rw [Inox.Bridge.resolve_all_empty hO1]; exact (splice_answer_of (q := .function_terminates R0.program (.Env [] []) f ts) rfl).trans hrun.ends)
+        crossSorts_ok (A' := .admitted O R0.program) (fun vs hv => by
+          rw [Inox.Bridge.resolve_all_empty hO1] at hv ⊢
+          exact hrun.args vs ((splice_answer_of (q := .have_types R0.program (.Env [] []) vs ts) rfl).symm.trans hv))
+        (hcf.imp (fun ⟨⟨hks, hk1⟩, hk2⟩ => ⟨⟨hk1, elemsFo_mono (fun _ h => foElem_sigOf h) _ hk2⟩, hks⟩) fun ⟨hu, hm⟩ =>
+          ⟨_, by rw [Inox.Bridge.resolve_all_empty hO1]; exact hm, fun vs ws hv hw hs => by
+            have hag : AgreeAt R0.program O.answer (varOracle O C R0 Re Ls).answer := fun q hq =>
+              (splice_answer_of hq).symm
+            rw [Inox.Bridge.resolve_all_empty hO1] at hv hw hs
+            simp only [← apply_oracle hO.toSoundRest hO1.toSoundRest hag,
+              ← same_upto_oracle hO.toSoundRest hO1.toSoundRest hag, apply_with_answer', same_upto_with_answer] at hs ⊢
+            exact hrun.mix hu vs ws ((splice_answer_of (q := .have_types R0.program (.Env [] []) vs ts) rfl).symm.trans hv)
+              ((splice_answer_of (q := .have_types R0.program (.Env [] []) ws ts) rfl).symm.trans hw) hs⟩)
       exact (splice_answer_of (q := .congruent R0.program f) rfl).symm.trans this
     · obtain ⟨hm, hg⟩ := List.mem_filter.1 hm
       replace hg := (Bool.and_eq_true_iff.1 hg).1

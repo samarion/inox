@@ -13,9 +13,10 @@ import all Inox.Semantics
 /-!
 # The lambdas of an input whose closures are of their types
 
-`typesLams_of`: an oracle that admits every closure types the closures of the lambdas of an input whose bodies
-have values of their types (`typedAs`), wherever the values that they capture are of the types that the scope of the
-lambda gives them (`Oracle.TypesLams`). The captured function values are then of their types too, so that the body may
+`runsLams_of`: under an oracle that admits every closure, the closures of the lambdas of an input whose bodies have
+values of their types (`typedClo`) have values of these at the arguments of the types of their parameters, and are of
+their types where they are congruent (`Oracle.RunsLams`), wherever the values that they capture are of the types that
+the scope of the lambda gives them. `Oracle.TypesLams` says that they are of their types. The captured function values are then of their types too, so that the body may
 apply them.
 -/
 

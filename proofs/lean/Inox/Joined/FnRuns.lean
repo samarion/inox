@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.LamTyped
 public import Inox.Joined.LamResults
+public import Inox.Joined.SameMix
 import all Inox.Semantics
 
 @[expose] public section
@@ -22,10 +23,17 @@ open Inox.Semantics
 /-- The closure `f` has values at the arguments of the types `Ts`, which are of the type `U`, and is of the type of
 functions between these where it is congruent. -/
 structure FnRuns (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f : Value) : Prop where
+  args : ∀ vs, O.have_types P (.Env [] []) vs Ts = true → TCVL O P Ts vs
   typed : O.function_has_type P (.Env [] []) f Ts U = true
   ends : O.function_terminates P (.Env [] []) f Ts = true
   hasType : O.congruent P f = true → TypedV O P (.FunctionType Ts U) f
-  cong : congTys (pCs P) (pSs P) Ts = true → congTy (pCs P) (pSs P) U = true → O.congruent P f = true
+  /-- arguments that are one value, or the same at types of `congTy`, give the same results -/
+  mix : outcomeTy (pCs P) (pSs P) U = true → ∀ vs ws, O.have_types P (.Env [] []) vs Ts = true →
+    O.have_types P (.Env [] []) ws Ts = true →
+    SameMix (fun T => congTy (pCs P) (pSs P) T = true) (fun v w => ∀ n, same_upto O P n v w = true)
+      (.TupleType Ts) (.TupleV vs) (.TupleV ws) →
+    (∀ m x, apply O P true m f vs ≠ .Ok x ∧ apply O P true m f ws ≠ .Ok x) ∨
+      ∃ m x y, apply O P true m f vs = .Ok x ∧ apply O P true m f ws = .Ok y ∧ ∀ n, same_upto O P n x y = true
 
 /-- The results of a closure that type checks are of the type of its results as Inox types it, where those of its
 applications to values of its types are. -/
@@ -109,9 +117,9 @@ theorem runs_lam {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (
     | TotalFunctions =>
       simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
       exact key
-  exact ⟨hTW.detC _ _ (fht_of_tcv hO hTW hTs hE1 hE2 hres []), hTW.detC _ _ (hterm []),
+  exact ⟨fun vs hv => hV [] vs (openAns_of hTW.consistentC hv), hTW.detC _ _ (fht_of_tcv hO hTW hTs hE1 hE2 hres []), hTW.detC _ _ (hterm []),
     fun hcg E => typed_of_tcv_res hO hTW hTs hE1 hE2 E h hN hres hterm hcg,
-    fun hc1 hc2 => congruent_of_congTy hO hTW h hTs hE1 hc1 hc2⟩
+    fun hU vs ws hv hw hm => same_results_congTy hO hTW h hTs hE1 hU hv hw hm⟩
 
 /-- `typedAs` of the closure of a lambda, whatever the types of its parameters and of its results are. -/
 def typedClo (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List Ty × List Ty × Ty))
