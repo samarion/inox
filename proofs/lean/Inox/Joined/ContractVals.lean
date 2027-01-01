@@ -67,7 +67,7 @@ types. -/
 def unintVals (R : InputRead) : List (Callee × List Ty × List Ty) :=
   R.unintTys.filterMap fun
     | (f, [], T) => match erase T with
-      | .FunctionType Ts _ => if (unintAt R f some (fun T => if arrowTy T then some T else none) Ts).isSome then some (.UninterpretedFun f, [], Ts) else none
+      | .FunctionType Ts _ => if (unintAt R f some (fun T V => arrowTy T && tyBeq T V) Ts).isSome then some (.UninterpretedFun f, [], Ts) else none
       | _ => none
     | _ => none
 
@@ -184,7 +184,7 @@ theorem unintSem_eq (hO : O.Sound) {P : Program} {n : Int} {f : Id} {vs : List V
 /-- Function values that Inox types are arguments of the types that it gives. -/
 theorem argV_of_arrows : ∀ {As : List Ty} {vs : List Value}, TCVL O R.program As vs →
     ArrowArgs (TypedV O R.program) As vs → (hTW : O.TypingWF R.program) →
-    List.Forall₂ (ArgV O R.program some fun T => if arrowTy T then some T else none) As vs
+    List.Forall₂ (ArgV O R.program some fun T V => arrowTy T && tyBeq T V) As vs
   | [], _, h, _, _ => by cases h; exact .nil
   | A :: As, _, h, hf, hTW => by
     cases h with
@@ -192,10 +192,9 @@ theorem argV_of_arrows : ∀ {As : List Ty} {vs : List Value}, TCVL O R.program 
       cases hf with
       | cons hf hfs =>
         refine .cons ⟨fun T hT => by cases hT; exact h, fun T hT E => ?_⟩ (argV_of_arrows hs hfs hTW)
-        dsimp only at hT
-        split at hT
-        · next ha => cases hT; exact hTW.detC _ _ (hf ha E)
-        · cases hT
+        rw [Bool.and_eq_true] at hT
+        obtain rfl := tyBeq_eq _ _ hT.2
+        exact hTW.detC _ _ (hf hT.1 E)
 
 theorem ArrowArgs.imp {R R' : Ty → Value → Prop} (h : ∀ T v, arrowTy T = true → R T v → R' T v) :
     ∀ {Ts : List Ty} {xs : List Value}, ArrowArgs R Ts xs → ArrowArgs R' Ts xs

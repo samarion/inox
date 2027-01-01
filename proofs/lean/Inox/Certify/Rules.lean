@@ -2551,15 +2551,15 @@ theorem inv_typedCalls [TypedLams] [FunTyping] {G : Graph} [G.Reads] [G.Unfolds]
   exact h.resolve_left
       fun ⟨g, hgm, hgt⟩ => Inox.Rules.guardOf_sound hg g hgm hgt
 
-/-- What the conclusions of the typings of the query read (`knownBuild`), with the calls that have values
+/-- What the conclusions of the typings of the query read (`appBuild`), with the calls that have values
 (`valuesOf`), the applications of codes that have none, and the lambdas. -/
 def typsC [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig :=
   let J := valuesOf R r L
-  knownBuild R r L (linkVals R r L J) (typedWith R r L J)
+  appBuild R r L (linkVals R r L J) (typedWith R r L J) (appTermsOf (dataOf r) (sigsR r) J)
 
 theorem typsC_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typsC { R with interps := is } r L = typsC R r L := by
-  simp only [typsC, valuesOf_interps, linkVals_interps, typedWith_interps, knownBuild_interps]
+  simp only [typsC, valuesOf_interps, linkVals_interps, typedWith_interps, appBuild_interps]
 
 /-- `callFacts`, which reads the arguments of a call only where there is something to say of it. -/
 def callFactsQuick (D : List Data) (S : List Sig) (es : List Inox.Rules.FnDef) (eqs : Bool) (q : SmtTerm × SmtTerm) :
@@ -3376,7 +3376,7 @@ def plainX [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm
   let F := codeFailClauses R r L V J (lamTab R r L).run
   withSel <| withAlias (liftNames L) <| withCtors r <| typInstX R r L ++ (T ++
     (callEqs R r L ++
-      (typsXD R r L (knownBuild R r L V gs)
+      (typsXD R r L (appBuild R r L V gs (appTermsOf (dataOf r) (sigsR r) J))
         ((symCalls r).flatMap smtArgs ++ witHolders r ws ++ guardedArgs r L).uniqT ++
         (F ++ (selClauses r ++ (witClausesW R r L ++ witTClauses R r L ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -3434,7 +3434,7 @@ theorem intendedX_interps [TypedLams] (R : InputRead) (is : List Interpretation)
     intendedX { R with interps := is } r L = intendedX R r L := by
   have hn : lamNames { R with interps := is } r L = lamNames R r L := lamNames_interps R is r L
   simp only [intendedX, plainX, lamsX, lamsOf_interps, hn, etaClauses_interps, capClauses_interps, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
-    linkVals_interps, typsXD_interps, knownBuild_interps, witClausesW_interps, witTClauses, witTOk_interps, givenRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
+    linkVals_interps, typsXD_interps, appBuild_interps, witClausesW_interps, witTClauses, witTOk_interps, givenRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps, lamEqX_interps, typInstX_interps]
 
 /-- What the failures of the applications of the lambdas of the query are, by the terms of the failures
@@ -3564,7 +3564,7 @@ def teOfWith [TypedLams] (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab)
     (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
   let B := codeFailTerms r L V (T.run.map (·.code))
   let gs := typedAll R r L J B (givenRefs R r L) [] [] E0
-  let c := knownBuild R r L V gs
+  let c := appBuild R r L V gs (appTermsOf (dataOf r) (sigsR r) J)
   let A := typedAppsX R r L J B [] gs
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
@@ -3592,7 +3592,7 @@ def plainXWith [TypedLams] (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : In
   let F := codeFailClauses R r L V J T
   withSel <| withAlias (liftNames L) <| withCtors r <| typInstX R r L ++ (A ++
     (te.eqs ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ zs ++ as).uniqT ++
+      (typsXD R r L (appBuild R r L V gs (appTermsOf (dataOf r) (sigsR r) J)) ((symCalls r).flatMap smtArgs ++ zs ++ as).uniqT ++
         (F ++ (selClauses r ++ (witClausesW R r L ++ witTClauses R r L ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
@@ -4689,7 +4689,7 @@ theorem no_input_solution_rules_at [TypedLams] {O : Oracle} (sound : LogosSound)
     fun M hM _ hsat hvals => ⟨fun ks c hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim
         (typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hTV
           (hVls M hM hsat _ (hVal M hM hsat))
-          (hGs M hM hsat _ (hVal M hM hsat)) ks c)
+          (hGs M hM hsat _ (hVal M hM hsat)) (appTermsOf_ok hty hsat.1 (hVal M hM hsat)) ks c)
         fun hc => typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat (hVls M hM hsat)
           (hVal M hM hsat) (codeFailTerms_ok hTr hsat.1 hM.1.1 (hVls M hM hsat _ (hVal M hM hsat)))
           (ws := []) (fun _ h => absurd h List.not_mem_nil) (hGs M hM hsat _ (hVal M hM hsat)) c
@@ -4808,7 +4808,7 @@ theorem no_input_solution_rules_at [TypedLams] {O : Oracle} (sound : LogosSound)
     · exact hEqs M hM hsat c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hTV
-        (hVls M hM hsat _ hJ) hgs _ c hc
+        (hVls M hM hsat _ hJ) hgs (appTermsOf_ok hty hsat.1 hJ) _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTQ hEB hAns hFr hSA hTr hsat.1 hM.1.1
         (hVls M hM hsat _ hJ) hJ
