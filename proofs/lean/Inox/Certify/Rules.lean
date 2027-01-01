@@ -2293,44 +2293,43 @@ def valuesIter [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) (qs : Valu
     if B.isEmpty then J' else valuesIter R r L qs C CA n (J' ++ B)
 
 /-- `valuesIter`, where `D`, `S`, `Γ`, `p`, `es`, `ls`, `cs` and `Rs` are what it reads of the query and
-of the link at each depth, and the terms are typed once at each depth. -/
-def valuesIterOf (R : InputRead) (r : TermSteps) (L : Link) (D : List Data) (S : List Sig)
+of the link at each depth, and the terms are typed once at each depth: one pass, which is done where it finds no
+calls. -/
+def valuesStep (R : InputRead) (r : TermSteps) (L : Link) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (p : Inox.Bridge.Paths) (es : List Equation) (ls : List Inox.TypedTerms.TRef)
-    (cs : List SmtTerm) (Rs : List Id) (qs : ValueLams) (C CA : List SmtTerm) :
-    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
-  | 0, J => J
-  | n + 1, J =>
-    let J' := Inox.oneObject (J ++ totalK R r L ls J)
-    let V := linkVals R r L J'
-    let gs := typedAll R r L J' (codeFailTerms r L V cs) ls [] [] (defClauses r J')
-    let qg := qs.clo ++ qs.cloAt
-    let Bs := appBuild R r L V gs []
-    let kt := linkKindTo R r L
-    let B0 := Inox.Rules.lamValues p D S Γ (·.app) qg qs.clo (fun _ _ => [[]]) J' Rs C ++
-      (Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.num (fun _ _ => [[]]) J' Rs C ++
-      ((if qs.cloAt.isEmpty && qs.numAt.isEmpty then [] else
-        Inox.Rules.lamValues p D S Γ (·.app) qg qs.cloAt
-          (fun q us => codeArgsOf Bs kt R L gs (lamDisp L q) (q.lamPars.map Prod.snd) us) J' Rs C ++
-        Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.numAt
-          (fun q us => codeArgsOf Bs kt R L gs (sigOf q.eq).name (q.lamPars.map Prod.snd) us) J' Rs C) ++
-      (Inox.Rules.appValues D S Γ qg J' CA ++ Inox.Rules.bodyValues D S Γ qg (codeFailTab R r L).call J' CA)))
-    let pr := Inox.TypedTerms.linkPredCalls R r L
-    let gs' := Inox.TypedTerms.dropRefuted gs
-    let Q := ((Inox.TypedTerms.leafCalls R.sorts pr gs' ++
-        (domCalls R r L Bs ls pr gs' (appTermsOf D S J') ++
-          contractArgCalls R r L Bs ls pr J')).filter fun (G, c) =>
-        (appCallIn R L D S c || (defEqIn es D c).isSome) &&
-          !oftenKnown J' G c && !knownUnder J' G c).eraseDups
-    let B := B0.withoutP J' ++ (leastCalls Q).map fun (G, c) => (Inox.Rules.guardOf G, c)
-    if B.isEmpty then J' else valuesIterOf R r L D S Γ p es ls cs Rs qs C CA n (J' ++ B)
+    (cs : List SmtTerm) (Rs : List Id) (qs : ValueLams) (C CA : List SmtTerm) 
+    (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) × Bool :=
+  let J' := Inox.oneObject (J ++ totalK R r L ls J)
+  let V := linkVals R r L J'
+  let gs := typedAll R r L J' (codeFailTerms r L V cs) ls [] [] (defClauses r J')
+  let qg := qs.clo ++ qs.cloAt
+  let Bs := appBuild R r L V gs []
+  let kt := linkKindTo R r L
+  let B0 := Inox.Rules.lamValues p D S Γ (·.app) qg qs.clo (fun _ _ => [[]]) J' Rs C ++
+    (Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.num (fun _ _ => [[]]) J' Rs C ++
+    ((if qs.cloAt.isEmpty && qs.numAt.isEmpty then [] else
+      Inox.Rules.lamValues p D S Γ (·.app) qg qs.cloAt
+        (fun q us => codeArgsOf Bs kt R L gs (lamDisp L q) (q.lamPars.map Prod.snd) us) J' Rs C ++
+      Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.numAt
+        (fun q us => codeArgsOf Bs kt R L gs (sigOf q.eq).name (q.lamPars.map Prod.snd) us) J' Rs C) ++
+    (Inox.Rules.appValues D S Γ qg J' CA ++ Inox.Rules.bodyValues D S Γ qg (codeFailTab R r L).call J' CA)))
+  let pr := Inox.TypedTerms.linkPredCalls R r L
+  let gs' := Inox.TypedTerms.dropRefuted gs
+  let Q := ((Inox.TypedTerms.leafCalls R.sorts pr gs' ++
+      (domCalls R r L Bs ls pr gs' (appTermsOf D S J') ++
+        contractArgCalls R r L Bs ls pr J')).filter fun (G, c) =>
+      (appCallIn R L D S c || (defEqIn es D c).isSome) &&
+        !oftenKnown J' G c && !knownUnder J' G c).eraseDups
+  let B := B0.withoutP J' ++ (leastCalls Q).map fun (G, c) => (Inox.Rules.guardOf G, c)
+  if B.isEmpty then (J', true) else (J' ++ B, false)
 
 /-- `valuesIter`, which reads the query and the link once. -/
 def valuesIterOnce [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) (qs : ValueLams)
     (C CA : List SmtTerm) (n : Nat) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let S := sigsR r
-  valuesIterOf R r L (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query)
+  untilDone (valuesStep R r L (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query)
     (Inox.Rules.pathsI r) (funEqs r) (givenRefs R r L) ((lamTab R r L).run.map (·.code)) (callResp R r L)
-    qs C CA n J
+    qs C CA) n J
 
 omit [ByResults] in
 @[csimp] theorem valuesIter_eq_once : @valuesIter = @valuesIterOnce := by
@@ -2339,7 +2338,8 @@ omit [ByResults] in
   | zero => rfl
   | succ n ih =>
     simp only [valuesIter, ih]
-    simp only [valuesIterOnce, valuesIterOf, Inox.oneObject_eq]
+    simp only [valuesIterOnce]
+    refine Eq.trans ?_ (untilDone_step (by simp only [valuesStep, Inox.oneObject_eq]; rfl)).symm
     rfl
 
 /-- The applications of the two function values of the witness `w` to its arguments, which have values where

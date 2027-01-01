@@ -1331,27 +1331,51 @@ theorem ctxH_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} {P : Progra
     · next hc => cases h; rw [← has_type_sameClosed hTW hc bs E]; exact hT.1
     · cases h
 
+/-- An expression that calls the functions of the input without type parameters, and those that its query calls. -/
+def plainCalls (R : InputRead) : Expr :=
+  .And ((R.funs.filterMap fun
+    | .FunDef f [] _ _ _ _ => some (.FunctionInvocation f [] [])
+    | _ => none) ++ R.query)
+
+/-- The instances of the functions that the input calls (`plainCalls`), and of those that these call. -/
+def recInsts (R : InputRead) : List (Callee × List Ty × List Ty × Ty) := R.stepGt (plainCalls R)
+
+/-- The functions of `recInsts` whose recursion ends (`recCallees`). The checker reads them once
+(`Inox/ReadOnce.lean`), for all predicates that call no other instances. -/
+def recValues (R : InputRead) : List (Callee × List Ty × List Ty) :=
+  recCallees R.funs R.ctors R.sorts (recInsts R) 100 []
+
+/-- Whether the calls of `p` are of instances of `GT`. -/
+def callsPlain (R : InputRead) (GT : List (Callee × List Ty × List Ty × Ty)) (p : Expr) : Bool :=
+  (tcCallsE R.ctors R.sorts [] p).all fun c => GT.any fun q => q.1 == .DefinedFun c.1 && ebeqs q.2.1 c.2
+
+/-- The expression `p` has a Boolean value (`boolRec`), given the instances `GT` of functions, of which those of `W` have
+values at all arguments. -/
+def boolRecOn (R : InputRead) (GT : List (Callee × List Ty × List Ty × Ty)) (W : List (Callee × List Ty × List Ty))
+    (σ Γ : List (Id × Ty)) (p : Expr) : Bool :=
+  (fvE p).all (fun x => (ibVarTy Γ x).isSome) && isTy .BooleanType (tcE R.ctors R.sorts GT σ Γ p) &&
+    lamsPure R.ctors R.sorts GT σ Γ p &&
+    valuedIn (if σ.isEmpty then W else W.filter (·.2.1.isEmpty)) R.funs R.ctors R.sorts GT noRich 200 false σ {} Γ p
+
 /-- The expression `p` has a Boolean value, where the variables have values of the types `Γ` and the type parameters
 stand for the types `σ`, whether functions are total or not: the functions of the program that it calls have bodies that
 have one, or are ones whose recursion ends (`recCallees`). -/
 def boolRec (R : InputRead) (σ Γ : List (Id × Ty)) (p : Expr) : Bool :=
-  let GT := R.stepGt p
-  (fvE p).all (fun x => (ibVarTy Γ x).isSome) && isTy .BooleanType (tcE R.ctors R.sorts GT σ Γ p) &&
-    lamsPure R.ctors R.sorts GT σ Γ p &&
-    let W := recCallees R.funs R.ctors R.sorts GT 100 []
-    valuedIn (if σ.isEmpty then W else W.filter (·.2.1.isEmpty)) R.funs R.ctors R.sorts GT noRich 200 false σ {} Γ p
+  if callsPlain R (recInsts R) p then boolRecOn R (recInsts R) (recValues R) σ Γ p
+  else boolRecOn R (R.stepGt p) (recCallees R.funs R.ctors R.sorts (R.stepGt p) 100 []) σ Γ p
 
-theorem boolRec_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
-    (hTW : O.TypingWF R.program) {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} (hσ : σ = [] → tys = []) (hag : TyAgree σ tys)
-    (hTys : TysOk R.program σ tys) {vs : List Binding} (h : boolRec R σ Γ p = true) (hE : EnvT O R.program Γ vs) :
+theorem boolRecOn_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} (hσ : σ = [] → tys = []) (hag : TyAgree σ tys)
+    (hTys : TysOk R.program σ tys) {vs : List Binding} 
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub R.program GT)
+    (h : boolRecOn R GT (recCallees R.funs R.ctors R.sorts GT 100 []) σ Γ p = true) (hE : EnvT O R.program Γ vs) :
     ∃ b m, eval O R.program true m (.Env tys vs) p = .Ok (.BoolV b) := by
-  simp only [boolRec, Bool.and_eq_true, List.all_eq_true] at h
+  simp only [boolRecOn, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨hfv, hT⟩, hL⟩, hv⟩ := h
-  have hGT := stepGt_sub hO hTW p
   have hW := recCallees_ok (evalOk_of_sound hO) hGT 100 (W := []) fun _ h => by cases h
   obtain ⟨v, ⟨m, hm⟩, ht⟩ := valuedIn_sound (evalOk_of_sound hO)
-    (W := if σ.isEmpty then recCallees (pFs R.program) (pCs R.program) (pSs R.program) (R.stepGt p) 100 []
-      else (recCallees (pFs R.program) (pCs R.program) (pSs R.program) (R.stepGt p) 100 []).filter (·.2.1.isEmpty))
+    (W := if σ.isEmpty then recCallees (pFs R.program) (pCs R.program) (pSs R.program) GT 100 []
+      else (recCallees (pFs R.program) (pCs R.program) (pSs R.program) GT 100 []).filter (·.2.1.isEmpty))
     (by
       split
       · exact hW
@@ -1372,14 +1396,23 @@ theorem boolRec_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [I
       obtain ⟨b, hb, -⟩ := hE x U hU
       exact ⟨fun _ => ⟨b, hb⟩, fun _ => hs⟩)
     knownV_nil (fun h => by cases h)
-  have hT' : tcE R.ctors R.sorts (R.stepGt p) σ Γ p = some .BooleanType := by
-    cases ho : tcE R.ctors R.sorts (R.stepGt p) σ Γ p with
+  have hT' : tcE R.ctors R.sorts GT σ Γ p = some .BooleanType := by
+    cases ho : tcE R.ctors R.sorts GT σ Γ p with
     | none => rw [ho] at hT; cases hT
     | some T => rw [ho] at hT; exact congrArg some (ebeq_sound hT)
   have hv := ht _ hT'
   cases hv; rename_i hb
   cases v <;> simp [baseV] at hb
   exact ⟨_, m, hm⟩
+
+theorem boolRec_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} (hσ : σ = [] → tys = []) (hag : TyAgree σ tys)
+    (hTys : TysOk R.program σ tys) {vs : List Binding} (h : boolRec R σ Γ p = true) (hE : EnvT O R.program Γ vs) :
+    ∃ b m, eval O R.program true m (.Env tys vs) p = .Ok (.BoolV b) := by
+  unfold boolRec at h
+  split at h
+  · exact boolRecOn_ok hO hσ hag hTys (stepGt_sub hO hTW _) h hE
+  · exact boolRecOn_ok hO hσ hag hTys (stepGt_sub hO hTW _) h hE
 
 /-- The predicate `p` has a Boolean value, where the variables of `ctx` have values of their types. -/
 def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr) : Bool :=
