@@ -1286,7 +1286,7 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
       (fun p hp => by
         have h := (hprs p hp).1
         rw [predPairOk_pqLow] at h
-        exact h) hSb (fun _ _ => rfl)
+        exact h) hSb (fun _ => rfl)
       (fun p hp => by
         obtain ⟨e, he, hen⟩ := (hprs p hp).2
         rw [← beq_iff_eq.mp hen]
