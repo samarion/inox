@@ -171,4 +171,18 @@ theorem ctxAt_plainVars {L : Link} {R : InputRead} : CtxAt (L.sig R) (L.plainVar
     · cases hx
   · cases hx
 
+/-! ## The functions that the calls are lowered to -/
+
+/-- **The signature of the link names a function of the input without type parameters** that the
+link matches with a function of the query (`φ`) and whose kinds the input reads (`R.sigs`): the premise
+`sig` of the rule `WT.call`, at any type arguments. -/
+theorem funAt_plainFn {L : Link} {R : InputRead} {f g : Id} {ks : List LK} {k : LK} {tps : List Ty}
+    (hp : L.plainFn f = true) (hφ : L.φ.lookup f = some g) (hs : R.sigs.lookup f = some (ks, k)) :
+    (L.sig R).funAt f tps =
+      some (g, L.fpKinds f (L.kindsAt R f ks k).1, L.fpResult f ks (L.kindsAt R f ks k).2) := by
+  have : (L.sig R).funs f none =
+      some (g, L.fpKinds f (L.kindsAt R f ks k).1, L.fpResult f ks (L.kindsAt R f ks k).2) := by
+    simp [Link.sig, Link.nameAt, hp, hφ, hs]
+  simp [LSig.funAt, this]
+
 end Inox.Joined
