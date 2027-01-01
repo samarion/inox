@@ -172,7 +172,7 @@ them chained. A premise for each would have to say:
   earlier one subsumes, and the quantification holds where `p` does. The premise is
   `HoldsCx C sts p i` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)): `i` is the
   literal of an instance of a counterexample among the steps (`CxSide`), unit propagation over `C`
-  shows a quantifier `q'` where `p` holds, such as one that the query asserts there, and the
+  shows a quantifier `q'`, a part of a clause of `C`, where `p` holds, such as one that the query asserts there, and the
   equalities of the closures `σ`, and the quantifier of `i` is `q'` with `σ` in place.
   `holdsCx_holds` proves the fact in the models of `C` and of the steps. Inox states 2 `Holds` facts
   on the integration suite and none on the regression files whose certificates the corpus has.
@@ -187,9 +187,12 @@ them chained. A premise for each would have to say:
   equalities of the closures `σ` where `p` holds, and the quantifier and the typing of the second
   are those of the first with `σ` in place. `congCx_holds` proves the fact in the models of `C` and
   of the clauses of the steps (through binders, by `eval_substQ`). `cx_lit_true` is the case of
-  `true`, from the premise of `Holds` for `q`. The checker has no check of `CongCx` yet; on the
-  same certificates, it accepts 19 of the 21 `Congruence` facts by unit propagation, and the 2
-  others by the checks that `factsLeft` tries after `coveredITX` (`entailedQuick`, `follows` and the others).
+  `true`, from the premise of `Holds` for `q`. The checker decides both premises: `cxFactCheck`
+  tries `congCxB` and `holdsCxB` ([`CongruenceCxCheck.lean`](../Inox/Rules/Coverage/CongruenceCxCheck.lean)),
+  which find the closures by walking the two quantifiers together, and accept exactly the facts
+  whose premise holds (`congCxB_iff`, `holdsCxB_iff`), at any types. On the same certificates, it accepts 19 of the
+  21 `Congruence` facts by unit propagation, and the 2 others by the checks that `factsLeft` tries
+  after `coveredITX` (`entailedQuick`, `follows` and the others).
 
 Every kind but `Typed` has facts without a chain, so the check fails no test by default:
 `-Dinox.chains.fail=<kinds>` (or `all`) makes it fail on the facts of those kinds that have none,

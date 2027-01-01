@@ -36,6 +36,7 @@ public import Inox.Joined.ConstSelect
 public import Inox.TypedTerms.PredCalls
 public import Inox.Justified
 public import Inox.Certify.Cover
+public import Inox.Rules.Coverage.CongruenceCxCheck
 public import Inox.Certify.LamApps
 public import Inox.Certify.RealConsts
 public import Inox.Certify.Witnesses
@@ -1561,6 +1562,54 @@ theorem holds_flatEqCheck : TagSound flatEqCheck := by
   · exact eval_ctxI hty hC hsat hsub v hv
   · exact hte.eqs v (List.mem_filter.mp hv).1
 
+/-- The congruence of the literals of two instances of counterexamples (`Inox.Rules.Coverage.CongCx`), or the literal of
+one whose quantifier holds (`Inox.Rules.Coverage.HoldsCx`), under the condition of the fact. -/
+def cxFactCheck (r : TermSteps) (_ : TagEnv) : Term → Bool
+  | .Apply (.Apply (.UOp .imp) p) i =>
+    decide (__smtx_typeof (__eo_to_smt (mkImp p i)) = .Bool) &&
+      (Inox.Rules.Coverage.holdsCxB (ctxI r) r.fresh p i ||
+        match i with
+        | .Apply (.Apply (.UOp .eq) a) b => Inox.Rules.Coverage.congCxB (ctxI r) r.fresh p a b
+        | _ => false)
+  | _ => false
+
+theorem holds_cxFactCheck : TagSound cxFactCheck := by
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ hqs htot te _ hpl hfr hcl htyp t
+    ht assums hsub M ⟨hM, hK⟩ hsat
+  have hC := Inox.Rules.ctx_intended hty hM hnd hsub hsat hbase hE halls
+  have hctx := eval_ctxI hty hC hsat hsub
+  have hS : ∀ st ∈ r.fresh, ∀ c ∈ st.clauses, __smtx_model_eval M (__eo_to_smt c) = .Boolean true :=
+    fun st hst c hc => hsat.2 c (hsub (clause_mem_extend hst hc))
+  unfold cxFactCheck at ht
+  split at ht
+  swap
+  · cases ht
+  next p i =>
+  obtain ⟨htb, ht⟩ := Bool.and_eq_true_iff.mp ht
+  have htb := of_decide_eq_true htb
+  rw [eo_to_smt_mkImp] at htb
+  obtain ⟨hpb, hib⟩ := Inox.Extend.typeof_imp_bool htb
+  show __smtx_model_eval M (__eo_to_smt (mkImp p i)) = _
+  rw [eo_to_smt_mkImp]
+  show __smtx_model_eval_imp _ _ = _
+  obtain ⟨b, hb⟩ := eval_bool hty hsat.1 hpb
+  cases b
+  · rw [hb]
+    exact Inox.Justified.imp_false_left (eval_bool hty hsat.1 hib)
+  have hi : __smtx_model_eval M (__eo_to_smt i) = .Boolean true := by
+    rcases Bool.or_eq_true_iff.mp ht with ht | ht
+    · exact Inox.Rules.Coverage.holdsCx_holds hty hsat.1 hctx hS hb (Inox.Rules.Coverage.holdsCxB_iff.mp ht)
+    · split at ht
+      swap
+      · cases ht
+      next a c =>
+      have h := Inox.Rules.Coverage.congCx_holds hty hsat.1 hctx hS hb (Inox.Rules.Coverage.congCxB_iff.mp ht)
+      show __smtx_model_eval_eq _ _ = _
+      rw [h]
+      exact Inox.Fresh.eval_eq_self _
+  rw [hi]
+  exact Inox.Justified.imp_true_right (eval_bool hty hsat.1 hpb)
+
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
   [{ tag := some ("root", "no-failure"), check := noFailCheck, sound := holds_noFailCheck },
@@ -1571,6 +1620,7 @@ def tagCheckList : List TagCheck :=
    { tag := some ("function-invocation", "typing-by-truth"), check := allInstCheck,
      sound := holds_instCheckAt false },
    { tag := some ("function", "sums"), check := flatEqCheck, sound := holds_flatEqCheck },
+   { tag := some ("forall", "counterexamples"), check := cxFactCheck, sound := holds_cxFactCheck },
    -- last, as it takes long: no clause has this tag, so that the check is only tried where the others fail
    { tag := some ("forall", "evaluations"), check := evalInstCheck, sound := holds_instCheckAt true }]
 
@@ -1621,6 +1671,7 @@ def TagCache.checks (c : TagCache) (r : TermSteps) (te : TagEnv) : List (ClauseT
    (some ("forall", "body"), forallBodyCheck r te),
    (some ("function-invocation", "typing-by-truth"), allInstCheck r te),
    (some ("function", "sums"), flatEqCheck r te),
+   (some ("forall", "counterexamples"), cxFactCheck r te),
    (some ("forall", "evaluations"), evalInstCheck r te)]
 
 theorem tagCache_checks (r : TermSteps) (te : TagEnv) :
@@ -1675,16 +1726,12 @@ theorem tagCache_own (r : TermSteps) (te : TagEnv) (t : Term) :
     left
     have hc := (List.mem_filter.mp hc).1
     simp only [TagCache.checks, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢
-    rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hc with rfl | rfl | hc
     · exact ⟨_, .inl rfl, EntailCache.of_quick h⟩
     · refine ⟨_, .inr (.inl rfl), ?_⟩
       rw [Bool.or_eq_true] at h ⊢
       exact h.imp_left EntailCache.of_quick
-    · exact ⟨_, .inr (.inr (.inl rfl)), h⟩
-    · exact ⟨_, .inr (.inr (.inr (.inl rfl))), h⟩
-    · exact ⟨_, .inr (.inr (.inr (.inr (.inl rfl)))), h⟩
-    · exact ⟨_, .inr (.inr (.inr (.inr (.inr (.inl rfl))))), h⟩
-    · exact ⟨_, .inr (.inr (.inr (.inr (.inr (.inr rfl))))), h⟩
+    · exact ⟨c, .inr (.inr hc), h⟩
 
 theorem holds_tagI : TagSound tagI := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hbound hAdt hqs htot

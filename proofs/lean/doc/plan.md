@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 05:04 (Zurich).
+Last update: January 1, 2027, 05:36 (Zurich).
 
 ## The goal
 
@@ -105,7 +105,7 @@ request, and when the version of Logos or the statement of the theorem changes, 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
 2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`). `EnablesMeant` is proved for steps whose loops are cut. The premises of the other
-   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
+   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
@@ -142,7 +142,7 @@ the parts depend on each other:
    the clauses that rule out failures; it leaves out refutations by cases, and failures that rest on the definitions of steps.
    For `Congruence`
    of two instances of counterexamples, `CongCx` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)) states the premise over the
-   steps that define them; no check of the checker decides it yet, and the test suites don't need one. `Holds` rests on the query.
+   steps that define them, and `HoldsCx` that of `Holds`; the checker decides both (`congCxB_iff`, `holdsCxB_iff`), and the test suites need neither.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
    `GenClause` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean)) states it for the connectives, the failures,
@@ -189,6 +189,11 @@ Refused by design: a function that returns the representative itself, since it g
 equal arguments.
 
 ## Changes
+
+- **January 1, 05:36.** The checker decides the premises of `Congruence` and `Holds` for instances of counterexamples of quantifiers, at any types (`cxFactCheck`, with `congCxB_iff` and
+  `holdsCxB_iff`: it accepts exactly the facts whose premise holds). So every kind of rule without a template now has a check for its stated premise. `seventeenth-batch` also has the witnesses of quantifiers over sets
+  (`set-witnesses`), and the repaired proof of closures that hold propositions. The files that these change compile, but for the witnesses of sets, which their branch built. Two threads start: on the
+  premise that interpretations next to bags have no quantifiers (`BagInterpsPure`), and on quotient keys of any type (`RepKindsA`).
 
 - **January 1, 05:04.** `seventeenth-batch` starts, on the sixteenth. Merged, and not built together yet: the check of assumptions about function values under partial functions and with uninterpreted functions (one proof of it
   is being adapted to the new rule for building datatype values), and recursive functions that decrease a list of measures (`recursive-measures`). For the converse, `enablesMeant_cut` proves of steps whose loops are cut what the check of the intended model asks of
