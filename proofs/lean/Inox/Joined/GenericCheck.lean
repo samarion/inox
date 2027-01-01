@@ -4,6 +4,7 @@ module
 public import Inox.Joined.GtOf
 public import Inox.Joined.ProgramLams
 public import Inox.Joined.Read
+public import Inox.ExprEq
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -152,10 +153,14 @@ def asmsIn (GT : List TInst) (σ : List (Id × Ty)) : Nat → List (Id × Ty) �
 
 end
 
+/-- The fuel of the checks of the lambdas and the assumptions of `e`: more than its depth, so that they never run out
+(`shallow_lamFuel`). -/
+def lamFuel (e : Expr) : Nat := exprDepth e + 1
+
 /-- The instances of the functions that `e` calls, and of what it assumes, with its type parameters for themselves. -/
 def bodyTable (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Nat → List TInst
   | 0 => sigTable R e
-  | n + 1 => sigTable R e ++ (asmsIn R.ctors R.sorts (bodyTable R Γ e n) [] 1000 Γ e).map fun a =>
+  | n + 1 => sigTable R e ++ (asmsIn R.ctors R.sorts (bodyTable R Γ e n) [] (lamFuel e) Γ e).map fun a =>
       (.Assumption a.2 [] (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
 
 /-- `sigTable`, with the instances of what `e` assumes where `e` type checks only with these. -/
@@ -187,13 +192,13 @@ def lamsOkB (ok : Expr → Bool) : Nat → Expr → Bool
 /-- The functions that `e` calls have results, and the fields that it selects have types, that mention only
 their own type parameters (`fnFits`, `sigFits`, `selFits`), if the evaluation of `e` may come to a lambda. -/
 def InputRead.opsClosed (R : InputRead) (e : Expr) : Bool :=
-  !hasLam 1000 e || opsE (fnFits R.program) (fun f => R.unintTys.any (·.1 == f) && sigFits R.declSig f) (selFits R.program) e
+  !hasLam (lamFuel e) e || opsE (fnFits R.program) (fun f => R.unintTys.any (·.1 == f) && sigFits R.declSig f) (selFits R.program) e
 
 /-- Whether `e` type checks generically in the context `Γ`, and its lambdas only capture variables of
 declared types. -/
 def genericAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   let GT := genTable R Γ e
-  (tcE R.ctors R.sorts GT [] Γ e).isSome && lamsDeclB R.ctors R.sorts GT 1000 Γ e
+  (tcE R.ctors R.sorts GT [] Γ e).isSome && lamsDeclB R.ctors R.sorts GT (lamFuel e) Γ e
 
 /-- The bodies of the functions of the input that have lambdas type check generically, and the results
 of its functions and the fields of its constructors mention only their own type parameters and
@@ -201,8 +206,8 @@ uninterpreted sorts. The results may be propositions. What the bodies of lambdas
 uninterpreted sorts either. -/
 def genericB (R : InputRead) : Bool :=
   closedTC R.program && (R.funs.all fun
-    | .FunDef _ _ ids pts _ body => (!hasLam 1000 body ||
-      (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed 1000 body)))
+    | .FunDef _ _ ids pts _ body => (!hasLam (lamFuel body) body ||
+      (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed (lamFuel body) body)))
 
 theorem sigTable_ok {R : InputRead} {S : USig}
     (hS : R.SigAgree S) (e : Expr) :
@@ -328,8 +333,8 @@ theorem genericAt_ok {R : InputRead} {S : USig}
     lamsDeclB_ok (genTable_ok hS Γ e) h.2 t (mem_genLams.1 ht).2⟩
 
 theorem genLams_declared {R : InputRead} {S : USig}
-    (hS : R.SigAgree S) {Γ : List (Id × Ty)} {e : Expr}
-    (h : (!hasLam 1000 e || genericAt R Γ e) = true) : ∀ t ∈ genLams R.program S Γ e,
+    (hS : R.SigAgree S) {Γ : List (Id × Ty)} {e : Expr} {n : Nat}
+    (h : (!hasLam n e || genericAt R Γ e) = true) : ∀ t ∈ genLams R.program S Γ e,
       declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
   intro t ht
   simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
