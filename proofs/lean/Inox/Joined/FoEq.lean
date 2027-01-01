@@ -1227,7 +1227,8 @@ theorem tr_foK : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     cases hf : finTag (erase k)
     · exact (canonK_map_iff hf (by rw [hkK', ← hkK]; exact hf) hx hy).mpr ⟨tr_foK hd hT.2, hl⟩
     · exact (canonK_map_iff_fin hf (hkK'.trans hkK.symm) hx hy).mpr fun τ _ => hl _
-  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT => by
+  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT
+  | _, _, _, _, .any, hT => by
     simp [foTy] at hT
 
 theorem trl_foK : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →

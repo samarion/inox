@@ -954,18 +954,33 @@ def selfLams (R : InputRead) : FunDef → List (List Ty)
   | .FunDef f _ _ _ _ b => (Inox.Joined.lamsAt 1000 b).filterMap fun (ps, b) =>
     if mayCall R f 100 b then some (erase_all (param_types ps)) else none
 
+/-- `As`, with the types of the parameters of those of the lambdas `ls` that have lambdas of parameters of `As` in their
+bodies, or function values of `R` that may be of these: they may hand them to a function value, which needn't have a
+value at one that doesn't terminate. Again with these, at most `n` times. -/
+def outerParams (R : InputRead) (ls : List (List Param × Expr)) : Nat → List (List Ty) → List (List Ty)
+  | 0, As => As
+  | n + 1, As =>
+    let isIn (Ts : List Ty) : Bool := As.any (Inox.Lowered.tysEqB (erase_all Ts))
+    let new := ls.filterMap fun (ps, b) =>
+      if !isIn (param_types ps) && ((Inox.Joined.lamsAt 1000 b).any (fun l => isIn (param_types l.1)) ||
+          (fvE b).any fun x => (R.vars.lookup x).any fun T => (fnTysInL [erase T]).1.any fun
+            | .FunctionType Bs _ => isIn Bs
+            | _ => false) then some (erase_all (param_types ps)) else none
+    if new.isEmpty then As else outerParams R ls n (As ++ new)
+
 /-- Where functions are total, the types of functions of the input `R` other than those of `loosePats` that its lambdas
 with an operation that needn't have a value (`mayFail`), or in the body of a function that they call (`selfLams`), may be of,
 by the types of their parameters, those of the instances of the functions that it calls included: the function values
 of a lambda in the body of a function needn't terminate where the function isn't called. Also those that the semantics
 doesn't tell the values of (`toldTy`), as the function in the tail of a stream, with the types that these ask for
 (`looseFor`), where these values are the same as themselves all the same (`selfFn`). -/
-def failTys (R : InputRead) : List Ty :=
+def failTys (R : InputRead) (outer : Bool := false) : List Ty :=
   if !R.total then [] else
   let bodies := R.query ++ R.funs.map fun | .FunDef _ _ _ _ _ b => b
   let As := (bodies.flatMap (Inox.Joined.lamsAt 1000)).filterMap fun (ps, b) =>
     if mayFail R 100 b then some (erase_all (param_types ps)) else none
   let As := As ++ R.funs.flatMap (selfLams R)
+  let As := if outer then outerParams R (bodies.flatMap (Inox.Joined.lamsAt 1000)) 100 As else As
   let tys := R.vars.map (fun (x, T) => R.tyOf x T) ++ R.unintTys.map (·.2.2) ++
     (R.ctors.flatMap fun | .Constructor _ _ ps => param_types ps) ++
     (R.funs.flatMap fun | .FunDef _ _ _ Ts U _ => U :: Ts) ++ bodies.flatMap (tysNamed 1000) ++
@@ -980,10 +995,15 @@ def failTys (R : InputRead) : List Ty :=
         !(R.loosePats ++ Ls).any (Inox.Lowered.tyEq 100 T) then Ls ++ [T] else Ls
     | _ => Ls) []
 
-/-- `failTys` of the input of the certificate, for the classes that go by results. -/
-def failTysOf (on : Bool) (certificate : Logos.Sexp) : List Ty :=
+/-- `failTys` of the input of the certificate, for the classes that go by results, and then also with the lambdas around
+such ones (`outerParams`), if this gives more. -/
+def failTysOf (on : Bool) (certificate : Logos.Sexp) : List (List Ty) :=
   if !on then [] else match readInput certificate with
-  | .ok R => failTys R
+  | .ok R =>
+    let Fs := failTys R
+    if Fs.isEmpty then [] else
+      let Gs := failTys R true
+      if Gs.length == Fs.length then [Fs] else [Fs, Gs]
   | .error _ => []
 
 /-- `inputSolutionWhy` with the classes that go by results or not, as `on` says, where all the integers
@@ -996,8 +1016,7 @@ def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
   let why (Ls : List Ty) := inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate <|>
     if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, [], Ls⟩) certificate
   why Ls <|>
-    let Fs := failTysOf on certificate
-    if Fs.isEmpty then none else why (Ls ++ Fs)
+    (failTysOf on certificate).findSome? fun Fs => why (Ls ++ Fs)
 
 /-- The equation of `solutionWhyWith`, made here once, so that the modules that unfold it share it. -/
 theorem solutionWhyWith_eq_1 : type_of% @solutionWhyWith.eq_1 := @solutionWhyWith.eq_1

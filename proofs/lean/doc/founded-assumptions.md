@@ -24,8 +24,8 @@ of this program. This argument is not proved in Lean. Now `T` has to be bound to
 
 ## The check
 
-`rankedBy S r sr P` (`Inox/Joined/AsmRanked.lean`), with the safe names `S := safeFns P`, ranks `r` of the
-functions and levels `sr` of the sorts. `ranked P` computes the ranks: it raises that of each function whose body
+`rankedBy S r sr top P` (`Inox/Joined/AsmRanked.lean`), with the safe names `S := safeFns P`, ranks `r` of the
+functions, levels `sr` of the sorts, and a bound `top` of the ranks of the functions that come to no assumption. `ranked P` computes the ranks: it raises that of each function whose body
 doesn't pass, until all do, or as often as the ranks could need.
 
 - A function calls none of a higher rank. In its lambdas, and in the propositions that it assumes, it
@@ -55,14 +55,13 @@ The check also asks what the proof needs of the rest of the program:
 - A constructor whose sort has an invariant counts as a call of the invariant.
 - A proposition is a value only in an assumption: `x => forall y. ...` is rejected, and so is a lambda or another assumption
   in an operand of an assumed proposition.
-- The fields of the sorts are of declared types, which hold no propositions but in function values.
 - `progPartial P = false`, a premise of its own: with a partial function, a quantifier holds also only where its body
   ends, so that the truth of a proposition asks for more than the truths of its operands.
 
 ## What is proved
 
     theorem asmsAlike_of_plan (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
-        (hC : FieldLvls C P) (hQ : AsmPlan O P Good Q G) : AsmsAlike O P
+        (hC : FieldLvls C P) (hQ : AsmPlan O P Good Q) : AsmsAlike O P
 
 (`Inox/Joined/AsmSelf.lean`), for typed terms and values of every type. `AsmPlan` says that the expressions have ranks:
 
@@ -70,18 +69,30 @@ The check also asks what the proof needs of the rest of the program:
   `j ≤ k`, or that ask for no assumption (`SilentCall`). The bodies of their lambdas, and the operands of
   what they assume, are of `Q j` for a `j < k`.
 - What they assume, and what type-checked closures assume, is a proposition that type checks (`PropR`), and that quantifies over closed
-  types without functions (`QuantOk`).
-- The bodies of the closures that the semantics admits are of some rank, and their variables of types of `G`, whose values hold
-  propositions only in function values.
+  types without functions (`QuantOk`). Each may type check with a table of instances of its own, so that no one finite table is
+  needed for the whole program.
+- The bodies of the closures that the semantics admits are of some rank.
 
 The check gives such ranks:
 
     theorem asmsAlike_of_ranked (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
-        (h : rankedBy S r sr P = true) (hA : AsmsTyped O P (silentName ..) r) : AsmsAlike O P
+        (h : rankedBy S r sr top P = true) (hA : AsmsTyped O P (silentName ..) r) : AsmsAlike O P
 
 (`Inox/Joined/AsmPlanOf.lean`). A function that comes to no assumption needs no rank (`silentCall_of`), as its evaluation
-reads no answers. `AsmsTyped` is what is left of the typing: the assumptions that the bodies come to type check at every
-instance, and the closures that the semantics admits have ranks and capture no propositions.
+reads no answers. `AsmsTyped` asks that what the bodies and the closures assume type checks, and that closures and assumptions
+that match those of the program have ranks. It follows from the check as well, but for one part:
+
+    theorem asmsTyped_of_ranked (hLL : LamsListed O P T) (h : rankedBy S r sr top P = true)
+        (hB : ∀ g, r g ≤ B) (hF : FoAsms O P) : AsmsTyped O P (silentName ..) r
+
+(`Inox/Joined/AsmTyped.lean`). Ranks carry over to what matches (`rankParts_pair`), and the instances of `tcE` have the type
+check of each assumption about function values (`assumed_opT`). They have none of the assumptions about values that evaluation
+tells apart, which `tcE` lets through: `FoAsms` asks that these type check. It is enough to check the bodies of the program once, with
+their type parameters for themselves (`RootsOk`):
+
+    theorem foAsms_of_roots (hO : O.Sound) (hLL : LamsListed O P S) (hR : RootsOk P S) : FoAsms O P
+
+(`Inox/Joined/AsmGeneric.lean`).
 
 It gives `AsmsAlike` and not `FoundedAsms`, which is false of many programs that pass: `PropOk` and
 `Oracle.EndsFor` ask that the operands of an assumption have evaluations that end. In a program with
@@ -98,7 +109,8 @@ The proof:
    fuel. A lambda needs its body at all fuels, and an assumption its operands, which are of lower ranks.
    An operand that holds with some consistent answers is determined to hold (`oper_ranked`): if its definition held with
    none, it would be determined not to hold. So an assumption that holds with some is determined to (`asm_ranked`).
-4. The values that the semantics admits are related to themselves (`self_rel`, in `AsmSelf.lean`).
+4. The values that the semantics admits are related to themselves (`self_rel`, in `AsmSelf.lean`). Any two propositions are related
+   as values (`TRi.any`), since no ranked expression reads one.
 5. Now `AsmsAlike`, whose environments are related by another leaf relation, with one oracle. An assumption that holds in
    the first is determined to, by 3 and 4. By induction on determination, what is determined to be true in the first
    environment is in the second (`ask_alike`): the answers that say only what a step of determination needs make the
@@ -106,17 +118,9 @@ The proof:
 
 ## What is left
 
-1. `AsmsTyped` for the programs that the checker reads. Every assumption of a program type checks at the instances that
-   its functions are typed at: `tcE` asks this only of those that have function values among their variables
-   (`assumedAt`), so it is to be checked of the others. The lambdas that the oracle lists are those of the program
-   (`Oracle.listing`), so the check reads their bodies with the program. The steps:
-   - `QuantOk` asks that the quantified type, with the type bindings of the environment, is closed and holds no functions, in
-     place of the type as it is written. A closure that matches a lambda of the program may write it as a type parameter.
-   - `AsmsTyped` is stated for the type bindings and for assumptions of `AsmFrom`, as `AsmAt` is, and is proved by carrying
-     the ranks and the types from the program to what matches it (`pair_expr`).
-   - For each assumption of the program, a finite list of the instances that its calls reach, with type parameters. Each is
-     type checked once, and its instances follow, as type checks survive instantiation.
-   - An example: the program `f` above meets the premise.
+1. A check that gives `RootsOk`. For each assumption of the program about values that evaluation tells apart, a finite list of
+   the instances that its calls reach, over the type parameters of the function that makes it. The list is type checked once, and its
+   instances follow, as type checks survive instantiation.
 2. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
 
 **The interpretations.** `AssumptionsAlike` ranges over all programs that `InputProgram` gives, with any
