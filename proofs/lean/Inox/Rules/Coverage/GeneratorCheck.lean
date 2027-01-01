@@ -309,21 +309,30 @@ def constNames (t : SmtTerm) : List native_String :=
 termination_by sizeOf t
 decreasing_by exact argsOf_lt a.2
 
-/-- The left side and the body with its marks of an equation. -/
-def bodyOf (e : Equation) : Option (SmtTerm × SmtTerm) :=
+/-- The left side and the body with its marks of an equation: that of the equations `ls` with every let marked
+(`letEquations`) of the same left side and of the same body once unmarked, if there is one, and otherwise that of
+its `source`, whose lets are marked only around assumptions. -/
+def bodyOf (ls : List SmtTerm) (e : Equation) : Option (SmtTerm × SmtTerm) :=
   match __eo_to_smt e.term with
   | .eq lhs rhs =>
-    match e.source.map __eo_to_smt with
-    | some (.eq _ src) => if plainOf src == rhs then some (lhs, src) else none
-    | some _ => none
-    | none => some (lhs, rhs)
+    let lets := ls.findSome? fun l => match l with
+      | .eq l' src => if l' == lhs && plainOf src == rhs then some src else none
+      | _ => none
+    match lets with
+    | some src => some (lhs, src)
+    | none =>
+      match e.source.map __eo_to_smt with
+      | some (.eq _ src) => if plainOf src == rhs then some (lhs, src) else none
+      | some _ => none
+      | none => some (lhs, rhs)
   | _ => none
 
 /-- The instance of the equation `e` (the `ei`-th) for the start `st` of the call `call`, if the rows of its
 template are printed: each row is matched against the first `define` step that prints it, with the blockers
 that the row mentions seen as their own rows. -/
-def findOne (r : TermSteps) (o : Ops) (ei : Nat) (e : Equation) (st call : SmtTerm) : Option Found := do
-  let (lhs, e₀) ← bodyOf e
+def findOne (r : TermSteps) (o : Ops) (ls : List SmtTerm) (ei : Nat) (e : Equation) (st call : SmtTerm) :
+    Option Found := do
+  let (lhs, e₀) ← bodyOf ls e
   let params := e.params.map (·.1)
   let fixed := (constNames e₀ ++ constNames lhs).filter fun s => !params.contains s
   let mstart := SmtTerm.UConst (native_string_lit "m.start") .Bool
@@ -348,19 +357,22 @@ def findOne (r : TermSteps) (o : Ops) (ei : Nat) (e : Equation) (st call : SmtTe
       some (σw'', (s, T, R) :: σx, max k (i + 1))
   some { ei, e₀, lhs, start := mstart, call := mcall, σw, σv := σx ++ σw, failing := true, next := 0, k }
 
-/-- The instances of the certificate that the search finds. -/
-def findAll (r : TermSteps) (o : Ops) : List Found :=
+/-- The instances of the certificate that the search finds, with the bodies of the equations `ls` with every let
+marked (`letEquations`). -/
+def findAll (r : TermSteps) (o : Ops) (ls : List SmtTerm := []) : List Found :=
   (pathsOf r).eqs.zipIdx.flatMap fun (e, ei) =>
     (startCands r).filterMap fun (st, call) =>
-      match bodyOf e with
-      | some (lhs, _) => if smtHead lhs == smtHead call then findOne r o ei e st call else none
+      match bodyOf ls e with
+      | some (lhs, _) => if smtHead lhs == smtHead call then findOne r o ls ei e st call else none
       | none => none
 
-/-- **The check of `PrintedThroughViews`** on a certificate, with the generator's operations `o`. -/
-def printedCheck (r : TermSteps) (o : Ops) : Bool := printedCheckOn r o (findAll r o)
+/-- **The check of `PrintedThroughViews`** on a certificate, with the generator's operations `o` and the
+equations `ls` with every let marked (`letEquations`, read through `__eo_to_smt`). -/
+def printedCheck (r : TermSteps) (o : Ops) (ls : List SmtTerm := []) : Bool := printedCheckOn r o (findAll r o ls)
 
-theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} (hO : Hyp o) (h : printedCheck r o = true) :
-    PrintedThroughViews r ((findAll r o).map (Found.inst r o)) :=
+theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} {ls : List SmtTerm} (hO : Hyp o)
+    (h : printedCheck r o ls = true) :
+    PrintedThroughViews r ((findAll r o ls).map (Found.inst r o)) :=
   printedThroughViews_of_checkOn hO h
 
 end Sites

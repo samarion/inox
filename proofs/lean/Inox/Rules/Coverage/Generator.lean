@@ -11,9 +11,10 @@ public import Inox.Terms
 `genClauses` is what `TemplateGenerator.mkExprClauses` of the Scala code makes of an expression: the
 clauses of its template, with the definitions of the blockers of its paths and the meanings of its
 local symbols. It reads the source expression as Logos reads it (`SmtTerm`), where the assumptions
-are marked (`markAssumes` of `Inox/Terms.lean`) and the variables of lets too (`markVar`,
+are marked and the variables of every let too (`markLets` of `Inox/Terms.lean`, `markVar`,
 `markBody`), so that its clauses are terms of the same syntax as those that the certificate prints,
-and are compared with them as they are.
+and are compared with them as they are. The link reads the sources with only the lets around
+assumptions marked (`markAssumes`), which it reads by substitution.
 
 It is one function over all terms. The constructs that it doesn't model yet (lambdas, quantifiers,
 the calls that are encoded by the truth of their results, uninterpreted calls, the values of
