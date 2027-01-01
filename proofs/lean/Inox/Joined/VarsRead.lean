@@ -515,4 +515,170 @@ theorem readVar_arrow {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {
         rcases readSortTy_ref_cases c [] 99 base y p with hr | ⟨y', B', p', hr⟩ <;>
           simp [hr, uninterpTy, throw, throwThe, MonadExceptOf.throw] at hv
 
+/-- The types of sorts that `readVar` reads from the list of refined variables or from `readSortTy`. -/
+def isCompound : Ty → Bool
+  | .SetType _ | .SigmaType _ _ | .RefinementType _ _ _ | .FunctionType _ _ | .PiType _ _ => true
+  | _ => false
+
+/-- What `readVar` reads a variable at, where it isn't in the list of refined variables and
+`readSortTy` reads its sort `s` as the compound type `R`. -/
+def readVarAt (t : Table) (s : Sexp) : Ty → Option Ty
+  | .SetType A => some (.SetType A)
+  | .FunctionType Ts U => some (plainTy (.FunctionType Ts U))
+  | .PiType ps U => some (plainTy (.PiType ps U))
+  | .SigmaType ps U => some (sigComp (.SigmaType ps U))
+  | _ => uninterpTy t s
+
+theorem primTy_readSortTy {c : Ctx} {B : List String} {k : Nat} {s : Sexp} {T : Ty}
+    (h : primTy s = some T) : readSortTy c B (k + 1) s = some T ∧ isCompound T = false := by
+  unfold primTy at h
+  split at h <;> (try split at h) <;> cases h
+  all_goals simp_all [readSortTy, isCompound]
+
+set_option linter.unusedTactic false in
+/-- Where `readSortTy` reads the sort of a variable as a compound type, `readVar` reads it at the type
+that the list of refined variables gives it, or else at `readVarAt`. -/
+theorem readVar_compound {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {x x'' : Id} {s : Sexp}
+    {T R : Ty} (hv : readVar c t rv (x, s) = .ok (x'', T)) (h0 : readSortTy c [] 100 s = some R)
+    (hc : isCompound R = true) :
+    x'' = x ∧ ((∃ e, rv.lookup x = some (T, e)) ∨ (rv.lookup x = none ∧ readVarAt t s R = some T)) := by
+  unfold readVar at hv
+  simp only at hv
+  split at hv
+  case h_1 T0 _ hp =>
+    obtain ⟨h1, h2⟩ := primTy_readSortTy (c := c) (B := []) (k := 99) hp
+    rw [h1, Option.some.injEq] at h0
+    subst h0
+    rw [h2] at hc
+    cases hc
+  case h_11 =>
+    simp only [pure, Except.pure] at hv
+    cases hl : rv.lookup x with
+    | some q =>
+      obtain ⟨T0, e0⟩ := q
+      simp only [hl, Except.ok.injEq, Prod.mk.injEq] at hv
+      obtain ⟨rfl, rfl⟩ := hv
+      exact ⟨rfl, .inl ⟨e0, rfl⟩⟩
+    | none =>
+      simp only [hl, h0] at hv
+      refine ⟨?_, .inr ⟨rfl, ?_⟩⟩ <;>
+      cases R <;> simp only [isCompound, reduceCtorEq] at hc <;> (try simp only [readVarAt]) <;>
+        (try split at hv) <;> (try simp_all [throw, throwThe, MonadExceptOf.throw]) <;>
+        (revert hv; cases uninterpTy t _ <;> simp <;> intro h _ <;> exact h.symm)
+  all_goals
+    exfalso
+    simp [readSortTy, fpSortTy] at h0
+  all_goals first
+    | (subst h0; simp [isCompound] at hc)
+    | (split at h0 <;> (try split at h0) <;> simp only [Option.some.injEq, reduceCtorEq] at h0 <;>
+        subst h0 <;> simp [isCompound] at hc)
+
+/-- Where `readSigVarTy` records the dependent tuple of a variable, `readVar` reads the variable at its
+`varTy`. -/
+theorem readSigVarTy_agree {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {x x' x'' : Id}
+    {s : Sexp} {T T' : Ty} (h : readSigVarTy c rv (x, s) = some (x', T'))
+    (hv : readVar c t rv (x, s) = .ok (x'', T)) : varTy T' = T := by
+  unfold readSigVarTy at h
+  simp only at h
+  split at h
+  · rename_i ps U _ h0
+    split at h
+    · rename_i hall
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl⟩ := h
+      obtain ⟨-, ⟨e, hl⟩ | ⟨-, hT⟩⟩ := readVar_compound hv h0 rfl
+      · rw [hl] at hall
+        simp only [Option.all_some] at hall
+        exact Inox.Lowered.tyEq_eq _ _ _ hall
+      · simp only [readVarAt, Option.some.injEq] at hT
+        exact hT
+    · cases h
+  · cases h
+
+/-- Where `readSetVarTy` records the set type of a variable, `readVar` reads the variable at its
+`varTy`. -/
+theorem readSetVarTy_agree {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {x x' x'' : Id}
+    {s : Sexp} {T T' : Ty} (h : readSetVarTy c rv (x, s) = some (x', T'))
+    (hv : readVar c t rv (x, s) = .ok (x'', T)) : varTy T' = T := by
+  unfold readSetVarTy at h
+  simp only at h
+  split at h
+  · rename_i T0 _ A hl h0
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl⟩ := h
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨-, ⟨e, hl'⟩ | ⟨hn, -⟩⟩ := readVar_compound hv h0 rfl
+      · rw [hl, Option.some.injEq, Prod.mk.injEq] at hl'
+        rw [← hl'.1]
+        exact Inox.Lowered.tyEq_eq _ _ _ hc.1
+      · rw [hl] at hn
+        cases hn
+    · cases h
+  · cases h
+
+/-- Where `readRefVarTy` records the refined type of a variable, `readVar` reads the variable at its
+`varTy`. -/
+theorem readRefVarTy_agree {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {x x' x'' : Id}
+    {s : Sexp} {T T' : Ty} (h : readRefVarTy c rv (x, s) = some (x', T'))
+    (hv : readVar c t rv (x, s) = .ok (x'', T)) : varTy T' = T := by
+  unfold readRefVarTy at h
+  simp only at h
+  split at h
+  · rename_i T0 _ y B p hl h0
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl⟩ := h
+      simp only [Bool.and_eq_true] at hc
+      have hT0 : T = T0 := by
+        unfold readRefSort at h0
+        cases hs : readSortTy c [] 100 s with
+        | some R =>
+          rw [hs, Option.orElse_some, Option.some.injEq] at h0
+          subst h0
+          obtain ⟨-, ⟨e, hl'⟩ | ⟨hn, -⟩⟩ := readVar_compound hv hs rfl
+          · rw [hl, Option.some.injEq, Prod.mk.injEq] at hl'
+            exact hl'.1.symm
+          · rw [hl] at hn
+            cases hn
+        | none =>
+          rw [hs, Option.orElse_none] at h0
+          split at h0
+          · unfold readVar at hv
+            simp [primTy, hl] at hv
+            simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hv
+            exact hv.2.symm
+          · cases h0
+      rw [hT0]
+      exact Inox.Lowered.tyEq_eq _ _ _ hc.1.1
+    · cases h
+  · cases h
+
+/-- Where `readVarFunTy` records the type of a variable of function values, `readVar` reads the variable
+at its `varTy`, where `rv` is the list of `readRefinedVar` at the variable. -/
+theorem readVarFunTy_agree {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {extEqs : Bool}
+    {intVars : List Id} {funTys : List (Id × Ty)} {x x' x'' : Id} {s : Sexp} {T T' : Ty}
+    (h : readVarFunTy c extEqs intVars funTys (x, s) = some (x', T'))
+    (hv : readVar c t rv (x, s) = .ok (x'', T))
+    (hrv : rv.lookup x = (readRefinedVar c t extEqs (x, s)).map Prod.snd) : varTy T' = T := by
+  obtain ⟨-, R0, h0, hR, he⟩ := readVarFunTy_some h
+  rw [he, readVar_arrow hv hrv h0 hR]
+
+set_option linter.unusedTactic false in
+/-- `readUnintFunTy` reads an uninterpreted function with parameters at a type of function values. -/
+theorem readUnintFunTy_some {certificate : Sexp} {t : Table} {c : Ctx} {f f' : Id} {ps : List Sexp}
+    {ret : Sexp} {T : Ty} (h : readUnintFunTy certificate t c (f, ps, ret) = .ok (some (f', T))) :
+    f' = f ∧ ps ≠ [] ∧ isArrowTy T = true := by
+  unfold readUnintFunTy at h
+  simp only at h
+  split at h
+  · simp [pure, Except.pure] at h
+  · rename_i hps
+    refine ⟨?_, fun he => by simp [he] at hps, ?_⟩ <;>
+    · simp only [bind, Except.bind, orThrow, pure, Except.pure] at h
+      (repeat' split at h) <;> simp_all [throw, throwThe, MonadExceptOf.throw, isArrowTy] <;>
+        (obtain ⟨h1, h2⟩ := h; first | exact h1.symm | (subst h2; rfl))
+
 end Inox.Joined
