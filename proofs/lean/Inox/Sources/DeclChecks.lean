@@ -565,9 +565,9 @@ theorem readsBack_of {r : TermSteps}
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
         findSig (sigsR r) x = none)
     (tuples : ∀ Ts s dd, trT (dataOf r) (.TupleType Ts) = .Datatype s dd → r.tuples.contains s = true)
-    (ctors : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) →
+    (ctors : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) → d.tuple = false →
       c = ctorName (nm d.name) i ∧ r.tuples.contains (nm d.name) = false)
-    (sels : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) →
+    (sels : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → d.tuple = false →
       x = fieldName (nm d.name) i j ∧ r.tuples.contains (nm d.name) = false) :
     ReadsBack r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) where
