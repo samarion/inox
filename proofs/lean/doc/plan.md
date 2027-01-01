@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 12:09 (Zurich).
+Last update: January 1, 2027, 12:10 (Zurich).
 
 ## The goal
 
@@ -207,7 +207,8 @@ equal arguments.
 
 - **January 1, 2027, 11:59.** One premise of `certify_accepts` is gone: the checker keeps only the guards of quantifier instances that are typing symbols of the link (`guards_choicesOf`), instead of
   refusing a certificate with others. Joined the twentieth batch: nested quantifiers over function values and reals (the thread's checker accepts all 88 inputs), calls of functions that build bags next to
-  function values, and the binary search tree certificate. Quotients with invariants, and more inputs whose bags the query never mentions, joined after that. Still to
+  function values, and the binary search tree certificate. Quotients with invariants, and more inputs whose bags the query never mentions, joined after that. So did the first theorems that typed inputs pass `genericB`,
+  `funTysOk`, `typedCheck`, `fnTCheck` and `perLinkOk`, with what they still assume in [What a certificate passes](accepted-checks.md). Still to
   join before its one build: lambdas that capture bags and the repair of the lost certificate.
 - **January 1, 2027, 11:48.** The converse has its statement from the top: `certify_accepts` says which premises are enough for `certify` to accept a certificate, each of which is a row of
   [What a certificate passes](accepted-checks.md). In the twentieth batch so far: every call of a template's body is reached at its `Enables` step (`enablesSemBP_of_printed`), contradictory paths are found through
