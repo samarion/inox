@@ -362,11 +362,21 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     (hid : InterpsDeclared { R0 with interps := is })
     (hW : InterpsWf ({ R0 with interps := is } : InputRead).program)
     (hQ : InterpsQuantOk C { R0 with interps := is })
-    (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ is → pure_expr R0.sorts b = true)
+    (hQS : InterpsQSkel { R0 with interps := is })
+    (hNG : ∀ S, (withInterps C { R0 with interps := is } Re).SigAgree S →
+      GenericWith (withInterps C { R0 with interps := is } Re).program S →
+      ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈
+        pIs (withInterps C { R0 with interps := is } Re).program →
+        pure_expr (pSs (withInterps C { R0 with interps := is } Re).program) body = false →
+        (∃ us0 pts0 r0 b0, Interpretation.Interpretation f us0 qs pts0 r0 b0 ∈ is ∧ pure_expr R0.sorts b0 = false) →
+          Generic (withInterps C { R0 with interps := is } Re).program S [] (.Lambda (zip_params qs (erase_all pts)) body))
     (hAdm : EncQuantAdm (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program))
+      C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
       ((varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-        (lamsCertOf C R0 (withMerges C Re)).entries).lambdas (withInterps C { R0 with interps := is } Re).program))
+        ((lamsCertOf C R0 (withMerges C Re)).entries ++
+          nonPureEntries (withInterps C { R0 with interps := is } Re).program)).lambdas
+        (withInterps C { R0 with interps := is } Re).program))
     (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
       pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     (hLi : InterpLamsEnc O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re).program
@@ -409,19 +419,21 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     · rw [← progLamsC_eq hAg hb0] at hl
       exact .inl (List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩))
     · exact .inr (List.mem_map.2 ⟨_, hl, rfl⟩)
-  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid hit
-    hQ hIP0
+  obtain ⟨hne, ⟨hWe, hNLe, hNO⟩, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid hit
+    hQ hQS hW hGP
   have hfitE : InputRead.SigsFit (withInterps C { R0 with interps := is } Re) :=
     sigsDeclX_ok_or hsd fun _ _ _ _ _ _ hm =>
       encSigs_of_mem (Re := withInterps C { R0 with interps := is } Re) hud hui
         (by rw [withInterps, allInterps_interps_r]; exact hm)
-  obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE hIPe.wf
+  obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE hWe
+  have hLLe := lamsListed_varOracle (O := O) (C := C) (R0 := { R0 with interps := is }) hAgE hNLe
+    (fun _ _ _ _ _ _ hm hp => hNG S hAgE hGwE _ _ _ _ _ _ hm hp (hNO _ _ _ _ _ _ hm hp)) hLs
   refine no_solution_of_varsOf (Li := interpEntries { R0 with interps := is }) hO hR hE hTA hTW h is hid hL
-    hLi hit hGd hQ hIP0 hAdm hGP
-    (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
+    hLi hit hGd hQ hQS hAdm hGP
+    (varKeeps_of_check hO hTA hR hne hLLe hGwE hclE hWe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hW hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) hx (hTW _).listed (noOpaque_of_admits (hTW _)) hAgE hLs hGwE hclE hIPe
+    (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) hx (hTW _).listed (noOpaque_of_admits (hTW _)) hLLe hGwE hclE hWe
       (asmsAlike_of_fixed hFx))
     (fun hx' => absurd hx hx')
     fun O1 h1 _ h3 h4 h5 h6 _ _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
@@ -447,7 +459,9 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro vs
   exact no_solution_of_admCheckQ hO hR hE hTA hTW hLL h hK is hid hIP.wf (interpsQuantOk_pure hIP C)
-    (fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1)
+    (interpsQSkel_of_pure fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1)
+    (fun _ _ _ _ _ _ _ _ _ _ _ ⟨_, _, _, _, hm, hp⟩ => by
+      rw [(hIP _ _ _ _ _ _ hm).1] at hp; cases hp)
     (fun _ _ _ _ _ _ _ hm hp => by
       have e : pure_expr R0.sorts _ = true := (hIP _ _ _ _ _ _ hm).1
       rw [hp] at e; cases e)
