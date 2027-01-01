@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 16:41 (Zurich).
+Last update: January 1, 2027, 18:06 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 18:06.** First build of the twenty-first batch (`e0ed5a350`): it passes, but the checker accepted only 470 of the 509
+  regression certificates within 60 s (496 before). The marks on all lets keep lets in the query, which the link with the input expects inlined, so
+  they are out of the batch again (`74bb2044` reverted). All 42 quotient certificates and all 144 inputs with nested quantifiers (101 before) were
+  accepted with that build. Joined: functions whose results are of quotients, where functions are total (`e2b00dc19`). Building again.
 - **January 1, 2027, 16:41.** Joined the last piece of the twenty-first batch, the marks on all lets whose bindings are named
   (`twenty-first-lets`), and started the one build of the batch. The certificates with lets are not measured with these marks yet.
 - **January 1, 2027, 16:37.** Joined the twenty-first batch: functions on bags, whose representations the checker compares as the solver
