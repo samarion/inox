@@ -65,7 +65,7 @@ the template printed through `w` and `v` (`PrintedExp`), `v` a homomorphism that
 the equation of the body among those of the certificate. -/
 structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   hyp : Hyp I.o
-  tame : NoCall I.o I.e₀ ∨ Tame I.o I.e₀
+  tame : (NoCall I.o I.e₀ ∧ LetsOk I.o I.e₀) ∨ Tame I.o I.e₀
   printed : PrintedExp I.w I.v (genBody I.o I.start I.call I.e₀ I.failing I.next).1 I.sts
   homo : Homo I.v
   vstart : I.v I.start = I.w I.start
