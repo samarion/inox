@@ -796,4 +796,36 @@ theorem loopInv_pair {o : Ops} (hG : Good2 o X) {r : SmtTerm → SmtTerm → G S
       rw [hve]
       exact ⟨replaceT_ne_eq (fun _ _ e => by cases e) 1000 hsh.1, replaceT_ne_eq (fun _ _ e => by cases e) 1000 hsh.2⟩ }
 
+/-! ## The merge loop keeps the invariant -/
+
+/-- **The merge loop keeps its invariant.** -/
+theorem loopInv_mergeLoop {o : Ops} (hG : Good2 o X) {r : SmtTerm → SmtTerm → G SmtTerm}
+    (hr : ∀ X' : Ctx, Good2 o X' → RecOk X' r)
+    (hrk : ∀ q a, RK o (fun _ => False) (fun _ => False) 0 (r q a) (fun _ => True))
+    {kk : Nat} {s6 s10 : St} {cond : SmtTerm} (h6 : Inv2 X s6) (hcond : Known X s6 cond) (hkk : kk ≤ s6.next)
+    {PT PE : SmtTerm → Prop} (hPT : ∀ t, PT t → ∃ d U, t = SmtTerm.UConst d U)
+    (hPE : ∀ t, PE t → ∃ d U, t = SmtTerm.UConst d U) (hdisj : ∀ t e, PT t → PE e → t ≠ e) :
+    ∀ (k : Nat) (rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)))
+      (mb : List (List SmtTerm × SmtTerm)) (T E : List (SmtTerm × SmtTerm × Tag)) (s : St) (Fz : native_String → Prop),
+      LoopInv X kk s6 s10 PT PE Fz rest mb T E s →
+      ∃ Fz' rest' mb', LoopInv X kk s6 s10 PT PE Fz' rest' mb'
+        (G.mergeLoop o r cond s10.clauses.meanings k rest mb T E s).1.1
+        (G.mergeLoop o r cond s10.clauses.meanings k rest mb T E s).1.2
+        (G.mergeLoop o r cond s10.clauses.meanings k rest mb T E s).2
+  | 0, rest, mb, T, E, s, Fz, h => by
+    unfold G.mergeLoop; exact ⟨Fz, rest, mb, h⟩
+  | _ + 1, [], mb, T, E, s, Fz, h => by
+    unfold G.mergeLoop; exact ⟨Fz, [], mb, h⟩
+  | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E, s, Fz, h => by
+    rw [G.mergeLoop_succ, run_bind, run_get]
+    dsimp only
+    split
+    · exact loopInv_mergeLoop hG hr hrk h6 hcond hkk hPT hPE hdisj k rest mb T E s Fz h.tail
+    · next hc =>
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false'] at hc
+      obtain ⟨⟨⟨hcone, hqt⟩, hqe⟩, -⟩ := hc
+      rw [run_bind]
+      obtain ⟨Fz', h'⟩ := loopInv_pair hG hr hrk h6 hcond hkk hPT hPE hdisj h hcone hqt hqe
+      exact loopInv_mergeLoop hG hr hrk h6 hcond hkk hPT hPE hdisj k _ _ _ _ _ Fz' h'
+
 end Inox.Rules.Coverage.Gen

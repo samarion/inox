@@ -1061,6 +1061,8 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
     ∀ n pfx T', o.fresh n pfx T' ≠ .UConst f T
   /-- the fresh symbols are told apart by their numbers and prefixes -/
   freshInj : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q
+  /-- the name of a fresh symbol tells its prefix, whatever its sort -/
+  freshName : ∀ n m p q T T' (d : native_String), o.fresh n p T = .UConst d T → o.fresh m q T' = .UConst d T' → p = q
 
 theorem fnCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) : ∀ n t, fnCalls o n t = []
   | 0, _ => rfl
