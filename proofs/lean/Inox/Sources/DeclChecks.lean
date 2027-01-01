@@ -1,0 +1,390 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Sources.ReadBackQ
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# The checks of the declarations accept those of the fragment
+
+`sourceCheck` (`Inox/Source.lean`) checks that the datatypes (`dataCheck`), the signatures of the
+functions (`sigCheck`) and the free variables of the query (`varsCheck`) are of the fragment. These
+checks decide what the bridge asks of them (`DataOk`, `FoData`, `SigOk`): the kinds that the checks
+compute exist exactly for the types of the bridge (`kind_of_fragTy`, the converse of
+`fragTy_of_kind`), so each check accepts the declarations that the bridge asks for
+(`dataCheck_of`, `sigCheck_of`, `varsCheck_of`). With the equations (`eqCheckP`) and the base
+clauses and the query (`baseCheck_of` of `Inox/Sources/ReadBackQ.lean`), `sourceCheck` accepts
+the certificate (`sourceCheck_of`).
+-/
+
+set_option linter.unusedSectionVars false
+set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+set_option linter.deprecated false
+
+namespace Inox.Bridge
+
+open Eo SmtEval Smtm Inox.Model Inox.Semantics Inox.Fresh
+
+variable [FunTyping] [FunCodes]
+
+mutual
+/-- A type without a datatype has all its datatypes in any list. -/
+theorem foIn_of_flat {fo : List Id} : ∀ {T : Ty}, Flat T → FoIn fo T
+  | .ADTType _ _, h => h.elim
+  | .SetType A, h => foIn_of_flat (T := A) h
+  | .MapType A B, h => ⟨foIn_of_flat (T := A) h.1, foIn_of_flat (T := B) h.2⟩
+  | .TupleType Ts, h => foIns_of_flats (Ts := Ts) h
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ | .StringType, _
+  | .UnitType, _ | .CharType, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
+  | .BagType _, _ | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _
+  | .SigmaType _ _, _ | .FunctionType _ _, _ => trivial
+theorem foIns_of_flats {fo : List Id} : ∀ {Ts : List Ty}, Flats Ts → FoIns fo Ts
+  | [], _ => trivial
+  | _ :: _, h => ⟨foIn_of_flat h.1, foIns_of_flats h.2⟩
+end
+
+mutual
+/-- The converse of `foInB_spec`. -/
+theorem foInB_of {fo : List Id} : ∀ {T : Ty}, Fo T → FoIn fo T → foInB fo T = true
+  | .FunctionType _ _, h, _ => h.elim
+  | .ADTType s _, _, h => by simpa [foInB, FoIn] using h
+  | .SetType A, h, h' => by simpa [foInB] using foInB_of (T := A) h h'
+  | .MapType A B, h, h' => by
+    simp only [foInB, foInB_of (T := A) h.1 h'.1, foInB_of (T := B) h.2 h'.2, Bool.and_self]
+  | .TupleType Ts, h, h' => by simpa [foInB] using foInsB_of (Ts := Ts) h h'
+  | .IntegerType, _, _ | .BooleanType, _, _ | .RealType, _, _ | .BVType _ _, _, _
+  | .StringType, _, _ | .UnitType, _, _ | .CharType, _, _ | .FPType _ _, _, _
+  | .RoundingModeType, _, _ | .TypeParameter _, _, _ | .BagType _, _, _
+  | .RefinementType _ _ _, _, _ | .PropType, _, _ | .PiType _ _, _, _
+  | .SigmaType _ _, _, _ => by simp [foInB]
+theorem foInsB_of {fo : List Id} : ∀ {Ts : List Ty}, Fos Ts → FoIns fo Ts → foInsB fo Ts = true
+  | [], _, _ => rfl
+  | _ :: _, h, h' => by simp only [foInsB, foInB_of h.1 h'.1, foInsB_of h.2 h'.2, Bool.and_self]
+end
+
+mutual
+/-- The kind of a type without functions, whose datatypes are of `fo`, is one of `fo`. -/
+theorem isFoD_of_kind {D : List Data} {fo : List Id} :
+    ∀ (T : Ty) {k : K}, kind D T = some k → Fo T → FoIn fo T → k.isFoD fo = true
+  | .IntegerType, k, h, _, _ | .BooleanType, k, h, _, _ | .RealType, k, h, _, _
+  | .StringType, k, h, _, _ => by simp only [kind, Option.some.injEq] at h; subst h; rfl
+  | .BVType s w, k, h, _, _ => by
+    simp only [kind] at h
+    split at h
+    · simp only [Option.some.injEq] at h; subst h; rfl
+    · cases h
+  | .ADTType s [], k, h, _, h' => by
+    simp only [kind] at h
+    split at h
+    · simp only [Option.some.injEq] at h; subst h; simpa [K.isFoD, FoIn] using h'
+    · cases h
+  | .SetType A, k, h, hf, h' => by
+    simp only [kind] at h
+    split at h
+    · rename_i a ha
+      split at h
+      · simp only [Option.some.injEq] at h; subst h
+        simp only [K.isFoD]; exact isFoD_of_kind A ha hf h'
+      · cases h
+    · cases h
+  | .MapType A B, k, h, hf, h' => by
+    simp only [kind] at h
+    split at h
+    · rename_i a b ha hb
+      split at h
+      · simp only [Option.some.injEq] at h; subst h
+        simp only [K.isFoD, isFoD_of_kind A ha hf.1 h'.1, isFoD_of_kind B hb hf.2 h'.2,
+          Bool.and_self]
+      · cases h
+    · cases h
+  | .TupleType Ts, k, h, hf, h' => by
+    simp only [kind] at h
+    split at h
+    · rename_i ks hks
+      split at h
+      · simp only [Option.some.injEq] at h; subst h
+        simp only [K.isFoD]; exact isFoD_of_kinds Ts hks hf h'
+      · cases h
+    · cases h
+  | .FunctionType _ _, _, _, hf, _ => hf.elim
+  | .ADTType _ (_ :: _), _, h, _, _ | .UnitType, _, h, _, _ | .CharType, _, h, _, _
+  | .FPType _ _, _, h, _, _ | .RoundingModeType, _, h, _, _ | .TypeParameter _, _, h, _, _
+  | .BagType _, _, h, _, _ | .RefinementType _ _ _, _, h, _, _ | .PropType, _, h, _, _
+  | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by simp [kind] at h
+theorem isFoD_of_kinds {D : List Data} {fo : List Id} :
+    ∀ (Ts : List Ty) {ks : K}, kinds D Ts = some ks → Fos Ts → FoIns fo Ts → ks.isFoD fo = true
+  | [], ks, h, _, _ => by simp only [kinds, Option.some.injEq] at h; subst h; rfl
+  | T :: Ts, ks, h, hf, h' => by
+    simp only [kinds] at h
+    split at h
+    · rename_i k ks' hk hks
+      simp only [Option.some.injEq] at h; subst h
+      simp only [K.isFoD, isFoD_of_kind T hk hf.1 h'.1, isFoD_of_kinds Ts hks hf.2 h'.2,
+        Bool.and_self]
+    · cases h
+end
+
+/-- The kind of a type that the semantics compares is one of `foNames`. -/
+theorem isFoD_of_eqTy {D : List Data} {T : Ty} {k : K} (h : kind D T = some k) (he : EqTy D T) :
+    k.isFoD (foNames D) = true := by
+  rcases he with ⟨hf, hfl | ⟨_, hin⟩⟩
+  · exact isFoD_of_kind T h hf (foIn_of_flat hfl)
+  · exact isFoD_of_kind T h hf hin
+
+mutual
+/-- **The converse of `fragTy_of_kind`.** The types of the bridge have kinds. -/
+theorem kind_of_fragTy {D : List Data} : ∀ (T : Ty), FragTy D T → (kind D T).isSome = true
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ => rfl
+  | .BVType s w, h => by simp only [kind, show 0 < w from h, ↓reduceIte, Option.isSome_some]
+  | .ADTType s [], h => by
+    simp only [FragTy] at h
+    simp only [kind, h, ↓reduceIte, Option.isSome_some]
+  | .SetType A, h => by
+    obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp (kind_of_fragTy A h.1)
+    have hel : a.isElD (foNames D) = true := by
+      rcases h.2 with he | hfn
+      · cases a <;> first | rfl | (simp only [K.isElD]; exact isFoD_of_eqTy ha he)
+      · cases A <;> simp only [IsFn] at hfn
+        rename_i As B
+        obtain ⟨ks, b, hks, hb, rfl⟩ : ∃ ks b, kinds D As = some ks ∧ kind D B = some b ∧
+            a = .fn ks b := by
+          simp only [kind] at ha
+          split at ha
+          · rename_i ks b hks hb
+            simp only [Option.some.injEq] at ha
+            exact ⟨ks, b, hks, hb, ha.symm⟩
+          · cases ha
+        rfl
+    simp only [kind, ha, hel, ↓reduceIte, Option.isSome_some]
+  | .MapType A B, h => by
+    obtain ⟨hA, hB, hk, heA, heB, hfin⟩ := h
+    obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp (kind_of_fragTy A hA)
+    obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (kind_of_fragTy B hB)
+    have hc : (infSort (trT D A) = true ∨ (finKey (trT D A) = true ∧ simpleSort (trT D B) = true)) ∧
+        a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true ∧ finFreeD D A = true :=
+      ⟨hk, isFoD_of_eqTy ha heA, isFoD_of_eqTy hb heB, hfin⟩
+    simp only [kind, ha, hb]
+    rw [if_pos hc]; rfl
+  | .FunctionType As B, h => by
+    obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp (kinds_of_fragTys As h.1)
+    obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (kind_of_fragTy B h.2)
+    simp only [kind, hks, hb, Option.isSome_some]
+  | .TupleType Ts, h => by
+    obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp (kinds_of_fragTys Ts h.1)
+    simp only [kind, hks, h.2, ↓reduceIte, Option.isSome_some]
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .FPType _ _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h | .RefinementType _ _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => h.elim
+theorem kinds_of_fragTys {D : List Data} : ∀ (Ts : List Ty), FragTys D Ts → (kinds D Ts).isSome = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (kind_of_fragTy T h.1)
+    obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp (kinds_of_fragTys Ts h.2)
+    simp only [kinds, hk, hks, Option.isSome_some]
+end
+
+/-- **The converse of `dataOk_of_check`.** -/
+theorem dataCheck_of {D : List Data} (hD : DataOk D) (hF : FoData D) : dataCheck D = true := by
+  simp only [dataCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true,
+    Bool.not_eq_true']
+  refine ⟨⟨⟨⟨hD.nodup, hD.ctors⟩, hD.sels⟩, fun d hd c hc f hf => ⟨kind_of_fragTy _
+    (hD.fields d hd c hc f hf), ?_⟩⟩, fun d hd => ⟨⟨hD.resolved d hd, hD.wf d hd⟩, ?_⟩⟩
+  · by_cases hn : (foNames D).contains d.name = true
+    · have := hF d hd (List.contains_iff_mem.mp hn) c hc f hf
+      exact Or.inr (foInB_of this.1 this.2)
+    · exact Or.inl (by simpa using hn)
+  · cases ht : d.tuple
+    · exact Or.inl rfl
+    · exact Or.inr (by simpa using hD.tuples d hd ht)
+
+/-- **The converse of `sigOk_of_check`.** -/
+theorem sigCheck_of {D : List Data} {S : List Sig} (h : SigOk D S) : sigCheck D S = true := by
+  simp only [sigCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne, ne_eq]
+  exact ⟨h.nodup, fun s hs => ⟨⟨kind_of_fragTy _ (h.ret s hs), h.pnodup s hs⟩,
+    fun p hp => ⟨kind_of_fragTy _ (h.params s hs p hp), fun s' hs' => h.fresh s hs p hp s' hs'⟩⟩⟩
+
+/-- `varsCheck` accepts variables of the types of the bridge named after no function. -/
+theorem varsCheck_of {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    (h : ∀ p ∈ Γ, FragTy D p.2 ∧ ∀ s ∈ S, p.1 ≠ s.name) : varsCheck D S Γ = true := by
+  simp only [varsCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq]
+  exact fun p hp => ⟨kind_of_fragTy _ (h p hp).1, (h p hp).2⟩
+
+/-- **The converse of `sourceCheck`**, up to the equations and the base clauses: where the
+datatypes, the signatures and the free variables of the query are as the bridge asks, the equations
+pass `eqCheckP` and the base clauses and the query `baseCheck` (`baseCheck_of`), `sourceCheck`
+accepts the certificate. -/
+theorem sourceCheck_of {r : TermSteps} (hD : DataOk (dataOf r)) (hF : FoData (dataOf r))
+    (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ r.equations, eqCheckP (dataOf r) (sigsR r) e = true)
+    (hV : ∀ p ∈ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query,
+      FragTy (dataOf r) p.2 ∧ ∀ s ∈ sigsR r, p.1 ≠ s.name)
+    (hB : baseCheck r.tuples (appIds r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.base r.query = true) :
+    sourceCheck r = true := by
+  simp only [sourceCheck, dataCheck_of hD hF, sigCheck_of hS, varsCheck_of hV, hB,
+    List.all_eq_true.mpr hE, Bool.and_self]
+
+
+/-! ## What the reader is given
+
+Some of the agreements of `ReadsBack` between the hints of the certificate (`appIds`) and its
+program hold by the way the reader builds them: the functions of no parameters are read as calls,
+the variables of the query, which are named after no function, are not, the predicates of the
+hints are those of the equations, and the variables are typed from the sorts (`tyOf`) or the hints
+(`fnTy`), at unsigned bit-vectors (`readsBack_of`). -/
+
+mutual
+/-- The types of the hints of function values have no signed bit-vectors. -/
+theorem tyUnsigned_fnTy (tl : List native_String) : ∀ t : FnTy, tyUnsigned (fnTy tl t) = true
+  | .base T => tyUnsigned_tyOf tl T
+  | .fn as b => by
+    simp only [fnTy, tyUnsigned, tysUnsigned_fnTys tl as, tyUnsigned_fnTy tl b, Bool.and_self]
+  | .set a => by simp only [fnTy, tyUnsigned, tyUnsigned_fnTy tl a]
+  | .tup as => by simp only [fnTy, tyUnsigned, tysUnsigned_fnTys tl as]
+  | .map a b => by
+    simp only [fnTy, tyUnsigned, tyUnsigned_fnTy tl a, tyUnsigned_fnTy tl b, Bool.and_self]
+theorem tysUnsigned_fnTys (tl : List native_String) : ∀ as : List FnTy, tysUnsigned (fnTys tl as) = true
+  | [] => rfl
+  | a :: as => by
+    simp only [fnTys, tysUnsigned, tyUnsigned_fnTy tl a, tysUnsigned_fnTys tl as, Bool.and_self]
+end
+
+theorem mem_of_lookup {α β : Type} [BEq α] [LawfulBEq α] {x : α} {y : β} :
+    ∀ {l : List (α × β)}, l.lookup x = some y → (x, y) ∈ l
+  | [], h => by cases h
+  | p :: l, h => by
+    simp only [List.lookup] at h
+    split at h
+    · rename_i hx
+      simp only [beq_iff_eq] at hx
+      simp only [Option.some.injEq] at h
+      subst hx h
+      exact List.mem_cons_self ..
+    · exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+theorem lookup_fnVars {tl : List native_String} {fns : FnHints} {x : native_String} {T : Ty}
+    (h : (fnVars tl fns).lookup x = some T) : tyUnsigned T = true := by
+  have hm := mem_of_lookup h
+  simp only [fnVars, List.mem_map, Prod.mk.injEq] at hm
+  obtain ⟨p, -, -, rfl⟩ := hm
+  exact tyUnsigned_fnTy tl _
+
+/-- The variables of the query: of unsigned types, named after no function. -/
+theorem mem_varsOf {tl : List native_String} {fns : FnHints} {S : List Sig} {base : List Term}
+    {x : Id} {T : Ty} (h : (x, T) ∈ varsOf tl (fnVars tl fns) S base) :
+    tyUnsigned T = true ∧ ∀ s ∈ S, x ≠ s.name := by
+  simp only [varsOf, List.mem_filter, List.mem_map, List.all_eq_true, bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨p, -, hp⟩, hS⟩ := h
+  simp only [Prod.mk.injEq] at hp
+  obtain ⟨-, rfl⟩ := hp
+  refine ⟨?_, hS⟩
+  cases hl : (fnVars tl fns).lookup p.1 with
+  | some T' => simp only [Option.getD_some]; exact lookup_fnVars hl
+  | none => simp only [Option.getD_none]; exact tyUnsigned_tyOf tl _
+
+theorem fieldsOfCons_unsigned (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) (i : Nat) :
+    ∀ (c : SmtDatatypeCons) (j : Nat), ∀ f ∈ fieldsOfCons tl fh s i c j, tyUnsigned f.2 = true
+  | .unit, _, f, hf => by simp [fieldsOfCons] at hf
+  | .cons U c, j, f, hf => by
+    simp only [fieldsOfCons, List.mem_cons] at hf
+    rcases hf with rfl | hf
+    · split
+      · exact tyUnsigned_fnTy tl _
+      · exact tyUnsigned_tyOf tl _
+    · exact fieldsOfCons_unsigned tl fh s i c (j + 1) f hf
+
+theorem ctorsOfDt_unsigned (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) :
+    ∀ (dt : SmtDatatype) (i : Nat), ∀ c ∈ ctorsOfDt tl fh s dt i, ∀ f ∈ c.2, tyUnsigned f.2 = true
+  | .null, _, c, hc => by simp [ctorsOfDt] at hc
+  | .sum k dt, i, c, hc => by
+    simp only [ctorsOfDt, List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · exact fieldsOfCons_unsigned tl fh s i k 0
+    · exact ctorsOfDt_unsigned tl fh s dt (i + 1) c hc
+
+/-- The fields of the datatypes that the reader builds are of unsigned types. -/
+theorem datasOf_unsigned (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (ts : List SmtTerm) (Ts : List SmtType) :
+    ∀ d ∈ datasOf tl fh ts Ts, ∀ c ∈ d.ctors, ∀ f ∈ c.2, tyUnsigned f.2 = true := by
+  intro d hd c hc
+  simp only [datasOf, List.mem_map] at hd
+  obtain ⟨p, -, rfl⟩ := hd
+  exact ctorsOfDt_unsigned tl fh p.1 _ 0 c hc
+
+theorem dataOf_unsigned (r : TermSteps) :
+    ∀ d ∈ dataOf r, ∀ c ∈ d.ctors, ∀ f ∈ c.2, tyUnsigned f.2 = true := by
+  unfold dataOf
+  simp only []
+  split
+  · exact datasOf_unsigned _ _ _ _
+  · split
+    · exact datasOf_unsigned _ _ _ _
+    · exact datasOf_unsigned _ _ _ _
+
+theorem ctorsUnsigned_of (r : TermSteps) :
+    ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) → ∀ f ∈ fs, tyUnsigned f.2 = true := by
+  intro c d i fs h f hf
+  obtain ⟨hd, hc⟩ := findCtor_spec h
+  exact dataOf_unsigned r d hd _ (List.mem_of_getElem? hc) f hf
+
+theorem selsUnsigned_of (r : TermSteps) :
+    ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → tyUnsigned T = true := by
+  intro x d i j T h
+  obtain ⟨hd, c, fs, hc, hf⟩ := findSel_spec h
+  exact dataOf_unsigned r d hd _ (List.mem_of_getElem? hc) _ (List.mem_of_getElem? hf)
+
+/-- **The agreements of `ReadsBack` that the reader builds.** Given those that are about the
+program (`SigOk`, `FoData`, the unsigned types of its functions, the dispatchers, the
+function values of the hints, the tuples and the names of the constructors and the fields), the
+hints of the certificate agree with its program and the variables of its query. -/
+theorem readsBack_of {r : TermSteps}
+    (hS : SigOk (dataOf r) (sigsR r)) (hF : FoData (dataOf r))
+    (sigsUnsigned : ∀ s ∈ sigsR r, tyUnsigned s.ret = true ∧ ∀ p ∈ s.params, tyUnsigned p.2 = true)
+    (apps : ∀ As B s, findApp (sigsR r) As B = some s → (appIds r).apps.contains s.name = true)
+    (vars : ∀ x T, (appIds r).vars.lookup x = some T →
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
+        findSig (sigsR r) x = none)
+    (tuples : ∀ Ts s dd, trT (dataOf r) (.TupleType Ts) = .Datatype s dd → r.tuples.contains s = true)
+    (ctors : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) →
+      c = ctorName (nm d.name) i ∧ r.tuples.contains (nm d.name) = false)
+    (sels : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) →
+      x = fieldName (nm d.name) i j ∧ r.tuples.contains (nm d.name) = false) :
+    ReadsBack r.tuples (appIds r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) where
+  sig := hS
+  fo := hF
+  varsUnsigned x T h := (mem_varsOf (mem_of_lookup h)).1
+  sigsUnsigned := sigsUnsigned
+  ctorsUnsigned := ctorsUnsigned_of r
+  selsUnsigned := selsUnsigned_of r
+  varNotCall x T h := by
+    have hx := (mem_varsOf (mem_of_lookup h)).2
+    simp only [appIds, Bool.eq_false_iff, ne_eq, List.contains_iff_mem, List.mem_map,
+      List.mem_filter, not_exists, not_and]
+    intro s hs hsn
+    exact hx s hs.1 (nm_inj hsn).symm
+  calls s hs hp := by
+    simp only [appIds, List.contains_iff_mem, List.mem_map, List.mem_filter]
+    exact ⟨s, ⟨hs, by simp [hp]⟩, rfl⟩
+  apps := apps
+  props f s hf hp := by
+    obtain ⟨hsS, rfl⟩ := findSig_spec hf
+    simp only [appIds, Bool.eq_false_iff, ne_eq, List.contains_iff_mem, List.mem_map,
+      List.mem_filter, not_exists, not_and]
+    intro s' hs' hn
+    have hs'S : s' ∈ sigsR r := List.mem_append_left _ hs'.1
+    have := List.inj_on_of_nodup_map hS.nodup hs'S hsS hn
+    subst this
+    simp [hp] at hs'
+  vars := vars
+  tuples := tuples
+  ctors := ctors
+  sels := sels
+
+end Inox.Bridge
