@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 16:37 (Zurich).
+Last update: January 1, 2027, 16:41 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 16:41.** Joined the last piece of the twenty-first batch, the marks on all lets whose bindings are named
+  (`twenty-first-lets`), and started the one build of the batch. The certificates with lets are not measured with these marks yet.
 - **January 1, 2027, 16:37.** Joined the twenty-first batch: functions on bags, whose representations the checker compares as the solver
   builds them (`functions-on-bags`). Its thread compiled about 300 modules after the merge and had all 49 certificates with quotients
   accepted. Only the marks on all lets are still to join before the one build.
