@@ -216,7 +216,6 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   noClass t := rfl
   noInv t := by simp [inoxOps]
   noLift e := rfl
-  noMerge _ := rfl
 
 end InoxOps
 
