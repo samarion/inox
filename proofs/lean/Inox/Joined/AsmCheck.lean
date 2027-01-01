@@ -21,9 +21,6 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- An instance of a function at its type arguments, with the types of its parameters and its result. -/
-abbrev TInst := Callee × List Ty × List Ty × Ty
-
 section
 variable (P : Program)
 
@@ -38,18 +35,6 @@ def asmsAll (GT : List TInst) (σ : List (Id × Ty)) (ok : List (Id × Ty) → E
     | .Lambda ps b => asmsAll GT σ ok n ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
     | _ => true
-
-/-- What `e` assumes in its well-typed parts, each with its context. -/
-def asmsIn (GT : List TInst) (σ : List (Id × Ty)) : Nat → List (Id × Ty) → Expr → List (List (Id × Ty) × Expr)
-  | 0, _, _ => []
-  | n + 1, Γ, e => ((valKids e).flatMap (asmsIn GT σ n Γ)) ++ match e with
-    | .PropAssume p _ => [(Γ, p)]
-    | .Let y a c => asmsIn GT σ n Γ a ++ match tcE (pCs P) (pSs P) GT σ Γ a with
-      | some U => asmsIn GT σ n ((y, U) :: Γ) c
-      | none => []
-    | .Lambda ps b => asmsIn GT σ n ((param_ids ps).zip
-        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
-    | _ => []
 
 /-- What an expression assumes depends on the constructors and sorts of the program only. -/
 theorem AsmOf.reP {P P' : Program} (hc : pCs P = pCs P') (hs : pSs P = pSs P') {GT : List TInst} {σ Γ Δ : List (Id × Ty)}
@@ -248,7 +233,7 @@ def asmInsts (P : Program) (G GT : List TInst) : List TInst :=
     | .DefinedFun g => match lookup_fun (progFuns P) g with
       | .Ok (.FunDef _ tparams ids _ _ body) =>
         let σ := tparams.zip q.2.1
-        ((asmsIn P GT σ 1000 (ids.zip q.2.2.1) body).filter fun a => !eqVarsE (pCs P) (pSs P) a.1 a.2).map fun a =>
+        ((asmsIn (pCs P) (pSs P) GT σ 1000 (ids.zip q.2.2.1) body).filter fun a => !eqVarsE (pCs P) (pSs P) a.1 a.2).map fun a =>
           (.Assumption a.2 σ (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
       | _ => []
     | _ => []
@@ -269,7 +254,7 @@ def asmTable (R : InputRead) (p : Expr) : List TInst × List TInst :=
     | .DefinedFun g => match lookup_fun R.funs g with
       | .Ok (.FunDef _ tparams _ _ _ body) =>
         let at_ := fun e : Expr => (unintCallsE e).map fun c => (c.1, c.2.map (esubst fun x => (tparams.zip q.2.1).lookup x))
-        at_ body ++ (asmsIn P [] [] 1000 [] body).flatMap fun a => (propOps 1000 a.2).flatMap at_
+        at_ body ++ (asmsIn (pCs P) (pSs P) [] [] 1000 [] body).flatMap fun a => (propOps 1000 a.2).flatMap at_
       | _ => []
     | _ => []).filterMap fun c => sigUnint R c.1 c.2
   (G ++ asmRounds P G U 4, U)
@@ -281,12 +266,6 @@ def asmB (R : InputRead) (okU : List TInst → Bool) (Δ : List (Id × Ty)) (p :
     let (G, U) := asmTable R p
     okU U && G.all (instB R.program (G ++ U)) && opT R.program (G ++ U) [] (fvCtx Δ p) p && onlyB (varTps Δ p) p &&
       mmE false p && (varTps Δ p).all (boundTps R.program).contains
-
-/-- The instances of the functions that `e` calls, and of what it assumes, with its type parameters for themselves. -/
-def bodyTable (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Nat → List TInst
-  | 0 => sigTable R e
-  | n + 1 => sigTable R e ++ (asmsIn R.program (bodyTable R Γ e n) [] 1000 Γ e).map fun a =>
-      (.Assumption a.2 [] (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
 
 /-- Whether the body `e` type checks with its type parameters for themselves, and so does what it assumes. -/
 def bodyB (R : InputRead) (okU : List TInst → Bool) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
@@ -358,15 +337,6 @@ theorem noLamAsm_ok {p e : Expr} (h : LamAssumed p e) : ∀ {n : Nat}, noLamAsm 
 /-- `GTSig` depends on the functions of the program only. -/
 theorem GTSig.reP {P P' : Program} (hf : progFuns P = progFuns P') {S : USig} {GT : List TInst} (h : GTSig P S GT) : GTSig P' S GT := by
   unfold GTSig at h ⊢; rwa [← hf]
-
-theorem bodyTable_sig {R : InputRead} {S : USig} {P : Program} (Γ : List (Id × Ty)) {e : Expr} (hT : GTSig P S (sigTable R e)) :
-    ∀ n, GTSig P S (bodyTable R Γ e n)
-  | 0 => hT
-  | n + 1 => fun q hq => by
-    rcases List.mem_append.1 hq with hq | hq
-    · exact hT q hq
-    · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hq
-      rfl
 
 /-- **What `bodyB` accepts type checks once, and so does what it assumes**, whatever the interpretations, where they cover the
 uninterpreted functions that the assumptions call. -/
