@@ -985,6 +985,13 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   noMerge : ∀ t, o.fnCall t = false
   /-- the calls are those of the context, which are applications -/
   call : ∀ t, o.fnCall t = X.isCall t
+  /-- whether an application is a call depends only on its function and its number of arguments -/
+  callSpine : ∀ t t', (spineOf t).1 = (spineOf t').1 → (spineOf t).2.length = (spineOf t').2.length →
+    X.isCall t = X.isCall t'
+  /-- the function of a call is a constant that is no fresh symbol -/
+  callHead : ∀ t, X.isCall t = true → ∃ f T, (spineOf t).1 = .UConst f T ∧ ∀ n pfx T', o.fresh n pfx T' ≠ .UConst f T
+  /-- the fresh symbols are told apart by their numbers and prefixes -/
+  freshInj : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q
 
 theorem fnCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) : ∀ n t, fnCalls o n t = []
   | 0, _ => rfl
