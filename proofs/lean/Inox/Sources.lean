@@ -6,6 +6,7 @@ public import Inox.Sources.Sound
 public import Inox.Sources.Axiom
 public import Inox.Sources.ReadBackQ
 public import Inox.Sources.DeclChecks
+public import Inox.Sources.ReadTypes
 import all Inox.Semantics
 
 @[expose] public section
