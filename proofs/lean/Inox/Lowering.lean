@@ -218,13 +218,21 @@ def Source.meanings : Source → List (Sexp × Sexp)
   | .definition _ _ ms => ms
   | .expression _ ms => ms
 
-/-- The atoms of the terms of the source and of its meanings. -/
+/-- The atoms of the term `e`, without those of the types that Inox's markers are of, as `T` in
+`((as typing!k T) mode x)` and in `(as inhabited!k T)`, which Logos doesn't read. -/
+def termAtoms : Sexp → List String
+  | .expr [.atom "as", .atom a, T] =>
+    if a.startsWith "typing!" || a.startsWith "inhabited!" then [a] else ["as", a] ++ atomsS T
+  | .expr es => es.attach.flatMap fun ⟨e, _⟩ => termAtoms e
+  | .atom a => [a]
+
+/-- The atoms of the terms of the source and of its meanings (`termAtoms`). -/
 def Source.atoms (s : Source) : List String :=
   let terms := match s with
     | .function call body _ => [call, body]
     | .definition call names _ => call :: names.map (·.2)
     | .expression e _ => [e]
-  (terms ++ s.meanings.flatMap fun (l, r) => [l, r]).flatMap atomsS
+  (terms ++ s.meanings.flatMap fun (l, r) => [l, r]).flatMap termAtoms
 
 /-- The tables of a certificate. -/
 structure Tables where
@@ -428,17 +436,20 @@ where
 partial def lowerSort (s : Sexp) : Lower Sexp := t.lowerSortIn [] s
 
 /-- The declarations of the datatypes of the source `declarations` that the lowered terms leave as
-the sources write them (`written`), where they mention their names (`mentioned`), with the sorts of
-their fields lowered: Logos then reads these terms. A group of datatypes that has a name of the
+the sources write them (`written`), where they mention their names (`mentioned`) or the fields of
+others of these have them, with the sorts of their fields lowered: Logos then reads these terms. A group of datatypes that has a name of the
 session, of which the session has the sort of an instance, or with a field whose sort doesn't
-lower, has none: an instance of a datatype of which the session has another instance is left as
-the sources write it, but Logos doesn't read it. -/
+lower or is of a datatype without a declaration, has none: an instance of a datatype of which the
+session has another instance is left as the sources write it, but Logos doesn't read it. -/
 def absentDecls (declarations : List Sexp) (mentioned : Std.HashSet String) : List Sexp :=
-  declarations.filterMap fun d => match d with
+  let namesOf : Sexp → List String
+    | .expr [.atom "declare-datatypes", .expr heads, _] => heads.filterMap fun
+      | .expr (.atom n :: _) => some n
+      | _ => none
+    | _ => []
+  let ds := declarations.filterMap fun d => match d with
     | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
-      let names := heads.filterMap fun
-        | .expr (.atom n :: _) => some n
-        | _ => none
+      let names := namesOf d
       let fresh := (atomsS (.expr bodies)).all fun a =>
         (t.source a "constructor").isNone && (t.source a "selector").isNone || !t.sessionNames.contains a
       -- the session has no sort of any instance of them, which a source then only writes in
@@ -446,7 +457,7 @@ def absentDecls (declarations : List Sexp) (mentioned : Std.HashSet String) : Li
       let sessionOf (n : String) := t.session.any fun e => e.kind == "sort" && match e.sort with
         | some (.atom a) | some (.expr (.atom a :: _)) => a == n
         | _ => false
-      if !names.any mentioned.contains || !names.all (t.written <| .atom ·) || !fresh ||
+      if !names.all (t.written <| .atom ·) || !fresh ||
         names.any sessionOf then none
       else
         let lowerCtors (ps : List String) (cs : List Sexp) : Option (List Sexp) := cs.mapM fun
@@ -464,6 +475,16 @@ def absentDecls (declarations : List Sexp) (mentioned : Std.HashSet String) : Li
           | _ => none
         body.map fun bs => .expr [.atom "declare-datatypes", .expr heads, .expr bs]
     | _ => none
+  let steps := List.range ds.length
+  -- those that the terms mention, and those that the fields of these have
+  let reached := steps.foldl (init := mentioned) fun ns _ =>
+    ds.foldl (init := ns) fun ns d => if (namesOf d).any ns.contains then ns.insertMany (atomsS d) else ns
+  let ds := ds.filter fun d => (namesOf d).any reached.contains
+  -- without those that have a field of a datatype that has no declaration
+  let all := declarations.flatMap namesOf
+  steps.foldl (init := ds) fun ds _ =>
+    let missing := all.filter (!(ds.flatMap namesOf).contains ·)
+    ds.filter fun d => !(atomsS d).any missing.contains
 
 partial def instantiate (subst : Std.HashMap String Sexp) : Sexp → Sexp
   | .atom a => (subst.get? a).getD (.atom a)

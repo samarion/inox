@@ -37,27 +37,6 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## Values of the input lowered to values of the refined program of Logos -/
 
-/-- The refinements `Rf` of the fields `fs'` of the constructor `c'` of Logos, position by
-position: none, or that of the field of `fs` of the input where its type parameters are the
-types of `σ`, a refinement by a predicate on the value alone. -/
-def refPos (F : List FunDef) (Rf : List Refinement) (I : Id → Option Id) (c' : Id) (σ : List (Id × Ty)) :
-    List Param → List (Id × Ty) → Bool
-  | [], [] => true
-  | .Param _ T :: fs, (f', _) :: fs' =>
-    (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
-      | none => true
-      | some (_, _, y, q) => match Inox.Simplified.substTy σ T with
-        | .RefinementType y' U p => y' == y && (Inox.Lowered.exprEq 100 p q &&
-            Inox.Input.pureExprCheck y p ||
-          -- a refinement, maybe of a chain of refinements, refined in Logos by the conjunction of
-          -- their predicates, with their assumptions as conjunctions
-          chainPure F y U p && Inox.Lowered.exprEq 100 (normTop (chainPred F y U p)) q)
-        | .ADTType s [] => match q with
-          | .FunctionInvocation g [] [.Variable y'] => y' == y && I s == some g
-          | _ => false
-        | _ => false) && refPos F Rf I c' σ fs fs'
-  | _, _ => false
-
 theorem fieldTyOk_noFn {M : List (Ty × Id)} {T' : Ty} : ∀ {U : Ty}, fieldTyOk M U T' = true →
     isFnTy U = false ∧ npTy false T' = true
   | .RefinementType _ U _, h => by
@@ -90,37 +69,6 @@ theorem lowOf_alike {cd : Ty → Value → Int} {K : CMap} {v w : Value}
     | exact .inl rfl
     | exact absurd rfl (ha _ _ _)
     | exact hv.elim
-
-/-- The constructors of the sorts of the input of the types of `M`, which `K` lowers, have fields
-of `refPos` with those of Logos at the type arguments of the type. -/
-def RefCtors (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data)
-    (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Prop :=
-  ∀ s Ts s', (Ty.ADTType s Ts, s') ∈ M → ∀ c fs c' d i fs' s0 tparams inv eq,
-    lookup_ctor cs c = .Ok (.Constructor c s fs) → lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) →
-    K c (erase_all Ts) = some c' → findCtor D c' = some (d, i, fs') → refPos fns Rf I c' (tparams.zip Ts) fs fs' = true
-
-/-- `RefCtors`, as it is checked. -/
-def refCtorsCheck (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
-    (D : List Data) (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Bool :=
-  M.all fun
-    | (.ADTType s Ts, _) => match lookup_sort ss s with
-      | .Ok (.Sort _ tparams _ _) => cs.all fun
-        | .Constructor c s1 fs => s1 != s || match K c (erase_all Ts) with
-          | some c' => match findCtor D c' with
-            | some (_, _, fs') => refPos fns Rf I c' (tparams.zip Ts) fs fs'
-            | none => true
-          | none => true
-      | _ => true
-    | _ => true
-
-theorem refCtors_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {K : CMap}
-    {D : List Data} {Rf : List Refinement} {I : Id → Option Id} {M : List (Ty × Id)}
-    (h : refCtorsCheck fns cs ss K D Rf I M = true) : RefCtors fns cs ss K D Rf I M := by
-  intro s Ts s' hm c fs c' d i fs' s0 tparams inv eq hc hs hK hf
-  have h1 := List.all_eq_true.mp h _ hm
-  simp only [hs] at h1
-  have h2 := List.all_eq_true.mp h1 _ (lookup_ctor_mem hc).1
-  simpa [hK, hf] using h2
 
 /-- A value of a type that resolves to a refinement satisfies its predicate. -/
 theorem has_type_refined {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {y : Id} {U : Ty}
@@ -1848,11 +1796,11 @@ theorem lookup_append_other : ∀ {ids : List Id} {vs : List Value} {bs vars : L
 /-- The parameters of `inhabited` types have values of their types (`Inhab`), which the oracle
 gives them. -/
 theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {pt : Bool} (hP : pt = true → partialFns P = true) {n : Nat} :
-    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited pt (pCs P) (pSs P) n T) = true →
+    {nf : Bool} (hNF : nf = true → O.NoOpaque P) {pt : Bool} (hP : pt = true → partialFns P = true) {n : Nat} :
+    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) n [] false T) = true →
       ∃ vs, List.Forall₂ (fun v p => match p with | .Param _ T => Inhab O P T v) vs ps ∧
         ∀ E, O.params_have_types P (.Env [] E) vs ps = true := by
-  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited pt (pCs P) (pSs P) n T) = true →
+  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) n [] false T) = true →
       ∃ vs, List.Forall₂ (fun v p => match p with | .Param _ T => Inhab O P T v) vs ps ∧
         ∀ E, O.DetC QEquiv.SQ (.params_have_types P (.Env [] E) vs ps) true := by
     intro ps
@@ -1862,7 +1810,7 @@ theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       obtain ⟨x, T⟩ := p
       intro h
       simp only [List.all_cons, Bool.and_eq_true] at h
-      obtain ⟨v, hv⟩ := inhabited_typed hO hTW hTW.admitsConsts hP n T h.1
+      obtain ⟨v, hv⟩ := (inhabitedR_typed hO hTW (fun h => hTW.admitsConsts (hNF h)) hP n [] false T h.1).imp fun _ h => h.1
       obtain ⟨vs, hf, h2⟩ := ihp h.2
       exact ⟨v :: vs, .cons hv hf, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ (hv.2 E), hqa.2 _ _ (h2 _), Bool.and_self]⟩
@@ -1876,7 +1824,7 @@ which mention none of its parameters and so hold in the environment of the quant
 theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} (hTW : O.TypingWF P)
     (hcs : pCs Pi = pCs P) (hss : pSs Pi = pSs P) {total : Bool}
     (hpf : total = true → partialFns P = false) {f : Int} {env : Env} (hty : env_types env = [])
-    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O P env)
+    {nx : QInsts} (hNx : NoStuckAt nx Gs O P env)
     {q a : Expr} (ha : a ∈ closedQ total nx Pi q) (hq : ftruth Gs O P f env q = .Ok true) :
     ∃ m : Int, 0 ≤ m ∧ ftruth Gs O P m env a = .Ok true := by
   unfold closedQ at ha
@@ -1888,7 +1836,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
       obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
       obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.1
       rw [hcs, hss] at hn
-      obtain ⟨vs, hinh, hvs⟩ := inhabited_params_inhab hO hTW (pt := false) (by simp) ps hn
+      obtain ⟨vs, hinh, hvs⟩ := inhabited_params_inhab hO hTW hNx.2 (pt := false) (by simp) ps hn
       rw [Inox.FMono.ftruth_forall] at hq
       have ht := (Inox.FLocal.asmC_true_iff hO).1 hq
       cases env with
@@ -1899,7 +1847,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
           fun hp _ ⟨k, hk⟩ => by
             rcases hc.2 with ht | hv
             · rw [hpf ht] at hp; cases hp
-            · exact hNx ps b vs hv (by simp only [capture]; exact hvs _) ⟨k, hk⟩
+            · exact hNx.1 ps b vs hv (by simp only [capture]; exact hvs _) ⟨k, hk⟩
         simp only [ftinstanceA] at hm
         split at hm
         · next bs hbs =>
@@ -2144,7 +2092,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {cg : Wits} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
-    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O Ps env)
+    {nx : QInsts} (hNx : NoStuckAt nx Gs O Ps env)
     (hCg : WitsOk O Ps cg S.kinds Cd)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hW : ∀ e ∈ X, ∀ p ∈ witsC Gs O Ps cg ω env e,

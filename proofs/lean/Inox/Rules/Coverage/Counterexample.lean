@@ -16,8 +16,7 @@ import all Cpc.SmtModelDefs
 
 A counterexample of a quantifier `q` of one variable at a fresh constant `c` with instance `ψ`
 is introduced as a `Step.skolem c q ψ` step (with clause `(=> ψ q)` and well-formedness check
-`skolemB c q ψ`). For query counterexamples `r.skolems`, `Inox.Certify.cxsOk` checks that either
-each is at a free variable of the link (`Inox.Justified.cxFreeB`), or the base
+`skolemB c q ψ`). For query counterexamples `r.skolems`, `Inox.Certify.cxsOk` checks of each, at any sort, that either the base
 clauses make its instance false or its quantifier's variable-free antecedent false
 (`Inox.Justified.cxVacB`), or the query assumes its quantifier (`Inox.Certify.cxAllB`).
 
@@ -26,11 +25,11 @@ This module proves:
 * `skolemB_forall1`, `freshB_skolem`, `mem_clausesOfIT_skolem`, and `clausesIT_skolem` for the
   counterexample step and its clause `(=> ψ q)`;
 * `cxsOk_iff`, `cxsOk_of_empty`, `cxsOk_okSkolems`: each counterexample is justified on its own;
-* `cxFreeB_iff`, `vacSkolemB_of_not_inst` and `vacSkolemB_of_ant`: when each reason applies.
+* `vacSkolemB_of_not_inst` and `vacSkolemB_of_ant`: when each reason applies.
 
 `withSkolems` places every counterexample step in a fresh order wherever there is one
-(`Introduced.withSkolems_mem`, `Introduced.withSkolems_fresh`). What remains unproved is that Inox's
-counterexamples always satisfy `cxFreeB`, `cxVacB` or `cxAllB`.
+(`Introduced.withSkolems_mem`, `Introduced.withSkolems_fresh`). That the counterexamples
+satisfy `cxVacB` or `cxAllB` is no premise of the checker: it drops the others (`Inox.Certify.cxsOk_choicesOf`).
 -/
 
 namespace Inox.Rules.Coverage
@@ -86,41 +85,22 @@ theorem clausesIT_skolem {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typ
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp ψ q) = true :=
   clausesIT_imp_of_mem (by simpa only [eo_to_smt_mkImp] using mem_clausesOfIT_skolem hs) hψ hq
 
-/-! ## Acceptance by `cxsOk`: `cxFreeB`, `cxVacB` and `cxAllB` -/
+/-! ## Acceptance by `cxsOk`: `cxVacB` and `cxAllB` -/
 
-/-- Each counterexample is justified on its own: by the variable of the query that it is at, by the base
-clauses, or by a quantifier that the query assumes. -/
-theorem cxsOk_iff (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link) :
-    Inox.Certify.cxsOk R r L = true ↔ ∀ s ∈ r.skolems, Inox.Justified.cxFreeB R r L s = true ∨
+/-- Each counterexample is justified on its own: by the base clauses, or by a quantifier that the query
+assumes. -/
+theorem cxsOk_iff (r : TermSteps) :
+    Inox.Certify.cxsOk r = true ↔ ∀ s ∈ r.skolems,
       Inox.Justified.cxVacB r s = true ∨ Inox.Certify.cxAllB r s = true := by
-  simp only [Inox.Certify.cxsOk, Inox.Certify.cxOkB, Inox.Certify.cxQueryB, List.all_eq_true,
-    Bool.or_eq_true]
+  simp only [Inox.Certify.cxsOk, Inox.Certify.cxQueryB, List.all_eq_true, Bool.or_eq_true]
 
-theorem cxsOk_of_empty {R : Inox.Joined.InputRead} {r : TermSteps} {L : Inox.Joined.Link}
-    (h : r.skolems = []) : Inox.Certify.cxsOk R r L = true := by
+theorem cxsOk_of_empty {r : TermSteps} (h : r.skolems = []) : Inox.Certify.cxsOk r = true := by
   simp only [Inox.Certify.cxsOk, h, List.all_nil]
 
 /-- The counterexamples that `okSkolems` keeps are ones, whether or not the others are. -/
-theorem cxsOk_okSkolems {R : Inox.Joined.InputRead} {r : TermSteps} {L : Inox.Joined.Link} :
-    ∀ s ∈ Inox.Certify.okSkolems R r L, Inox.Certify.cxOkB R r L s = true := by
-  intro s hs
-  obtain ⟨-, h⟩ := List.mem_filter.mp hs
-  split at h
-  · exact h
-  · simp only [Inox.Certify.cxOkB, h, Bool.or_true]
-
-theorem cxFreeB_iff {R : Inox.Joined.InputRead} {r : TermSteps} {L : Inox.Joined.Link}
-    {c k q ψ : Term} : Inox.Justified.cxFreeB R r L (c, k, q, ψ) = true ↔
-      skolemB k q ψ = true ∧
-      (∃ y ∈ Inox.Joined.cxVars R L
-          (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns)
-            (Inox.Bridge.sigsR r) r.query),
-        __eo_to_smt k = .UConst (Inox.Bridge.nm y) .Int ∧
-        Unreserved (Inox.Bridge.nm y) ∧
-        mentions (Inox.Bridge.nm y) .Int (__eo_to_smt q) = false) ∧
-      Inox.entailedBy [] (r.base.map __eo_to_smt) [] (__eo_to_smt ψ) = true := by
-  simp only [Inox.Justified.cxFreeB, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq,
-    Bool.not_eq_true', and_assoc]
+theorem cxsOk_okSkolems {r : TermSteps} :
+    ∀ s ∈ Inox.Certify.okSkolems r, Inox.Certify.cxQueryB r s = true :=
+  fun _ hs => (List.mem_filter.mp hs).2
 
 theorem vacSkolemB_of_not_inst {base : List SmtTerm} {qs ψs : SmtTerm}
     (h : Inox.entailedBy [] base [] (.not ψs) = true) :

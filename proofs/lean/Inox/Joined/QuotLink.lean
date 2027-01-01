@@ -2373,8 +2373,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hof : ∀ {T v}, GT (erase T) → OfTy R.ctors R.sorts T v →
       OfTy R.ctors R.sorts T (repOf C.rep v) := fun hG hv =>
     ofTy_repV hGT hRO (repOf_spec hRs _) hG hv
-  let g0 : Id → Value := queryVal O cd R r L bs [] [] (fun _ => none) fun _ => 0
-  let gq : Id → Value := queryVal O cd R r L bsR [] [] (fun _ => none) fun _ => 0
+  let g0 : Id → Value := queryVal O cd R r L bs [] [] (fun _ => none)
+  let gq : Id → Value := queryVal O cd R r L bsR [] [] (fun _ => none)
   -- the variables that stand for the codes of lambdas have the answers of the graph, not the codes of decoded closures
   let g : Id → Value := fun y => if (L.lc.lookup y).isSome then
     answerInt (G.call y) (((L.la.lookup y).getD []).map fun p => laVal cd R r L bsR [] p) else gq y
@@ -2607,7 +2607,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       rw [this] at hy
       simp at hy
     · cases hy
-  have hHV := noInput_hasV (L0 := L) (AW := []) (AWg := []) (sk := fun _ => 0) (bs := bsR) hO hTW hsrc
+  have hHV := noInput_hasV (L0 := L) (AW := []) (AWg := []) (bs := bsR) hO hTW hsrc
     hlinkL hinst rfl rfl rfl rfl rfl rfl rfl
     (fun y ps b h hl => by rw [hlme] at hl; cases hl) (fun x T y hx hy => hgP hy ▸ hgN x T y hx hy) hpd hRCw hnd'
     (fun _ h => by cases h) hAWadt
@@ -2677,7 +2677,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       (fun c tps vs s args E hd h => ?_) (sizeOf u + 1) u (Nat.lt_succ_self _) T (.Env [] []) E
       hna _
       (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) v hr hv hv
-      ⟨_, hkA⟩ hok
+      ⟨_, hkA⟩ (fieldEkOk_of_ek hok)
      obtain ⟨s', hm⟩ := hμ _ _ hd
      exact hRT c tps vs s args E s' (by rw [hO.resolve]; exact hm) h
     refine ⟨fun hT => ?_, fun Ts vs hTe hve hok E => ?_⟩
@@ -2694,7 +2694,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases hr with
       | leaf h => cases h
       | tuple hr => exact lowAs_of_low (key E) hus hr hvs hks hok
-  have hTy := noInput_typed (Hv := OfTy R.ctors R.sorts) (L0 := L) (AW := []) (AWg := []) (sk := fun _ => 0) (bs := bsR) (fun _ _ => trivial) hO hTW hTQ
+  have hTy := noInput_typed (Hv := OfTy R.ctors R.sorts) (L0 := L) (AW := []) (AWg := []) (bs := bsR) (fun _ _ => trivial) hO hTW hTQ
     htyped hlinkL rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hRs hRTμ
     (fun x T y hx hy =>
       let ⟨v, _, hvR, h, he⟩ := hgP hy ▸ hgR x T y hx hy

@@ -3,6 +3,7 @@ module
 
 public import Inox.BagInput.BagEqEv
 public import Inox.BagInput.CheckInput
+public import Inox.Joined.AdmitsTypedOf
 public import Inox.Joined.EvalAdmitsOf
 public import Inox.Joined.AsmsFixed
 import all Cpc.Logos
@@ -21,12 +22,14 @@ import all Inox.Semantics
 # Inputs whose variables are functions, through the encoding of their bags
 
 `no_solution_of_varsOf` takes that evaluation keeps closures admissible in the input and in the encoded input.
-`admCheck` computes what gives it where no type of functions is of `exactFns`: the bodies of both programs type
+`admCheck` computes what gives it: the bodies of both programs type
 check generically, the certificate lists the lambdas of the encoded one, the types of the coverage are closed
 under the unfolding of the semantics in both (`inPlainB`, `encPlainB`), and the equality of the bags of the
 encoder type checks at its type parameter (`bagEqB`). `no_solution_of_admCheck` then only asks the oracle to
 list the lambdas of programs, as that of the semantics does, and that the interpretations of the input are typed,
-of the declared types, with pure bodies.
+of the declared types, with pure bodies. Where some types of functions are of `exactFns`, the functions have to be
+total and the oracle of the input has to admit the closures of its lambdas (`admitsTypedB`): the oracle of the encoded
+input then only admits those of its own lambdas, besides the encodings.
 -/
 
 namespace Inox.BagInput
@@ -134,7 +137,9 @@ def dropSigs (C : Coverage) : Inox.Joined.USig := fun f =>
 def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String × Bool) :=
   let G := eqInsts R0 (inAds C R0.program)
   let G' := eqInsts Re (encAds C Re.program)
-  [("no quantifiers range over functions, and no functions take functions", (exactFns C).isEmpty),
+  [("functions are total and the input admits its lambdas, if quantifiers or functions take functions",
+      (exactFns C).isEmpty || Re.total && admitsTypedB R0 ((certLams C R0).map fun
+        | .LambdaEntry ps b ctx => (ps, b, ctx))),
     ("the names of the encoder are those of the coverage", L.N.wbag == C.names.wbag),
     ("the bodies of the functions of the input type check generically", genericB R0),
     ("the bodies of the functions of the encoded input type check generically", genericB Re),
@@ -151,8 +156,8 @@ def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String ×
     ("the equality of the bags of the encoder is typed at any type", bagEqB L Re),
     ("the functions of the encoded input assume nothing about function values", asmsFixed Re.program)]
 
-/-- Whether evaluation keeps closures admissible in the input and in the encoded input, where the coverage has no
-types of functions of `exactFns`. -/
+/-- Whether evaluation keeps closures admissible in the input and in the encoded input, where functions are total or
+the coverage has no types of functions of `exactFns`. -/
 def admCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
   (admChecks L C R0 Re).all (·.2)
 
@@ -380,7 +385,9 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
-      InputRead.SigsFit (withInterps C { R0 with interps := is } Re) →
+      InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
+        (lamEntries (withMerges C Re))) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨-, hv⟩ := varsOf_sound h
@@ -388,7 +395,7 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at hv
   rw [← admCheck_interps _ _ _ _ is, ← admCheck_interps_enc _ _ _ _ (allInterps C { R0 with interps := is } Re)] at hK
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    List.isEmpty_iff, beq_iff_eq] at hK
+    Bool.or_eq_true, List.isEmpty_iff, beq_iff_eq] at hK
   obtain ⟨hx, hN, hg0, hgE, hb0, hLs, hsd, hG0, hGE, hp0, hpE, hbe, hFx⟩ := hK
   obtain ⟨hGB, hcl0⟩ := genericB_ok hg0 hfit hW
   have hGw0 := genSig_spec hGB
@@ -427,16 +434,19 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     (varKeeps_of_check hO hTA hR hne hLLe hGwE hclE hWe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hW hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) hx (hTW _).listed (noOpaque_of_admits (hTW _)) hLLe hGwE hclE hWe
+    (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) (exactFnsCheck_of_checkVars hv) (hTW _) hLLe hGwE hclE hWe
       (asmsAlike_of_fixed hFx))
-    (fun hx' => absurd hx hx')
-    fun O1 h1 _ h3 h4 h5 h6 _ _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
+    (fun hx' => admitsTyped_of_check hO.toSoundRest hTA ((hTW _).listed.checked hO.toSoundRest (hLL _) fun _ _ h => h) (hTW _).noOpaque (hLL _) hGw0 hAg
+      (hx.resolve_left hx').2)
+    fun O1 h1 _ h3 h9 h4 h5 h6 h7 _ h8 => hno O1 h1 h4 h5 (fun Q => h3 Q fun hx' => by
+      rw [progPartial_program, show Re.total = true from (hx.resolve_left hx').1]; rfl) h6 h8 hfitE h9 h7
 
 
 /-- **The input of a certificate that `varsOf` and `admCheck` accept has no solution, whatever its
 interpretations are where they are typed, of the declared types and pure, where the encoded input has none** for
 typed interpretations of its uninterpreted functions, of the types that it declares, under the oracles that admit
-every function that evaluation makes. -/
+every function that evaluation makes, or, where quantifiers range over functions or functions take functions
+(`exactFns`), those of the lambdas of the encoded input. -/
 theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
@@ -448,7 +458,9 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
-      InputRead.SigsFit (withInterps C { R0 with interps := is } Re) →
+      InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
+        (lamEntries (withMerges C Re))) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro vs

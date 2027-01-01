@@ -230,12 +230,13 @@ theorem congCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
 
 /-- **The premise of a `Holds` fact** `(=> p i)`: `i` is the literal of an instance of a
 counterexample of a quantifier `q` among the steps (`CxSide`), unit propagation over `C` makes a
-quantifier `q'` true where `p` holds, such as one that the query asserts there, which the clauses
+quantifier `q'` of a clause true where `p` holds, such as one that the query asserts there, which the clauses
 of the intended model of `X` say (`asmClauses`), and `q` is `q'` with the closures `σ` in place,
 whose equalities unit propagation shows where `p` holds. -/
 def HoldsCx (C : List SmtTerm) (sts : List Step) (p i : Term) : Prop :=
   ∃ (σ : List (native_String × SmtType × SmtTerm)) (tp q : Term) (q' : SmtTerm),
-    CxSide C sts p i tp q ∧ unitFact C (.imp (__eo_to_smt p) q') = true ∧
+    CxSide C sts p i tp q ∧ (∃ c ∈ C, q' ∈ subsAll c) ∧
+    unitFact C (.imp (__eo_to_smt p) q') = true ∧
     (∀ e ∈ σ, Unreserved e.1 ∧ plainHead e.2.2 = true ∧ noVarB e.2.2 = true) ∧
     (∀ e ∈ σ, unitFact C (.imp (__eo_to_smt p) (.eq (.UConst e.1 e.2.1) e.2.2)) = true) ∧
     (∀ e ∈ σ, __smtx_typeof (.UConst e.1 e.2.1) = e.2.1 ∧ e.2.1 ≠ .None ∧ e.2.1 ≠ .RegLan) ∧
@@ -250,7 +251,7 @@ theorem holdsCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (hp : __smtx_model_eval M (__eo_to_smt p) = .Boolean true)
     (h : HoldsCx C sts p i) :
     __smtx_model_eval M (__eo_to_smt i) = .Boolean true := by
-  obtain ⟨σ, tp, q, q', ⟨g, ψ, c, hd, hs, hi, hg, htp, hψ, hq⟩, hu, hσ, hcl, hT, heq, hqo⟩ := h
+  obtain ⟨σ, tp, q, q', ⟨g, ψ, c, hd, hs, hi, hg, htp, hψ, hq⟩, -, hu, hσ, hcl, hT, heq, hqo⟩ := h
   have hv := eval_closure_eqs hty hwf hC hp hcl hT
   exact cx_lit_true hty hwf ⟨hi⟩ (eval_step_clause hS hd rfl) (eval_step_clause hS hs rfl)
     (eval_imp_true_of (unitFact_sound hty hwf hC hg) hp) htp hψ hq

@@ -144,7 +144,7 @@ theorem vks_length {K : CMap} {C : Lowered.Codes} {CT : DCodes} : ∀ {ks : List
 /-- The calls of a function of the query whose results have a value of their type have a default
 value, given arguments of the function. -/
 theorem dfltV_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
+    (hNF : R.exact = false → O.NoOpaque R.program) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     {s : Sig} (hs : s ∈ sigsR r) (hpr : s.prop = false) {Ts : List Ty} {U : Ty} {k : LK}
     (hd : dfltTy R L s = some (Ts, U, k)) {A : Ty} {As : List Ty} (hA : s.params.map Prod.snd = A :: As)
@@ -162,18 +162,19 @@ theorem dfltV_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound
   next hc =>
   cases hd
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
-  obtain ⟨⟨⟨-, hlen⟩, hdc⟩, hin⟩ := hc
+  obtain ⟨⟨⟨⟨hex0, -⟩, hlen⟩, hdc⟩, hin⟩ := hc
+  have hC := hTW.admitsConsts (hNF hex0)
   rw [hA] at hA0
   cases hA0
   obtain ⟨ks', k', vs, hk', hHas, hvks⟩ := hca.resolve_left (by decide)
   rw [hk] at hk'
   cases hk'
-  obtain ⟨v0, hv0R⟩ := inhabitedR_typed (P := R.program) hO hTW.toAnswered hTW.admitsConsts (pt := !R.total)
+  obtain ⟨v0, hv0R⟩ := inhabitedR_typed (P := R.program) hO hTW.toAnswered (fun _ => hC) (pt := !R.total)
     (fun h => by
       have h : R.total = false := by simpa using h
       simp [InputRead.program, partialFns, h]) 64 [] true (erase U) hin
   have hv0 : ∀ E, O.has_type R.program (.Env [] E) v0 (erase U) = true := fun E => hTW.detC _ _ (hv0R.1.2 E)
-  have hcl := (inhabR_constV (r := false) hO hTW.toAnswered hTW.admitsConsts (erase_all Ts) (Inox.Semantics.erase_erase U)
+  have hcl := (inhabR_constV (r := false) hO hTW.toAnswered hC (erase_all Ts) (Inox.Semantics.erase_erase U)
     hdc hv0R).1
   have htcv := hcl.1
   simp only [erase, Inox.Semantics.erase_erase, Inox.Semantics.erase_all_erase_all] at htcv
@@ -258,14 +259,14 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
   rcases codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hvals hgs hB hws hus.2 with
     ⟨g, hg, h⟩ | ⟨ws', hws', -, hca⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), h⟩
-  obtain ⟨w, hdw, hwA, v, hv, hvk, -⟩ := dfltV_of hO hRsp hTW hty hS hP hL hfp.memH hfp.propH hd hps' hws' hca
+  obtain ⟨w, hdw, hwA, v, hv, hvk, -⟩ := dfltV_of hO hRsp hTW InterpsOk.noOpaque hty hS hP hL hfp.memH hfp.propH hd hps' hws' hca
   have hfl : p.2.fail = false := by
     unfold dfltTy at hd
     split at hd
     swap
     · cases hd
     split at hd
-    · next hc => simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.1.1
+    · next hc => simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.1.1.2
     · cases hd
   have hev : (u :: us').map (__smtx_model_eval M) = (w0 :: ws).map (trV (dataOf r)) := by
     simp only [List.map_cons, hus.1, hus.2]
@@ -285,7 +286,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
 
 /-- In the models with the default values, the applications of codes have the values of results of their
 types. -/
-theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G) {M : SmtModel}
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
@@ -311,7 +312,7 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.
     cases hws with
     | cons h0 hws =>
     obtain ⟨w, hdw, hwA, v, -, hvk, ks', k', hk', f, i, B', xs, xs', n, h1, h2, h3, h4, h5, h6⟩ :=
-      dfltV_of hO hRsp hTW hty hS hP hL hs hp hd hps hws (.inr ⟨ks, k, vs, hr, hHas, hvks⟩)
+      dfltV_of hO hRsp hTW InterpsOk.noOpaque hty hS hP hL hs hp hd hps hws (.inr ⟨ks, k, vs, hr, hHas, hvks⟩)
     rw [hr] at hk'
     cases hk'
     have hfl : s.fail = false ∧ k0 = k := by
@@ -326,7 +327,7 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.
         rw [hr] at hap
         cases hap
         cases hd
-        exact ⟨hc.1.1.1, rfl⟩
+        exact ⟨hc.1.1.1.2, rfl⟩
       · cases hd
     obtain ⟨hfl, rfl⟩ := hfl
     exact ⟨w, hwA, hdf s hs hp hfl (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,

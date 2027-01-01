@@ -55,7 +55,7 @@ integers among them. -/
 def samples (cs : List Constructor) (ss : List ADTSort) (is : List Int) : Nat → Ty → List CVal
   | 0, _ => []
   | n + 1, T =>
-    let unk := if inhabitedR false cs ss n [] true T then [.unk] else []
+    let unk := if inhabitedR true false cs ss n [] true T then [.unk] else []
     match T with
     | .IntegerType => is.map fun i => .lit (.IntV i)
     | .BooleanType => [.lit (.BoolV false), .lit (.BoolV true)]
@@ -343,12 +343,12 @@ theorem samples_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
           InhabR O P true T v :=
       fun v hb ht ha => ⟨⟨.base hb, fun _ => hTW.detC_of_det (ht _)⟩, fun _ qa _ _ =>
         sameR_base (Oracle.soundRest_withAnswers hO.toSoundRest qa) hb, ha⟩
-    have unk : c ∈ (if inhabitedR false (pCs P) (pSs P) n [] true T then [CVal.unk] else []) →
+    have unk : c ∈ (if inhabitedR true false (pCs P) (pSs P) n [] true T then [CVal.unk] else []) →
         ∃ v, InhabR O P true T v ∧ Rep c v := by
       intro h
       split at h
       · next hi =>
-        obtain ⟨v, hv⟩ := inhabitedR_typed hO hTW hC (pt := false) (by simp) n [] true T hi
+        obtain ⟨v, hv⟩ := inhabitedR_typed hO hTW (fun _ => hC) (pt := false) (by simp) n [] true T hi
         cases List.mem_singleton.mp h
         exact ⟨v, hv, by simp [Rep]⟩
       · cases h

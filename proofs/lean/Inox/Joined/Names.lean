@@ -9,7 +9,7 @@ public import Inox.Joined.LamBeta
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
 public import Inox.Joined.EqCov
-public import Inox.Joined.ClassTypes
+public import Inox.Joined.ClassTold
 public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
 public import Inox.Joined.DfltFns
@@ -1022,12 +1022,12 @@ def typeDatas : Nat → Ty → List Ty
     | .PiType ps U | .SigmaType ps U => (U :: param_types ps).flatMap (typeDatas n)
     | _ => []
 
-/-- The parameters of the quantifiers of the input that are datatypes at refined type arguments, or sets,
-maps or tuples that hold datatypes at type arguments, whose names of constructors alone don't give their
+/-- The parameters of the quantifiers of the input that are datatypes at refined type arguments, refinements
+of datatypes at type arguments, or sets, maps or tuples that hold datatypes at type arguments, whose names of constructors alone don't give their
 kinds. -/
 def richQTys (R : InputRead) : List (Id × Ty) :=
   (R.final.flatMap (qParams 1000)).filter fun (_, T) => match baseTy T with
-    | .ADTType _ tps => !tysEqB tps (erase_all tps)
+    | .ADTType _ tps => !tysEqB tps (erase_all tps) || (T matches .RefinementType _ _ _) && !tps.isEmpty
     | T => (typeDatas 100 T).any (· matches .ADTType _ (_ :: _)) && !isFnTy T
 
 /-- A datatype at type arguments with refinements. -/
@@ -1389,7 +1389,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := fal
     (fieldsOfInst T s').any (·.all fun (fs, fs') =>
       let Ts := fs.map paramTy
       (kAs τ (fun s tps => S.any fun p => tyEq 100 p.1 (.ADTType s tps)) (fun s _ => s) cg
-        Ts).isSome && tysEqB (fs'.map Prod.snd) (lowTys τs S Ts) && ekTysOk D τ τs S Ts))
+        Ts).isSome && tysEqB (fs'.map Prod.snd) (lowTys τs S Ts) && fieldsEkOk D τ τs S Ts))
     (μ2.length + 1) μ2
   -- `kds` have no function values in their fields, and those of `kfs` may
   let kds := kdsOf fun _ => none
@@ -3500,36 +3500,81 @@ def Link.clS (L : Link) (R : InputRead) (s : Id) : Bool :=
 
 mutual
 /-- The function values inside of the values that Inox gives the type `T` are of types of `f`, and the
-type arguments of the datatypes inside have no refinements. -/
-def innerOkB (f : Ty → Bool) : Ty → Bool
-  | .RefinementType _ T _ | .SetType T => innerOkB f T
-  | .TupleType Ts => innersOkB f Ts
-  | .SigmaType ps U => paramsOkB f ps && innerOkB f U
-  | .MapType K V => innerOkB f K && innerOkB f V
-  | .ADTType _ Us => Inox.Lowered.tysEqB (erase_all Us) Us
+type arguments of the datatypes inside have no refinements, or are ones of `d`. -/
+def innerOkB (f : Ty → Bool) (d : Id → List Ty → Bool) : Ty → Bool
+  | .RefinementType _ T _ | .SetType T => innerOkB f d T
+  | .TupleType Ts => innersOkB f d Ts
+  | .SigmaType ps U => paramsOkB f d ps && innerOkB f d U
+  | .MapType K V => innerOkB f d K && innerOkB f d V
+  | .ADTType s Us => Inox.Lowered.tysEqB (erase_all Us) Us || d s Us
   | .FunctionType As U => f (.FunctionType As U)
   | .PiType ps U => f (.PiType ps U)
   | _ => true
 /-- `innerOkB` of each type. -/
-def innersOkB (f : Ty → Bool) : List Ty → Bool
+def innersOkB (f : Ty → Bool) (d : Id → List Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => innerOkB f T && innersOkB f Ts
+  | T :: Ts => innerOkB f d T && innersOkB f d Ts
 /-- `innerOkB` of the types of parameters. -/
-def paramsOkB (f : Ty → Bool) : List Param → Bool
+def paramsOkB (f : Ty → Bool) (d : Id → List Ty → Bool) : List Param → Bool
   | [] => true
-  | .Param _ T :: ps => innerOkB f T && paramsOkB f ps
+  | .Param _ T :: ps => innerOkB f d T && paramsOkB f d ps
 end
 
+/-- The instances `S` of datatypes, at type arguments with refinements, have the datatype `s` at `Us`. -/
+def instIn (S : List (Id × List Ty)) (s : Id) (Us : List Ty) : Bool :=
+  S.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 Us
+
+/-- The types of the fields of the datatype `s` at the type arguments `Us`, as Inox instantiates them. -/
+def instFields (cs : List Constructor) (ss : List ADTSort) (s : Id) (Us : List Ty) : List Ty :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ tparams _ _) => cs.flatMap fun
+    | .Constructor _ s0 fs => if s0 == s then fs.map fun
+      | .Param _ T => Inox.TypeSubst.dsubst (fun x => (tparams.zip Us).lookup x) T else []
+  | _ => []
+
+/-- The instances `S` of datatypes at closed type arguments are closed under their fields, whose
+function values are of types of `f`. Where the function values of these terminate at their erasures, Inox types the function values inside
+of the values of these instances at their erasures, whatever refinements the type arguments have. -/
+def instsOk (f : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (S : List (Id × List Ty)) : Bool :=
+  S.all fun p => p.2.all (closedIn 100 []) && (instFields cs ss p.1 p.2).all (innerOkB f (instIn S))
+
+mutual
+/-- The datatypes at type arguments with refinements that are inside of the values of the type `T`,
+other than in function values and in the fields of datatypes. -/
+def refInsts : Ty → List (Id × List Ty)
+  | .RefinementType _ T _ | .SetType T => refInsts T
+  | .TupleType Ts => refInstsL Ts
+  | .SigmaType ps U => refInstsP ps ++ refInsts U
+  | .MapType K V => refInsts K ++ refInsts V
+  | .ADTType s Us => if Inox.Lowered.tysEqB (erase_all Us) Us then [] else [(s, Us)]
+  | _ => []
+/-- `refInsts` of each type. -/
+def refInstsL : List Ty → List (Id × List Ty)
+  | [] => []
+  | T :: Ts => refInsts T ++ refInstsL Ts
+/-- `refInsts` of the types of parameters. -/
+def refInstsP : List Param → List (Id × List Ty)
+  | [] => []
+  | .Param _ T :: ps => refInsts T ++ refInstsP ps
+end
+
+/-- The instances `S` of datatypes and those of `todo` with those of `refInsts` in their fields, up to
+`n` of them. -/
+def instsFrom (cs : List Constructor) (ss : List ADTSort) :
+    Nat → List (Id × List Ty) → List (Id × List Ty) → List (Id × List Ty)
+  | 0, S, _ | _, S, [] => S
+  | n + 1, S, (s, Us) :: todo =>
+    if instIn S s Us then instsFrom cs ss n S todo
+    else instsFrom cs ss n ((s, Us) :: S) (refInstsL (instFields cs ss s Us) ++ todo)
+
 /-- The function values inside of the values that Inox gives the type `T` are of types whose function
-values terminate at their erasures under total functions (`InputRead.fnOk`), and the type arguments of
-the datatypes inside have no refinements. -/
-abbrev InputRead.innerOk (R : InputRead) (T : Ty) : Bool := innerOkB R.fnOk T
-
-/-- `InputRead.innerOk` of each type. -/
-abbrev InputRead.innersOk (R : InputRead) (Ts : List Ty) : Bool := innersOkB R.fnOk Ts
-
-/-- `InputRead.innerOk` of the types of parameters. -/
-abbrev InputRead.paramsOk (R : InputRead) (ps : List Param) : Bool := paramsOkB R.fnOk ps
+values terminate at their erasures under total functions (`InputRead.fnOk`), those inside of the
+datatypes inside at type arguments with refinements included (`instsOk`). -/
+def InputRead.innerOk (R : InputRead) (T : Ty) : Bool :=
+  innerOkB R.fnOk (fun _ _ => false) T || match refInsts T with
+    | [] => false
+    | is => let S := instsFrom R.ctors R.sorts 100 [] is
+      instsOk R.fnOk R.ctors R.sorts S && innerOkB R.fnOk (instIn S) T
 
 /-- The types of the fields of the datatypes of `kf`, as Inox instantiates them, are of `innerOk`: Inox
 types the function values inside of the values of these datatypes at their erasures. -/
@@ -3724,7 +3769,8 @@ end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
-a type parameter that is a datatype or a tuple at the instance, of datatypes of type parameters, and of types that
+a type parameter that is a datatype or a tuple at the instance, of datatypes at type arguments, whose fields are given
+to functions at the same arguments, and of types that
 hold datatypes whose values are lowered along the types of their fields, of datatypes that hold function
 values, and next to quotients, all of them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
@@ -3735,7 +3781,7 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
     let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
     let atData : Ty → Bool := fun
       | .TypeParameter a => (σ a).any (· matches .ADTType _ _ | .TupleType _)
-      | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
+      | .ADTType _ Ts => !Ts.isEmpty
       | _ => false
     -- (and those that hold datatypes whose values are lowered along the types of their fields)
     let holdsRich (T : Ty) : Bool := (typeDatas 100 (esubst σ T)).any fun
@@ -3879,6 +3925,27 @@ theorem instAt_ok {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
   rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
   exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
 
+/-- The instances of sorts whose values are of one class where they are lowered to equal values, with fields whose
+values are the same where they are lowered to one value (`ckT`). -/
+def Link.classSortsT (L : Link) (R : InputRead) : List Id :=
+  filterFix (fun S i => ckTSort R.program (L.foE R) (L.fnAt R) (L.instAt R (L.classSorts R)) (L.instAt R S)
+    (toldB R.program) (L.ctorKinds R) i (L.srt i) (erase_all (L.instTargs R i))) ((L.instIds R).length + 1)
+      (L.instIds R)
+
+/-- `Link.classOk`, also of datatypes and tuples that hold values of types whose values are the same where they are
+lowered to one value (`toldB`), such as the bags of an encoded input. -/
+def Link.classOkT (L : Link) (R : InputRead) (k : LK) (U : Ty) : Bool :=
+  ckT R.ctors R.sorts (L.foE R) (L.fnAt R) (L.instAt R (L.classSorts R)) (L.instAt R (L.classSortsT R))
+    (toldB R.program) k U
+
+theorem instAtT_ok {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
+    (h : L.instAt R (L.classSortsT R) i s tps = true) :
+    ckTSort R.program (L.foE R) (L.fnAt R) (L.instAt R (L.classSorts R)) (L.instAt R (L.classSortsT R))
+      (toldB R.program) (L.ctorKinds R) i s tps = true := by
+  simp only [Link.instAt, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+  rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
+  exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
+
 /-- `argL` of the plain sorts. -/
 def Link.argP (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo T
@@ -3902,7 +3969,7 @@ mutual
 kind (`argK`) carries the typing of its values: a type of `argL`, a type of function values that
 `Link.cg` gives a graph, a sort of `cloSorts` at the type arguments of its instance, a datatype of `kf`
 at its type arguments, one of `Link.toldArg`, and tuples of such types, sets of them, and maps of primitive keys to them, where the kinds of their elements give
-their classes (`classOk`). -/
+their classes (`classOk`, and `classOkT` at the datatypes). -/
 def Link.argN (L : Link) (R : InputRead) : Ty → Bool
   | .FunctionType As B => (fnTyGraph (L.cg R) (.FunctionType As B)).isSome
   | .PiType ps B => (fnTyGraph (L.cg R) (.PiType ps B)).isSome
@@ -3915,7 +3982,7 @@ def Link.argN (L : Link) (R : InputRead) : Ty → Bool
         L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B) || L.argT R A B
   | .ADTType s Us => L.argP R (.ADTType s Us) ||
       (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) || L.toldArg R s Us
+        L.classOkT R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) || L.toldArg R s Us
   | T => L.argP R T
 /-- `argN` of each type. -/
 def Link.argNs (L : Link) (R : InputRead) : List Ty → Bool
@@ -3948,7 +4015,7 @@ def Link.argR (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argG (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
     (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
     (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-      L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
+      L.classOkT R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
         L.toldArg R s Us) (L.argT R) T
 
 mutual
@@ -3970,7 +4037,7 @@ theorem argRs_eq (L : Link) (R : InputRead) : ∀ Ts : List Ty,
     argGs (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
       (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
       (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
+        L.classOkT R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
           L.toldArg R s Us) (L.argT R) Ts = L.argNs R Ts
   | [] => by simp only [argGs, Link.argNs]
   | T :: Ts => by
@@ -4063,7 +4130,7 @@ decides at their lowerings: those that Inox types at the erased type, that a dis
 codes of, and whose contracts, at any depth, say the same of all values of one class (`ctOk`). -/
 def Link.decFn (L : Link) (R : InputRead) (T : Ty) : Bool :=
   L.fnPar R T && L.argTyped R (erase T) && (fnTyGraph (L.cg R) T).isSome && L.fnKindOk R T (L.parKind R T) &&
-    ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T
+    ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T
 
 mutual
 /-- The type `T` is one of maps of keys that are or hold sets or maps, or of sets, tuples and maps of
@@ -4101,7 +4168,7 @@ kind of those of this type, and none of whose function values are of a type that
 over (`noDflt`). -/
 def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !L.decTy R T && !isFnTy T && !R.total && (fnTyGraph (L.cg R) T).isNone &&
-    deepOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T &&
+    deepOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T &&
     HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
     noDflt R.ctors R.sorts L.jfTy (erase T) &&
     LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T) &&

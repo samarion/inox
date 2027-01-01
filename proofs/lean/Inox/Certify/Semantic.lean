@@ -104,6 +104,6 @@ theorem certify_sound_semantic_all {O : Oracle} (sound : LogosSound) (hty : Inox
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ SemanticSolution O { R with interps := is } vs :=
   fun is hAs hit hA hfit hB => certify_sound_semantic sound hty hO hEC hRsp hTA hAA hLL h hR is hAs hit hA hfit hB
-    (holdsComplete hO hRsp ((hAA R.program).typingWF hTA) _)
+    (holdsComplete hO hRsp ((hAA R.program).typingFull hTA |>.toTypingWF) _)
 
 end Inox.Certify

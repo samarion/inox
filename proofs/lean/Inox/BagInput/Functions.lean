@@ -139,9 +139,8 @@ theorem varOracle_admitsAll (hng : hasGenUnints R0 = false) (hx : exactFns C = [
 /-- It admits every function where `O` does and no type of functions is of `exactFns`. -/
 theorem varOracle_typingWF (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hne : R0.program ≠ Re.program) (hng : hasGenUnints R0 = false) (hx : exactFns C = []) {Ls : List LambdaEntry}
-    {Q : Program} (hQ : O.AdmitsAll Q) : (varOracle O C R0 Re Ls).TypingWF Q where
-  toAnswered := encOracle_answered hO hTW hR hne
-  admits_iff := Oracle.admits_iff_of_all (varOracle_admitsAll hng hx hQ)
+    {Q : Program} (hQ : O.AdmitsAll Q) : (varOracle O C R0 Re Ls).TypingFull Q :=
+  (varOracle_admitsAll hng hx hQ).typingFull (encOracle_answered hO hTW hR hne)
 
 /-- It admits the encodings of the functions that the input admits and that are as `FnFits` says. -/
 theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)

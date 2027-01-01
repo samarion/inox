@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.AdmitsLams
 public import Inox.Joined.GenericCheck
 public import Inox.Joined.InstComplete
 public import Inox.Joined.LamInstances
@@ -33,10 +34,13 @@ namespace Inox.Joined
 open Inox.Semantics
 
 /-- The interpretations of the input are of the types that it declares for their functions: as values
-(`InputRead.InterpsTyped`), and in the types that they name (`InputRead.SigsFit`). -/
+(`InputRead.InterpsTyped`), and in the types that they name (`InputRead.SigsFit`). The oracle admits what the
+input says that it admits (`InputRead.exact`, `InputRead.admLams`). -/
 class InterpsOk (O : Oracle) (R : InputRead) : Prop where
   typed : R.InterpsTyped O
   fit : R.SigsFit
+  noOpaque : R.exact = false → O.NoOpaque R.program
+  lams : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.admLams
 
 /-- An instance of an uninterpreted function that a checker reads is of its first declaration, without
 type parameters. -/
@@ -237,7 +241,7 @@ theorem keptFns_ok [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [Keep
   refine ⟨interpClosure T ps b, ?_, fun n xs v => ?_⟩
   · rcases hc with hc | hc
     · have he : T = .FunctionType Ts U := (toldTy_erase (P := R.program) hc).symm.trans hE
-      exact he ▸ (((hR.told T hc) [] _).1 ht).2 on
+      exact he ▸ (((hR.told.1 T hc) [] _).1 ht).2 on
     · refine hR.loose _ _ (selfFn_res hc) hp ?_ (hE ▸ (funPlain_of_has_type hO hTW hT ht).2)
       rw [← hE, erase_erase]
   · have hl' : lookup_interpretation R.interps g (erase_all (O.resolve_all [] [])) =

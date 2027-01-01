@@ -92,7 +92,7 @@ def symFnRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig
         | [A] =>
           if decide (h = .UConst (nm s.name) (s.toDef D).ty) && !s.prop && !L.opn R g &&
               (fnTyGraph (L.cg R) T).isSome &&
-              ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T then
+              ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T then
             match V.vals A z with
             | some N => (ways z (argK L.τ (L.ds R) (L.cg R) (erase T)) (erase T) A).filterMap
               fun (G, k) => if symKind k0 k && L.fnKindOk R T k then
@@ -325,7 +325,7 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
       exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
   obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (instsOf_ok hO hTW) hdo
-  have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
+  have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (nf := !R.exact) (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     (classCodes_chain hO.toSoundRest) hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
     (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd)
@@ -393,7 +393,7 @@ theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.So
     (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
   · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
   obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (instsOf_ok hO hTW) hct
-  have hT := param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
+  have hT := param_typed_fn hO hTW (nf := !R.exact) (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     (classCodes_chain hO.toSoundRest) hgt hks (totalFns_program R ▸ hct) hg hkT hvT hvk
     (fun h => by rw [hname, show (L.mngC O (linkCd O R.program) R g).opn = L.opn R g from rfl, hop] at h; cases h) hb

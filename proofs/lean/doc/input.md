@@ -566,9 +566,23 @@ trusted of the rewritten certificate: the checks compare what is read of it with
 the input, and the encoded input is linked with the query. `admCheck` computes that evaluation keeps closures
 admissible in the input and in the encoded input: their bodies type check generically, the certificate lists the
 lambdas of the encoded one, the types of the coverage are closed under the semantics in both, and the equality of
-the bags of the encoder type checks at its type parameter. It refuses inputs whose quantifiers range over functions
-or whose functions take functions (`exactFns`), where the oracle of the encoded input admits only encodings.
-`no_solution_of_admCheck` then asks of the oracle only what that of the semantics gives.
+the bags of the encoder type checks at its type parameter. `no_solution_of_admCheck` then asks of the oracle only
+what that of the semantics gives.
+
+Where quantifiers range over functions or functions take functions (`exactFns`), the oracle of the encoded input
+admits only encodings at the types of these functions, so an admissible closure needn't be admitted there. The link
+with the query then uses only what holds of this oracle:
+
+- the oracle has the closures of these types that it doesn't admit as opaque (`Oracle.Opaque`), so that evaluation
+  still keeps every closure admitted or opaque (`keepsAdmitted_varOracle`), and what it says of a type of functions is
+  known only where it has no opaque closures (`Oracle.TypingWF`, `Oracle.NoOpaque`, `varOracle_typing`);
+- it admits the closures of the lambdas of the encoded input (`InputRead.exact`, `InputRead.admLams`,
+  `InterpsOk.lams`). So a lambda is of its type where Inox types the values that it captures (`lamAdm`,
+  `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean));
+- the checks that would need any other closure to be admitted, such as a default value of a type of functions, are off.
+
+Functions have to be total there, as partial functions leave open whether an admissible closure is typed, and the
+oracle of the input has to admit the closures of its own lambdas (`admitsTypedB`).
 
 Under total functions, `ResultsRefined` asks the results of an interpretation to have the refinement of the type of
 its result at every argument of the types of its parameters without their refinements. Where that refinement reads
@@ -586,6 +600,9 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
 - bags of functions;
+- where quantifiers range over functions or functions take functions, a refinement of the result of an uninterpreted
+  function that applies a parameter that is a function (`guardNoFn`), and functions that merge maps whose equations
+  assume the typing of the constant that they apply (`Link.mergeTyped`);
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
 - where the input compares functions, lambdas in functions with type parameters whose parameters have kinds that
   mention these type parameters, or have types that mention them and kinds that are compared (`lamTyOk`), and
@@ -760,7 +777,12 @@ functions, their results hold no functions and are of the type of the result at 
 closures check them, as `InputRead.CallsTyped` asks (`callsTyped_merges` in
 [`BagInput/InterpCalls.lean`](../Inox/BagInput/InterpCalls.lean)); `varsWhy` asks the same of all
 the interpretations of the encoded input, where their results are of first-order types
-(`foResultsCheck`, `callsTyped_of_foResults`). The encoded input assumes the contracts of its functions
+(`callsTyped_of_foResults`), or of types whose function values have typed results
+(`fnResultsCheck`, `callsTyped_of_closed` in [`BagInput/FnResults.lean`](../Inox/BagInput/FnResults.lean)):
+the types that the results reach, as parts of values and results of functions, resolved in their
+environments, form a finite list (`fnResultTys`, `closedTysB`) where each type of function values has
+a total result type without refinements, whose type-checked closures give results of it, or total
+parameter types without refinements, at which `has_type` gives the results their type (`resOk`). The encoded input assumes the contracts of its functions
 that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
 [`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and
@@ -1554,6 +1576,14 @@ differ.
   [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)).
   The type of a let whose value is a conditional or a call with functions as results is that of the bodies of the calls,
   over variables for the values of their arguments (`letTyped` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
+- The lambdas may capture the variable of an existential quantifier, as `n` in `∃ n. k(x => x + n) != k(x => n + x)`.
+  The query has a constant for it, so the input gets `n` as one of its variables, and what the quantifier says of it
+  as the constraint (`InputRead.opened` of [`NamedExists.lean`](../Inox/Joined/NamedExists.lean), `existsWhy` of
+  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or is the conclusion of an
+  implication (`posNegs`), the variable has any value where the quantifier doesn't hold, so its type must have one. The body
+  may get stuck at that value, so under `PartialFunctions` the quantifier must be the last of the disjuncts. The lets of the
+  body get variables as well, as above. An input is refused when the query also instantiates the quantifier at that constant
+  and the lambdas of the instance capture it.
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of
@@ -1700,6 +1730,11 @@ differ.
   the type that its body is given (`lamSem` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)).
   Where the query lifts the inner lambda of `h => x => h(x) + c` and the witness compares it at a function value that a field
   of the input holds, the expression is the lambda under a let of `h` (`Link.sideE`).
+- Where functions are partial, the query may call a function, as `twice(h, x)`, in the body of a lambda at the arguments of a witness, where
+  nothing in the input says that the call has a value. It has one where the body of the function doesn't fail at the arguments, so that its
+  equation holds there (`bodyValues` of [`AppValues.lean`](../Inox/Rules/AppValues.lean)).
+- The arguments of a witness may be functions themselves, also where functions are partial: Inox gives the parameters values of the types of
+  `selfResTy`, which are related to themselves (`looseTold` of [`ExtIn.lean`](../Inox/Joined/ExtIn.lean)).
 - The lambdas of the constraints are read both as the input has them and as Inox simplifies them
   (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
@@ -1742,7 +1777,9 @@ differ.
   is known at the call ([`LinBound.lean`](../Inox/Joined/LinBound.lean), `nonneg`): the comparisons of the conditions
   and the bindings of integer variables (`letK`), and the facts of remainders (`0 <= a % b < |b|`, so that Euclid's
   `gcd(b, a % b)` decreases `|b|`), of quotients by numerals (`a / 2` is within one of half of `a`), and of absolute
-  values, which are at least one where `b != 0` is known. Terms of the same atom cancel, so that `dv(a - b, b)` where
+  values, which are at least one where `b != 0` is known. An integer that isn't another one is at least one away
+  from it on the side that the other facts give, so that `if (n == 0) 0 else if (n > 0) f(n - 1) else f(n + 1)`
+  decreases `|n|`. Terms of the same atom cancel, so that `dv(a - b, b)` where
   `b > 0` decreases `a`.
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
@@ -2152,7 +2189,13 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   function values are lowered along their types there too (`Link.ctxF`,
   `Link.tdFnOk`).
 - **Arguments.** The datatypes of `Link.kf` are arguments of function values, at
-  the kind of their type (`Link.argN`).
+  the kind of their type (`Link.argN`). Those of `Link.classOk` have values of one
+  class where they are lowered to one value. The datatype of the encoder for bags
+  has an equality of its own, so its values, and those of the datatypes with such
+  fields, aren't of `classOk`: `Link.classOkT` takes them where equal lowerings mean
+  equal values (`toldB`), next to fields that hold functions
+  ([`ClassTold.lean`](../Inox/Joined/ClassTold.lean),
+  [`ToldClasses.lean`](../Inox/Joined/ToldClasses.lean)).
 - **Typing symbols.** A typing symbol of such a type is read with the kind of the
   type, where the sort that its values are lowered to has no refined fields
   (`plainSym`).
@@ -2295,7 +2338,9 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   parameters that no definition calls is read as a variable of function values,
   whose calls are its applications (`unintApps`), so that the solutions are of
   all its function values, its interpretations among them. The others are
-  called in the program, of any interpretations, one per type instance.
+  called in the program, of any interpretations, one per type instance. So is a
+  generic one that the input declares at a second instance, under another name, that
+  a definition calls (`calledInst`).
 - **Over the sorts of the input.** Inox declares an uninterpreted function
   that mentions an uninterpreted sort with that sort as a type parameter,
   `(declare-fun (par (U!2) (p!1 (U!2) Bool)))`, and calls it as
@@ -2889,11 +2934,9 @@ conclusion is.
   memberships and inclusions, as in `let q = (y => y + 1) in p = q`. The other `let`s
   are lowered where they hold, as conjuncts, or as equal to a conjunct
   (`letsCheck`, `lets_sound`).
-- **Free skolems.** The link holds whatever integers it gives such skolems, so
-  that the base clauses hold at any value of one of them (`SkolemsFree`). The
-  instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
-  follow where it does (`cxCoversI`).
+- **Skolems.** The instance at such a skolem holds only if its quantifier does, where the query
+  assumes the quantifier or the base clauses refute the instance (`cxQueryB`), at a variable of any
+  type, and so do the facts that follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known
 

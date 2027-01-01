@@ -33,32 +33,14 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
+/-- How many selections deep the terms whose typings are concluded from the constructors of their values may be:
+those below them are concluded from the typing symbols of their types only. -/
+def topDepth : Nat := 64
+
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
 def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
-  altsClauses c (buildStep c (build c 12)) ks
-
-/-- Types that are the same up to the names of the variables they bind have the same values where the
-variables that they mention have the same. -/
-theorem has_type_tyAlphaV [FunTyping] {O : Oracle} {P PW : Program} (hTW : O.TypingWF PW) {T U : Ty}
-    (h : tyAlphaV T U = true) {bs bs' : List Binding}
-    (hag : ∀ z ∈ fvT U, lookup_var bs z = lookup_var bs' z) (v : Value) :
-    O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] bs') v U := by
-  unfold tyAlphaV at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · cases Inox.Lowered.tyEq_eq _ _ _ h
-    exact has_type_agree hTW hag
-  split at h
-  swap
-  · cases h
-  next qs hpq =>
-  have hd : ∀ x y, IdPair.IdPair x y ∈ qs → x = y ∧ occurs_free_type x U = true := fun x y hm => by
-    simpa using List.all_eq_true.mp h _ hm
-  exact hTW.respecting _ _ (.inr (.step (.has_type (Equivalent.eqv_refl _) ⟨[], [], _, bs', [], rfl, rfl, qs,
-    (Inox.Alpha.pair_ok (tys := []) 100).2 _ _ _ _ hpq,
-    Inox.Local.rel_agree (fun x y hm => (hd x y hm).1)
-      (pe := fun z => occurs_free_type z U = true) (fun x y hm => (hd x y hm).2)
-      fun z hz => hag z (fvT_sound U hz)⟩)))
+  altsClauses c (buildStepAt c (build c 12) topDepth) ks
 
 /-- The calls of the typing symbol `g` of the type `T` and of the kind `k`, a function of `S`, on the terms of
 those variables of `vs` that are of `T`, up to the names of the variables that it binds, and of a kind that
@@ -218,7 +200,7 @@ of those that mention no variable (`typsX`) and of those that mention variables 
 functions of the link). -/
 def typsXD [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   typsX c ks ++ (((depTys R r L).flatMap fun (g, k, T, ctx) =>
-    symClauses c (buildStep c (build c 12)) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
+    symClauses c (buildStepAt c (build c 12) topDepth) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
 
 /-- The clauses of `typsXD` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
@@ -254,7 +236,7 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (h
   have halts := buildStep_ok (c := knownBuild R r L V Y) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl
     (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
     (build_ok hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
-      fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)
+      fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12) (lim := topDepth)
   intro t ht
   rcases List.mem_append.mp ht with ht | ht
   · exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY hG

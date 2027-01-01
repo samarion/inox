@@ -504,11 +504,9 @@ theorem keepsAdmitted_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
     (hok : GuardedInterpsOk C R0 Re is)
     (hAs : AsmsAlike O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) :
     KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := by
-  have hTW : O.TypingWF ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program :=
-    { hTA with admits_iff := Oracle.admits_iff_of_all (hAll _) }
   have hAC := (hAll ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program).listed.checked
     hO.toSoundRest (hLL _) fun _ _ h => h
-  exact keepsAdmitted_lamsListed hO hTA hAC.joined.orOpaque hAC.joined.ev (noOpaque_of_typingWF hTW).ev (hLL _)
+  exact keepsAdmitted_lamsListed hO hTA hAC.joined.orOpaque hAC.joined.ev (hAll _).noOpaque.ev (hLL _)
     (genSig_spec ((genericBodies_guardInterps hok).2 hGB)) hcl (guardedOk_guarded hok).wf hAs
 
 end

@@ -470,7 +470,7 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
 /-- The values of the variables of the query are of the types of the query in the data of the
 input. -/
 theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
-    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hsrc : sourceCheck r = true) {Γq : List (Id × Ty)} {nf : Id → Bool}
     (hlink : linkCheckOn Γq qOk R r L nf = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L0)) (hLap : L0.appTy R = L.appTy R)
@@ -480,7 +480,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
-        queryVal O cd R r L bs AW AWg WD sk y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
+        queryVal O cd R r L bs AW AWg WD y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ (L.ds R) (L.fk R) T v))
     (hpd : ∀ x T, R.vars.lookup x = some T → isFunArrow T = false →
       smKind L.τ (L.ds R) T = none → L.fk R T = none →
@@ -492,7 +492,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW) :
     List.Forall₂ (HasV (dataOf r))
       ((Γq.map Prod.fst).map
-        (queryVal O cd R r L bs AW AWg WD sk))
+        (queryVal O cd R r L bs AW AWg WD))
       (Γq.map Prod.snd) := by
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
@@ -508,7 +508,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
       cases hK
   -- the variables that are no parts of sets of `L.sw`
   have hone : ∀ p ∈ Γq, ((L.wkeys R).lookup p.1 = none → L.pre p.1 = none → L.swPart p.1 = false) →
-      HasV (dataOf r) (queryVal O cd R r L bs AW AWg WD sk p.1) p.2 := by
+      HasV (dataOf r) (queryVal O cd R r L bs AW AWg WD p.1) p.2 := by
     intro p hp hns
     have hc := hvars p hp
     split at hc
@@ -682,7 +682,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
               simp only [hΓ]
               split
               · simp [HasV]
-              · obtain ⟨i, hi⟩ := sdElem_getD L bs y (sk y)
+              · obtain ⟨i, hi⟩ := sdElem_getD L bs y 0
                 rw [hi]; simp [HasV]
             · next hΓ =>
               have hT : T = .SetType .IntegerType := by
@@ -737,7 +737,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           · obtain ⟨rfl, Ts, rfl, hT, hf⟩ := witTupOk_spec hc
             simp only [dfltT]
             exact tup_hasV hT hf (tup_dflt hT)
-  refine forall₂_map (queryVal O cd R r L bs AW AWg WD sk) fun p hp => ?_
+  refine forall₂_map (queryVal O cd R r L bs AW AWg WD) fun p hp => ?_
   by_cases hpart : (L.wkeys R).lookup p.1 = none ∧ L.pre p.1 = none ∧ L.swPart p.1 = true
   swap
   · exact hone p hp fun hK hpre => Bool.eq_false_iff.mpr fun h => hpart ⟨hK, hpre, h⟩
@@ -760,7 +760,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
   by_cases hye : y = e0
   · subst hye
     have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
-      (WD := WD) (sk := sk) hpre (hAWn y hK) hK (by simp [swVal, hf, hwt]; rfl)
+      (WD := WD) hpre (hAWn y hK) hK (by simp [swVal, hf, hwt]; rfl)
     rw [hq, hBx]
     obtain ⟨hT, -, hd⟩ := hel rfl
     rw [Inox.Lowered.tyEq_eq _ _ _ hT]
@@ -771,7 +771,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
       exact qDflt_hasV hd' hFA
     | cons x xs => exact hxs x List.mem_cons_self
   · have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
-      (WD := WD) (sk := sk) hpre (hAWn y hK) hK (v := witQ cd R r L AW y0) (by simp [swVal, hf, hwt, hye])
+      (WD := WD) hpre (hAWn y hK) hK (v := witQ cd R r L AW y0) (by simp [swVal, hf, hwt, hye])
     obtain ⟨-, hT⟩ := hrs hye
     rw [hq, Inox.Lowered.tyEq_eq _ _ _ hT]
     exact hP
@@ -843,7 +843,7 @@ theorem elems_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- The values of the variables of the query are of their types in the program of Logos. -/
 theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link} [PerLink O R L]
-    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} {I IA : Id → Option Id} (hCl : ∀ xs, Dist O R.program xs → Cl xs) (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {I IA : Id → Option Id} (hCl : ∀ xs, Dist O R.program xs → Cl xs) (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0))
     (htyped : typedCheckW I IA R r L0 = true) {Γq : List (Id × Ty)} {nf : Id → Bool}
     (hlink : linkCheckOn Γq qOk R r L nf = true)
@@ -874,7 +874,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
                 (lowAs R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ Ts vs) (lowTys L.τs L.μ Ts))) ∧ lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ HasNA O R.program T u ∧ isFnTy T = false) ∨
         (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
-        queryVal O cd R r L bs AW AWg WD sk y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
+        queryVal O cd R r L bs AW AWg WD y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ (L.ds R) (L.fk R) T v))
     (hDH : DataHas cd { CodeTy O R L with coll := Cl } (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
       R.ctors R.sorts L.τ L.τs L.μ (L.ds R))
@@ -909,7 +909,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
       (fun v T => (L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B) →
         O.has_type (linkProgram R r L0) (Env.Env [] []) v T = true)
       ((Γq.map Prod.fst).map
-        (queryVal O cd R r L bs AW AWg WD sk))
+        (queryVal O cd R r L bs AW AWg WD))
       (Γq.map Prod.snd) := by
   unfold linkCheckOn at hlink
   rw [← hLp0, ← hFb0] at hlink
@@ -941,7 +941,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
   -- the variables that are no parts of sets of `L.sw`
   have hone : ∀ p ∈ Γq, ((L.wkeys R).lookup p.1 = none → L.pre p.1 = none → L.swPart p.1 = false) →
       (L0.fnT = [] ∨ ∀ As B, p.2 ≠ .FunctionType As B) →
-      O.has_type (linkProgram R r L0) (Env.Env [] []) (queryVal O cd R r L bs AW AWg WD sk p.1) p.2 = true := by
+      O.has_type (linkProgram R r L0) (Env.Env [] []) (queryVal O cd R r L bs AW AWg WD p.1) p.2 = true := by
     intro p hp hns hcond
     have hc := hvars p hp
     split at hc
@@ -1264,7 +1264,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
               simp only [hΓ]
               split
               · rw [(hTW.so hO).has_type] <;> (first | twf | rfl)
-              · obtain ⟨i, hi⟩ := sdElem_getD L bs y (sk y)
+              · obtain ⟨i, hi⟩ := sdElem_getD L bs y 0
                 rw [hi]
                 rw [(hTW.so hO).has_type] <;> (first | twf | rfl)
             · next hΓ =>
@@ -1316,7 +1316,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
             simp only [dfltT]
             exact witV_has hO hTQ (show WitV (.TupleV (Ts.map dflt)) (.TupleType Ts) from tup_dflt hT)
   set_option maxHeartbeats 1000000 in
-  refine forall₂_mapP (queryVal O cd R r L bs AW AWg WD sk) fun p hp hcond => ?_
+  refine forall₂_mapP (queryVal O cd R r L bs AW AWg WD) fun p hp hcond => ?_
   by_cases hpart : (L.wkeys R).lookup p.1 = none ∧ L.pre p.1 = none ∧ L.swPart p.1 = true
   swap
   · exact hone p hp (fun hK hpre => Bool.eq_false_iff.mpr fun h => hpart ⟨hK, hpre, h⟩) hcond
@@ -1340,7 +1340,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
   by_cases hye : y = e0
   · subst hye
     have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
-      (WD := WD) (sk := sk) hpre (hAWn y hK) hK (by simp [swVal, hf, hwt]; rfl)
+      (WD := WD) hpre (hAWn y hK) hK (by simp [swVal, hf, hwt]; rfl)
     rw [hq, hBx]
     obtain ⟨hT, -, hd⟩ := hel rfl
     rw [Inox.Lowered.tyEq_eq _ _ _ hT]
@@ -1351,7 +1351,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
       exact witV_has hO hTQ (qDflt_witV hd')
     | cons x xs => exact hxs x List.mem_cons_self
   · have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
-      (WD := WD) (sk := sk) hpre (hAWn y hK) hK (v := witQ cd R r L AW y0) (by simp [swVal, hf, hwt, hye])
+      (WD := WD) hpre (hAWn y hK) hK (v := witQ cd R r L AW y0) (by simp [swVal, hf, hwt, hye])
     obtain ⟨-, hT⟩ := hrs hye
     rw [hq, Inox.Lowered.tyEq_eq _ _ _ hT]
     exact hP

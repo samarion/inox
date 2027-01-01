@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.LamInner
 public import Inox.Certify.OwnVars
+public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLets
 import all Inox.Semantics
 import all Cpc.Logos
@@ -135,6 +136,17 @@ theorem withVars_same (r : TermSteps) (cs : List Term) :
   unfold withVars
   extract_lets names new es
   split <;> exact ⟨rfl, rfl⟩
+
+/-- The function values that the facts of `r` mention and that neither its query nor its steps say anything of, by the types
+`tys` of the solver's variables: those that the solver makes up for the parameters of quantifiers over functions, such as
+the one that it takes the instance of an assumption at. -/
+def openFns (r : TermSteps) (tys : List (Id × Ty)) : List Term :=
+  let fns := tys.filter fun p => isFnTy p.2
+  if fns.isEmpty then [] else
+  let said := addClauseNames (addClauseNames {} r.base) (r.fresh.map (·.const))
+  (r.facts.foldl constTerms []).filter fun c => match asConst (__eo_to_smt c) with
+    | some (s, _) => !said.contains s && fns.any (·.1 == idOf s)
+    | none => false
 
 /-- The lambdas of `e` that no other lambda of `e` is around, `n` deep. Those that mention the variables of lets around them are
 given under these lets, whose code the link has, and with the values of the lets. -/

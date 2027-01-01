@@ -269,7 +269,10 @@ values of lowerings at the kind `k` that are of the type `A` of the query (`Inox
 def Link.upTy (L : Link) (R : InputRead) (T : Ty) (k' k : LK) (A : Ty) : Bool :=
   k'.plain && (fieldTyOk L.μ T A && ((k matches .any) || primKindTy k T ||
       dataKindTy (L.plainInst R) (L.sig R).instOf k T) ||
-    isFnTy T && tyBeq A .IntegerType && (k matches .any))
+    isFnTy T && tyBeq A .IntegerType && (k matches .any) ||
+    -- a type of the link up to the names of the variables that it binds, such as the refinement of the
+    -- elements of a datatype that a typing symbol reads with other names
+    (k matches .any) && L.μ.any fun p => tyAlphaV p.1 T && fieldTyOk L.μ p.1 A)
 
 /-- What the link gives of the values of the types of the input whose lowerings are of the types of
 the query. -/
