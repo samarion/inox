@@ -620,6 +620,17 @@ theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : S
   rw [← guardedSteps_eq]
   exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => List.mem_append_right _ hx
 
+/-- The same of an instance of a quantifier or of a counterexample (`genQuant`), at any matcher and
+blocker. -/
+theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm} {inst : Option SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
+    ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
+      (stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
+  refine ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+  rw [← guardedSteps_eq]
+  exact (genQuant_ranked hG hs he hi failing).1.orderedBy.sub fun x hx => List.mem_append_right _ hx
+
 /-! ## The definitions of the local symbols -/
 
 /-- A definition `(= c rhs)` of a symbol of one meaning, which is the model's: the steps that
