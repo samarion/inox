@@ -667,17 +667,17 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
           (InputRead.bindsOf { R.opened with interps := is } vs) →
         ¬ InputSolution O { R.opened with interps := is } vs := by
     rcases isSome_orElse h with h | h
-    · have hL := linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hr' htrust hRes' h hlen
+    · have hL := linkedWhy_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr hr' htrust hRes' h hlen
       obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.opened with interps := is })
         ((genericB_interps _ _).trans (linkedWhy_generic h)) hS' (by rw [hP]; exact hIP)
       rw [hP] at hG hcl
       have hKA := keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAs
-      exact ⟨hKA, fun vs hc => hL is ⟨hit', hS'⟩ (hP is ▸ hKA) hsl' vs hc fun _ _ _ _ hp => by cases hp⟩
+      exact ⟨hKA, fun vs hc => hL is (.of_full (hTW _) hit' hS') (hP is ▸ hKA) hsl' vs hc fun _ _ _ _ hp => by cases hp⟩
     · have hL := letsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hr' htrust (R := R.opened)
         (is := is) (by rw [hP]; exact hAs) hRes' hlen h hit' hS' (by rw [hP]; exact hIP) (by rw [hP]; exact hAL) hsl'
       exact ⟨hP is ▸ hL.1, hL.2⟩
   have := main.1
-  refine no_solution_opened (R := { R with interps := is }) hO hEC hRsp (hTW _) (fun on => ?_) le_rfl hcalls ?_
+  refine no_solution_opened (R := { R with interps := is }) hO hEC hRsp (hTW _).toTypingWF (fun on => ?_) le_rfl hcalls ?_
   · have on' : ByResults.on = true := on
     exact (hRes on (by simpa [on'] using htot) is main.1).told
   · rw [opened_interps]
