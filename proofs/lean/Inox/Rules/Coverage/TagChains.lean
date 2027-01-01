@@ -15,9 +15,8 @@ import all Cpc.SmtModelDefs
 # The facts that the clauses of the checks of tags chain
 
 The instances of quantifiers that the generator tags `forall body` and `forall instance` are
-accepted by the checks of the tags (`allInstCheck`, `forallBodyCheck`), and some instance clauses
-by the clauses near them (`NearTab.follows`). Each of these checks also accepts, after its
-entailment, what unit propagation over its clauses gives (`Coverage.unitFact`). So the premise of
+accepted by the checks of the tags (`allInstCheck`, `forallBodyCheck`). Each of these checks also
+accepts, after its entailment, what unit propagation over its clauses gives (`Coverage.unitFact`). So the premise of
 these facts is the same as that of the rules that introduce no symbol: a chain over the clauses of
 the check (`UClash`, `Chained`).
 
@@ -25,10 +24,13 @@ the check (`UClash`, `Chained`).
   and of the bodies at the terms of the fact (`allInstClausesOf`).
 * `forallBodyCheck_of_uclash`, `forallBodyCheck_of_chained`: the instances of the quantifiers that
   the base clauses and the steps state.
-* `nearFollows_of_uclash`: the clauses near the fact, or the definitions below its conclusion.
 * `cxFactCheck_of_congCx`, `cxFactCheck_of_holdsCx`: the literals of instances of counterexamples, under
   the premises of `Congruence` and of `Holds`.
 * `tagI_of_check`: a fact that one of the checks of `tagCheckList` accepts is accepted by its tag.
+
+The instance clauses that only the clauses near them take (`NearTab.follows`, which reads no unit
+propagation of its own, as it is asked of every fact) have as premise their chain over the clauses
+of `clausesOfIT` (`coveredITX_of_chained`).
 -/
 
 namespace Inox.Rules.Coverage
@@ -83,19 +85,6 @@ theorem forallBodyCheck_of_chained {r : TermSteps} {te : TagEnv} {A φ : Term}
     (h : Chained (Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt (mkImp A φ))) A φ) :
     forallBodyCheck r te (mkImp A φ) = true :=
   forallBodyCheck_of_uclash (eo_to_smt_mkImp A φ) hA hφ h
-
-/-- **`NearTab.follows` accepts a fact `(=> b φ)` that the clauses near it chain**, or the
-definitions below its conclusion, where these are at most 400. -/
-theorem nearFollows_of_uclash {T : Inox.Rules.NearTab} {b φ : SmtTerm}
-    (hb : __smtx_typeof b = .Bool) (hφ : __smtx_typeof φ = .Bool)
-    (h : (decide ((T.near (.imp b φ)).length ≤ 400) = true ∧ UClash (T.near (.imp b φ)) [(b, true), (φ, false)]) ∨
-      (decide ((T.belowConclusion (.imp b φ)).length ≤ 400) = true ∧
-        UClash (T.belowConclusion (.imp b φ)) [(b, true), (φ, false)])) :
-    T.follows (.imp b φ) = true := by
-  unfold Inox.Rules.NearTab.follows
-  refine Bool.or_eq_true_iff.mpr (.inr ?_)
-  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, Bool.and_eq_true]
-  exact h.imp (fun h => ⟨h.1, unitFact_of_uclash hb hφ h.2⟩) fun h => ⟨h.1, unitFact_of_uclash hb hφ h.2⟩
 
 /-- **`cxFactCheck` accepts a `Congruence` fact of two instances of counterexamples under its premise**
 (`CongCx`), at the clauses of the steps and the base. -/
