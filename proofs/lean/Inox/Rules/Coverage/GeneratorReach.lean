@@ -70,8 +70,7 @@ doesn't see, the path can't be taken, but the check may still refuse its calls.
 
 ## The calls that the generator emits
 
-`bodySites_reach` links the two: for a body without calls, or tame (`Tame`: none of the cases above, and the
-fuel of the generator), each site `(b, fi)` that `bodySites` lists is a call `s` of the source at the arguments
+`bodySites_reach` links the two: for a body without calls, or tame (`Tame`: none of the cases above), each site `(b, fi)` that `bodySites` lists is a call `s` of the source at the arguments
 that the generator made (`fi = withArgsOf s as`), with `Reach L true e₀ (plainOf s)`, where `L` are the source
 conditions whose generated forms define the blockers on the way from `start` to `b` (`PathLits`, `Origin`: the
 condition of an `ite`, its negation, the operands of a conjunction before the next one, those of a disjunction
@@ -1575,12 +1574,40 @@ theorem tame_orParts {q : SmtTerm} : ∀ {e : SmtTerm}, Tame o e → q ∈ orPar
     · exact he.arg (by simp [argsOf])
     · exact tame_orParts (he.arg (by simp [argsOf])) h
 
-theorem smt_sizeOf_pos (t : SmtTerm) : 0 < sizeOf t := by
-  cases t <;> simp
+theorem termSize_eq (t : SmtTerm) : termSize t = 1 + ((argsOf t).map termSize).sum := by
+  rw [termSize]; simp
+
+theorem termSize_pos (t : SmtTerm) : 0 < termSize t := by rw [termSize_eq]; omega
+
+theorem le_sum_of_mem {l : List Nat} {x : Nat} (h : x ∈ l) : x ≤ l.sum := by
+  induction l with
+  | nil => simp at h
+  | cons y l ih =>
+    simp only [List.mem_cons] at h
+    simp only [List.sum_cons]
+    rcases h with rfl | h
+    · omega
+    · have := ih h; omega
+
+theorem termSize_arg {t a : SmtTerm} (h : a ∈ argsOf t) : termSize a < termSize t := by
+  rw [termSize_eq t]
+  have := le_sum_of_mem (List.mem_map_of_mem (f := termSize) h)
+  omega
+
+@[simp] theorem termSize_and (x y : SmtTerm) : termSize (.and x y) = 1 + termSize x + termSize y := by
+  rw [termSize_eq]; simp [argsOf]; omega
+@[simp] theorem termSize_or (x y : SmtTerm) : termSize (.or x y) = 1 + termSize x + termSize y := by
+  rw [termSize_eq]; simp [argsOf]; omega
+@[simp] theorem termSize_imp (x y : SmtTerm) : termSize (.imp x y) = 1 + termSize x + termSize y := by
+  rw [termSize_eq]; simp [argsOf]; omega
+@[simp] theorem termSize_not (x : SmtTerm) : termSize (.not x) = 1 + termSize x := by
+  rw [termSize_eq]; simp [argsOf]
+@[simp] theorem termSize_ite (c x y : SmtTerm) : termSize (.ite c x y) = 1 + termSize c + termSize x + termSize y := by
+  rw [termSize_eq]; simp [argsOf]; omega
 
 /-- The size of an operand of a conjunction, with those before it. -/
-theorem sizeOf_andParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (andParts (.and x y)).length),
-    sizeOf (andParts (.and x y))[j] + j + 1 ≤ sizeOf (SmtTerm.and x y)
+theorem termSize_andParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (andParts (.and x y)).length),
+    termSize (andParts (.and x y))[j] + j + 1 ≤ termSize (SmtTerm.and x y)
   | x, y, 0, _ => by simp [andParts]; omega
   | x, y, j + 1, hj => by
     simp only [andParts, List.getElem_cons_succ, List.length_cons] at hj ⊢
@@ -1588,13 +1615,13 @@ theorem sizeOf_andParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (andParts (.an
     · simp [hy] at hj
     · simp only [hy, List.length_singleton] at hj ⊢
       have : j = 0 := by omega
-      subst this; have := smt_sizeOf_pos x; simp; omega
-    · have := sizeOf_andParts a b j (by simpa [andParts] using hj)
+      subst this; have := termSize_pos x; simp; omega
+    · have := termSize_andParts a b j (by simpa [andParts] using hj)
       simp only [andParts] at this ⊢
       simp at this ⊢; omega
 
-theorem sizeOf_orParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (orParts (.or x y)).length),
-    sizeOf (orParts (.or x y))[j] + j + 1 ≤ sizeOf (SmtTerm.or x y)
+theorem termSize_orParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (orParts (.or x y)).length),
+    termSize (orParts (.or x y))[j] + j + 1 ≤ termSize (SmtTerm.or x y)
   | x, y, 0, _ => by simp [orParts]; omega
   | x, y, j + 1, hj => by
     simp only [orParts, List.getElem_cons_succ, List.length_cons] at hj ⊢
@@ -1602,8 +1629,8 @@ theorem sizeOf_orParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (orParts (.or x
     · simp [hy] at hj
     · simp only [hy, List.length_singleton] at hj ⊢
       have : j = 0 := by omega
-      subst this; have := smt_sizeOf_pos x; simp; omega
-    · have := sizeOf_orParts a b j (by simpa [orParts] using hj)
+      subst this; have := termSize_pos x; simp; omega
+    · have := termSize_orParts a b j (by simpa [orParts] using hj)
       simp only [orParts] at this ⊢
       simp at this ⊢; omega
 
@@ -2104,22 +2131,22 @@ theorem single_of_groups {α : Type} {gs : List (List α)} {ps : List α} (hf : 
 /-- The operands `ps` of a conjunction, each tame, kept by `andC`, with the fuel that its place in the chain
 leaves, at a place of `e₀` that evaluation reaches under `L` and the operands before it. -/
 def PartsAnd (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ps : List SmtTerm) : Prop :=
-  ∀ j (hj : j < ps.length), Tame o ps[j] ∧ andC [ps[j]] = ps[j] ∧ 3 * sizeOf ps[j] + j + 2 < n ∧
+  ∀ j (hj : j < ps.length), Tame o ps[j] ∧ andC [ps[j]] = ps[j] ∧ 3 * termSize ps[j] + j + 2 < n ∧
     Ctx o e₀ (L ++ (ps.take j).map (·, true)) true ps[j]
 
 /-- The same of a disjunction, whose operands before each don't hold. -/
 def PartsOr (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ps : List SmtTerm) : Prop :=
-  ∀ j (hj : j < ps.length), Tame o ps[j] ∧ orC [ps[j]] = ps[j] ∧ 3 * sizeOf ps[j] + j + 2 < n ∧
+  ∀ j (hj : j < ps.length), Tame o ps[j] ∧ orC [ps[j]] = ps[j] ∧ 3 * termSize ps[j] + j + 2 < n ∧
     Ctx o e₀ (L ++ (ps.take j).flatMap orLits) true ps[j]
 
 /-- The groups of a conjunction: each without calls, or a single operand as `PartsAnd` says. -/
 def AndHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (gs : List (List SmtTerm)) : Prop :=
   ∀ k (hk : k < gs.length), (∀ q ∈ gs[k], NoCall o q) ∨ ∃ q, gs[k] = [q] ∧ andC [q] = q ∧ Tame o q ∧
-    3 * sizeOf q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true q
+    3 * termSize q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true q
 
 def OrHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (gs : List (List SmtTerm)) : Prop :=
   ∀ k (hk : k < gs.length), (∀ q ∈ gs[k], NoCall o q) ∨ ∃ q, gs[k] = [q] ∧ orC [q] = q ∧ Tame o q ∧
-    3 * sizeOf q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true q
+    3 * termSize q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true q
 
 macro "mono" : tactic => `(tactic| repeat' (first
   | exact mono_pathLits
@@ -2156,14 +2183,14 @@ theorem tame_not {x : SmtTerm} (h : Tame o x) : Tame o (.not x) := by
   simp [argsOf] at ha; subst ha; exact h
 
 theorem andHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : AndHyp o e₀ n L gs)
-    {k : Nat} (hk : k < gs.length) : NoCall o (andC gs[k]) ∨ (Tame o (andC gs[k]) ∧ 3 * sizeOf (andC gs[k]) + k + 1 < n ∧
+    {k : Nat} (hk : k < gs.length) : NoCall o (andC gs[k]) ∨ (Tame o (andC gs[k]) ∧ 3 * termSize (andC gs[k]) + k + 1 < n ∧
       Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true (andC gs[k])) := by
   rcases h k hk with hall | ⟨q, hq, hC, hT, hF, hX⟩
   · exact .inl (noCall_andC hO hall)
   · rw [hq, hC]; exact .inr ⟨hT, hF, hX⟩
 
 theorem orHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : OrHyp o e₀ n L gs)
-    {k : Nat} (hk : k < gs.length) : NoCall o (orC gs[k]) ∨ (Tame o (orC gs[k]) ∧ 3 * sizeOf (orC gs[k]) + k + 1 < n ∧
+    {k : Nat} (hk : k < gs.length) : NoCall o (orC gs[k]) ∨ (Tame o (orC gs[k]) ∧ 3 * termSize (orC gs[k]) + k + 1 < n ∧
       Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true (orC gs[k])) := by
   rcases h k hk with hall | ⟨q, hq, hC, hT, hF, hX⟩
   · exact .inl (noCall_orC hO hall)
@@ -2226,7 +2253,7 @@ calls, or of a tame one with the fuel that it needs, at a place of `e₀` that e
 literals `L` of the path `p`, has its calls at sites under `p`, and the clauses that it adds keep theirs at
 sites of their paths. -/
 theorem spec_rec : ∀ n : Nat,
-    (∀ p fs e pol L top, (NoCall o e ∨ (Tame o e ∧ 3 * sizeOf e < n ∧ Ctx o e₀ L top e ∧
+    (∀ p fs e pol L top, (NoCall o e ∨ (Tame o e ∧ 3 * termSize e < n ∧ Ctx o e₀ L top e ∧
         (top = false → o.call e = false ∧ markOf e = none))) →
       Spec o start e₀ (rec o n p fs e pol) (fun P => PathLits o start P p L) (fun P r => Calls o start e₀ P p r)) ∧
     (∀ p fs ps pol L, 2 ≤ ps.length → PartsAnd o e₀ n L ps →
@@ -2262,7 +2289,7 @@ theorem spec_rec : ∀ n : Nat,
       by_cases hnc : NoCall o e
       · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO (n + 1)).1 p fs e pol hnc)
           fun _ _ => trivial) fun _ _ h => calls_of_noCall h
-      have hsub : ∀ a ∈ argsOf e, 3 * sizeOf a < n := fun a ha => by have := argsOf_lt ha; omega
+      have hsub : ∀ a ∈ argsOf e, 3 * termSize a < n := fun a ha => by have := termSize_arg ha; omega
       have hself : o.call e = true → Within L true e₀ e := fun hc => by
         cases top with
         | false => rw [(htop rfl).1] at hc; cases hc
@@ -2317,12 +2344,12 @@ theorem spec_rec : ∀ n : Nat,
         split
         · refine hor p fs _ pol L (by simp) ?_
           intro j hj
-          have hl1 := smt_sizeOf_pos l
-          have hr1 := smt_sizeOf_pos r
-          simp only [SmtTerm.imp.sizeOf_spec] at hfuel
+          have hl1 := termSize_pos l
+          have hr1 := termSize_pos r
+          simp only [termSize_imp] at hfuel
           rcases j with _ | _ | j
           · refine ⟨tame_not hO (ht.arg (by simp [argsOf])), orC_single_not l, ?_, fun L' s hs hw => ?_⟩
-            · simp only [List.getElem_cons_zero, SmtTerm.not.sizeOf_spec]; omega
+            · simp only [List.getElem_cons_zero, termSize_not]; omega
             · have := hctx L' s hs (.impL (within_not hO hw hs)); simpa using this
           · refine ⟨ht.arg (by simp [argsOf]), ht.imp, ?_, fun L' s hs hw => ?_⟩
             · simp only [List.getElem_cons_succ, List.getElem_cons_zero]; omega
@@ -2332,14 +2359,14 @@ theorem spec_rec : ∀ n : Nat,
         · next hsimp => exact absurd (noCall_of_free (free_of_isSimple (by simpa using hsimp))) hnc
       case and x y =>
         exact hand p fs _ pol L ht.and.1 fun j hj => ⟨tame_andParts ht (List.getElem_mem hj),
-          ht.and.2 _ (List.getElem_mem hj), by have := sizeOf_andParts x y j hj; omega, fun L' s hs hw => by
+          ht.and.2 _ (List.getElem_mem hj), by have := termSize_andParts x y j hj; omega, fun L' s hs hw => by
             have := hctx _ s hs (within_andParts x y j hj hw); simpa using this⟩
       case or x y =>
         exact hor p fs _ pol L ht.or.1 fun j hj => ⟨tame_orParts ht (List.getElem_mem hj),
-          ht.or.2 _ (List.getElem_mem hj), by have := sizeOf_orParts x y j hj; omega, fun L' s hs hw => by
+          ht.or.2 _ (List.getElem_mem hj), by have := termSize_orParts x y j hj; omega, fun L' s hs hw => by
             have := hctx _ s hs (within_orParts x y j hj hw); simpa using this⟩
       case ite c t el =>
-        simp only [SmtTerm.ite.sizeOf_spec] at hfuel
+        simp only [termSize_ite] at hfuel
         split
         · next hs => exact absurd (noCall_of_free (free_of_isSimple hs)) hnc
         · refine spec_bindQ (spec_fresh o "b" .Bool) (fun b1 _ => ?_) mono_pathLits
@@ -2495,13 +2522,13 @@ generator, under the blocker `start`; each site `(b, fi)` is the source's call `
 the generator made, which evaluation reaches under the literals `L` that the definitions of the blockers
 give on the way from `start` to `b` (`PathLits`). -/
 theorem bodySites_reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
-    (he : NoCall o e₀ ∨ (Tame o e₀ ∧ 3 * sizeOf e₀ < 1000)) (next : Nat) :
-    ∀ q ∈ bodySites o start ((rec o 1000 start [] e₀ none).run { next }).1
-        ((rec o 1000 start [] e₀ none).run { next }).2.clauses,
-      ∃ L s, PathLits o start ((rec o 1000 start [] e₀ none).run { next }).2.clauses.paths q.1 L ∧
+    (he : NoCall o e₀ ∨ Tame o e₀) (next : Nat) :
+    ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
+        ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
+      ∃ L s, PathLits o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths q.1 L ∧
         Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ ∃ as, as.length = (argsOf s).length ∧ q.2 = withArgsOf s as := by
-  have hspec := (spec_rec (start := start) (e₀ := e₀) hO 1000).1 start [] e₀ none [] true
-    (he.imp id fun h => ⟨h.1, h.2, fun L' s _ hw => by simpa using hw, fun h => by cases h⟩)
+  have hspec := (spec_rec (start := start) (e₀ := e₀) hO (genFuel e₀)).1 start [] e₀ none [] true
+    (he.imp id fun h => ⟨h, by unfold genFuel; omega, fun L' s _ hw => by simpa using hw, fun h => by cases h⟩)
   obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq⟩ .start
   intro q hq
   apply Site.reach hO

@@ -258,9 +258,16 @@ generated forms define the blockers on the way from the start to `b` (`PathLits`
 `enablesSemBQ_of_reach` take such a derivation to the check of the `Enables` step, where `red` gives the
 conditions of `L` their values under the literals of `b`. What the program gives the generator is `Hyp`
 (calls are applications of constants, fresh symbols aren't calls, definedness conditions mention only the
-calls of their operation). Left to link: that `red` gives the source conditions their values from the generated
-ones, whose subterms the generator replaced by its symbols (`Paths.withNorm`), and that the call of the
-certificate is `fi` up to `Paths.normCall`. The body must be tame (`Tame`), which leaves out these gaps, where
+calls of their operation). `reachesW_of_site`
+([`Coverage/GeneratorMeanings.lean`](../Inox/Rules/Coverage/GeneratorMeanings.lean)) takes a site to `reachesW`
+under literals that make its blocker hold, where the definition of each blocker on the path makes its path and
+its condition hold (what `closeK` does with `(= b (and g c))`, `holds_path`), and the literals of each
+generated condition give the source ones their values (`Linked`). That is so where the generator keeps the
+condition as it is (`Keep`, `rec_keep`: operators and calls, negations, and the simple `ite`, conjunctions,
+disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they are): `linked_pos`,
+`linked_neg`, `linked_andG`, `linked_orG`. Left to link: that the definitions of the blockers in the certificate
+are those of the model, renamed (`hdef`), and that the call of the certificate is `fi` up to `Paths.normCall`.
+The body must be tame (`Tame`), which leaves out these gaps, where
 the checker looks less far than the generator:
 
 1. a call in the condition of an assumption, which only `condReached` finds;
@@ -271,9 +278,13 @@ the checker looks less far than the generator:
    which only the case split of `reachedInCases` finds;
 5. the else branch of an `ite` whose condition is an `ite`;
 6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
-7. the size of the body: `3 * sizeOf e < 1000`, the depth to which the model of the generator (`genBody`,
-   `rec o 1000`) walks a term, a limit of the model and not of Inox. Taking that depth from the size of the
-   term in `genBody` removes it.
+7. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
+   or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
+   `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
+   it, so `red` can't give the source condition a value.
+
+The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
+one), which is enough for each of its cases, so the size of the body is no premise.
 
 Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
 proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`

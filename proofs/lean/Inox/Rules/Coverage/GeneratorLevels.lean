@@ -982,7 +982,7 @@ symbol's meaning is stored before. -/
 theorem genClauses_ranked {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     Ranked X.made (genClauses o start e pol X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG 1000).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
   have h2 := (okAt_guarded (k := 0) hG hs1 ("root", "holds") (free_unclosed_grows g1 hs) (.inl hp)).1
   rw [guarded_run] at h2
   exact h2.ranked
@@ -993,12 +993,12 @@ theorem genBody_ranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     Ranked X.made (genBody o start call e failing X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG 1000).1 start [] e none { next := X.k0 } (inv2_start X) hs he
-  have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o 1000 start [] e none { next := X.k0 }).1 →
-      Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o 1000 start [] e none { next := X.k0 }).2.next "fails" .Bool))
-        (.eq call (rec o 1000 start [] e none { next := X.k0 }).1) else .eq call (rec o 1000 start [] e none { next := X.k0 }).1) ∨
-      ¬ EqForm (if failing then SmtTerm.imp (.not (o.fresh (rec o 1000 start [] e none { next := X.k0 }).2.next "fails" .Bool))
-        (.eq call (rec o 1000 start [] e none { next := X.k0 }).1) else .eq call (rec o 1000 start [] e none { next := X.k0 }).1) := by
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X) hs he
+  have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o (genFuel e) start [] e none { next := X.k0 }).1 →
+      Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
+        (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) ∨
+      ¬ EqForm (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
+        (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) := by
     intro st _ hc' hp'
     cases failing
     · exact .inl (free_eq (bad_leaf hG st) hc' hp')
@@ -1013,7 +1013,7 @@ mentions another symbol that the instance makes only if one of that symbol was s
 theorem genClauses_mranked {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     MRanked X.made (genClauses o start e pol X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG 1000).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X) hs he
   have h2 := (okAt_guarded (k := 0) hG hs1 ("root", "holds") (free_unclosed_grows g1 hs) (.inl hp)).1
   rw [guarded_run] at h2
   exact h2.mranked
@@ -1023,12 +1023,12 @@ theorem genBody_mranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     MRanked X.made (genBody o start call e failing X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG 1000).1 start [] e none { next := X.k0 } (inv2_start X) hs he
-  have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o 1000 start [] e none { next := X.k0 }).1 →
-      Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o 1000 start [] e none { next := X.k0 }).2.next "fails" .Bool))
-        (.eq call (rec o 1000 start [] e none { next := X.k0 }).1) else .eq call (rec o 1000 start [] e none { next := X.k0 }).1) ∨
-      ¬ EqForm (if failing then SmtTerm.imp (.not (o.fresh (rec o 1000 start [] e none { next := X.k0 }).2.next "fails" .Bool))
-        (.eq call (rec o 1000 start [] e none { next := X.k0 }).1) else .eq call (rec o 1000 start [] e none { next := X.k0 }).1) := by
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X) hs he
+  have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o (genFuel e) start [] e none { next := X.k0 }).1 →
+      Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
+        (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) ∨
+      ¬ EqForm (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
+        (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) := by
     intro st _ hc' hp'
     cases failing
     · exact .inl (free_eq (bad_leaf hG st) hc' hp')
