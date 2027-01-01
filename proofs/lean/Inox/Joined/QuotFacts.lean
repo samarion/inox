@@ -501,6 +501,37 @@ theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort
   cases e
   rfl
 
+/-- **The classes of the lowerings of equivalent representations are the same SMT value**, for the class
+function of the graph `G` of the quotient of the constructor `c` at `tps`, whether or not the query has a
+function for the equivalence. -/
+theorem classOf_eqv {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
+    (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
+    (hp : qArg S (.ADTType (nm s) []) = true)
+    (hd : q.d = nm s) (hG : G q.g = some (absBy K Cd C CT (LowTyped D nm) c tps s k))
+    {x y x' y' v w : Value} (hx : Has K.kinds Cd k x) (hdx : Cd.data (.ADTV c tps [x])) (hvx : VK K C k x x' CT)
+    (hy : Has K.kinds Cd k y) (hdy : Cd.data (.ADTV c tps [y])) (hvy : VK K C k y y' CT)
+    (hv : Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) v)
+    (hw : Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [y']) w) (h : EqvH O Ps f tps x y) :
+    trV D v = trV D w := by
+  have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
+      Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
+  have hcl : ∀ {x x' v : Value}, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
+      Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) v → ∃ v', HasV D v' (.ADTType (nm s) []) ∧
+        VK K C (.data s) (.ADTV c tps [x]) v' CT ∧ trV D v' = trV D v := by
+    intro x x' v hx hdx hvx hv
+    obtain ⟨v', a1, a2⟩ := H.abs hf hc hx hdx hvx
+    obtain ⟨n, v'', hn, hT, he⟩ := hv
+    by_cases h0 : n ≤ 0
+    · rw [fcallA, dite_eq_left h0] at hn; cases hn
+    rw [fcall_graph hG h0, a1 _ [] hc'] at hn
+    cases hn
+    exact ⟨v', hd ▸ hT, a2, he⟩
+  obtain ⟨v', a1, a2, a3⟩ := hcl hx hdx hvx hv
+  obtain ⟨w', b1, b2, b3⟩ := hcl hy hdy hvy hw
+  rw [← a3, ← b3]
+  exact (H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a2 b2 hp
+    (by simp only [finFreeD, finFree, H.finFree]) a1 b1).1 h
+
 end
 
 end Inox.Joined

@@ -402,7 +402,7 @@ def shapeT : Ty → Shape
   | .TupleType ts => .tuple (shapeA ts)
   | .SetType u => .set (shapeT u)
   | .BagType u => .bag (shapeT u)
-  | .MapType u w => .map (shapeT u) (shapeT w)
+  | .MapType u w => .map (keyTy (shapeT u)) (shapeT u) (shapeT w)
   | .ADTType s ts => .adt s ts
   | .RefinementType _ _ _ | .FunctionType _ _ | .PiType _ _ | .SigmaType _ _ | .PropType => .base .none
 def shapeA : List Ty → List Shape
@@ -702,6 +702,170 @@ def CmpArgs (E : Bool → Id → Bool) (tps : List Ty) : Prop := cmpA E true tps
 
 end Shapes
 
+/-! ## The keys of the types of `keyOkS` -/
+
+section Keys
+variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+mutual
+/-- A value of a type of `bitKey` is of the type by `keyHas`. -/
+theorem keyHas_of_typed {ss : List ADTSort} {cs : List Constructor} :
+    ∀ {t : Ty} {x : Value}, KeyCount.bitKey t = true → ValueCount.Typed ss cs t x → KeyCount.keyHas x t = true
+  | .TupleType ts, _, h, .tuple hl => by
+    simp only [KeyCount.bitKey] at h; simp only [KeyCount.keyHas]; exact keyHasL_of_typedL h hl
+  | .TupleType _, _, _, .prim hp _ => by simp [ValueCount.primTy] at hp
+  | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h | .RoundingModeType, _, _, h
+  | .BVType _ _, _, _, h => by
+    cases h with
+    | prim _ hx => exact KeyCount.keyHas_of_prim hx
+  | .IntegerType, _, h, _ | .RealType, _, h, _ | .StringType, _, h, _ | .FPType _ _, _, h, _
+  | .RefinementType _ _ _, _, h, _ | .TypeParameter _, _, h, _ | .SetType _, _, h, _ | .BagType _, _, h, _
+  | .MapType _ _, _, h, _ | .FunctionType _ _, _, h, _ | .ADTType _ _, _, h, _ | .PropType, _, h, _
+  | .PiType _ _, _, h, _ | .SigmaType _ _, _, h, _ => by simp [KeyCount.bitKey] at h
+theorem keyHasL_of_typedL {ss : List ADTSort} {cs : List Constructor} :
+    ∀ {ts : List Ty} {xs : List Value}, KeyCount.bitKeys ts = true → ValueCount.TypedL ss cs ts xs →
+      KeyCount.keyHasL xs ts = true
+  | [], [], _, _ => rfl
+  | _ :: _, _ :: _, h, .cons h1 h2 => by
+    simp only [KeyCount.bitKeys, Bool.and_eq_true] at h
+    simp only [KeyCount.keyHasL, Bool.and_eq_true]
+    exact ⟨keyHas_of_typed h.1 h1, keyHasL_of_typedL h.2 h2⟩
+end
+
+mutual
+/-- A value of a type of `bitKey` by `keyHas` is of the type. -/
+theorem typed_of_keyHas {ss : List ADTSort} {cs : List Constructor} :
+    ∀ {t : Ty} {x : Value}, KeyCount.bitKey t = true → KeyCount.keyHas x t = true → ValueCount.Typed ss cs t x
+  | .TupleType ts, x, h, hx => by
+    simp only [KeyCount.bitKey] at h
+    cases x <;> simp only [KeyCount.keyHas, Bool.false_eq_true] at hx
+    exact .tuple (typedL_of_keyHasL h hx)
+  | .BooleanType, _, _, hx | .UnitType, _, _, hx | .CharType, _, _, hx | .RoundingModeType, _, _, hx
+  | .BVType _ _, _, _, hx => .prim rfl (by simpa only [KeyCount.keyHas] using hx)
+  | .IntegerType, _, h, _ | .RealType, _, h, _ | .StringType, _, h, _ | .FPType _ _, _, h, _
+  | .RefinementType _ _ _, _, h, _ | .TypeParameter _, _, h, _ | .SetType _, _, h, _ | .BagType _, _, h, _
+  | .MapType _ _, _, h, _ | .FunctionType _ _, _, h, _ | .ADTType _ _, _, h, _ | .PropType, _, h, _
+  | .PiType _ _, _, h, _ | .SigmaType _ _, _, h, _ => by simp [KeyCount.bitKey] at h
+theorem typedL_of_keyHasL {ss : List ADTSort} {cs : List Constructor} :
+    ∀ {ts : List Ty} {xs : List Value}, KeyCount.bitKeys ts = true → KeyCount.keyHasL xs ts = true →
+      ValueCount.TypedL ss cs ts xs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp [KeyCount.keyHasL] at h
+  | _ :: _, _ :: _, h, hx => by
+    simp only [KeyCount.bitKeys, Bool.and_eq_true] at h
+    simp only [KeyCount.keyHasL, Bool.and_eq_true] at hx
+    exact .cons (typed_of_keyHas h.1 hx.1) (typedL_of_keyHasL h.2 hx.2)
+end
+
+mutual
+/-- A value of a type of `bitKey` has the shape of the type, for any fields and representations. -/
+theorem hasS_of_keyHas : ∀ {t : Ty} {x : Value}, KeyCount.bitKey t = true → KeyCount.keyHas x t = true →
+    HasS O P F Rep (shapeT t) x
+  | .TupleType ts, x, h, hx => by
+    simp only [KeyCount.bitKey] at h
+    cases x <;> simp only [KeyCount.keyHas, Bool.false_eq_true] at hx
+    exact .tuple (by rw [shapeA_length]; exact keyHasL_length hx) (hasSL_of_keyHasL h hx)
+  | .BooleanType, x, _, hx | .UnitType, x, _, hx | .CharType, x, _, hx | .RoundingModeType, x, _, hx
+  | .BVType _ _, x, _, hx => by
+    simp only [KeyCount.keyHas] at hx
+    cases x <;> simp only [prim_has_type, Bool.false_eq_true] at hx
+    first
+      | exact .base rfl rfl
+      | exact .base rfl hx
+      | (simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+         obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := hx
+         exact .base rfl (by simp [inRange, h1, h2]))
+  | .IntegerType, _, h, _ | .RealType, _, h, _ | .StringType, _, h, _ | .FPType _ _, _, h, _
+  | .RefinementType _ _ _, _, h, _ | .TypeParameter _, _, h, _ | .SetType _, _, h, _ | .BagType _, _, h, _
+  | .MapType _ _, _, h, _ | .FunctionType _ _, _, h, _ | .ADTType _ _, _, h, _ | .PropType, _, h, _
+  | .PiType _ _, _, h, _ | .SigmaType _ _, _, h, _ => by simp [KeyCount.bitKey] at h
+theorem hasSL_of_keyHasL : ∀ {ts : List Ty} {xs : List Value}, KeyCount.bitKeys ts = true →
+    KeyCount.keyHasL xs ts = true → ∀ p ∈ xs.zip (shapeA ts), HasS O P F Rep p.2 p.1
+  | [], [], _, _, _, hp => by cases hp
+  | [], _ :: _, _, h, _, _ | _ :: _, [], _, h, _, _ => by simp [KeyCount.keyHasL] at h
+  | _ :: _, _ :: _, h, hx, p, hp => by
+    simp only [KeyCount.bitKeys, Bool.and_eq_true] at h
+    simp only [KeyCount.keyHasL, Bool.and_eq_true] at hx
+    simp only [shapeA, List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact hasS_of_keyHas h.1 hx.1
+    · exact hasSL_of_keyHasL h.2 hx.2 p hp
+theorem keyHasL_length : ∀ {ts : List Ty} {xs : List Value}, KeyCount.keyHasL xs ts = true →
+    xs.length = ts.length
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [KeyCount.keyHasL] at h
+  | _ :: _, _ :: _, h => by
+    simp only [KeyCount.keyHasL, Bool.and_eq_true] at h
+    simp [keyHasL_length h.2]
+end
+
+/-- The equivalences of no quotient, which hold of no representation. -/
+theorem laws_none : Laws O P (fun _ _ _ => False) :=
+  ⟨fun _ _ _ _ _ _ h _ => h.elim, fun _ _ _ _ _ h => h.elim, fun _ _ _ _ _ _ _ h _ _ => h.elim,
+    fun _ _ _ _ _ _ _ _ _ h _ _ _ _ => h.elim⟩
+
+/-- The keys of a map of a key type of `keyOkS` are counted as the program counts the type. -/
+theorem keysCount_of_keysOk (hO : O.Sound) {K : Shape} {kt : Ty} (h : KeysOk K kt) : KeysCount O P kt := by
+  refine ⟨(progKeyN_of_keysOk h).symm ▸ countIs_of_keysOk h, fun n hn L hL hd => ?_⟩
+  rw [progKeyN_of_keysOk h] at hn
+  unfold keyN at hn
+  cases hf : finShape K with
+  | none => rw [hf] at hn; cases hn
+  | some u =>
+    rw [hf] at hn; cases hn
+    have hu : erase kt = u := by
+      unfold KeysOk keyOkS at h; simp only [hf] at h; exact (KeyCount.keyEq_eq h).symm
+    have hb : KeyCount.bitKey u = true := finShape_bitKey hf
+    rw [hu] at hL
+    have hk : ∀ x ∈ L, KeyCount.keyHas x u = true := fun x hx => keyHas_of_typed hb (hL x hx)
+    refine KeyCount.length_le_keyCard (finShape_finKey hf) (hd.imp_of_mem fun ha _ hab he => ?_) hk
+    subst he
+    exact hab (veq_refl hO (laws_none (O := O) (P := P))
+      (hasS_of_keyHas (F := fun _ _ => none) hb (hk _ ha)))
+
+/-- The keys of a map of a key type of `keyOkS`, of its shape, are values of the type where the program
+counts finitely many. -/
+theorem keyTyped_of_keysOk {K : Shape} {kt : Ty} (h : KeysOk K kt) {x : Value} (hx : HasS O P F Rep K x) :
+    KeyTyped P kt x := by
+  cases hf : finShape K with
+  | none =>
+    left; rw [progKeyN_of_keysOk h]; simp [keyN, hf]
+  | some u =>
+    right
+    have hu : erase kt = u := by
+      unfold KeysOk keyOkS at h; simp only [hf] at h; exact (KeyCount.keyEq_eq h).symm
+    rw [hu]
+    exact typed_of_keyHas (finShape_bitKey hf) (keyHas_of_hasS hf hx)
+
+/-- The program counts a key type of `keyOkS` for the shape `K` as it counts `keyTy K`. -/
+theorem countIs_keyTy {K : Shape} {kt : Ty} (h : KeysOk K kt) : CountIs P kt (progKeyN P (keyTy K)) := by
+  rw [progKeyN_of_keysOk (keysOk_keyTy K)]; exact countIs_of_keysOk h
+
+/-- A map whose keys are of the shape `K` and of a type of `keyOkS` for `K` has the shape of the maps
+of keys of `K` counted as `keyTy K`. -/
+theorem hasS_map_of_keysOk (hO : O.Sound) {K W : Shape} {kt vt : Ty} {xs : List MapEntry} {d : Value}
+    (h : KeysOk K kt) (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs → HasS O P F Rep K x)
+    (hv : ∀ x v, MapEntry.MapEntry x v ∈ xs → HasS O P F Rep W v) (hd : HasS O P F Rep W d) :
+    HasS O P F Rep (.map (keyTy K) K W) (.MapV kt vt xs d) :=
+  .map hk hv hd (countIs_keyTy h) (keysCount_of_keysOk hO (keysOk_keyTy K))
+    fun x v m => keyTyped_of_keysOk (keysOk_keyTy K) (hk x v m)
+
+/-- A map whose keys are of a shape without `finShape`, and of a type of `keyOkS` for the shape, has
+the shape of the maps of these keys counted as `keyTy K`, for any oracle. -/
+theorem hasS_map_of_inf {K W : Shape} {kt vt : Ty} {xs : List MapEntry} {d : Value}
+    (h : KeysOk K kt) (hf : finShape K = none) (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs → HasS O P F Rep K x)
+    (hv : ∀ x v, MapEntry.MapEntry x v ∈ xs → HasS O P F Rep W v) (hd : HasS O P F Rep W d) :
+    HasS O P F Rep (.map (keyTy K) K W) (.MapV kt vt xs d) := by
+  have e : progKeyN P (keyTy K) = none := by
+    rw [progKeyN_of_keysOk (keysOk_keyTy K)]; simp [keyN, hf]
+  have hC : KeysCount O P (keyTy K) :=
+    ⟨by rw [progKeyN_of_keysOk (keysOk_keyTy K)]; exact countIs_of_keysOk (keysOk_keyTy K),
+      fun n hn => by rw [e] at hn; cases hn⟩
+  exact .map hk hv hd (countIs_keyTy h) hC fun x v m => keyTyped_of_keysOk (keysOk_keyTy K) (hk x v m)
+
+end Keys
+
 /-- The sorts of `E` are comparable: the fields of a sort of `E b` have comparable types, but for
 the representations of quotients, which may be of any type in the sorts of `E false`. A quotient
 has one field. -/
@@ -898,10 +1062,12 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
   | map _ _ _ hku _ _ ih1 ih2 ih3 =>
     intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc
-    exact .map (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1.1)
+    subst hku
+    have hK := keysOk_shapeT (by rw [← keyT_erase]; exact hc.2)
+    exact hasS_map_of_keysOk hO hK
+      (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1.1)
       (fun x v m => ih2 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_val m) hk)) hc.1.2)
       (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk)) hc.1.2)
-      (by subst hku; exact keyCnt_of_keysOk (keysOk_shapeT (by rw [← keyT_erase]; exact hc.2)))
   | @adt s c tps ts vs hs hf hl _ ht ih =>
     intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc
@@ -946,11 +1112,11 @@ theorem hasS_small {F : Id → List Ty → Option (List Shape)} {k : Nat} {S : S
   | set _ ih => exact fun hk => .set fun x hx => ih x hx (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_set hx) hk))
   | bag _ hd ih =>
     exact fun hk => .bag (fun x n hx => ih x n hx (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_bag hx) hk))) hd
-  | map _ _ _ ik ih1 ih2 ih3 =>
+  | map _ _ _ i1 hC tx ih1 ih2 ih3 =>
     exact fun hk => .map
       (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)))
       (fun x v m => ih2 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_val m) hk)))
-      (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk))) ik
+      (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk))) i1 hC tx
   | adt h1 h2 h3 h4 _ ih =>
     exact fun hk => .adt h1 h2 h3 h4 fun p hp => ih p hp
       (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_adt (List.of_mem_zip (a := p.1) (b := p.2) hp).1) hk))

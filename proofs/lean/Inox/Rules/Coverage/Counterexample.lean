@@ -28,8 +28,8 @@ This module proves:
 * `vacSkolemB_of_not_inst` and `vacSkolemB_of_ant`: when each reason applies.
 
 `withSkolems` places every counterexample step in a fresh order wherever there is one
-(`Introduced.withSkolems_mem`, `Introduced.withSkolems_fresh`). What remains unproved is that Inox's
-counterexamples always satisfy `cxVacB` or `cxAllB`.
+(`Introduced.withSkolems_mem`, `Introduced.withSkolems_fresh`). That the counterexamples
+satisfy `cxVacB` or `cxAllB` is no premise of the checker: it drops the others (`Inox.Certify.cxsOk_choicesOf`).
 -/
 
 namespace Inox.Rules.Coverage
