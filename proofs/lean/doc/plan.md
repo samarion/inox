@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 00:15 (Zurich).
+Last update: January 2, 2027, 00:16 (Zurich).
 
 ## The goal
 
@@ -206,6 +206,9 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 00:16.** Joined the twenty-third batch: in the generator's model, calls merged from the branches of conditionals with the checker's reach of them
+  (`merge-site-accept`), and lets whose values may have calls (`lets-goesw-bridge`); closed arguments of predicates evaluated with shared tables
+  (`functions-on-bags`); and functions that return tuples with bags of refined elements (`tuples-with-dropped-bags`). The one build of the batch waits for the repair of the strict definitions.
 - **January 2, 2027, 00:15.** The twenty-second batch is built and measured (`c1a5525dc`): see [Checks](#checks). The repair of the strict definitions
   brings back 12 of the 24 lost inputs with nested quantifiers. The other 12, all where functions are partial, have one cause: the instance of a quantifier at a counterexample whose
   body may fail is no longer covered. The thread of `bst-certificate` repairs it for the twenty-third batch, where the 144 must all be accepted again. If that isn't possible, the
