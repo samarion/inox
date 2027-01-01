@@ -113,5 +113,8 @@ that the generator stores for a symbol mentions another symbol that the instance
 meaning of that symbol was stored before. So where a symbol has one meaning, the symbols of the
 instance that its meaning mentions have their first meanings before it (`MRanked.lt`): the
 definitions `(= c meaning)` of the symbols of one meaning, which `termStepsOfW` adds as steps
-(`addDefinitions`), have an order. Still to link: those definitions are the model's meanings
-(`Checked.defined`), and they keep levels together with the steps of the rules.
+(`addDefinitions`), have an order (`meaningSteps_acyclic` in `GeneratorBridge.lean`, for the definitions that are the
+model's meanings). The order of the first meanings also orders the guarded steps
+(`Ranked.orderedBy_first`, `firstMeaning_lt_of_idxOf`), so one rank per instance covers both
+kinds. Still to link: that `Checked.defined` holds the model's meanings, and that these steps keep
+levels across instances together with the steps of the other rules.

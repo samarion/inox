@@ -1073,6 +1073,42 @@ theorem MRanked.lt {mk : native_String → Bool} {c : Clauses} (h : MRanked mk c
   unfold firstMeaning at *
   omega
 
+/-- The ranks of the closed symbols are in the order of their first meanings. -/
+theorem firstMeaning_lt_of_idxOf {c : Clauses} {d s : native_String} (hd : d ∈ c.closed)
+    (h : c.closed.idxOf d < c.closed.idxOf s) : firstMeaning c d < firstMeaning c s := by
+  unfold firstMeaning
+  unfold Clauses.closed at hd h
+  generalize c.meanings = ms at hd h
+  induction ms with
+  | nil => simp at hd
+  | cons m ms ih =>
+    rw [List.findIdx_cons, List.findIdx_cons]
+    cases hm : nameOf m.1 with
+    | none =>
+      simp only [List.filterMap_cons, hm] at hd h
+      simp only [reduceCtorEq, beq_iff_eq, ↓reduceIte, hm] at *
+      have := ih hd h
+      omega
+    | some x =>
+      simp only [List.filterMap_cons, hm, List.idxOf_cons] at hd h
+      by_cases hx : x = d
+      · subst hx
+        have hs : x ≠ s := fun e => by subst e; simp at h
+        simp [hs]
+      · have hs : x ≠ s := fun e => by subst e; simp [hx] at h
+        simp only [beq_iff_eq, hx, hs, ↓reduceIte, Option.some.injEq] at h ⊢
+        rcases List.mem_cons.mp hd with hd | hd
+        · exact absurd hd.symm hx
+        · have := ih hd (by omega)
+          omega
+
+/-- **One order for the steps and the meanings of an instance**: that of the first meanings, which
+orders the guarded steps (`Ranked`) as it does the definitions of the symbols of one meaning
+(`MRanked.lt`). -/
+theorem Ranked.orderedBy_first {mk : native_String → Bool} {c : Clauses} (h : Ranked mk c) :
+    ∀ st ∈ c.steps mk, ∀ d, mk d = true → d ≠ st.1 → Occurs d st.2 → firstMeaning c d < firstMeaning c st.1 :=
+  fun st hst d hd hne ho => let ⟨h1, h2⟩ := h st hst d hd hne ho; firstMeaning_lt_of_idxOf h1 h2
+
 /-! ## The steps of several instances -/
 
 /-- The steps have an order: each mentions another symbol of `mk` only if that one's rank is lower. -/
