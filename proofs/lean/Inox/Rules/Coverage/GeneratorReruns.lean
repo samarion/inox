@@ -821,4 +821,66 @@ theorem noLets_forallConjuncts {o : Ops} {vs : List (native_String × SmtType)} 
 
 end
 
+/-! ## Quantifiers -/
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
+
+theorem callIn_forallVars : (q : SmtTerm) → ∀ {fi : SmtTerm}, CallIn o (forallVars q).2 fi → CallIn o q fi
+  | q, fi, h => by
+    cases q
+    case «forall» x T b =>
+      simp only [forallVars] at h
+      exact .body (by simp [bodiesOf]) (callIn_forallVars b h)
+    all_goals (simp only [forallVars] at h; exact h)
+termination_by q => sizeOf q
+
+variable (hO : CallHyp o)
+include hO
+
+/-- **The quantifier of a known term**: its conjuncts without variables are runs on parts of the body, and the
+others are fresh symbols whose clauses are hidden. -/
+theorem CallHyp.ck_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hr : ∀ a pol', Der o D p A K a → NoLets a → CK o D p A K (r p a pol') (fun _ => True) (fun x t => t = x))
+    (he : Der o D p A K e) (hne : NoLets e) :
+    CK o D p A K (recForall o r p e pol) (fun _ => True) (fun x t => t = x) := by
+  unfold recForall
+  rw [hO.noLift e]
+  dsimp only
+  rw [List.mapM_nil]
+  refine ck_bind (ck_pure (Q := fun _ => True) (R := fun _ _ => False) trivial fun _ h => h.elim) fun _ _ => ?_
+  generalize hvb : forallVars e = vb
+  obtain ⟨vs, b⟩ := vb
+  have hb : ∀ fi, CallIn o b fi → CallIn o e fi := fun fi h => by
+    have := callIn_forallVars (o := o) e (fi := fi); rw [hvb] at this; exact this h
+  have hnb : NoLets b := by have := free_forallVars e hne; rw [hvb] at this; exact this
+  dsimp only
+  have hK : ∀ t, K t → Der o D p A (fun t => K t ∨ False) t := fun t ht => Der.of (.inl ht)
+  refine ck_bind (ck_mapM (Q := fun _ => True) (R := fun x t => t = x) fun x hx => ?_) fun res _ =>
+    ck_pure trivial fun t ht => ?_
+  · obtain ⟨c, args⟩ := x
+    have hc : ∀ fi, CallIn o c fi → CallIn o e fi :=
+      forallConjuncts_closed (P := fun x => ∀ fi, CallIn o x fi → CallIn o e fi) (fun h ha fi hfi => h fi (.arg ha hfi))
+        (fun x y hx hy fi hfi => (hO.callIn_imp hfi).elim (hx fi) (hy fi))
+        (fun xs hxs fi hfi => let ⟨x, hx, h⟩ := hO.callIn_andC hfi; hxs x hx fi h) hb _ hx
+    have hnc : NoLets c := noLets_forallConjuncts hnb _ hx
+    have hdc : Der o D p A (fun t => K t ∨ False) c := fun c' ha hs fi hfi => he c' ha (fun u hu => hs u (.inl hu)) fi
+      (hc fi hfi)
+    dsimp only
+    split
+    · exact (hr c pol (fun c' ha hs fi hfi => he c' ha hs fi (hc fi hfi)) hnc).weakenK (fun _ h => h) hK
+    · split
+      · exact ck_bind (ck_quant _ _ _ _) fun _ _ => ck_pure trivial fun t ht => ht ▸ hO.der_bool true
+      · exact ck_bind (ck_fresh hO _ _) fun i _ => ck_bind (ck_guardedHidden rfl) fun _ _ =>
+          ck_bind (ck_meaning _ _) fun _ _ => ck_bind (ck_quant _ _ _ _) fun _ _ =>
+          ck_pure trivial fun t ht => ht ▸ Der.of (.inl (.inl (.inl (.inr rfl))))
+      · exact ck_bind (ck_fresh hO _ _) fun i _ => ck_bind (ck_guardedHidden rfl) fun _ _ =>
+          ck_bind (ck_meaning _ _) fun _ _ => ck_bind (ck_fresh hO _ _) fun _ _ =>
+          ck_bind (ck_defn _ _) fun _ _ => ck_bind (ck_quant _ _ _ _) fun _ _ => ck_bind (ck_quant _ _ _ _) fun _ _ =>
+          ck_pure trivial fun t ht => ht ▸ Der.of (.inl (.inl (.inl (.inl (.inl (.inl (.inr rfl)))))))
+  · subst ht
+    exact hO.der_andC fun x hx => Der.of (.inr ⟨x, hx, rfl⟩)
+
+end
+
 end Inox.Rules.Coverage.Gen
