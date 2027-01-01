@@ -2786,9 +2786,10 @@ applications of the codes that `unints` gives uninterpreted functions, is their 
 semantics, where they have one, and the functions of `nf` hold nowhere where these have one. -/
 def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) : Prop :=
-  (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-    Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
-    Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v) ∧
+  (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs vs' v,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+    call O Ps true fuel f tps tenv vs = .Ok v →
+    Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ ∃ gg, G g = some gg ∧ gg vs' = .Ok v') ∧
   (∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       ∀ fuel r, apply O Ps true fuel w vs = .Ok r → Has S.kinds Cd k r ∧
@@ -2917,7 +2918,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
     split at h
     · next g0 ks kr hgf =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨⟨⟨rfl, hkp⟩, hks⟩, hha⟩, hlow⟩ := h
+      obtain ⟨⟨⟨⟨rfl, hkp⟩, -⟩, hha⟩, hlow⟩ := h
       rw [eval] at hf0
       split at hf0
       · next ws hws =>
@@ -2925,9 +2926,8 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
           rw [eval, hws])
         obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
         obtain ⟨ws', rfl, hvrs⟩ := vk_tuple_inv rt
-        have hws' : ws' = ws := vks_primLike_eq hks hvrs
-        subst hws'
-        obtain ⟨hkr, gg, hgg, hggv⟩ := hGFs.1 f _ ks kr hgf f0 tps _ ws' w0 hh hf0
+        obtain ⟨hkr, w0', rw0, gg, hgg, hggv⟩ := hGFs.1 f _ ks kr hgf f0 tps _ ws ws' w0 hh hvrs hf0
+        obtain rfl := vk_primLike_eq hkp rw0
         have hpv := has_primLike hkp hkr
         obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
         refine ⟨max 1 N, fun f hf => ?_⟩
@@ -3021,10 +3021,7 @@ theorem false_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)

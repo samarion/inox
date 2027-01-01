@@ -38,6 +38,18 @@ and of let values were made definitions of their own (`recOp`, `letBound`).
 | typings (`typing holds`, `type-*`) | 18 / 1,000 or so |
 | instances whose template the driver doesn't find | 1,904 clauses |
 
+Later runs: 13,102 once the ranks of calls were modeled (`function rank` 2,333 / 2,343); 14,026 with
+the guards of selectors, which need no case of their own (a selector on a sort of more than one
+constructor, of another constructor than the one it is applied to, is guarded by the tester), and
+with the bodies of functions generated on their parameters and then instantiated, as Inox does,
+rather than on the arguments (`function body` 1,814 / 1,834); 14,125 with the constructions of
+sorts with an invariant (`recCons`: the construction is bound to a fresh symbol that the path
+defines as it, and, unless the facts hold the guard, the failure of the invariant of that symbol is
+a clause; `adt failure` 103 / 127, `adtselector failure` 330 / 377). The `adt definition` and
+`adtselector definition` clauses that are left are of quotients (the construction of a quotient is
+an application of a free function, and its selectors read the representative), which the model
+keeps outside.
+
 The rest are the cases that the model doesn't cover yet: the guards of selectors and of
 constructors with invariants, the ranks of calls, uninterpreted calls, typings, quantifiers and
 merged calls.
@@ -118,3 +130,23 @@ model's meanings). The order of the first meanings also orders the guarded steps
 (`Ranked.orderedBy_first`, `firstMeaning_lt_of_idxOf`), so one rank per instance covers both
 kinds. Still to link: that `Checked.defined` holds the model's meanings, and that these steps keep
 levels across instances together with the steps of the other rules.
+
+**The steps across instances.** `leveled_of_groups` (`GeneratorLeveled.lean`) joins groups of steps,
+each an instance printed from the model, a group with an order or one with levels, into `Leveled`
+once the loops of the calls are cut, where no step of a group mentions a symbol of a later one
+(`groupsInOrderB`). Inox's own steps don't come in such groups: over the regression files, the
+groups of the rules have no order in 55 of 293, because the instance of the query defines a blocker
+under which the instance of a quantifier defines a symbol that the query's instance mentions in turn.
+The steps themselves have an order in all but 2 of them. So the check is of the steps, one by one:
+`stepOrder` sorts them in rounds, each round the steps that mention no symbol of the rest (or are
+`Enables` steps of calls, which the cut takes out), and `stepsInOrderB` checks that the rounds take
+them all and that the result is in order as groups of one. `leveled_of_stepsInOrderB` gives
+`Leveled` from it, with no premise on groups. Since the steps of 2 of these files have loops that
+no order breaks (steps that depend on each other positively), the check that the checker runs is of
+levels: `stepLevels` gives the steps levels in rounds (the steps that mention none of the rest, or
+else the block that one step reaches, of the fewest steps, which mentions no other step of the rest),
+and `stepsLeveledB` checks them against `LoopsLeveled` (`loopsLeveled_of_levelsB`: each step that
+isn't cut mentions no symbol of a higher level, and one of its own level only where it introduces a
+Boolean and mentions its level positively, `posStepB`). `leveled_of_stepsLeveledB` gives `Leveled`.
+What the model proves stays the reason the levels hold inside an instance; the levels across
+instances are checked, not proved.

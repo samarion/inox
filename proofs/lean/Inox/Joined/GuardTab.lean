@@ -246,7 +246,7 @@ theorem guardUp_tab {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hT
       exact (hVe _ hm).1
   suffices h : O.has_type Ps E0 v (.MapType A B) = true from
     ⟨v, hTW.not_false (q := .has_type Ps E0 v (.MapType A B)) h, tab_has hDt hk hof (hDc _ _ ht), hvw,
-      fun _ => h⟩
+      .inl h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0

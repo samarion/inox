@@ -1320,8 +1320,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · split at h
           · next hf =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
-            obtain ⟨⟨⟨⟨rfl, hs⟩, hk⟩, hks⟩, ha⟩ := h
-            exact .weaken (.callG hf hk hks (ihs _ _ _ _ ha)) hs
+            obtain ⟨⟨rfl, hs⟩, ha⟩ := h
+            exact .weaken (.callG hf (ihs _ _ _ _ ha)) hs
           · cases h
       · split at h
         · next ks k0 hg =>
