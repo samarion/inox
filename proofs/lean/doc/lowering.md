@@ -539,6 +539,16 @@ atom under the guards of the query (`guardQ`, `refHold` in `Joined/QuotLink.lean
 value of the variable is of its type, so the predicate of the refinement holds of the part where the guards do, on the graph
 that the input is read with for a predicate that reads no representation (`guardIn_holds`, `Joined/RefHolds.lean`).
 
+The typing of a set of refined elements unfolds the set to its first element and the rest, and states the refinement of
+the element. The typings of the query know the unfoldings of sets that they are within (`isTyping` passes them to the
+atoms, `Joined/SetUnfold.lean`): there the set has a first element, the value of the variable of the element, and the
+rest is the set of the others (`Heads`), so an element of an unfolding of a rest is one of the set that the unfoldings
+start from (`heads_elem`). Next to quotients, the query may assume the refinement of the elements of a set variable of
+the input at an element of such an unfolding where the predicate of the refinement is lowered to the atom, with its
+variable lowered to the element (`refSetHold`). The element of the query is the lowering of one of the set of the input,
+which is of the refinement, so the predicate holds of it (`refine_feval`), and the lowering holds in the query for any
+environments whose values relate (`hHoldG`).
+
 A quantifier over sets or tuples that hold values of quotients is guarded by the typing symbol of their type. `symLows`
 (`Certify/SymClauses.lean`) gives the terms of the steps of which the symbol holds: the variables of the input, and the
 sets, tuples and datatypes (`ctorLows`) that the steps build from these and from calls of class functions (`classCalls`),
