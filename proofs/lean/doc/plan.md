@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 05:24 (Zurich).
+Last update: January 2, 2027, 06:17 (Zurich).
 
 ## The goal
 
@@ -208,6 +208,9 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 06:17.** Joined the twenty-fifth batch: next to quotients, variables of datatypes that hold function values, lambdas that capture or build values of quotients, and
+  lambdas that capture equal ones (`nested-quantifier-instances`); in the generator's model, calls typed by truth (`model-truth-quotients`), which its theorem covers once
+  refinements without calls are allowed, and then those with calls.
 - **January 2, 2027, 05:24.** Joined the twenty-fifth batch: failures of applications next to quotients, where functions may have no value (`nested-quantifier-instances`); lambdas that put a
   bag they build into a data value, and constants that are data next to bags (`functions-on-bags`); calls typed by truth that the query assumes, and merged calls split on the
   disjunction of their blocker, in the generator's model (`merge-reach-sites`, `merge-site-accept`). The files where these meet compile; the whole batch isn't built yet.
