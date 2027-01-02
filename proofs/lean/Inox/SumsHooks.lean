@@ -276,7 +276,7 @@ theorem sums_of_dropBody {O : Oracle} {P : Program} {N : Names} {S : Sig} (hO : 
     · cases hu'
     · cases hu'
       simp only [dropTuple, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hdt
-      exact sums_tuple_closure hO hN hw hres hcl (fun t ht => (hdt.2 t ht).imp id Inox.Input.tyEq_eq) hp
+      exact sums_tuple_closure hO hN hw hres hcl (fun t ht => (hdt.2 t ht).imp id fun h => ⟨Inox.Input.tyEq_eq h.1, h.2⟩) hp
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}

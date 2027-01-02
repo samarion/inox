@@ -199,7 +199,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     have htd' : tidyFree (keptAt C.names (sigOf C)) (erase u) = true ∨
         dropsAt C.names (sigOf C) (.FunctionType As (erase u)) = true := by
       simp only [Bool.or_eq_true] at htf
-      exact htf.imp (tidyFree_erase _) id
+      exact htf.imp (tidyFree_erase (fun _ h => keptAt_erased h) _) id
     -- the results: of a type of `PosTy`, or bags from which the encoder drops the keys of multiplicity 0
     obtain ⟨hpt, hpr, p2⟩ : PosTy C.sig.sig C.names (TeOf Te) _ _ _ _ _ _ (.FunctionType As (erase u)) (.fn ks k) ∧
         (∀ vars vars' v v', RelA O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)

@@ -486,7 +486,7 @@ theorem ClosEnc.closed (hT : O.Answered) {a : Bool} {n : Nat} {t : Ty} {k : Kind
     fun Q tys vars v => hT.respecting _ _ (hc.2 Q tys vars v)
   refine ⟨by rw [hc.1, he], by rw [hc.1, he, henc], hn, fun ha vars vars' v v' _ hr hv => ?_, fun vars v _ hv => ?_⟩
   · rw [e] at hv ⊢
-    exact h.pair ha vars vars' v v' (varsRel_nil _ _) (by rwa [he]) (.free (tidyFree_of_enc he henc)) hv
+    exact h.pair ha vars vars' v v' (varsRel_nil _ _) (by rwa [he]) (.free (tidyFree_of_enc (fun _ h => keptAt_erased h) t he henc)) hv
   · rw [e] at hv
     obtain ⟨w, v', h1, h2, h3⟩ := h.fwd vars vars v (varsRel_nil _ _) hv
     exact ⟨w, v', h1, h2, fun vars' => by rw [e]; exact h3 vars' (varsRel_nil _ _)⟩

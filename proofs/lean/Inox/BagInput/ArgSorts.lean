@@ -240,7 +240,7 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have hee : erase (.ADTType s args) = .ADTType s args := by simp only [erase, he]
     obtain ⟨hE, hDt⟩ := det []
     have htd : tidyFree (keptAt C.names (sigOf C)) (.ADTType s args) = true := by
-      simp only [tidyFree]; exact htf
+      simp only [tidyFree, keptAt, hee, Inox.Input.tyEq, tyBeq_refl, Bool.true_or, Bool.and_true]; exact htf
     have ad : ∀ vars' v', (varOracle O C R0 Re Ls).has_type Re.program (.Env [] vars') v'
         (.ADTType s (encTys C.names args)) = true → admissible (varOracle O C R0 Re Ls) Re.program
           ((varOracle O C R0 Re Ls).lambdas Re.program) (encTy C.names (.ADTType s args)) v' = true := fun vars' v' hv => by

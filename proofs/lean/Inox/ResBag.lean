@@ -120,7 +120,7 @@ theorem inst_refEnc {a : Bool} {s : Id} {args args' : List Ty} {k : Kind}
   refine .of h.erased (fun ha vars vars' v v' _ hr htv hv => ?_) fun vars vars0 v _ hv => ?_
   · obtain ⟨hp, hs⟩ := hs ha
     have h1 := h.typed_erase hB hT hI vars v hv
-    have h2 := hp vars vars' v v' hr htv.erase h1
+    have h2 := hp vars vars' v v' hr (htv.erase fun _ h => by simp only [keptAt, h, Inox.Input.tyEq, tyBeq_refl, Bool.true_or]) h1
     obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
     rw [← has_type_ev hT hE] at h2 ⊢
     exact (hs _ vars vars' v w' (Nat.lt_succ_self _) hw h1 h2).1 hv

@@ -215,7 +215,7 @@ theorem fnRef_pair {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks :
       · simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO, h.erased]
         exact h.backAlike hO hT vars vars'
       · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hu.1]
-        exact ⟨fun v v' hr => h.res0 vars vars' v v' hr.1 hr.2.erase⟩
+        exact ⟨fun v v' hr => h.res0 vars vars' v v' hr.1 (hr.2.erase fun _ h => by simp only [keptAt, h, Inox.Input.tyEq, tyBeq_refl, Bool.true_or])⟩
     -- the function of the input at arguments without their refinements
     have hets : erase_all (erase_all ts) = erase_all ts := erase_all_erase_all ts
     have res : ∀ vs n x, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) = true →
@@ -266,7 +266,7 @@ theorem piRef_pair {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {k
       · simp only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO, h.erased]
         exact h.backAlike hO hT vars vars'
       · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hu.1]
-        exact ⟨fun v v' hr => h.res0 vars vars' v v' hr.1 hr.2.erase⟩
+        exact ⟨fun v v' hr => h.res0 vars vars' v v' hr.1 (hr.2.erase fun _ h => by simp only [keptAt, h, Inox.Input.tyEq, tyBeq_refl, Bool.true_or])⟩
       · intro vs vs' r r' bs' hra hrr hb
         rw [hids] at hb
         obtain ⟨ws, hw, hq⟩ := relE_tuple hra.1

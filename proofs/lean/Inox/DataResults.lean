@@ -495,7 +495,7 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
         exact fun v hs hv => map_fwdBelow hB.toBaseCore ht.1 ht.2 hn hn'
           (by have := hB.keyAt _ _ _ _ hkk _ _ hTe; rwa [Inox.Bridge.resolve_empty hO, ht.1] at this) (ih1 ht.1 hnd.1) (ih2 ht.2 hnd.2) v
           (Nat.lt_succ_of_lt hs) hv
-  exact ⟨.of_below hO hT hK hee (hp _ _ (.sort hd) hee) (by simp only [tidyFree]; exact hDa _ _ _ hd)
+  exact ⟨.of_below hO hT hK hee (hp _ _ (.sort hd) hee) (by simp only [tidyFree, keptAt, hee, Inox.Input.tyEq, tyBeq_refl, Bool.true_or, Bool.and_true]; exact hDa _ _ _ hd)
       (fun v v' hr hv => pair (.sort hd) hee (by simp only [noDrops]) hr hv)
       fun n => by rw [encTy]; exact fwd n s args k hd,
     posTy_same hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe ha hY hpA hX hD hB0 (.sort hd) hee⟩
