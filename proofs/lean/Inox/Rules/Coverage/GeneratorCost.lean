@@ -439,7 +439,7 @@ theorem outCost_rc {s s' : SmtTerm} (h : Sites.Rc o s s') : outCost o C s' ≤ o
       cases hc : o.call (.UConst w U)
       · rfl
       · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
-    exact (outCost_replaceT_ite hO hC hm ⟨_, _, rfl⟩ hb (hc _ _) _ _).trans ih
+    exact (outCost_replaceT_ite hO hC (Sites.LetsTame.ite_of_letVarOf hm) ⟨_, _, rfl⟩ hb (hc _ _) _ _).trans ih
 
 omit hC in
 /-- **A refinement costs less than a quarter of its call**: the refinement of a call of `F` is an instance of the
@@ -514,7 +514,7 @@ theorem outCost_ok (hshape : ∀ s s', o.call s = true → (∃ v, Sites.TameAt 
     | refl => exact .inl ⟨_, _, rfl⟩
     | @step y m w U k hm _ _ ih =>
       have hne : ∀ y', (∃ g b, y' = .Apply g b) ∨ (∃ w U, y' = .UConst w U) → y' ≠ m := by
-        obtain ⟨c, x, z, rfl⟩ := hm
+        obtain ⟨c, x, z, rfl⟩ := Sites.LetsTame.ite_of_letVarOf hm
         rintro y' (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) h <;> cases h
       cases k with
       | zero => exact ih
@@ -529,6 +529,54 @@ theorem outCost_ok (hshape : ∀ s s', o.call s = true → (∃ v, Sites.TameAt 
   have hA : ∀ x y, s' ≠ .and x y := fun x y h => by rcases hap with ⟨_, _, h'⟩ | ⟨_, _, h'⟩ <;> rw [h'] at h <;> cases h
   have hOr : ∀ x y, s' ≠ .or x y := fun x y h => by rcases hap with ⟨_, _, h'⟩ | ⟨_, _, h'⟩ <;> rw [h'] at h <;> cases h
   exact outCost_withArgsOf_out hO hC h1 hA hOr h4 has
+
+omit hC in
+/-- **Replacing marks of lets by constants that head no call keeps a call an application that is not special, and
+the lets of its operands `Bare`.** -/
+theorem rc_shape (hR : Sites.LetsTame.ReplHyp o) {s s' : SmtTerm}
+    (hs : ∃ g b, s = .Apply g b ∧ o.special s = false) (hl : Sites.LetsOk o s) (hr : Sites.Rc o s s') :
+    ((∃ g b, s' = .Apply g b ∧ o.special s' = false) ∨ ∃ w U, s' = .UConst w U) ∧ Sites.LetsOk o s' := by
+  induction hr with
+  | refl => exact ⟨.inl hs, hl⟩
+  | @step y m w U k hm hb _ ih =>
+    have hbare : Sites.Bare o (.UConst w U) := .mk (fun h => h hb) (by simp [argsOf]) (by simp [bodiesOf])
+    refine ⟨?_, Sites.letsOk_replaceT hO ⟨w, U, rfl⟩ hbare k ih.2⟩
+    have hne : ∀ y', ((∃ g b, y' = .Apply g b) ∨ ∃ w U, y' = .UConst w U) → y' ≠ m := by
+      obtain ⟨c, x, z, rfl⟩ := Sites.LetsTame.ite_of_letVarOf hm
+      rintro y' (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) h <;> cases h
+    rcases ih.1 with ⟨g, b, rfl, hsp⟩ | ⟨w', U', rfl⟩
+    · refine .inl ?_
+      have hsp' := hR.specialRepl m _ k _ hm ⟨w, U, rfl⟩ hsp
+      cases k with
+      | zero => exact ⟨g, b, rfl, hsp'⟩
+      | succ k =>
+        have h := hne _ (.inl ⟨g, b, rfl⟩)
+        rw [replaceT] at hsp' ⊢
+        simp only [h, ↓reduceIte, run_mapArgsM_pure] at hsp' ⊢
+        exact ⟨_, _, rfl, hsp'⟩
+    · refine .inr ?_
+      cases k with
+      | zero => exact ⟨w', U', rfl⟩
+      | succ k =>
+        have h := hne _ (.inr ⟨w', U', rfl⟩)
+        rw [replaceT]
+        simp only [h, ↓reduceIte, run_mapArgsM_pure]
+        exact ⟨w', U', rfl⟩
+
+/-- **The generator's outputs pay for the calls of tame terms** (`OutCost`), where the replacement of the marks of
+lets keeps the terms that are not special (`ReplHyp`). -/
+theorem outCost_of_repl (hR : Sites.LetsTame.ReplHyp o) : OutCost o (outCost o C) :=
+  outCost_ok hO hC fun s s' hc ht hl hr => by
+    obtain ⟨g, b, rfl, -⟩ := hO.callApp s hc
+    have hsp : o.special (.Apply g b) = false := by
+      obtain ⟨v, ht⟩ := ht
+      cases ht with
+      | mk hsp _ _ _ _ _ _ _ _ _ _ => exact hsp
+    obtain ⟨hsh, hl'⟩ := rc_shape hO hR ⟨g, b, rfl, hsp⟩ hl hr
+    refine ⟨fun g' b' he => ?_, fun a ha => hl'.args a ha⟩
+    rcases hsh with ⟨g'', b'', he', hsp'⟩ | ⟨w, U, he'⟩
+    · rw [he'] at he; cases he; rw [he'] at hsp'; exact hO.chain _ _ hsp'
+    · rw [he'] at he; cases he
 
 omit hC in
 /-- **The cost pays for the refinements**, where the declarations are in order. -/
