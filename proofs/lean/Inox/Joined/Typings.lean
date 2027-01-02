@@ -213,6 +213,39 @@ def fieldColl (p : Id) : List Param → List Param → Id → List Int → Optio
     else fieldColl p fs fs' g ix
   | _, _, _, _ => none
 
+/-- The kinds of the keys of the maps whose lookups the guards read: kinds that the lowering keeps, whose
+maps are never tables, so that they are related by their lookups (`LookRel`). -/
+def lookK : ValK → Bool
+  | .int | .real | .str => true
+  | _ => false
+
+theorem keptK_of_lookK {k : ValK} (h : lookK k = true) : keptK k = true := by
+  cases k <;> simp_all [lookK, keptK]
+
+/-- The kind of the sets and maps of a type that the guards of the typing functions whose fields are
+matched by their kinds read (`fieldCollK`): the sets of `collKOf`, and the maps of keys of `lookK` to
+values of `keptK`. -/
+def collKOfM : Ty → Option CollK
+  | .MapType A B => if lookK (valKOf A) && keptK (valKOf B) then some (.map (valKOf A) (valKOf B)) else none
+  | T => collKOf T
+
+/-- The selection of the set or map at the positions `ix` of nested tuples of the field `g` of the
+input from the value of `p`, with the kind of its values, where the fields `fs` of the input are lowered
+at the kinds `fk` to the fields `fs'` of Logos: the component of the field of the input and that of the
+field of Logos are of types of the same kind (`collKOfM`), and the kind of the field has no tables. -/
+def fieldCollK (fk : Param → LK) (p : Id) : List Param → List Param → Id → List Int →
+    Option (Expr × CollK)
+  | .Param f U :: fs, .Param f' T' :: fs', g, ix =>
+    if f = g then
+      match tupComp U ix, tupComp T' ix with
+      | some U'', some T'' =>
+        if (fk (.Param f U)).tabFree && decide (collKOfM U'' = collKOfM T'') then
+          (collKOfM T'').map fun k => (ix.foldl .TupleSelect (.ADTSelector (.Variable p) f'), k)
+        else none
+      | _, _ => none
+    else fieldCollK fk p fs fs' g ix
+  | _, _, _, _ => none
+
 /-- The conjuncts `cs` are those of `e`, or `e`, or none where `e` is `true`. -/
 def conjsAre (e : Expr) : List Expr → Bool
   | [] => isLitB true e
@@ -220,18 +253,23 @@ def conjsAre (e : Expr) : List Expr → Bool
 
 /-- The conjuncts `cs` of a branch of a typing function for the constructor `c` of a datatype state its
 invariant `inv`, if it has one, at the value of `p` (`invGen`), whose fields `fs` are matched with the
-fields `fs'` of Logos. -/
-def invTail (F : List FunDef) (inv : Option Id) (p c : Id) (fs fs' : List Param) (cs : List Expr) :
-    Bool :=
+fields `fs'` of Logos, and whose sets and maps are selected by `fc`. -/
+def invTailC (F : List FunDef) (inv : Option Id) (p c : Id) (fs fs' : List Param)
+    (fc : Id → List Int → Option (Expr × CollK)) (cs : List Expr) : Bool :=
   match inv with
   | none => cs.isEmpty
   | some f => match lookup_fun F f with
     | .Ok (.FunDef _ _ [a] _ _ body) =>
-      match invGen F (fieldSel p fs fs') (fieldColl p fs fs') (fun d => decide (d = c)) 8
+      match invGen F (fieldSel p fs fs') fc (fun d => decide (d = c)) 8
           (fun x => if x = a then some .self else none) body with
       | some (e, .bool) => conjsAre e cs
       | _ => false
     | _ => false
+
+/-- `invTailC` with the selections of the sets of the fields of `fieldColl`. -/
+def invTail (F : List FunDef) (inv : Option Id) (p c : Id) (fs fs' : List Param) (cs : List Expr) :
+    Bool :=
+  invTailC F inv p c fs fs' (fieldColl p fs fs') cs
 
 /-- The names of parameters. -/
 def paramNames (fs : List Param) : List Id := fs.map fun | .Param f _ => f
@@ -911,15 +949,16 @@ theorem invTail_valOf {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
     {us : List Value} {inv : Option Id} {es : List Expr}
     (hsel : ∀ g ix e k, fieldSel p (Inox.Simplified.substParams σ fs) fs' g ix = some (e, k) →
       ∃ w, LowV As G O Q env e k w ∧ ∃ u, select_field fs us g = .Ok u ∧ tupSelV u ix = .Ok w)
-    (hcol : ∀ g ix e k, fieldColl p (Inox.Simplified.substParams σ fs) fs' g ix = some (e, k) →
+    {fc : Id → List Int → Option (Expr × CollK)}
+    (hcol : ∀ g ix e k, fc g ix = some (e, k) →
       ∃ w, CollLowV As G O Q env e k w ∧ ∃ u u', select_field fs us g = .Ok u ∧
         tupSelV u ix = .Ok u' ∧ CollSame O k u' w)
     (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
-    (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
+    (h : invTailC R.funs inv p c (Inox.Simplified.substParams σ fs) fs' fc es = true) :
     ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
       ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
         call_with O qa R.program true fuel f args tenv [.ADTV c Ts us] = .Ok (.BoolV b) := by
-  unfold invTail at h
+  unfold invTailC at h
   split at h
   · simp only [List.isEmpty_iff] at h
     subst h
