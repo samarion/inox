@@ -283,7 +283,9 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   specialOr x y := rfl
   specialBool b := rfl
   noQuotEq t := rfl
-  noTruth t := rfl
+  truthCall t h := by cases h
+  truthHead _ _ _ _ _ := rfl
+  truthPlain _ _ _ h := by cases h
   noQuotArg t := rfl
   noClass t := rfl
   noInv t := by simp [inoxOps]
