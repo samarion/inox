@@ -1666,6 +1666,12 @@ theorem ckr_define_bind {rows : List PathRow} {β : Type} {g id c : SmtTerm} {cs
   exact ⟨c1.trans (h1.trans h2.1), h2.2⟩
 
 /-- The result of `rec` is what it makes of its input. -/
+theorem CKg.outP {n : Nat} {p' : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {Q : SmtTerm → Prop}
+    {R : SmtTerm → SmtTerm → Prop} {P : SmtTerm → Prop} (h : CKg o D p A K (rec o n p' fs e pol) Q R)
+    (hP : ∀ st, P (rec o n p' fs e pol st).1) :
+    CKg o D p A K (rec o n p' fs e pol) (fun x => Q x ∧ P x) R := fun s hq ha hs =>
+  let ⟨h1, h2, h3⟩ := h s hq ha hs; ⟨h1, ⟨h2, hP s⟩, h3⟩
+
 theorem CKg.out {n : Nat} {p' : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {Q : SmtTerm → Prop}
     {R : SmtTerm → SmtTerm → Prop} (h : CKg o D p A K (rec o n p' fs e pol) Q R) :
     CKg o D p A K (rec o n p' fs e pol) (fun x => Q x ∧ Sites.Run o e x) R := fun s hq ha hs =>
@@ -2168,7 +2174,7 @@ are known under the guards on the side `v` of the conditional on `b1`, which the
 theorem CallHyp.ckg_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
     {v : Bool} (hlc : NoCall o ℓ) (hln : LF o ℓ) (hlf : andFlat ℓ = [ℓ]) (hlT : ℓ ≠ .Boolean true)
     (hun : LF o u) (hku : ∀ c g, Side o c g D.b1 v → Kn o D c g u)
-    (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, x, t) ∈ c.paths → Out o (andC gs) x → ℓ ∈ gs →
+    (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, x, t) ∈ c.paths → Out o (andC gs) x → Sites.AndRun gs x → ℓ ∈ gs →
       Sites.Through c b g → Side o c g D.b1 v) :
     CKg o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (andC [ℓ, u]) none) (fun _ => True)
       (fun x y => y = x) := by
@@ -2267,7 +2273,9 @@ theorem CallHyp.ckg_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv
   have hLj := hLs j (by omega)
   rw [andChain]
   · refine CKr.ck (ckr_bind ((hLj.1 D D.q _ _ [] (andC (g0 :: G0')) _ (hdn hc0)
-      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ckg_fresh_blk hO) fun b hb => ?_)
+      (hnG _ List.mem_cons_self)).outP (P := fun x => Sites.Run o (andC (g0 :: G0')) x ∧ Sites.AndRun (g0 :: G0') x)
+        (fun st => ⟨⟨_, _, _, _, st, rfl⟩, Sites.andRun_first hO.toHyp hsg _ _ _ st⟩))
+      fun x' ⟨_, hrun, harun⟩ => ckr_bind (ckg_fresh_blk hO) fun b hb => ?_)
     have hout : Out o (andC (g0 :: G0')) x' := by
       obtain ⟨n', p', fs', pol', st', h⟩ := hrun
       exact ⟨n', p', fs', pol', st', .inl hc0, h⟩
@@ -2282,7 +2290,7 @@ theorem CallHyp.ckg_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv
       · exact hnG G1 (by simp)
       · exact hnG G (by simp [hG])
     · have hrow := hrs _ (List.mem_append_right _ (List.mem_singleton_self _))
-      have hside := hS c b D.q x' _ b _ hrow hout List.mem_cons_self .here
+      have hside := hS c b D.q x' _ b _ hrow hout harun List.mem_cons_self .here
       have hG : ∃ G, (G = G1 ∨ G ∈ Gs') ∧ z = andC G := by
         simp only [List.mem_cons, List.mem_map] at hz
         rcases hz with rfl | ⟨G, hG, rfl⟩
@@ -2299,7 +2307,7 @@ are known under the guards on the side `v` of the conditional on `b1`, which the
 theorem CallHyp.ckg_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
     {v : Bool} (hlc : NoCall o ℓ) (hln : LF o ℓ) (hlf : orFlat ℓ = [ℓ]) (hlF : ℓ ≠ .Boolean false)
     (hun : LF o u) (hku : ∀ c g, Side o c g D.b1 v → Kn o D c g u)
-    (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, notC x, t) ∈ c.paths → Out o (orC gs) x → ℓ ∈ gs →
+    (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, notC x, t) ∈ c.paths → Out o (orC gs) x → Sites.OrRun gs x → ℓ ∈ gs →
       Sites.Through c b g → Side o c g D.b1 v) :
     CKg o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (orC [ℓ, u]) none) (fun _ => True)
       (fun x y => y = x) := by
@@ -2398,7 +2406,9 @@ theorem CallHyp.ckg_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
   have hLj := hLs j (by omega)
   rw [orChain]
   · refine CKr.ck (ckr_bind ((hLj.1 D D.q _ _ [] (orC (g0 :: G0')) _ (hdn hc0)
-      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ckg_fresh_blk hO) fun b hb => ?_)
+      (hnG _ List.mem_cons_self)).outP (P := fun x => Sites.Run o (orC (g0 :: G0')) x ∧ Sites.OrRun (g0 :: G0') x)
+        (fun st => ⟨⟨_, _, _, _, st, rfl⟩, Sites.orRun_first hO.toHyp hsg _ _ _ st⟩))
+      fun x' ⟨_, hrun, harun⟩ => ckr_bind (ckg_fresh_blk hO) fun b hb => ?_)
     have hout : Out o (orC (g0 :: G0')) x' := by
       obtain ⟨n', p', fs', pol', st', h⟩ := hrun
       exact ⟨n', p', fs', pol', st', .inl hc0, h⟩
@@ -2413,7 +2423,7 @@ theorem CallHyp.ckg_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
       · exact hnG G1 (by simp)
       · exact hnG G (by simp [hG])
     · have hrow := hrs _ (List.mem_append_right _ (List.mem_singleton_self _))
-      have hside := hS c b D.q x' _ b _ hrow hout List.mem_cons_self .here
+      have hside := hS c b D.q x' _ b _ hrow hout harun List.mem_cons_self .here
       have hG : ∃ G, (G = G1 ∨ G ∈ Gs') ∧ z = orC G := by
         simp only [List.mem_cons, List.mem_map] at hz
         rcases hz with rfl | ⟨G, hG, rfl⟩
@@ -2457,19 +2467,19 @@ theorem CallHyp.argRunS_of {n : Nat} (hL : Lv o n) (hLs : ∀ m, m < n → Lv o 
   · -- `orC [b1, ea]`
     exact hO.ckg_orShape (fun m hm => (hLs m hm).1) hL hncb hnb (by rw [hb]; rfl) (by rw [hb]; exact nofun) hne
       (fun c g h fi hfi => .taken (fun _ => .refl) (.inr ⟨hfi, .inr h⟩))
-      fun c b p x t g gs hr ho hm ht => .lit hr (.orG ho) (List.mem_flatMap.mpr ⟨_, hm, by simp [orLits]⟩) ht
+      fun c b p x t g gs hr ho hrun hm ht => .lit hr (.orG ho hrun) (List.mem_flatMap.mpr ⟨_, hm, by simp [orLits]⟩) ht
   · -- `orC [notC b1, ta]`
     exact hO.ckg_orShape (fun m hm => (hLs m hm).1) hL hncn (hO.lf_notC hnb) (by rw [hnot]; rfl)
       (by rw [hnot]; exact nofun) hnt (fun c g h fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inr h⟩))
-      fun c b p x t g gs hr ho hm ht => .lit hr (.orG ho) (List.mem_flatMap.mpr ⟨_, hm, by rw [hnot]; simp [orLits]⟩) ht
+      fun c b p x t g gs hr ho hrun hm ht => .lit hr (.orG ho hrun) (List.mem_flatMap.mpr ⟨_, hm, by rw [hnot]; simp [orLits]⟩) ht
   · -- `andC [notC b1, ea]`
     exact hO.ckg_andShape (fun m hm => (hLs m hm).1) hL hncn (hO.lf_notC hnb) (by rw [hnot]; rfl)
       (by rw [hnot]; exact nofun) hne (fun c g h fi hfi => .taken (fun _ => .refl) (.inr ⟨hfi, .inr h⟩))
-      fun c b p x t g gs hr ho hm ht => .litn (v := true) hr (.andG ho) (List.mem_map.mpr ⟨_, hm, rfl⟩) ht
+      fun c b p x t g gs hr ho hrun hm ht => .litn (v := true) hr (.andG ho hrun) (List.mem_map.mpr ⟨_, hm, rfl⟩) ht
   · -- `andC [b1, ta]`
     exact hO.ckg_andShape (fun m hm => (hLs m hm).1) hL hncb hnb (by rw [hb]; rfl) (by rw [hb]; exact nofun) hnt
       (fun c g h fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inr h⟩))
-      fun c b p x t g gs hr ho hm ht => .lit hr (.andG ho) (List.mem_map.mpr ⟨_, hm, rfl⟩) ht
+      fun c b p x t g gs hr ho hrun hm ht => .lit hr (.andG ho hrun) (List.mem_map.mpr ⟨_, hm, rfl⟩) ht
   have hT : D.b1 ≠ .Boolean true := by rw [hb]; exact nofun
   have hF : D.b1 ≠ .Boolean false := by rw [hb]; exact nofun
   simp only [hT, hF, ↓reduceIte]
