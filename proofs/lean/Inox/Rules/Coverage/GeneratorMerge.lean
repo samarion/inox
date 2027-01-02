@@ -321,7 +321,13 @@ theorem Good2.block {o : Ops} (hG : Good2 o X) : Good2 o (X.block L TE v) :=
       refine ⟨f, T, hf, ?_, hn⟩
       cases e : (X.block L TE v).made f
       · rfl
-      · rw [block_made_le e] at hm; cases hm }
+      · rw [block_made_le e] at hm; cases hm
+    truth := fun t h f ht => by
+      obtain ⟨D, hD, hh, hf⟩ := hG.truth t h f ht
+      refine ⟨D, fun d hd => ⟨?_, by rw [block_isB]; exact (hD d hd).2⟩, hh, hf⟩
+      cases e : (X.block L TE v).made d
+      · rfl
+      · have := (hD d hd).1; rw [block_made_le e] at this; cases this }
 
 /-- The leaves that mention a symbol that the instance makes, out of `L`. -/
 def Outside (X : Ctx) (L : native_String → Prop) (u : SmtTerm) : Prop :=
