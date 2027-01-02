@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 04:57 (Zurich).
+Last update: January 2, 2027, 05:24 (Zurich).
 
 ## The goal
 
@@ -208,6 +208,14 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 05:24.** Joined the twenty-fifth batch: failures of applications next to quotients, where functions may have no value (`nested-quantifier-instances`); lambdas that put a
+  bag they build into a data value, and constants that are data next to bags (`functions-on-bags`); calls typed by truth that the query assumes, and merged calls split on the
+  disjunction of their blocker, in the generator's model (`merge-reach-sites`, `merge-site-accept`). The files where these meet compile; the whole batch isn't built yet.
+  On certificates made with the current Inox, the check of the generator's model finds all 15 merged instances that the model covers (measured by its thread).
+  Handed out: quotient equalities and calls typed by truth in the model of the generator, which its theorem still leaves out, and the premises that
+  `CallHyp.enablesSemBP_of_checkOn` still has.
+  A known gap: functions that return records with bags of refined elements are refused. Two ways to rebuild these records failed; the one left encodes such variables with
+  their elements erased and the refinement as a guard on the keys of the bag, which needs changes in Scala and in the proof.
 - **January 2, 2027, 04:57.** The twenty-fourth batch is built and measured (`63d5dca16`): see [Checks](#checks). Nothing is lost. The twenty-fifth batch starts.
 - **January 2, 2027, 04:13.** Joined the twenty-fourth batch while it builds: negated quantifiers over a quotient with an invariant, and functions that apply a function argument next to
   quotients (`nested-quantifier-instances`). Repaired a clash of two definitions named `AtomR`, the only failure of the build so far.
