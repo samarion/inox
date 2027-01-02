@@ -353,6 +353,34 @@ theorem mapEqC_trans_of_card {P : Program} {k : Ty} {U : List Value}
   rw [mapEqC_iff_ext_of_card hU_nodup (sub2 hx hz) hcov_xz]
   exact fun κ hκ => (h1 κ hκ).trans (h2 κ hκ)
 
+/-- When `bounded_count` returns `some (min n c)` for every positive bound `c`, `keysCoverC` fires
+exactly when `distinctCountC` reaches `n`. -/
+theorem keysCoverC_iff_of_bounded {P : Program} {k : Ty} {n : Int} (hn : 0 < n)
+    (hb : ∀ c : Int, 0 < c → ∀ {fs cs ss is fe ft}, P = .Program fs cs ss is fe ft →
+      bounded_count ss cs c (erase k) = some (Semantics.min n c))
+    (xs ys : List MapEntry) :
+    keysCoverC P k xs ys = true ↔ n ≤ Int.ofNat (distinctCountC xs ys) := by
+  cases P with
+  | Program fs cs ss is fe ft =>
+    simp only [keysCoverC]
+    rw [hb 1 (by omega) rfl, hb (Int.ofNat (distinctCountC xs ys) + 1) (by omega) rfl]
+    simp only [decide_eq_true_eq, Semantics.min]
+    split <;> omega
+
+/-- Transitivity of `mapEqC` whenever `keysInf P k = true` (including infinite ADTs such as
+`List` and `Option Int`). -/
+theorem mapEqC_trans_keysInf {P : Program} {k : Ty} (hk : keysInf P k = true)
+    {xs ys zs : List MapEntry} {d e f : Value}
+    (h1 : mapEqC P k xs d ys e) (h2 : mapEqC P k ys e zs f) :
+    mapEqC P k xs d zs f := by
+  rw [mapEqC_iff_canonD_of_keysInf (t := .UnitType) (k' := k) (t' := .UnitType) hk] at h1 h2 ⊢
+  exact h1.trans h2
+
+/-- Reflexivity/symmetry/transitivity bundle for `mapEqC` on `keysInf` key types. -/
+theorem mapEqC_equiv_keysInf {P : Program} {k : Ty} (hk : keysInf P k = true) :
+    Equivalence (fun (a b : List MapEntry × Value) => mapEqC P k a.1 a.2 b.1 b.2) :=
+  ⟨fun a => mapEqC_refl P k a.1 a.2, fun h => mapEqC_symm h, fun h1 h2 => mapEqC_trans_keysInf hk h1 h2⟩
+
 section AllMaps
 variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int}
 include hO

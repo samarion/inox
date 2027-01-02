@@ -688,4 +688,128 @@ theorem vk_retype (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) = t
 
 end
 
+/-! ## All-types map-key retyping predicates (no `countless` restriction) -/
+
+mutual
+/-- `keysCT` generalized to accept all map key types (including finite scalars/BV/Bool/Char/RM/FP
+and finite/infinite ADTs, as needed for datatypes like `array!160` in `PARSING/regression001`). -/
+def keysCTAll (S : List Id) : Ty → Bool
+  | .MapType A B => keysCTAll S A && keysCTAll S B
+  | .TupleType Ts => keysCTsAll S Ts
+  | .SetType E => keysCTAll S E
+  | .ADTType s _ => S.contains s
+  | _ => true
+/-- `keysCTAll` of each type. -/
+def keysCTsAll (S : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => keysCTAll S T && keysCTsAll S Ts
+end
+
+mutual
+theorem keysCTAll_of_keysCT {S : List Id} : ∀ {T : Ty}, keysCT S T = true → keysCTAll S T = true
+  | .MapType A B, h => by
+    simp only [keysCT, Bool.and_eq_true] at h
+    simp only [keysCTAll, keysCTAll_of_keysCT h.1.2, keysCTAll_of_keysCT h.2, Bool.and_self]
+  | .TupleType Ts, h => keysCTsAll_of_keysCTs (Ts := Ts) h
+  | .SetType E, h => keysCTAll_of_keysCT (T := E) h
+  | .ADTType _ _, h => h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .BagType _, _ | .FunctionType _ _, _ | .PropType, _
+  | .PiType _ _, _ | .SigmaType _ _, _ | .RefinementType _ _ _, _ => rfl
+theorem keysCTsAll_of_keysCTs {S : List Id} : ∀ {Ts : List Ty},
+    keysCTs S Ts = true → keysCTsAll S Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [keysCTs, Bool.and_eq_true] at h
+    simp only [keysCTsAll, keysCTAll_of_keysCT h.1, keysCTsAll_of_keysCTs h.2, Bool.and_self]
+end
+
+mutual
+/-- `TagsAt` generalized so datatype/tuple/any kinds use `keysCTAll` (accepting finite and
+infinite map keys alike inside datatypes such as `array!160`). -/
+def TagsAtAll (K : CMap) (S : List Id) : LK → Ty → Prop
+  | .mmap E _ k w, T => match T with
+    | .MapType A B => K.KeyTag E A ∧ TagsAtAll K S k A ∧ TagsAtAll K S w B
+    | _ => True
+  | .tuple ks, T => match T with
+    | .TupleType Ts => TagsAtsAll K S ks Ts
+    | _ => True
+  | .mset _ e, T => match T with
+    | .SetType A => TagsAtAll K S e A
+    | _ => True
+  | .data _, T | .tupd _ _, T | .any, T => keysCTAll S T = true
+  | _, _ => True
+/-- `TagsAtAll` position by position. -/
+def TagsAtsAll (K : CMap) (S : List Id) : List LK → List Ty → Prop
+  | k :: ks, T :: Ts => TagsAtAll K S k T ∧ TagsAtsAll K S ks Ts
+  | _, _ => True
+end
+
+mutual
+theorem tagsAtAll_of_tagsAt {K : CMap} {S : List Id} : ∀ (k : LK) (T : Ty),
+    TagsAt K S k T → TagsAtAll K S k T
+  | .mmap E F k w, T, h => by
+    cases T <;> simp only [TagsAt, TagsAtAll] at h ⊢
+    exact ⟨h.1, tagsAtAll_of_tagsAt k _ h.2.1, tagsAtAll_of_tagsAt w _ h.2.2⟩
+  | .tuple ks, T, h => by
+    cases T <;> simp only [TagsAt, TagsAtAll] at h ⊢
+    exact tagsAtsAll_of_tagsAts ks _ h
+  | .mset E e, T, h => by
+    cases T <;> simp only [TagsAt, TagsAtAll] at h ⊢
+    exact tagsAtAll_of_tagsAt e _ h
+  | .data _, _, h | .tupd _ _, _, h | .any, _, h => keysCTAll_of_keysCT h
+  | .int, _, _ | .prim, _, _ | .bool, _, _ | .bv _ _, _, _ | .real, _, _ | .str, _, _
+  | .code _, _, _ | .wrap _, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fn _ _, _, _
+  | .fp _ _, _, _ | .rm, _, _ | .truth, _, _ => trivial
+theorem tagsAtsAll_of_tagsAts {K : CMap} {S : List Id} : ∀ (ks : List LK) (Ts : List Ty),
+    TagsAts K S ks Ts → TagsAtsAll K S ks Ts
+  | k :: ks, T :: Ts, h => ⟨tagsAtAll_of_tagsAt k T h.1, tagsAtsAll_of_tagsAts ks Ts h.2⟩
+  | [], _, _ | _ :: _, [], _ => trivial
+end
+
+mutual
+/-- Executable check for `TagsAtAll`. -/
+def tagsBAll (L : LSig) (S : List Id) : LK → Ty → Bool
+  | .mmap E _ k w, T => match T with
+    | .MapType A B => L.keyTyB E A && tagsBAll L S k A && tagsBAll L S w B
+    | _ => true
+  | .tuple ks, T => match T with
+    | .TupleType Ts => tagsBsAll L S ks Ts
+    | _ => true
+  | .mset _ e, T => match T with
+    | .SetType A => tagsBAll L S e A
+    | _ => true
+  | .data _, T | .tupd _ _, T | .any, T => keysCTAll S T
+  | _, _ => true
+/-- `tagsBAll` position by position. -/
+def tagsBsAll (L : LSig) (S : List Id) : List LK → List Ty → Bool
+  | k :: ks, T :: Ts => tagsBAll L S k T && tagsBsAll L S ks Ts
+  | _, _ => true
+end
+
+mutual
+theorem tagsAtAll_of_tagsBAll {L : LSig} {S : List Id} : ∀ (k : LK) (T : Ty),
+    tagsBAll L S k T = true → TagsAtAll L.cmap S k T
+  | .mmap E F k w, T, h => by
+    cases T <;> simp only [tagsBAll, TagsAtAll, Bool.and_eq_true] at h ⊢
+    exact ⟨LSig.keyTag_of_keyTyB h.1.1, tagsAtAll_of_tagsBAll k _ h.1.2, tagsAtAll_of_tagsBAll w _ h.2⟩
+  | .tuple ks, T, h => by
+    cases T <;> simp only [tagsBAll, TagsAtAll] at h ⊢
+    exact tagsAtsAll_of_tagsBsAll ks _ h
+  | .mset E e, T, h => by
+    cases T <;> simp only [tagsBAll, TagsAtAll] at h ⊢
+    exact tagsAtAll_of_tagsBAll e _ h
+  | .data _, _, h | .tupd _ _, _, h | .any, _, h => h
+  | .int, _, _ | .prim, _, _ | .bool, _, _ | .bv _ _, _, _ | .real, _, _ | .str, _, _
+  | .code _, _, _ | .wrap _, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fn _ _, _, _
+  | .fp _ _, _, _ | .rm, _, _ | .truth, _, _ => trivial
+theorem tagsAtsAll_of_tagsBsAll {L : LSig} {S : List Id} : ∀ (ks : List LK) (Ts : List Ty),
+    tagsBsAll L S ks Ts = true → TagsAtsAll L.cmap S ks Ts
+  | k :: ks, T :: Ts, h => by
+    simp only [tagsBsAll, Bool.and_eq_true] at h
+    exact ⟨tagsAtAll_of_tagsBAll k T h.1, tagsAtsAll_of_tagsBsAll ks Ts h.2⟩
+  | [], _, _ | _ :: _, [], _ => trivial
+end
+
 end Inox.Joined
