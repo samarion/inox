@@ -1038,8 +1038,6 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       else do
         -- the condition holds where the assumption doesn't fail, and doesn't where it does
         let f ← G.fresh o "fail" .Bool
-        G.guarded p (.eq f (andC [p, .not c])) meantTag
-        G.meaning f (andC [p, .not c])
         G.noteFailure f
         G.defn (.imp f p) ("assume", "failure-path")
         let h ← G.fresh o "b" .Bool
@@ -1049,6 +1047,9 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
         G.guarded h (← rec o n h fs c (some true)) ("assume", "assumption")
         let e' ← rec o n fl fs c (some false)
         G.guarded fl (.not e') ("assume", "failure")
+        -- `storeMeaning(fail, and(pathVar, Not(e)))`: the failure is that of the condition as encoded where it fails
+        G.guarded p (.eq f (andC [p, .not e'])) meantTag
+        G.meaning f (andC [p, .not e'])
         rec o n p fs b pol
     | none =>
     match letOf e with

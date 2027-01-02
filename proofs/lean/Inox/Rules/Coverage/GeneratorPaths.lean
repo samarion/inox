@@ -1223,13 +1223,13 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
             · exact ok_bind (hrec p fs c _ hp hc) fun c' hc' =>
                 ok_bind (ok_failure o p c' _ hL (fun n => hG.freshFree n _ _) hc') fun _ _ => hrec p fs b pol hp hb
             · exact ok_bind (ok_fresh_free hG _) fun f hf =>
-                ok_bind (ok_guarded _ _ _ fun h => absurd h (by decide)) fun _ _ => ok_bind (ok_meaning _ _) fun _ _ =>
                 ok_bind (ok_noteFailure _) fun _ _ => ok_bind (ok_defn _ _) fun _ _ =>
                 ok_bind (ok_fresh_b hG) fun h hh => ok_bind (ok_fresh_b hG) fun fl hfl =>
                 ok_bind (ok_define _ _ hp hh ((free_not hL hf))) fun _ _ =>
                 ok_bind (ok_define _ _ hp hfl (hf)) fun _ _ =>
                 ok_bind (hrec h fs c _ hh hc) fun c'' hc'' => ok_bind (ok_guarded _ _ _ fun _ => hc'') fun _ _ =>
                 ok_bind (hrec fl fs c _ hfl hc) fun e' he' => ok_bind (ok_guarded _ _ _ fun _ => free_not hL he') fun _ _ =>
+                ok_bind (ok_guarded _ _ _ fun h => absurd h (by decide)) fun _ _ => ok_bind (ok_meaning _ _) fun _ _ =>
                 hrec p fs b pol hp hb
       | none =>
       dsimp only

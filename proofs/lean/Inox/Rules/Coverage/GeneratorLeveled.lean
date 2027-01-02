@@ -265,8 +265,8 @@ theorem leveled_of_groups {calls : Term → Bool} {sts : List Step} (hd : sts.Pa
   have hG2 : ∀ G ∈ Gs, ∃ r B, (∀ st ∈ G, ∀ s, symName st = some s → r s < B) ∧ LevGroup calls r G := by
     intro G hG'
     rcases hG G hG' with h | h
-    · rcases h with ⟨mk, c, V, hr, hm, hs⟩ | ⟨r, B, hB, h⟩
-      · obtain ⟨r, B, hB, h⟩ := instance_cutRanked hr hm V hs calls
+    · rcases h with ⟨mk, fl, c, V, hr, hdis, hF, hs⟩ | ⟨r, B, hB, h⟩
+      · obtain ⟨r, B, hB, h⟩ := instance_cutRanked hr hdis hF V hs calls
         exact ⟨r, B, hB, levGroup_of_cutRanked h⟩
       · exact ⟨r, B, hB, levGroup_of_cutRanked h⟩
     · exact h

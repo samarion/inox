@@ -817,14 +817,14 @@ theorem rk_levels : ∀ n : Nat,
               (hrec p fs b pol).gen
           · split
             · exact rk_bind (hrec p fs c _).gen fun c' _ => rk_bind (rk_failure _ _ _) fun _ _ => (hrec p fs b pol).gen
-            · exact rk_fresh_bind fun n1 _ => rk_hidden (.inr ⟨by decide, rfl⟩) <|
+            · exact rk_fresh_bind fun n1 _ =>
                 rk_bind (rk_noteFailure _) fun _ _ => rk_bind (rk_defn_imp _ _ _) fun _ _ =>
                 rk_fresh_bind fun n2 _ => rk_fresh_bind fun n3 _ =>
                 rk_bind (rk_define _ _ _ _ _ (.inl (.inr ⟨by decide, rfl⟩))) fun _ _ =>
                 rk_bind (rk_define _ _ _ _ _ (.inr ⟨by decide, rfl⟩)) fun _ _ =>
                 rk_bind (hrec _ fs c _).gen fun _ _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
                 rk_bind (hrec _ fs c _).gen fun _ _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
-                (hrec p fs b pol).gen
+                rk_hidden (.inl (.inl (.inr ⟨by decide, rfl⟩))) (hrec p fs b pol).gen
       | none =>
       dsimp only
       cases hl : letOf e with
