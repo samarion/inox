@@ -312,7 +312,7 @@ theorem _root_.Inox.Encoded.BagArg.move {S : Sig} {N : Names} {Te : Nat → Ty �
 theorem erase_ne_refine {x : Id} {u : Ty} {p : Expr} : ∀ t : Ty, erase t ≠ .RefinementType x u p
   | .RefinementType _ t _ => erase_ne_refine t
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .TypeParameter _ | .ADTType _ _ | .TupleType _
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .ADTType _ _ | .TupleType _
   | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .PiType _ _ | .SigmaType _ _
   | .PropType => by simp [erase]
 
