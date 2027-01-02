@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 03:02 (Zurich).
+Last update: January 2, 2027, 03:07 (Zurich).
 
 ## The goal
 
@@ -207,6 +207,8 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 03:07.** Joined the twenty-fourth batch: functions that build a quotient with an invariant next to quantifiers, refinements of input variables next to quotients,
+  and typing symbols of sets, tuples and datatypes built from class calls (`nested-quantifier-instances`). The one build of the batch has started.
 - **January 2, 2027, 03:02.** Joined the twenty-fourth batch: nested and sibling quantifiers around function values, with 20 more inputs of its thread's suites accepted
   (`function-value-witnesses-eleventh`); results with an invariant for functions that take bags, and invariants of constructions decided by linear arithmetic
   (`functions-on-bags`); instances at counterexamples that agree up to true and false operands (`bst-certificate`); and in the generator's model, lets bound to existing
