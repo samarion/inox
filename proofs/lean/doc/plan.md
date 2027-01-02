@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 07:21 (Zurich).
+Last update: January 2, 2027, 07:29 (Zurich).
 
 ## The goal
 
@@ -209,6 +209,10 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 07:29.** Joined the twenty-sixth batch: what the checker reads now names the template of each instance and the values of its symbols (`template-instances`), so that
+  the theorem on the generator can look at each template once; lambdas that apply captured functions to what they read from quotients
+  (`nested-quantifier-instances`); and in the generator's model, sites of calls that templates take from declarations, and `CallHyp.enablesSemBP_of_checkOn` without the
+  premise on kept conditions that couldn't hold (`merge-site-accept`). The one build of the batch has started.
 - **January 2, 2027, 07:21.** Joined the twenty-sixth batch: sites of calls that a template takes from declarations, such as the refinement of a result type (`MSite.decl`, `model-truth-quotients`). What
   the generator's model still leaves out, in the order of work: the repair of `KeptConds`; quotient equalities in the proofs on reach, lets and reruns; calls in the
   refinements of results typed by truth (`truthPlain`), which also need a rule of the checker; calls in the bodies of quantifiers, which the model excludes
