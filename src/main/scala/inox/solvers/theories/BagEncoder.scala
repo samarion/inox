@@ -200,10 +200,10 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Sym
       if (checks.isEmpty) None else Some(TidySort(sort.id, sort.tparams, checks))
     }
 
-    def sortsOf(tpe: Type): Set[Identifier] = typeOps.collect[Identifier] {
-      case ADTType(id, _) => Set(id)
-      case _ => Set()
-    } (tpe)
+    def sortsOf(tpe: Type): OrderedSet[Identifier] = typeOps.collect[Identifier] {
+      case ADTType(id, _) => OrderedSet(id)
+      case _ => OrderedSet()
+    } (tpe).toOrderedSet
 
     val results = scala.collection.mutable.LinkedHashSet[Type]()
     object finder extends ConcreteSelfTreeTraverser {
@@ -227,7 +227,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Sym
     if (candidates.nonEmpty) for (fd <- symbols.functions.values) finder.traverse(fd)
 
     // the sorts that the results reach through the fields of sorts
-    var reached = results.toSet.flatMap(sortsOf)
+    var reached = results.toSeq.flatMap(sortsOf).toOrderedSet
     var frontier = reached
     while (frontier.nonEmpty) {
       val next = frontier.flatMap(id => symbols.lookupSort(id).toSeq.flatMap(_.constructors.flatMap(_.fields.map(_.tpe))))
@@ -240,8 +240,8 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Sym
   }
 
   /** The constructors of the sorts of `tidy`, with their bag fields. */
-  lazy val tidyConstructors: Map[Identifier, Set[Identifier]] =
-    tidy.flatMap(_.checks).groupBy(_._1).map { case (c, fs) => c -> fs.map(_._2).toSet }
+  lazy val tidyConstructors: OrderedMap[Identifier, OrderedSet[Identifier]] =
+    tidy.flatMap(_.checks).orderedGroupBy(_._1).map { case (c, fs) => c -> fs.map(_._2).toOrderedSet }
 
   // lazy, as the other queries' identifiers are numbered as they were without them
   lazy val PosID  = FreshIdentifier("$pos")
@@ -276,11 +276,11 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Sym
 
   /** `$drop[aT](b)`: the bag `b`, without the keys of multiplicity 0 of its tree. */
   def drop(aT: Type)(b: Expr): Expr =
-    UninterpretedCall(DropID, Seq(aT), Seq(b), typeOps.instantiateType(dropType, Map(dropT -> aT)))
+    UninterpretedCall(DropID, Seq(aT), Seq(b), typeOps.instantiateType(dropType, OrderedMap(dropT -> aT)))
 
   /** The invariants of the sorts of `tidy`, by sort. */
-  lazy val tidyInvariants: Map[Identifier, FunDef] =
-    tidy.map(ts => ts.id -> tidyInvariant(ts)).toMap
+  lazy val tidyInvariants: OrderedMap[Identifier, FunDef] =
+    tidy.map(ts => ts.id -> tidyInvariant(ts)).toOrderedMap
 
   /** The invariant of the encoded sort `sortId`, whose value `x` gives `true` at `$pos` on the
     * tree of each of its bag fields. */
