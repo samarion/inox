@@ -60,6 +60,16 @@ abbrev PrintedInstance.sites (I : PrintedInstance) : List (SmtTerm × SmtTerm) :
 abbrev PrintedInstance.σ (I : PrintedInstance) (j : SmtTerm × SmtTerm) : List (native_String × SmtType × SmtTerm) :=
   bindParams I.e.params (smtArgs j.2)
 
+/-- **The meanings of the template are the certificate's only definitions of their symbols**: each `define` step of
+the certificate of the symbol `w x` of a meaning `(x, m)` has `v m` for its right side, a term of a value sort with
+a plain head, and `w x` is a constant with an unreserved name. These are checked on each certificate
+(`meansB`): they are what the check of merged calls reads of the definitions (`MergeDefs.dl`, `bindsOf`). -/
+structure PrintedInstance.MeansOk (r : TermSteps) (I : PrintedInstance) : Prop where
+  only : ∀ x ∈ I.run.2.clauses.meanings, ∀ d ∈ doneDefs r.fresh, d.1 = I.w x.1 → d.2 = I.v x.2
+  sort : ∀ x ∈ I.run.2.clauses.meanings, valueSortB (I.v x.2) = true
+  head : ∀ x ∈ I.run.2.clauses.meanings, plainHead (I.v x.2) = true
+  name : ∀ x ∈ I.run.2.clauses.meanings, ∃ s T, I.w x.1 = .UConst s T ∧ Unreserved s
+
 /-- **The instance is printed from its template through its views**: the generator's hypotheses, the rows of
 the template printed through `w` and `v` (`PrintedExp`), `v` a homomorphism that keeps the start, a constant, and
 the equation of the body among those of the certificate. -/
@@ -72,6 +82,29 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   start : ∃ s T, I.w I.start = .UConst s T
   eq : I.e ∈ (pathsOf r).eqs
   term : __eo_to_smt I.e.term = .eq I.lhs (plainOf I.e₀)
+  means : I.MeansOk r
+
+/-- **The first definition of the symbol of a meaning, among steps of the certificate that contain the instance's,
+is the printed meaning.** -/
+theorem PrintedInstance.Ok.dl_head {r : TermSteps} {I : PrintedInstance} (h : I.Ok r) {pre : List Extend.Step}
+    (hpre : ∀ st ∈ pre, st ∈ r.fresh) (hsts : ∀ st ∈ I.sts, st ∈ pre) (cyc : List SmtTerm) {x : SmtTerm × SmtTerm}
+    (hx : x ∈ I.run.2.clauses.meanings) :
+    ((pathsSemP (pathsOf r) cyc pre).mergeDefs.dl (I.w x.1)).head? = some (I.v x.2) := by
+  have hmem : (I.w x.1, I.v x.2) ∈ doneDefs pre := means_of_printedExp h.printed hsts x.1 x.2 hx
+  have hall : ∀ d ∈ doneDefs pre, d.1 = I.w x.1 → d.2 = I.v x.2 := by
+    intro d hd h1
+    refine h.means.only x hx d ?_ h1
+    obtain ⟨st, hst, hd⟩ := List.mem_filterMap.mp hd
+    exact List.mem_filterMap.mpr ⟨st, hpre _ hst, hd⟩
+  show (((doneDefs pre).filter fun d => decide (d.1 = I.w x.1)).map (·.2)).head? = some (I.v x.2)
+  have hin : (I.w x.1, I.v x.2) ∈ (doneDefs pre).filter fun d => decide (d.1 = I.w x.1) :=
+    List.mem_filter.mpr ⟨hmem, by simp⟩
+  have hall' : ∀ d ∈ (doneDefs pre).filter (fun d => decide (d.1 = I.w x.1)), d.2 = I.v x.2 := fun d hd =>
+    hall d (List.mem_filter.mp hd).1 (of_decide_eq_true (List.mem_filter.mp hd).2)
+  generalize (doneDefs pre).filter (fun d => decide (d.1 = I.w x.1)) = L at hin hall'
+  cases L with
+  | nil => cases hin
+  | cons d L => simp [hall' d (List.mem_cons_self)]
 
 /-- **The certificate is printed from the generator's templates through one view for each instance**: each
 instance is (`PrintedInstance.Ok`), and for each `Enables` step of a target that means its calls, each
@@ -89,20 +122,30 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
           ∃ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start ∧
             smtHead I.lhs = smtHead j.2 ∧ paramsB I.e.params (smtArgs j.2) = true ∧
             (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
-            q.2 = substSmt (I.σ j) fi
+            (q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi)
 
 /-- **The merged sites of the instances are accepted**: for each `Enables` step of a target that means its calls,
-each blocker `b`, each candidate call `q` and each site of an instance, the merged site (`MSite`, what
+each blocker `b`, each candidate call `q` and each site of the instance that the blocker and the call print
+(`PrintedThroughViews`), the merged site (`MSite`, what
 `bodySites_msite` gives) is a site of the paths (`Site`), or the check of merged calls accepts `q` under the
 literals of `b` (`MergedAt`). What is left on the check's side: that the check of merged calls (`reachedMerged`)
 follows the merged sites that the generator makes, and that a site through let values (`SiteA`, up to `Repl`) is
 one of the paths (`Site`, `SiteA.site` where no let value is replaced). -/
-def MergedSitesOk (r : TermSteps) (Is : List PrintedInstance) : Prop :=
+def MergedSiteOk (r : TermSteps) (I : PrintedInstance) : Prop :=
   ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
-    ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ I ∈ Is, ∀ g fi, (g, fi) ∈ I.sites →
+    ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ g fi, (g, fi) ∈ I.sites →
+      (∀ st ∈ I.sts, st ∈ pre) → __eo_to_smt b = I.w g →
+      ∀ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start →
+        smtHead I.lhs = smtHead j.2 → paramsB I.e.params (smtArgs j.2) = true →
+        (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) →
+        (q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi) →
       let p := pathsSemP (pathsOf r) (semTargets r) pre
-      MSite I.o I.start I.e₀ I.run.2.clauses g fi → Site I.o I.start I.e₀ I.run.2.clauses.paths g fi ∨
+      MSite I.o I.start I.e₀ I.run.2.clauses g fi →
+        (q.2 = substSmt (I.σ j) fi ∧ Site I.o I.start I.e₀ I.run.2.clauses.paths g fi) ∨
         MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b))) q.2
+
+/-- `MergedSiteOk` of each instance that is printed (`PrintedInstance.Ok`). -/
+def MergedSitesOk (r : TermSteps) (Is : List PrintedInstance) : Prop := ∀ I ∈ Is, I.Ok r → MergedSiteOk r I
 
 /-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates**, where
 the conditions and calls of the bodies of its instances are kept, and their merged sites accepted. -/
@@ -118,9 +161,16 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
   rcases hp.2 pre c bs post he hc b hb q hq hqc with h | ⟨I, hI, g, fi, hs, hsts, hbg, j, hj, hj1, hh, hpb, hσ, hq2⟩
   · exact .inl h
   have ok := hp.1 I hI
-  exact .inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
-    hR I hI, hRp I hI, hfr I hI, ok.tame, ok.printed, hsts, hs, hm pre c bs post he hc b hb q hq hqc I hI g fi hs, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
-    (hk I hI).1, (hk I hI).2⟩
+  have hms : MSite I.o I.start I.e₀ I.run.2.clauses g fi :=
+    bodySites_msite ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
+      (ok.tame.imp id TameAt.relax) I.next (hfr I hI) _ hs
+  rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with
+    ⟨hq2, hsite⟩ | hM
+  swap
+  · exact .inr (.inl hM)
+  exact .inr (.inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
+    hR I hI, hRp I hI, hfr I hI, ok.tame, ok.printed, hsts, hs, fun _ => .inl hsite, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
+    (hk I hI).1, (hk I hI).2⟩)
 
 end Sites
 

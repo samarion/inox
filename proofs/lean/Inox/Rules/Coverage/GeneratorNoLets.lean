@@ -810,6 +810,13 @@ end
 def ConstsBd (o : Ops) (Bd : SmtTerm → Prop) (v : SmtTerm) : Prop :=
   ∀ n p fs st s T, (rec o n p fs v none st).1 = .UConst s T → Bd (.UConst s T)
 
+/-- The constants that `rec` makes of `v`, from a state whose next number is at least `N`, have `Bd`. -/
+def ConstsBdFrom (o : Ops) (Bd : SmtTerm → Prop) (N : Nat) (v : SmtTerm) : Prop :=
+  ∀ n p fs (st : St), N ≤ st.next → ∀ s T, (rec o n p fs v none st).1 = .UConst s T → Bd (.UConst s T)
+
+theorem ConstsBd.from {o : Ops} {Bd : SmtTerm → Prop} {v : SmtTerm} (h : ConstsBd o Bd v) (N : Nat) :
+    ConstsBdFrom o Bd N v := fun n p fs st _ s T hr => h n p fs st s T hr
+
 /-- What the generator needs of a property `X` of terms (`Free X`), with the property `isB` that its outputs
 keep where its inputs have it (`Free isB`, the values of lets): `X` only says conditionals (`IteMarks`), `negate`
 keeps it, a fresh symbol has both, the values of the marks of a term of the property have `isB`, replacing a
@@ -1095,7 +1102,7 @@ structure InKit {o : Ops} {X isB : SmtTerm → Prop} (hK : Kit o X isB) (In : Na
   lNil : ∀ {N} b, InL N [] b → In N b
   lSkip : ∀ {N} m ms b, InL N (m :: ms) b → letVarOf m = none → InL N ms b
   lVal : ∀ {N} m ms b x v, InL N (m :: ms) b → letVarOf m = some (x, v) →
-    In N v ∧ (Free isB v ∨ ConstsBd o hK.Bd v)
+    In N v ∧ (Free isB v ∨ ConstsBdFrom o hK.Bd N v)
   /-- the variable bound to what `letBound` makes of the value, in a run from a state above the bound -/
   lStep : ∀ {N} m ms b x v n p fs (st : St), InL N (m :: ms) b → letVarOf m = some (x, v) → N ≤ st.next →
     (∃ s T, (letBound o p (rec o n p fs v none st).1 (rec o n p fs v none st).2).1 = .UConst s T) →
@@ -1365,7 +1372,7 @@ theorem gen_kitIn : ∀ n : Nat,
           intro s hs
           have h1 := hrec _ p fs v none hvf pre rfl s hs
           have hB : (∃ s' T, (rec o n p fs v none s).1 = .UConst s' T) → hK.Bd (rec o n p fs v none s).1 :=
-            fun ⟨s', T, hu⟩ => hvB.elim (fun h => hK.bdB _ ⟨s', T, hu⟩ (h1.1.2 h)) (fun h => hu ▸ h _ p fs s s' T hu)
+            fun ⟨s', T, hu⟩ => hvB.elim (fun h => hK.bdB _ ⟨s', T, hu⟩ (h1.1.2 h)) (fun h => hu ▸ h _ p fs s hs.2 s' T hu)
           have h2 := nok_letBound hO hK (p := p) h1.1.1 hB _ h1.2
           have hst := hI.lStep m ms b x v n p fs s hms hv hs.2 h2.1.1 h2.1.2.1
           have h3 := hlets _ p fs ms _ pol hst
@@ -1419,8 +1426,9 @@ theorem gen_kitIn : ∀ n : Nat,
           refine nok_bind (nok_guarded _ _ _ fun _ =>
             freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) (freeX_negate hM hK.neg 1000 hr)) fun _ _ => ?_
           exact nok_bind (hachain _ r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre rfl) fun rest hrest =>
-            nok_pure ⟨freeX_and hM hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+            nok_pure ⟨freeX_and hM hx'.1 (freeX_and hM hrest.1 (freeX_bool hM _)),
+              fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
+                (free_and hL (hrest.2 fun z hz => hbs z (by simp_all)) (free_bool hL _))⟩
     · rw [recOr]
       have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, In pre.2 x := by
         intro x hx
@@ -1467,8 +1475,9 @@ theorem gen_kitIn : ∀ n : Nat,
           refine nok_bind (nok_guarded _ _ _ fun _ =>
             freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) hr) fun _ _ => ?_
           exact nok_bind (hochain _ r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre rfl) fun rest hrest =>
-            nok_pure ⟨freeX_or hM hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+            nok_pure ⟨freeX_or hM hx'.1 (freeX_or hM hrest.1 (freeX_bool hM _)),
+              fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
+                (free_or hL (hrest.2 fun z hz => hbs z (by simp_all)) (free_bool hL _))⟩
 
 end
 
@@ -1514,7 +1523,7 @@ theorem gen_kit {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X 
       quant := fun _ _ _ he _ => he
       lNil := fun _ h => h.2
       lSkip := fun _ _ _ h _ => ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
-      lVal := fun m _ _ x v h hv => h.1 m (by simp) x v hv
+      lVal := fun m _ _ x v h hv => ⟨(h.1 m (by simp) x v hv).1, (h.1 m (by simp) x v hv).2.imp id (·.from _)⟩
       lStep := fun m _ _ x v _ _ _ _ h hv _ hU hB => ⟨fun m' hm' => h.1 m' (by simp [hm']),
         hK.replace _ _ (hK.markA m x v hv) hU hB _ h.2⟩
       lFloor := fun _ _ h _ => h.2 }
@@ -2055,8 +2064,8 @@ variable {o : Ops} {st : Bool}
 
 /-- The variables of a tame let that `recLets` has still to bind, and its body. -/
 def TameLets (o : Ops) (st : Bool) (N : Nat) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
-  (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → TameS o st v ∧ NoShadow x b ∧ mayConst v = false ∧
-    FreshBelow o N v) ∧ TameS o st b ∧ FreshBelow o N b
+  (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → TameS o st v ∧ NoShadow x b ∧
+    (∀ s T, v = .UConst s T → Headless o v) ∧ FreshBelow o N v) ∧ TameS o st b ∧ FreshBelow o N b
 
 /-- The variables of a let that `recLets` has still to bind, and its body, of `BadLet`-free terms. -/
 def FreeLets (o : Ops) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
@@ -2073,7 +2082,7 @@ theorem tame_assume {e c b : SmtTerm} (ht : TameS o st e) (hab : assumeOf e = so
     exact ⟨hx.arg (by simp [argsOf]) (by simp [visited, argsOf]), ht.arg (by simp [argsOf]) (by simp [visited, argsOf])⟩
   · cases hab
 
-theorem tameLets_of_letOf {N : Nat} {e b : SmtTerm} {ms : List SmtTerm} (ht : TameS o st e)
+theorem tameLets_of_letOf (hO : Hyp o) {N : Nat} {e b : SmtTerm} {ms : List SmtTerm} (ht : TameS o st e)
     (hl : letOf e = some (ms, b)) (hfr : FreshBelow o N e) : TameLets o st N ms b := by
   obtain ⟨c, el, rfl, rfl⟩ := letOf_spec hl
   have hc : TameAt o st (decide (c ∈ visited (.xor c (.Boolean true)))) c :=
@@ -2083,7 +2092,7 @@ theorem tameLets_of_letOf {N : Nat} {e b : SmtTerm} {ms : List SmtTerm} (ht : Ta
   have hsub := LetsPaths.letOf_sub hl hm
   obtain ⟨y, w, rfl⟩ := letVarOf_spec hv
   exact ⟨by simpa [visited, argsOf] using hf'.arg (a := v) (by simp [argsOf]), ht.noShadow hl _ hm x v hv,
-    ht.letValue hl _ hm x v hv, (hfr.sub hsub).arg (by simp [argsOf])⟩
+    fun s T hs => hf'.valHeadless hO hv ⟨s, T, hs⟩, (hfr.sub hsub).arg (by simp [argsOf])⟩
 
 theorem orC_not (l : SmtTerm) : orC [.not l] = .not l := by
   simp [orC, simpler, List.eraseDups_cons]
@@ -2125,7 +2134,7 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
     (fun he => .inl ⟨fun m hm x v hv => ⟨free_letVarOf hv ((free_letOf hl he).1 m hm),
       .inl (Classical.byContradiction fun hn => Free.not ((free_letOf hl he).1 m hm) (.inr ⟨x, v, hv, hn⟩))⟩,
       (free_letOf hl he).2⟩)
-    fun ht => .inr (tameLets_of_letOf ht.1 hl ht.2)
+    fun ht => .inr (tameLets_of_letOf hO ht.1 hl ht.2)
   arg e a h _ hna hno ha := h.elim (fun hf => .inl (hf.arg ha)) fun ht => .inr ⟨ht.1.arg ha (by
     rw [visited_eq (by cases e <;> simp_all [isAndB]) (by cases e <;> simp_all [isOrB])]; exact ha), ht.2.arg ha⟩
   andParts x y h _ := h.elim
@@ -2134,14 +2143,16 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
     fun ht => by
       have hq' : ∀ q ∈ andParts (.and x y), TameS o st q ∧ FreshBelow o _ q := fun q hq =>
         ⟨tame_andParts ht.1 hq, ht.2.sub (LetsPaths.andParts_sub hq)⟩
-      exact ⟨.inl (TameS.and ht.1).1, fun q hq => ⟨.inr (hq' q hq), by rw [(TameS.and ht.1).2 q hq]; exact .inr (hq' q hq)⟩⟩
+      exact ⟨.inl (TameS.and ht.1).1, fun q hq => ⟨.inr (hq' q hq), .inr ⟨(andC_tame hO (hq' q hq).1 ((TameS.and ht.1).2 q hq)).1,
+        (andC_tame hO (hq' q hq).1 ((TameS.and ht.1).2 q hq)).2.2.1 _ (hq' q hq).2⟩⟩⟩
   orParts x y h _ := h.elim
     (fun he => ⟨.inr (free_orParts he), fun q hq => ⟨.inl (free_orParts he q hq),
       .inl (freeX_orC iteMarks_badLet fun z hz => (by simp at hz; rw [hz]; exact free_orParts he q hq))⟩⟩)
     fun ht => by
       have hq' : ∀ q ∈ orParts (.or x y), TameS o st q ∧ FreshBelow o _ q := fun q hq =>
         ⟨tame_orParts ht.1 hq, ht.2.sub (LetsPaths.orParts_sub hq)⟩
-      exact ⟨.inl (TameS.or ht.1).1, fun q hq => ⟨.inr (hq' q hq), by rw [(TameS.or ht.1).2 q hq]; exact .inr (hq' q hq)⟩⟩
+      exact ⟨.inl (TameS.or ht.1).1, fun q hq => ⟨.inr (hq' q hq), .inr ⟨(orC_tame hO (hq' q hq).1 ((TameS.or ht.1).2 q hq)).1,
+        (orC_tame hO (hq' q hq).1 ((TameS.or ht.1).2 q hq)).2.2.1 _ (hq' q hq).2⟩⟩⟩
   imp l r h _ q hq := h.elim
     (fun he => by
       have hq' := freeX_pair (freeX_not iteMarks_badLet (he.arg (by simp [argsOf]))) (he.arg (by simp [argsOf])) q hq
@@ -2156,7 +2167,7 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
       rcases hq with rfl | rfl
       · exact ⟨.inr ⟨hn, hfl⟩, by rw [orC_not]; exact .inr ⟨hn, hfl⟩⟩
-      · exact ⟨.inr ⟨hr, hfr⟩, by rw [TameS.imp ht.1]; exact .inr ⟨hr, hfr⟩⟩
+      · exact ⟨.inr ⟨hr, hfr⟩, .inr ⟨(orC_tame hO hr (TameS.imp ht.1)).1, (orC_tame hO hr (TameS.imp ht.1)).2.2.1 _ hfr⟩⟩
   quant x T b h _ := h.elim id fun ht => by
     cases ht.1 with
     | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 =>
@@ -2170,27 +2181,29 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
   lNil b h := h.elim (fun h => .inl h.2) fun h => .inr h.2
   lSkip m ms b h _ := h.elim (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩)
     fun h => .inr ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
-  lVal m ms b x v h hv := h.elim (fun h => ⟨.inl (h.1 m (by simp) x v hv).1, (h.1 m (by simp) x v hv).2⟩)
+  lVal m ms b x v h hv := h.elim (fun h => ⟨.inl (h.1 m (by simp) x v hv).1, (h.1 m (by simp) x v hv).2.imp id (·.from _)⟩)
     fun h => by
-      obtain ⟨hv', -, hmc, hfv⟩ := h.1 m (by simp) x v hv
-      exact ⟨.inr ⟨hv', hfv⟩, .inr (constsBd_of_mayConst hO hmc)⟩
+      obtain ⟨hv', -, hhd, hfv⟩ := h.1 m (by simp) x v hv
+      refine ⟨.inr ⟨hv', hfv⟩, .inr fun n p fs st hN s T hr => ?_⟩
+      have hq := ((rec_argConsts qh_mono hO.freshSort (qh_fresh hO) hO.freshInj hO.noLift hO.noQuotArg n).1
+        p fs v none _ (hv'.oq hO hhd hfv) st hN).2
+      rw [hr] at hq
+      replace hq := hq _ ArgC.here
+      exact ⟨fun h' => h' hq.1, fun a ha => by simp [argsOf] at ha, fun b hb => by simp [bodiesOf] at hb⟩
   lStep m ms b x v n p fs st h hv hN hU hB := h.elim
     (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']),
       (kit_letsCallFree hO hG hF).replace _ _ ((kit_letsCallFree hO hG hF).markA m x v hv) hU hB _ h.2⟩)
     fun h => by
-      obtain ⟨-, hns, hmc, -⟩ := h.1 m (by simp) x v hv
-      obtain ⟨k, pfx, T, hk, hk', he⟩ := letBound_rec_fresh hO (p := p) (fs := fs) (n := n) hN hmc
-      obtain ⟨w, U, hw⟩ := hO.freshLeaf k pfx T
+      obtain ⟨hv', -, hhd, hfv⟩ := h.1 m (by simp) x v hv
+      obtain ⟨⟨w, U, hwe⟩, hbare, hfbd, hNN⟩ := letBound_rec_bd hO (p := p) (fs := fs) (n := n) hN (hv'.oq hO hhd hfv)
       have hmi : ∃ c x y, m = .ite c x y := LetsTame.ite_of_letVarOf (by simp [hv])
       have hmv : (letVarOf m).isSome = true := by simp [hv]
       have hU' : ∃ s T, (SmtTerm.UConst w U) = .UConst s T := ⟨w, U, rfl⟩
-      have hbare : Bare o (.UConst w U) := hw ▸ bare_fresh hO k pfx T
-      rw [he, hw]
-      refine .inr ⟨fun m' hm' x' v' hv' => ?_, ?_, ?_⟩
-      · obtain ⟨a1, a2, a3, a4⟩ := h.1 m' (by simp [hm']) x' v' hv'
-        exact ⟨a1, LetsTame.noShadow_rt hmi hU' a2 1000, a3, a4.mono (by omega)⟩
-      · exact LetsTame.tameF_rt hO hR hmv hbare h.2.1 (h.2.2.new hk hw) 1000
-      · exact FreshBelow.rt (h.2.2.mono (Nat.le_of_lt (Nat.lt_of_le_of_lt hk hk'))) hk' hO.freshName hw
+      rw [hwe] at hbare hfbd ⊢
+      refine .inr ⟨fun m' hm' x' v' hv' => ?_, LetsTame.tameF_rtC hO hR hmv hbare h.2.1 1000,
+        (h.2.2.mono hNN).rtC hfbd⟩
+      obtain ⟨a1, a2, a3, a4⟩ := h.1 m' (by simp [hm']) x' v' hv'
+      exact ⟨a1, LetsTame.noShadow_rt hmi hU' a2 1000, a3, a4.mono hNN⟩
   lFloor ms b h hc := h.elim (fun h => h.2)
     fun h => badLet_of_noCall (noCall_of_callFree hc) (TameS.letsOk hO h.2.1 (noCall_of_callFree hc))
 

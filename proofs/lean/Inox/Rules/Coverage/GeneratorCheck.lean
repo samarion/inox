@@ -95,6 +95,20 @@ theorem noShadow_of_noShadowB {x : native_String} {t : SmtTerm} (h : noShadowB x
   have := this m hm
   simp [hv] at this
 
+/-- `AndKept`, checked. -/
+def andKeptB (q : SmtTerm) : Bool :=
+  !isAndB q || (decide ((andParts q).foldr SmtTerm.and (.Boolean true) = q) && decide (SmtTerm.Boolean true ∉ andParts q))
+
+/-- `OrKept`, checked. -/
+def orKeptB (q : SmtTerm) : Bool :=
+  !isOrB q || (decide ((orParts q).foldr SmtTerm.or (.Boolean false) = q) && decide (SmtTerm.Boolean false ∉ orParts q))
+
+theorem andKept_of_B {q : SmtTerm} (h : andKeptB q = true) : AndKept q := fun hq => by
+  simp only [andKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+
+theorem orKept_of_B {q : SmtTerm} (h : orKeptB q = true) : OrKept q := fun hq => by
+  simp only [orKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+
 /-- The conditions of `Tame` at the root of `e`, where `hd` tells the symbols that may be the functions of calls
 (`hd t = false` only where `t` is `Headless`). -/
 def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
@@ -107,16 +121,16 @@ def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool 
     | none => true) &&
   (match letOf e with
     | some (ms, b) => ms.all fun m => match letVarOf m with
-      | some (x, w) => noShadowB x b && !mayConst w
+      | some (x, _) => noShadowB x b
       | none => true
     | none => true) &&
   (match e with
     | .Apply f _ => !o.call f && (markOf f).isNone
     | _ => true) &&
   (match e with
-    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all fun q => decide (andC [q] = q)
-    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all fun q => decide (orC [q] = q)
-    | .imp _ y => decide (orC [y] = y)
+    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all andKeptB
+    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all orKeptB
+    | .imp _ y => orKeptB y
     | _ => true) &&
   (bodiesOf e).all (fun b => allFree (fun s => !o.call s && (letVarOf s).isNone && !hd s) b) &&
   (argsOf e).all fun a => !hd (spine a).1 || o.call a || (match e with
@@ -152,19 +166,18 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
         simp only [List.all_eq_true] at hns
         have := hns m hm
         rw [hv] at this
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
-        exact ⟨noShadow_of_noShadowB this.1, this.2⟩
+        exact noShadow_of_noShadowB this
       · subst he
         simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hf
         exact hf
       · subst he
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
-        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, fun q hq => andKept_of_B (hshape.2 q hq)⟩
       · subst he
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
-        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, fun q hq => orKept_of_B (hshape.2 q hq)⟩
       · subst he
-        simpa using hshape
+        exact orKept_of_B (by simpa using hshape)
       · refine free_weakenP (fun u hu => ?_) (free_of_allFree b (hbod b hb))
         rcases hu with hu | hu | hu
         · simp [hu]
@@ -200,6 +213,26 @@ def printedB (w v : SmtTerm → SmtTerm) (c : Clauses) (sts : List Extend.Step) 
     sts.any fun st => match st with
       | .define B R => decide (__eo_to_smt B = w x.1) && decide (__eo_to_smt R = v x.2)
       | _ => false
+
+/-- The check of `PrintedInstance.MeansOk` on the meanings `ms`. -/
+def meansB (r : TermSteps) (w v : SmtTerm → SmtTerm) (ms : List (SmtTerm × SmtTerm)) : Bool :=
+  ms.all fun x =>
+    (doneDefs r.fresh).all (fun d => !decide (d.1 = w x.1) || decide (d.2 = v x.2)) &&
+    valueSortB (v x.2) && plainHead (v x.2) &&
+    match w x.1 with
+    | .UConst s _ => decide (Unreserved s)
+    | _ => false
+
+theorem meansOk_of_meansB {r : TermSteps} {I : PrintedInstance}
+    (h : meansB r I.w I.v I.run.2.clauses.meanings = true) : I.MeansOk r := by
+  unfold meansB at h
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    decide_eq_true_eq] at h
+  refine ⟨fun x hx d hd h1 => ((h x hx).1.1.1 d hd).resolve_left (not_not.mpr h1), fun x hx => (h x hx).1.1.2,
+    fun x hx => (h x hx).1.2, fun x hx => ?_⟩
+  have h2 := (h x hx).2
+  revert h2
+  cases I.w x.1 <;> simp
 
 theorem printedExp_of_printedB {w v : SmtTerm → SmtTerm} {c : Clauses} {sts : List Extend.Step}
     (h : printedB w v c sts = true) : PrintedExp w v c sts := by
@@ -419,6 +452,7 @@ def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String �
   decide (F.ei < (pathsOf r).eqs.length) &&
   tameB o hd F.e₀ && namesFreeB nm F.e₀ &&
   printedB I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1 I.sts &&
+  meansB r I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1.meanings &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
   decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀))
@@ -430,15 +464,16 @@ theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm 
   unfold okB at h
   simp only [Bool.and_eq_true] at h
   intro j pfx T s U hf hm
-  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.2 hm
+  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.1.2 hm
   rw [hnm j pfx T s U hf] at this; cases this
 
 theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t)
     {nm : native_String → Bool} {F : Found} (h : okB r o hd nm F = true) : (F.inst r o).Ok r := by
   unfold okB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hvs⟩, hs⟩, hterm⟩ := h
-  refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩ := h
+  refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
+    meansOk_of_meansB hmb⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs
@@ -462,7 +497,7 @@ def siteB (r : TermSteps) (o : Ops) (Fs : List Found) (cyc : List SmtTerm) (pre 
       (candsOf (startCands r) cyc pre).any fun j =>
         decide (j.1 = I.w I.start) && decide (smtHead I.lhs = smtHead j.2) && paramsB I.e.params (smtArgs j.2) &&
         allSub (fun x => decide (substSmt (I.σ j) (plainOf x) = I.v (plainOf x))) I.e₀ &&
-        decide (q.2 = substSmt (I.σ j) s.2)
+        (decide (q.2 = substSmt (I.σ j) s.2) || decide (q.2 = I.w s.2))
 
 /-- The check of the `Enables` steps of the targets that mean their calls. -/
 def enablesB (r : TermSteps) (o : Ops) (Fs : List Found) : Bool :=
@@ -601,22 +636,39 @@ def findOne (r : TermSteps) (o : Ops) (ls : List SmtTerm) (ei : Nat) (e : Equati
   let mcall := SmtTerm.UConst (native_string_lit "m.call") (__smtx_typeof lhs)
   let cl := (genBody o mstart mcall e₀ true 0).1
   -- the variables: the parameters, and the symbols of the template that are not the body's own
-  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++
-    cl.paths.flatMap fun (b, g, c, _) => constNames b ++ constNames g ++ constNames c
-  let pv (s : native_String) : Bool := params.contains s || (made.contains s && !fixed.contains s)
-  let σ0 ← matchT pv [(native_string_lit "m.start", .Bool, st)] lhs call
+  -- the symbols that the template defines: the blockers of its rows and the symbols of its meanings
+  let own := cl.paths.flatMap (fun (b, _, _, _) => constNames b) ++ cl.meanings.flatMap fun m => constNames m.1
+  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++ own ++
+    cl.paths.flatMap fun (_, g, c, _) => constNames g ++ constNames c
+  -- a symbol that the template defines is a variable only where it is defined (`h`): elsewhere it is in place of
+  -- its definition, once that is matched
+  let pvAt (h : native_String) (s : native_String) : Bool :=
+    params.contains s || (made.contains s && !fixed.contains s && (!own.contains s || s == h))
+  let σ0 ← matchT (pvAt (native_string_lit "m.start")) [(native_string_lit "m.start", .Bool, st)] lhs call
   let defs : List (Nat × SmtTerm × SmtTerm) := r.fresh.zipIdx.filterMap fun (s, i) => match s with
     | .define c rhs => some (i, __eo_to_smt c, __eo_to_smt rhs)
     | _ => none
-  -- the rows, each blocker bound to the certificate's constant (`w`) and to its expanded row (`v`)
-  let (σw, σx, k) ← cl.paths.foldlM (init := (σ0, ([] : Binding), 0)) fun (σw, σx, k) x => do
-    let (b, g, c, _) := x
-    let row := substSmt (σx ++ σw) (andC [g, c])
+  -- the rows and the meanings, each symbol bound to the certificate's constant (`w`) and to its expanded
+  -- definition (`v`), each once the symbols that its definition mentions are
+  let items : List (SmtTerm × SmtTerm) :=
+    cl.paths.map (fun (b, g, c, _) => (b, andC [g, c])) ++ cl.meanings
+  let step (acc : Binding × Binding × Nat) (x : SmtTerm × SmtTerm) : Option (Binding × Binding × Nat) := do
+    let (σw, σx, k) := acc
+    let .UConst s T := x.1 | none
+    let row := substSmt (σx ++ σw) x.2
     defs.findSome? fun (i, B, R) => do
-      let σw' ← matchT pv σw b B
-      let σw'' ← matchT pv σw' row R
-      let .UConst s T := b | none
+      let σw' ← matchT (pvAt s) σw x.1 B
+      let σw'' ← matchT (pvAt s) σw' row R
       some (σw'', (s, T, R) :: σx, max k (i + 1))
+  let rec pass : Nat → Binding × Binding × Nat → List (SmtTerm × SmtTerm) → Option (Binding × Binding × Nat)
+    | _, acc, [] => some acc
+    | 0, _, _ => none
+    | n + 1, acc, xs =>
+      let (acc', rest) := xs.foldl (fun (acc, rest) x => match step acc x with
+        | some acc' => (acc', rest)
+        | none => (acc, rest ++ [x])) (acc, [])
+      if rest.length == xs.length then none else pass n acc' rest
+  let (σw, σx, k) ← pass (items.length + 1) (σ0, [], 0) items
   some { ei, e₀, lhs, start := mstart, call := mcall, σw, σv := σx ++ σw, failing := true, next := 0, k }
 
 /-- The instances of the certificate that the search finds, with the bodies of the equations `ls` with every let

@@ -279,6 +279,9 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
     simp [isFreshName_freshName]
   guardCalls := guard_calls
   specialNot x := rfl
+  specialAnd x y := rfl
+  specialOr x y := rfl
+  specialBool b := rfl
   noQuotEq t := rfl
   noQuotArg t := rfl
   noClass t := rfl

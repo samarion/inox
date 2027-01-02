@@ -1130,7 +1130,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
           refine ok_bind (ok_define _ _ hp hb (hx')) fun _ _ => ?_
           refine ok_bind (ok_guarded _ _ _ fun _ => free_impliesC hL 1000 (free_notC hL hbC) (free_notC hL hr)) fun _ _ => ?_
           exact ok_bind (hachain r b _ (y :: ys) pol hb hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
-            ok_pure (free_and hL hx' hrest)
+            ok_pure (free_andOf hL fun z hz => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hz; rcases hz with rfl | rfl <;> assumption)
     · rw [recOr]
       have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Free isC x := by
         intro x hx
@@ -1157,7 +1157,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
           refine ok_bind (ok_define _ _ hp hb ((free_notC hL hx'))) fun _ _ => ?_
           refine ok_bind (ok_guarded _ _ _ fun _ => free_impliesC hL 1000 (free_notC hL hbC) hr) fun _ _ => ?_
           exact ok_bind (hochain r b _ (y :: ys) pol hb hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
-            ok_pure (free_or hL hx' hrest)
+            ok_pure (free_orOf hL fun z hz => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hz; rcases hz with rfl | rfl <;> assumption)
 
 /-- **The generator's path definitions are in the blocker's shape**: generating the clauses of an
 expression that mentions none of the blockers that `isC` says, from a blocker `start`, every path
