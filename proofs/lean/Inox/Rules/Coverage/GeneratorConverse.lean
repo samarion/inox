@@ -38,14 +38,104 @@ theorem noAssumedAlls_of_B {qs : List Semantics.Expr} (h : noAssumedAllsB qs = t
   have := List.all_eq_true.mp (List.all_eq_true.mp h q hq) _ hf
   simp at this
 
+/-! ## The features that the class excludes
+
+The checker refuses some certificates that Inox prints, so that the converse can only hold of a class of inputs
+without them. Each is a feature of its own, with a decidable test of its absence on the input that the certificate
+is read as (`Feature.absent`), so that a class can drop each one once the checker, the semantics or Inox covers it.
+The inputs that show each are in the project files (`accepted-links/refused/`).
+-/
+
+mutual
+/-- Whether `p` holds of `T` or of a type in it, outside of the propositions of its refinements. -/
+def tyAny (p : Semantics.Ty → Bool) : Semantics.Ty → Bool
+  | .TupleType ts => p (.TupleType ts) || tysAny p ts
+  | .SetType A => p (.SetType A) || tyAny p A
+  | .BagType A => p (.BagType A) || tyAny p A
+  | .MapType A B => p (.MapType A B) || tyAny p A || tyAny p B
+  | .FunctionType Ts U => p (.FunctionType Ts U) || tysAny p Ts || tyAny p U
+  | .ADTType s ts => p (.ADTType s ts) || tysAny p ts
+  | .RefinementType x U q => p (.RefinementType x U q) || tyAny p U
+  | .PiType ps U => p (.PiType ps U) || psAny p ps || tyAny p U
+  | .SigmaType ps U => p (.SigmaType ps U) || psAny p ps || tyAny p U
+  | .IntegerType => p .IntegerType
+  | .BooleanType => p .BooleanType
+  | .UnitType => p .UnitType
+  | .CharType => p .CharType
+  | .RealType => p .RealType
+  | .StringType => p .StringType
+  | .BVType sg w => p (.BVType sg w)
+  | .FPType e sg => p (.FPType e sg)
+  | .RoundingModeType => p .RoundingModeType
+  | .TypeParameter a => p (.TypeParameter a)
+  | .PropType => p .PropType
+/-- `tyAny` of some type. -/
+def tysAny (p : Semantics.Ty → Bool) : List Semantics.Ty → Bool
+  | [] => false
+  | t :: ts => tyAny p t || tysAny p ts
+/-- `tyAny` of the type of some parameter. -/
+def psAny (p : Semantics.Ty → Bool) : List Semantics.Param → Bool
+  | [] => false
+  | .Param _ t :: ps => tyAny p t || psAny p ps
+end
+
+/-- The floating-point types. -/
+def isFpTy : Semantics.Ty → Bool
+  | .FPType _ _ => true
+  | _ => false
+
+/-- The types of functions. -/
+def isFunTy : Semantics.Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | _ => false
+
+/-- The features of the inputs whose certificates the checker refuses. -/
+inductive Feature where
+  /-- variables and parameters of floating-point types: cvc5 proves the facts about them with trusted steps, which
+  `trustOk` doesn't check (the input `2-trust-fp`). A check of floating-point facts in `trustOk`, or rules of cvc5
+  that Logos checks, would lift it. -/
+  | fpVars
+  /-- bodies of lambdas with lambdas in them that call functions, apply uninterpreted functions or select fields
+  whose types mention uninterpreted sorts: the semantics lets the type bindings of a closure bind the name of an
+  uninterpreted sort, so that evaluation leaves the admitted values, and `genericB` refuses them (`opsClosed`, the
+  input `4-generic-unint-sort`). Only a change of the semantics would lift it. -/
+  | unintCaptures
+  /-- sorts with an equality of their own whose constructors have fields of types with functions: the arm of the
+  quotients doesn't lower the equalities of their values as the query of Inox states them (the input
+  `7-typed-quotient-fn-field`). A change of that lowering would lift it. -/
+  | quotFnReps
+  deriving DecidableEq, Repr
+
+/-- Whether the input has none of the feature. -/
+def Feature.absent (R : InputRead) : Feature → Bool
+  | .fpVars => (R.vars.all fun (_, T) => !tyAny isFpTy T) &&
+      R.funs.all fun | .FunDef _ _ _ pts r _ => (pts.all fun T => !tyAny isFpTy T) && !tyAny isFpTy r
+  | .unintCaptures => R.funs.all fun | .FunDef _ _ _ _ _ body => lamsOkB R.opsClosed (lamFuel body) body
+  | .quotFnReps => R.sorts.all fun
+      | .Sort s _ _ eq => eq.isNone || R.ctors.all fun
+        | .Constructor _ s' fs => s' != s || fs.all fun | .Param _ T => !tyAny isFunTy T
+
+/-- The features that no input of the class has, by default all of them. -/
+def allFeatures : List Feature := [.fpVars, .unintCaptures, .quotFnReps]
+
 /-- A class of inputs, given by a decidable predicate on the constraints of the query, of which the theorems need that the
-query assumes no quantifier of one parameter. -/
+query assumes no quantifier of one parameter, and by the features that its inputs don't have (`excluded`), each of which a
+class may drop on its own. -/
 structure InputClass where
   ok : List Semantics.Expr → Bool
   noAssumedAlls : ∀ qs, ok qs = true → noAssumedAllsB qs = true
+  excluded : List Feature := allFeatures
 
-/-- The largest class: the queries that assume no quantifier of one parameter. The inputs without quantifiers are in it. -/
-def noAssumedAllsClass : InputClass := ⟨noAssumedAllsB, fun _ h => h⟩
+/-- The input has none of the features that the class excludes. -/
+def InputClass.admits (C : InputClass) (R : InputRead) : Bool := C.excluded.all (·.absent R)
+
+theorem InputClass.absent_of_admits {C : InputClass} {R : InputRead} (h : C.admits R = true) {f : Feature}
+    (hf : f ∈ C.excluded) : f.absent R = true :=
+  List.all_eq_true.mp h f hf
+
+/-- The largest class: the queries that assume no quantifier of one parameter, of inputs without the features that the
+checker refuses. The inputs without quantifiers are in it. -/
+def noAssumedAllsClass : InputClass := ⟨noAssumedAllsB, fun _ h => h, allFeatures⟩
 
 /-! ## The premises that the generator has no part in -/
 
