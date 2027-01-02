@@ -559,8 +559,9 @@ trait Templates
 
     /** Instantiates the contents under `aVar`, where `baseSubst` gives the values of their symbols,
       * of which those of `fresh` are fresh symbols that the instance makes. */
-    def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg], fresh: Seq[Encoded] = Seq.empty): Instantiation =
-      new Instantiation(this, aVar, baseSubst, fresh)
+    def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg], fresh: Seq[Encoded] = Seq.empty,
+                      nested: Boolean = false): Instantiation =
+      new Instantiation(this, aVar, baseSubst, fresh, nested)
 
     def merge(
       condVars   : Map[Variable, Encoded],
@@ -1006,13 +1007,18 @@ trait Templates
     contents: TemplateContents,
     aVar: Encoded,
     baseSubst: Map[Encoded, Arg],
-    fresh: Seq[Encoded] = Seq.empty
+    fresh: Seq[Encoded] = Seq.empty,
+    nested: Boolean = false
   ) {
     private val matcherSubst = baseSubst.collect { case (c, Right(m)) => c -> m }
     private var subst: Map[Encoded, Arg] = baseSubst
     private val buffer = new scala.collection.mutable.ListBuffer[Encoded]
     // the symbols of the contents whose values the instantiation makes, in the order it makes them
     private val made = new scala.collection.mutable.ListBuffer[Encoded] ++= fresh
+
+    // the matchers of a quantifier that an instance of an axiom makes wait for the next generation
+    private def defaultOnMatcher: (Encoded, Matcher) => Clauses =
+      if (nested) deferMatcher(_, _) else instantiateMatcher(_, _)
 
     private def substitution: Map[Encoded, Encoded] = subst.view.mapValues(_.encoded).toOrderedMap
 
@@ -1074,7 +1080,7 @@ trait Templates
       val (others, positives) = contents.quantifications.partition(_.polarity.isNegative)
       for (q <- others ++ positives) {
         val substQuant = q.substitute(mkSubstituter(substitution), matcherSubst)
-        val (map, cls, fresh) = instantiateQuantification(substQuant)
+        val (map, cls, fresh) = instantiateQuantification(substQuant, nested)
         subst ++= map.view.mapValues(Left(_)).toOrderedMap
         if (fresh) made ++= map.keys
         buffer ++= cls
@@ -1113,7 +1119,7 @@ trait Templates
     def clauses(
       failure: Option[Encoded] = None,
       exempt: App => Boolean = _ => false,
-      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _)
+      onMatcher: (Encoded, Matcher) => Clauses = defaultOnMatcher
     ): Clauses = substClauses ++ itemClauses(failure, exempt, onMatcher)
 
     /** Instantiates the clauses and the items of the contents under their blockers: first the calls
@@ -1126,7 +1132,7 @@ trait Templates
     def itemClauses(
       failure: Option[Encoded] = None,
       exempt: App => Boolean = _ => false,
-      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _)
+      onMatcher: (Encoded, Matcher) => Clauses = defaultOnMatcher
     ): Clauses = {
       val literals = contents.failures.getOrElse(Seq.empty)
 

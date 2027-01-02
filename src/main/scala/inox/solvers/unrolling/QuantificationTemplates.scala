@@ -536,6 +536,12 @@ trait QuantificationTemplates { self: Templates =>
   // Due to a Scala 3 bug, if we name the following two methods the same, we encounter a strange error.
   // The following open ticket should be related to our problems:
   // https://github.com/lampepfl/dotty/issues/11226
+  /** Instantiates the axioms at `matcher` in the next generation. */
+  def deferMatcher(blocker: Encoded, matcher: Matcher): Clauses = {
+    quantificationsManager.updateDeferred(_.deferMatcher(currentGeneration + 1, OrderedSet(blocker), matcher))
+    Seq.empty
+  }
+
   def instantiateMatcher(blocker: Encoded, matcher: Matcher): Clauses = {
     // first instantiate sub-matchers
     val subs = matcher.args.collect { case Right(m) =>
@@ -710,6 +716,10 @@ trait QuantificationTemplates { self: Templates =>
 
     lazy val guard: Encoded = contents.pathVar._2
 
+    // Whether a matcher argument is a quantified variable or doesn't mention one
+    private lazy val renamed = mkSubstituter(quantifiers.map { case (v, q) => q -> encodeSymbol(v.freshen) }.toOrderedMap)
+    private def simpleArg(e: Encoded): Boolean = quantified(e) || renamed(e) == e
+
     private lazy val matchers: Matchers = contents.items.matchers
 
     // The axiom is instantiated for the values that its matchers match, and for those that the
@@ -851,9 +861,6 @@ trait QuantificationTemplates { self: Templates =>
       clauses.toSeq
     }
 
-    /** Whether an instance of this axiom is being made right away, further up the stack. */
-    private var instantiating: Boolean = false
-
     private def instantiateSubsts(candidates: Seq[Candidate]): Clauses = {
       val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
@@ -861,14 +868,10 @@ trait QuantificationTemplates { self: Templates =>
         // An instance that is made right away instantiates the matchers of its body right away too,
         // and these can make another instance right away (e.g. `∀x. g(x) <= g(x + 1)` makes the
         // instance at `c + 1` from that at `c`, through `g(c + 1)`, then that at `c + 1 + 1`, …).
-        // An instance that the matchers of another instance of the axiom ask for waits for the
-        // next generation instead, so that each unrolling only makes finitely many instances.
-        if (delay > 0 || instantiating) {
-          updateDeferred(_.deferSubst(this, currentGeneration + (delay max 1) + (if (defer) 2 else 0), bs, subst))
+        if (delay > 0) {
+          updateDeferred(_.deferSubst(this, currentGeneration + delay + (if (defer) 2 else 0), bs, subst))
         } else {
-          instantiating = true
-          try clauses ++= instantiateSubst(bs, subst, defer = false)
-          finally instantiating = false
+          clauses ++= instantiateSubst(bs, subst, defer = false)
         }
       }
 
@@ -890,7 +893,7 @@ trait QuantificationTemplates { self: Templates =>
           clauses ++= enablerClauses
 
           val baseSubst = subst + (contents.pathVar._2 -> Left(enabler))
-          val instantiation = contents.instantiation(enabler, baseSubst)
+          val instantiation = contents.instantiation(enabler, baseSubst, nested = true)
           val msubst = instantiation.msubst
           val substituter = instantiation.substituter
           registerBlockers(substituter)
@@ -902,7 +905,10 @@ trait QuantificationTemplates { self: Templates =>
             val sb = if (b == guard) bs else ListSet.from(bs) + substituter(b)
             val sm = m.substitute(substituter, msubst)
 
-            if (b != guard) {
+            // A matcher at a term of the quantified variables, such as `g(x + 1)`, is a new term
+            // that the instance makes, which can match the axiom again at a new value: it waits for
+            // the next generation, as the matchers under a condition do.
+            if (b != guard || m.args.exists { case Left(e) => !simpleArg(e) case Right(_) => false }) {
               updateDeferred(_.deferMatcher(currentGeneration + 1, sb, sm))
             } else {
               clauses ++= instantiateMatcher0(sb, sm, defer = defer)
@@ -1010,7 +1016,9 @@ trait QuantificationTemplates { self: Templates =>
   /** The values of the symbols of `template`, the clauses of its instantiation, and whether the
     * values are fresh: a quantifier whose structure is that of a quantifier instantiated before has
     * the values of that quantifier. */
-  def instantiateQuantification(template: QuantificationTemplate): (Map[Encoded, Encoded], Clauses, Boolean) = {
+  /** Instantiates `template`. The matchers of a quantifier in the body of an instance of an axiom
+    * (`nested`) wait for the next generation (see [[Instantiation]]). */
+  def instantiateQuantification(template: QuantificationTemplate, nested: Boolean = false): (Map[Encoded, Encoded], Clauses, Boolean) = {
     templates.get(template.structure).orElse {
       templates.collectFirst { case (s, t) if s `subsumes` template.structure => t }
     }.map { case (tmpl, inst) =>
@@ -1071,7 +1079,7 @@ trait QuantificationTemplates { self: Templates =>
           // this will call `instantiateMatcher` on all matchers in `newTemplate.matchers`
           // the instance defines the literal of the quantifier's instances, while the counterexample
           // is what the quantifier being false gives, which no clause of the instance defines
-          val instantiation = newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap, Seq(insts._2))
+          val instantiation = newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap, Seq(insts._2), nested)
           clauses ++= Rule.Instance(instantiation, InstanceOf.Counterexample(freshQuants, failure.map(instantiation.substituter))).clauses
 
           (instT, OrderedMap(insts._2 -> instT))
