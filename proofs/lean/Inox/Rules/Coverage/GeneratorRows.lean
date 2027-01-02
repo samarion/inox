@@ -76,9 +76,38 @@ def handled (t : Tag) : Bool :=
   t == thenTag || t == elseTag || t == andLastTag || t == andShortTag || t == orLastTag || t == orShortTag ||
     t == letTag
 
+def otherTags : List Tag := [("adtselector", "definition"), repTag, meantTag, ("adt", "definition"),
+  ("function-invocation", "typing-by-truth"), ("equals", "definition"), ("equals", "quotient-equality"),
+  ("assume", "assumption"), ("assume", "failure")]
+
+/-- The tags of the other rows that the walk emits: those of `otherTags`, of the failures and of what holds on
+their paths. -/
+def OtherTag (t : Tag) : Prop := t ∈ otherTags ∨ t.2 = "failure" ∨ t.2 = "holds"
+
+theorem handled_other {t : Tag} (h : t ∈ otherTags) : OtherTag t := .inl h
+
+theorem handled_snd_failure (cs : String) : handled (cs, "failure") = false := by
+  simp [handled, thenTag, elseTag, andLastTag, andShortTag, orLastTag, orShortTag, letTag]
+
+theorem handled_snd_holds (cs : String) : handled (cs, "holds") = false := by
+  simp [handled, thenTag, elseTag, andLastTag, andShortTag, orLastTag, orShortTag, letTag]
+
+theorem OtherTag.handled {t : Tag} (h : OtherTag t) : handled t = false := by
+  rcases h with h | h | h
+  · simp only [otherTags, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  · obtain ⟨cs, r⟩ := t
+    change r = "failure" at h
+    subst h
+    exact handled_snd_failure cs
+  · obtain ⟨cs, r⟩ := t
+    change r = "holds" at h
+    subst h
+    exact handled_snd_holds cs
+
 /-- **The shape of a row** in the clauses `c`, by its tag. A row of another tag has none to have. -/
 inductive Shape (c : Clauses) : Row → Prop
-  | other {x : Row} : handled x.2.2 = false → Shape c x
+  | other {x : Row} : OtherTag x.2.2 → Shape c x
   | ifThen {b p c' t' el' r : SmtTerm} : Means c b (andC [p, c']) → Means c r (.ite c' t' el') →
       Shape c (b, .eq r t', thenTag)
   | ifElse {b p c' t' el' r : SmtTerm} : Means c b (andC [p, notC c']) → Means c r (.ite c' t' el') →
@@ -172,7 +201,7 @@ theorem runOk_of_same {α : Type} {C : Clauses → α → Prop} {m : G α}
 theorem runOk_of_other {α : Type} {C : Clauses → α → Prop} {m : G α}
     (h : ∀ s, ∃ new, (m s).2.clauses.guarded = s.clauses.guarded ++ new ∧
       (m s).2.clauses.paths = s.clauses.paths ∧ Grow s.clauses (m s).2.clauses ∧
-      ∀ x ∈ new, handled x.2.2 = false) : RunOk C (fun _ _ => True) m := fun s => by
+      ∀ x ∈ new, OtherTag x.2.2) : RunOk C (fun _ _ => True) m := fun s => by
   obtain ⟨new, hg, hp, hm, hn⟩ := h s
   exact ⟨new, [], hg, by rw [hp, List.append_nil], hm, trivial, fun _ _ _ => ⟨fun x hx => .other (hn x hx), by simp⟩⟩
 
@@ -181,7 +210,7 @@ theorem ok_get : Ok (get : G St) := runOk_of_same fun _ => ⟨rfl, rfl, rfl⟩
 theorem ok_fresh (o : Ops) (pfx : String) (T : SmtType) : Ok (G.fresh o pfx T) :=
   runOk_of_same fun _ => ⟨rfl, rfl, rfl⟩
 
-theorem ok_guarded_other {b e : SmtTerm} {t : Tag} (ht : handled t = false) : Ok (G.guarded b e t) :=
+theorem ok_guarded_other {b e : SmtTerm} {t : Tag} (ht : OtherTag t) : Ok (G.guarded b e t) :=
   runOk_of_other fun s => ⟨[(b, e, t)], rfl, rfl, Grow.refl _, by simpa using ht⟩
 
 theorem modifyC_run (f : Clauses → Clauses) (s : St) :
@@ -265,11 +294,9 @@ theorem means_define (g id cond : SmtTerm) (cs role : String) (s : St) :
   rw [bind_run]
   exact means_meaning _ _ _
 
-theorem handled_holds (cs : String) : handled (cs, "holds") = false := by
-  simp [handled, thenTag, elseTag, andLastTag, andShortTag, orLastTag, orShortTag, letTag]
+theorem handled_holds (cs : String) : OtherTag (cs, "holds") := .inr (.inr rfl)
 
-theorem handled_failure (cs : String) : handled (cs, "failure") = false := by
-  simp [handled, thenTag, elseTag, andLastTag, andShortTag, orLastTag, orShortTag, letTag]
+theorem handled_failure (cs : String) : OtherTag (cs, "failure") := .inr (.inl rfl)
 
 theorem ok_failure (o : Ops) (g cond : SmtTerm) (cs : String) : Ok (G.failure o g cond cs) := by
   unfold G.failure
@@ -287,14 +314,6 @@ theorem ok_mapM {α β : Type} {f : α → G β} : ∀ {l : List α}, (∀ a ∈
 theorem ok_mapArgsM {f : SmtTerm → G SmtTerm} {t : SmtTerm} (h : ∀ a ∈ argsOf t, Ok (f a)) : Ok (mapArgsM f t) := by
   unfold mapArgsM
   exact ok_bind (ok_mapM h) fun _ => ok_pure _
-
-def otherTags : List Tag := [("adtselector", "definition"), repTag, meantTag, ("adt", "definition"),
-  ("function-invocation", "typing-by-truth"), ("equals", "definition"), ("equals", "quotient-equality"),
-  ("assume", "assumption"), ("assume", "failure")]
-
-theorem handled_other {t : Tag} (h : t ∈ otherTags) : handled t = false := by
-  simp only [otherTags, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 theorem ok_readValue (o : Ops) (p re : SmtTerm) : Ok (G.readValue o p re) := by
   unfold G.readValue
@@ -360,7 +379,7 @@ theorem ok_recOp (o : Ops) {r : SmtTerm → G SmtTerm} (hr : ∀ a, Ok (r a)) (p
 theorem ok_recTruth (o : Ops) {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm}
     (hr : ∀ a, Ok (r a)) (hq : ∀ a q, Ok (rq a q)) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm)
     (pol : Option Bool) : Ok (recTruth o r rq p fs e pol) := by
-  have ht : handled ("function-invocation", "typing-by-truth") = false := handled_other (by simp [otherTags])
+  have ht : OtherTag ("function-invocation", "typing-by-truth") := handled_other (by simp [otherTags])
   unfold recTruth
   refine ok_bind (ok_recOp o hr p fs e) fun call => ?_
   split
@@ -397,13 +416,13 @@ theorem ok_recTail (o : Ops) {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Optio
       · exact ok_recCons o hr p fs e
       · exact ok_recOp o hr p fs e
 
-theorem handled_hidden {t : Tag} (h : hiddenTag t = true) : handled t = false := by
+theorem handled_hidden {t : Tag} (h : hiddenTag t = true) : OtherTag t := by
   simp only [hiddenTag, Bool.or_eq_true, beq_iff_eq] at h
-  rcases h with rfl | rfl <;> decide
+  rcases h with rfl | rfl <;> exact .inl (by simp [otherTags])
 
 theorem ok_recForall (o : Ops) {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} (hr : ∀ p a pol, Ok (r p a pol))
     (p e : SmtTerm) (pol : Option Bool) : Ok (recForall o r p e pol) := by
-  have hm : handled meantTag = false := handled_hidden (by decide)
+  have hm : OtherTag meantTag := handled_hidden (by decide)
   unfold recForall
   refine ok_bind (ok_mapM fun a _ => hr _ _ _) fun _ => ok_bind (ok_mapM fun x _ => ?_) fun _ => ok_pure _
   obtain ⟨c, args⟩ := x
@@ -644,7 +663,7 @@ theorem ok_rec {o : Ops} (hM : NoMerge o) (hfr : FreshConst o) : ∀ n : Nat,
       by_cases hs : o.special e = true
       · simp only [hs, ↓reduceIte]; exact ok_bind (ok_outside e) fun _ => ok_pure _
       simp only [hs, Bool.false_eq_true, ↓reduceIte]
-      have hmt : handled meantTag = false := handled_hidden (by decide)
+      have hmt : OtherTag meantTag := handled_hidden (by decide)
       cases hab : assumeOf e with
       | some cb =>
         obtain ⟨c, b⟩ := cb
