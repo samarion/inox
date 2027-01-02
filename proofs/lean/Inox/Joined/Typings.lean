@@ -862,7 +862,7 @@ theorem fieldColl_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
       O.params_have_types Q E vs fs' = true → fieldColl p fs fs' g ix = some (e, k) →
-      ∃ w, CollLowV As G O Q env e k w ∧
+      ∃ w, CollLowV As G O Q env e k w ∧ k.has w ∧
         ∃ u, select_field fs (upVs L B vs) g = .Ok u ∧ tupSelV u ix = .Ok w
   | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, [], E, _, _, _, _, ht, _ => by
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf); simp at ht
@@ -881,8 +881,8 @@ theorem fieldColl_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
         obtain ⟨rfl, rfl⟩ := he
         obtain ⟨w'', hsv, hty⟩ := tupComp_val hO hTQ ix hT ht.1
         have hw := collKOf_has hO hTQ hk hty
-        refine ⟨w'', ⟨hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
-          upV L B w, by simp only [upVs, select_field, dite_true], ?_⟩
+        refine ⟨w'', ⟨CollK.shape_of_has hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
+          hw, upV L B w, by simp only [upVs, select_field, dite_true], ?_⟩
         cases ix with
         | nil =>
           simp only [tupSelV, Result.Ok.injEq] at hsv; subst hsv
@@ -895,9 +895,9 @@ theorem fieldColl_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
           simp only [upV]; exact hsv
       · cases h
     · next hfg =>
-      obtain ⟨w', h1, h2⟩ := fieldColl_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T'])
+      obtain ⟨w', h1, h0, h2⟩ := fieldColl_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T'])
         (vpre ++ [w]) ws _ (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
-      exact ⟨w', h1, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
+      exact ⟨w', h1, h0, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
   | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldColl] at h
   | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp [fieldColl] at h
 
@@ -995,10 +995,10 @@ theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
       (Inox.Simplified.substParams σ fs) fs' [] [] vs E
       (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
     exact ⟨w, h1, u, by rwa [select_substParams] at h2, h3⟩) (fun g ix e k hs => by
-    obtain ⟨w, h1, u, h2, h3⟩ := fieldColl_val (As := As) (G := G) (L := L) (B := B) hO hTQ
+    obtain ⟨w, h1, h0, u, h2, h3⟩ := fieldColl_val (As := As) (G := G) (L := L) (B := B) hO hTQ
       (Inox.Simplified.substParams σ fs) fs' [] [] vs E
       (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
-    exact ⟨w, h1, u, w, by rwa [select_substParams] at h2, h3, .refl h1.1⟩) hlc h
+    exact ⟨w, h1, u, w, by rwa [select_substParams] at h2, h3, .refl h0⟩) hlc h
 
 /-- The calls of the typing functions of `A` at values of their datatypes of Logos have Boolean
 values. -/
