@@ -4108,7 +4108,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let called (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs => v == c && typingCall.is rhs
       | _ => false
-    let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+    let tagDefs := (facts.zip (factTags checked counts ruleTerms (fresh ++ fresh0))).filterMap fun (t, tag) =>
       match tag, t with
       | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
       | some ("typing", "result"),
@@ -4197,7 +4197,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- a comparison of bags has where its expression is its equation, is `e`, where nothing else defines it and all
     -- such facts of it agree; and so is the class of a representation without variables, which the instances share,
     -- and which is this representation where the function of the classes is the identity (`FnHints.consts`)
-    let roots := ((facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+    let roots := ((facts.zip (factTags checked counts ruleTerms (fresh ++ fresh0))).filterMap fun (t, tag) =>
       if tag != some ("root", "holds") && tag != some ("adt", "definition") then none else match t with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) rhs) =>
         if isBool c then none else match rhs with
