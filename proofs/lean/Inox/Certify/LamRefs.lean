@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.NoAsmFo
+public import Inox.Joined.ContractSems
 public import Inox.Joined.TypedHeads
 public import Inox.Joined.DecidedTypes
 public import Inox.Joined.LamRuns
@@ -356,8 +357,9 @@ def lamValued (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
-    typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) (typedHeads R W V (R.stepGt (.Lambda ps b)))
-      R.admits 200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
+    withSems R (fun C => typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b))
+      (typedHeads R W V (R.stepGt (.Lambda ps b))) R.admits 200 (capHeads R L c kd as) []
+      { funs := capFuns R L kd as, calls := C } Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U)) &&
     lamNeed R L c kd as ps b
 
 /-- The value that the lambda `c` captures by the pair `p` of `as` is of the type `T`, and of this type as Inox types
@@ -387,11 +389,15 @@ def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) Ts && decide ((param_ids ps).length = Ts.length) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
-    valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b))
-      (typedHeads R W V (R.stepGt (.Lambda ps b))) 200
-      (capHeads R L c kd as && Ts.all (foArg R.ctors R.sorts)) []
-      (Known.pars { funs := (capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps) }
-        (parTF R) (param_ids ps) Ts) ((param_ids ps).zip Ts ++ Γ) b &&
+    withSems R (fun C =>
+      let F := Known.pars { funs := (capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps), calls := C }
+        (parTF R) (param_ids ps) Ts
+      if C.isEmpty then
+        valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) (typedHeads R W V (R.stepGt (.Lambda ps b))) 200
+          (capHeads R L c kd as && Ts.all (foArg R.ctors R.sorts)) [] F ((param_ids ps).zip Ts ++ Γ) b
+      else valuedS R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) 1000 [] (semVars ((param_ids ps).zip Ts ++ Γ)
+        (parTyped R.funs R.ctors R.sorts (param_ids ps) Ts ++ (capTyped R L kd as).filter fun p => !mem_id p.1 (param_ids ps)) b)
+        F ((param_ids ps).zip Ts ++ Γ) b) &&
     lamsPure R.ctors R.sorts (R.stepGt (.Lambda ps b)) [] ((param_ids ps).zip Ts ++ Γ) b
 
 /-- The body `b` of a lambda of integers and Booleans has values, by `tk`, where the oracle has no opaque closures. -/
@@ -444,13 +450,13 @@ theorem lamNeed_interps {R : InputRead} {is : List Interpretation} {L : Link} :
 theorem lamValued_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamValued { R with interps := is } L = lamValued R L := by
   funext W V c kd as ps b Ts U
-  simp only [lamValued, capHeads, capTys, capVTy_interps, lamNeed_interps, typedHeads_interps]
+  simp only [lamValued, capHeads, capTys, capVTy_interps, lamNeed_interps, typedHeads_interps, withSems_interps]
   rfl
 
 theorem lamRuns_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamRuns { R with interps := is } L = lamRuns R L := by
   funext W V c kd as ps b Ts
-  simp only [lamRuns, capHeads, capTys, capVTy_interps, typedHeads_interps]
+  simp only [lamRuns, capHeads, capTys, capVTy_interps, typedHeads_interps, withSems_interps]
   rfl
 
 omit [ByResults] in
@@ -743,6 +749,7 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   simp only [lamValued, Bool.and_eq_true] at hc
   obtain ⟨⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩, hnd⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
+  obtain ⟨C, hb, hCv, hCt⟩ := withSems_ok hO hRsp hTW hb
   exact hTW.detC _ _ (typedAs_clo hO hRsp hTW hW (stepGt_sub hO hTW (.Lambda ps b))
     (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda ps b)) hRsp hW hV) (fun _ _ _ => HeadV.typed) InterpsOk.admits hV
     (parTF_ok hO hTW hD) 200 tyAgree_nil
@@ -750,7 +757,7 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (knownV_funs (capFuns_vals hO hTW hR h)) (capHeads_ok hTW hR h) (capTyped_ok hTW hR h) htcv
+    (knownV_calls (capFuns_vals hO hTW hR h) hCv) (capHeads_ok hTW hR h) (capTyped_ok hTW hR h) hCt htcv
     (lamNeed_ok hO hTW hR hcl hS h (fun x hx => by
       obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hfv x (fvE_sound _ hx))
       obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hT)
@@ -772,17 +779,24 @@ theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) 
   simp only [lamRuns, Bool.and_eq_true, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨hS, hTs⟩, hl⟩, hfv⟩, hb⟩, hL⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
+  obtain ⟨C, hb, hCv, hCt⟩ := withSems_ok hO hRsp hTW hb
   intro E xs ho
   have hxs : TCVL O R.program Ts xs := hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) ho
-  obtain ⟨n, r, hr⟩ := lam_applies hO hW (stepGt_sub hO hTW (.Lambda ps b))
+  obtain ⟨n, r, hr⟩ := lam_appliesS hO hTW hW (stepGt_sub hO hTW (.Lambda ps b))
     (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda ps b)) hRsp hW hV) hE1 tyAgree_nil
     hΓ (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (fun _ _ hpv hbs => knownV_pars hpv hbs <| knownV_funs (funsV_bind (capFuns_vals hO hTW hR h) hbs
+    (fun _ _ hpv hbs => knownV_pars hpv hbs <| knownV_calls (funsV_bind (capFuns_vals hO hTW hR h) hbs
       (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
-        simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) (capHeads_ok hTW hR h) hl hb hL hxs
-    (parsV_of_open hTW.toAnswered (parTF_ok hO hTW hD) hxs ho)
+        simp [Inox.Canon.mem_id_iff.mpr hm] at hf) hCv) (capHeads_ok hTW hR h) hl
+    (fun _ bs hbs => varsT_bind (capTyped_ok hTW hR h) hbs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
+      simp [Inox.Canon.mem_id_iff.mpr hm] at hf)
+    (by
+      split at hb
+      · exact .inl hb
+      · next hC => exact .inr ⟨hCt fun h => hC (by simp [h]), hb⟩) hL hxs
+    (parsV_of_open hTW.toAnswered (parTF_ok hO hTW hD) hxs ho) ho
   exact ⟨n, r, fapply_of_apply hO (decides hO hRsp hTW R.program) hr⟩
 
 /-- The terms of `valLamRefs` are at types without variables. -/

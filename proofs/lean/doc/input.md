@@ -2443,6 +2443,17 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   [`ContractVals.lean`](../Inox/Joined/ContractVals.lean)). So the applications of a lambda that applies
   such parameters have values, also in the lambdas of its body (`typedAs`, `lamRuns`,
   [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)).
+- **Data with invariants, under total functions.** A closure is of its type where its results are, and a result of a
+  sort with an invariant is so only where the invariant holds of it. Evaluation checks an invariant where it builds the
+  data, so the data that it gives satisfies its invariants at any depth (`Ask.checked`,
+  [`CheckedInv.lean`](../Inox/Joined/CheckedInv.lean)), and so does what is read from it (`evalData_typed`,
+  [`TypedEvalData.lean`](../Inox/Joined/TypedEvalData.lean)). What remains is that the construction has a value, which
+  is that the invariant holds of its arguments: `ctorLinB` ([`CtorLin.lean`](../Inox/Joined/CtorLin.lean)) reads the
+  comparisons of the invariant as linear forms over the arguments and decides them by what is known there: the tests on
+  the path, that multiplicities aren't negative, and the invariants of the values whose fields the arguments read
+  (`invTrues`, [`InvFacts.lean`](../Inox/Joined/InvFacts.lean)), so that `P(1 + n(b))` satisfies `0 <= n` where `b` does.
+  A function of the input has a value by its contract at arguments that satisfy their invariants (`inputSems`,
+  [`ContractSems.lean`](../Inox/Joined/ContractSems.lean)). Invariants that call functions aren't decided so.
 - **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
   maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
   symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions

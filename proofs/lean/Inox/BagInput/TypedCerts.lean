@@ -56,7 +56,7 @@ theorem typedLamB_interps [ByResults] (R : InputRead) (is : List Interpretation)
     typedLamB { R with interps := is } = typedLamB R := by
   funext W V l
   unfold typedLamB
-  rw [typedHeads_interps]
+  simp only [typedHeads_interps, withSems_interps]
   rfl
 
 /-- **The lambdas of `typedCertsOf` have values of their types**, under an oracle that admits every closure. -/

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.ContractSems
 public import Inox.Joined.ContractVals
 public import Inox.Joined.FnRuns
 public import Inox.Joined.LamTyped
@@ -79,8 +80,8 @@ def typedLamB [ByResults] (R : InputRead) (W : List (Callee × List Ty × List T
   let Γ := scopeTys ps b ctx
   let GT := R.stepGt (.Lambda ps b)
   match tcE R.ctors R.sorts GT [] (lamCtx ps (ctxL ctx)) b with
-  | some U => typedClo W V (parTF R) R.funs R.ctors R.sorts GT (typedHeads R W V GT) R.admits 200 true []
-      { funs := scopeFuns R Γ } Γ (scopeTyped Γ) ps b (erase_all (param_types ps)) (erase U)
+  | some U => withSems R fun C => typedClo W V (parTF R) R.funs R.ctors R.sorts GT (typedHeads R W V GT) R.admits 200 true []
+      { funs := scopeFuns R Γ, calls := C } Γ (scopeTyped Γ) ps b (erase_all (param_types ps)) (erase U)
   | none => false
 
 section
@@ -133,6 +134,7 @@ theorem runsLams_of [ByResults] [FunTyping] [KeepsAdmitted O R.program] [Interps
     hTW.true_detC _ (by simp [Question.IsExt]) (ht x T w hx hw E)
   have hTs : erase_all (param_types ps) = erase_all Ts := her
   rw [hTs, heU] at hc
+  obtain ⟨C, hc, hCv, hCt⟩ := withSems_ok hO hRsp hTW hc
   exact typedClo_runs hO hRsp hTW hW hGTs (rich_heads hO hTW hGTs hRsp hW hV)
     (fun _ _ _ => HeadV.typed) InterpsOk.admits hV (parTF_ok hO hTW hD) 200 tyAgree_nil hc
     (by simp only [erase, erase_all_erase_all, erase_erase])
@@ -151,7 +153,7 @@ theorem runsLams_of [ByResults] [FunTyping] [KeepsAdmitted O R.program] [Interps
       obtain ⟨T, w, h1, h2, -⟩ := hct x hx
       rw [hΓ]; simp only [hx, ↓reduceIte, h1]
       exact ⟨fun _ => ⟨w, h2⟩, fun _ => rfl⟩)
-    (knownV_funs fun x Us w hx hw xs hxs => by
+    (knownV_calls (C := C) (fun x Us w hx hw xs hxs => by
       unfold scopeFuns at hx
       split at hx
       swap
@@ -171,7 +173,7 @@ theorem runsLams_of [ByResults] [FunTyping] [KeepsAdmitted O R.program] [Interps
       simp only [Bool.and_eq_true, Option.any_eq_true] at hc
       obtain ⟨⟨hd, hn⟩, T', hT', he⟩ := hc
       obtain rfl := ebeq_sound he
-      exact funs_of_typed hO hTW htot hd hn (E := []) (hT ▸ ht _ _ _ hT' hw []) hxs)
+      exact funs_of_typed hO hTW htot hd hn (E := []) (hT ▸ ht _ _ _ hT' hw []) hxs) hCv)
     (fun _ x T w hx hw _ => htv x T w hx hw)
     (fun x T w hx hw => by
       obtain ⟨⟨y, T'⟩, -, he⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup hx)
@@ -184,7 +186,7 @@ theorem runsLams_of [ByResults] [FunTyping] [KeepsAdmitted O R.program] [Interps
       obtain ⟨T2, hT2, he⟩ := Option.any_eq_true .. |>.mp hc
       obtain rfl := ebeq_sound he
       exact htv _ _ _ hT2 hw)
-    htcv (.inl (.inl hAA))
+    hCt htcv (.inl (.inl hAA))
 
 end
 

@@ -568,30 +568,23 @@ theorem ineqsOf_sides {m : Int} {env : Env} {b : Bool} {c : Expr} (h : eval O P 
 
 theorem rangeOk_int {env : Env} : RangeOk false (fun _ => true) O P env := fun _ _ _ _ _ h => by cases h
 
-/-- The facts of the comparisons that are known hold. -/
-theorem kFacts_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding} {K : Known}
-    (hK : KnownV A O P tys K vs) (hΓ : IntCtx Γ vs) : ∀ F ∈ kFacts Γ K, FactOk O P (.Env tys vs) F := by
-  intro F hF
-  obtain ⟨p, hp, hF⟩ := List.mem_flatMap.mp hF
-  obtain ⟨q, hq, hF⟩ := List.mem_filterMap.mp hF
-  obtain ⟨m, hm⟩ := hK.trues p hp
+/-- The fact of an inequality of a comparison that has a value holds, where the value of one of its sides is an integer. -/
+theorem cmpFact_ok (hO : EvalOk O P) {env : Env} {m : Int} {b : Bool} {c : Expr}
+    (hm : eval O P true m env c = .Ok (.BoolV b)) {q : Bool × Expr × Expr} (hq : q ∈ ineqsOf b c)
+    (hi : (∀ v, eval O P true m env q.2.1 = .Ok v → ∃ n, v = .IntV n) ∨
+      ∀ v, eval O P true m env q.2.2 = .Ok v → ∃ n, v = .IntV n) :
+    FactOk O P env (((linOf q.2.2).sub (linOf q.2.1)).add (LinF.const (if q.1 then -1 else 0))) := by
   have hI := ineqsOf_ok hO rangeOk_int hm q hq rfl rfl
   obtain ⟨⟨v, hv⟩, ⟨w, hw⟩⟩ := ineqsOf_sides hm q hq
-  simp only [ineqFact] at hF
-  split at hF
-  rotate_left
-  · cases hF
-  next hi =>
-  cases hF
   obtain ⟨i, j, rfl, rfl, hl⟩ : ∃ i j : Int, v = .IntV i ∧ w = .IntV j ∧ ltS q.1 (i : ℚ) (j : ℚ) := by
-    rcases Bool.or_eq_true _ _ ▸ hi with hi | hi
-    · obtain ⟨i, rfl⟩ := isInt_ok hΓ _ hi hv
+    rcases hi with hi | hi
+    · obtain ⟨i, rfl⟩ := hi _ hv
       obtain ⟨w', r, m', hw', hr, hl⟩ := (hI m _ _ (numQ_int i)).1 hv
       obtain rfl := eval_same hO hw hw'
       rcases numQ_cases hr with ⟨-, j, rfl, rfl⟩ | ⟨h, -⟩
       · exact ⟨i, j, rfl, rfl, hl⟩
       · cases h
-    · obtain ⟨j, rfl⟩ := isInt_ok hΓ _ hi hw
+    · obtain ⟨j, rfl⟩ := hi _ hw
       obtain ⟨v', r, m', hv', hr, hl⟩ := (hI m _ _ (numQ_int j)).2 hw
       obtain rfl := eval_same hO hv hv'
       rcases numQ_cases hr with ⟨-, i, rfl, rfl⟩ | ⟨h, -⟩
@@ -609,6 +602,21 @@ theorem kFacts_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBindi
     have : ((i + 1 : ℤ) : ℚ) ≤ j := by exact_mod_cast this
     push_cast at this
     linarith
+
+/-- The facts of the comparisons that are known hold. -/
+theorem kFacts_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding} {K : Known}
+    (hK : KnownV A O P tys K vs) (hΓ : IntCtx Γ vs) : ∀ F ∈ kFacts Γ K, FactOk O P (.Env tys vs) F := by
+  intro F hF
+  obtain ⟨p, hp, hF⟩ := List.mem_flatMap.mp hF
+  obtain ⟨q, hq, hF⟩ := List.mem_filterMap.mp hF
+  obtain ⟨m, hm⟩ := hK.trues p hp
+  simp only [ineqFact] at hF
+  split at hF
+  rotate_left
+  · cases hF
+  next hi =>
+  cases hF
+  exact cmpFact_ok hO hm hq ((Bool.or_eq_true _ _ ▸ hi).imp (fun h v => isInt_ok hΓ _ h) fun h v => isInt_ok hΓ _ h)
 
 theorem abs_cast (i : Int) : |((i : Int) : ℚ)| = ((|i| : Int) : ℚ) := by push_cast; rfl
 
