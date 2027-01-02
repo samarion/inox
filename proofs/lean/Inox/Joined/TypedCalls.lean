@@ -444,7 +444,7 @@ theorem dropIn_ok {ts : List Expr} (hts : ∀ a ∈ ts, feval_boolA A G O P n en
 /-- `e` without its assumptions and premises that are typings of the variables `Γ`. -/
 def dropPrems (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
     (sd : List (Expr × Id × Id)) (e : Expr) : Expr :=
-  dropIn ((premsIn 100 e).filter (isTyping D Γ ts iv (fun _ _ => false) sd 10 [])) 100 e
+  dropIn ((premsIn 100 e).filter (isTyping D Γ ts iv (fun _ _ _ => false) sd 10 [] [])) 100 e
 
 /-- An expression has the value that it has without the typings of variables that it assumes. -/
 theorem dropPrems_sound [ByResults] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
@@ -456,8 +456,9 @@ theorem dropPrems_sound [ByResults] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF
     (h : ∀ m, B ≤ m → feval G O P m (.Env [] bs) (dropPrems D Γ ts iv sd e) = .Ok v) :
     ∃ M : Int, ∀ m, M ≤ m → feval G O P m (.Env [] bs) e = .Ok v := by
   obtain ⟨M, hM⟩ := all_eventually (p := fun m a => feval_bool G O P m (.Env [] bs) a = .Ok true)
-    ((premsIn 100 e).filter (isTyping D Γ ts iv (fun _ _ => false) sd 10 [])) fun a ha =>
-      isTyping_eval hO hD hF hPD hvs hbs hts hiv (fun _ _ h => by cases h) hsd 10 (K := []) (fun p hp => by cases hp)
+    ((premsIn 100 e).filter (isTyping D Γ ts iv (fun _ _ _ => false) sd 10 [] [])) fun a ha =>
+      isTyping_eval hO hD hF hPD hvs hbs hts hiv (fun _ _ _ h => by cases h) hsd 10 (K := []) (ns := []) (fun p hp => by cases hp)
+        (fun _ _ _ he => by cases he)
         (List.mem_filter.mp ha).2
   exact ⟨max M B, fun m hm => dropIn_ok (hM m (le_trans (le_max_left _ _) hm)) 100 e v
     (h m (le_trans (le_max_right _ _) hm))⟩

@@ -384,6 +384,37 @@ theorem guardIn_true (hO : O.Sound) (hTW : O.TypingWF P) {S : LSig} [hS : S.Sele
       | exact absurd rfl (h1 _) | exact absurd rfl (h2 _ _) | exact absurd rfl (h3 _ _)
       | simp at hr
 
+/-- A value of a refinement type makes its predicate true, of the kind that the graph evaluates as the
+semantics, in any environment that binds the variable of the refinement to it. -/
+theorem refine_feval (hO : O.Sound) (hTW : O.TypingWF P) {S : LSig} [S.Selects Gs] {fn : Bool}
+    (hR : RefsOn Gs O P (truthOk S) fn) {E : Env} (hE : env_types E = []) {u : Value} {z : Id} {B : Ty}
+    {p : Expr} (htu : O.has_type P E u (.RefinementType z B p) = true) (hpu : pureIn [z] p = true)
+    (hok : truthOk S p = true) (hb : boolValued p = true) (bs : List Binding) :
+    ∃ m, feval Gs O P m (env_bind (.Env [] bs) z u) p = .Ok (.BoolV true) := by
+  have hwf := hTW.toAnswered.wf (q := .has_type P E u (.RefinementType z B p)) htu
+  rw [(hTW.so hO).has_type _ _ _ _ hwf] at htu
+  simp only [Bool.and_eq_true] at htu
+  have hh : O.holds P (env_bind E z u) p = true := htu.2
+  have hwfH := hTW.toAnswered.wf (q := .holds P (env_bind E z u) p) hh
+  rw [(hTW.so hO).holds _ _ _ hwfH] at hh
+  simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
+  obtain ⟨fuel, w, hw, hvh⟩ := hh
+  have hw' : eval O P true fuel (env_bind (.Env [] bs) z u) p = .Ok w := by
+    rw [← hw]
+    refine (eval_agree (xs := [z]) (fun x hx' => ?_) ?_ p hpu).symm
+    · simp only [List.mem_singleton] at hx'
+      subst hx'
+      cases E
+      simp [env_bind, env_vars, lookup_var]
+    · cases E
+      simp only [env_bind, env_types] at hE ⊢
+      exact hE
+  obtain ⟨m, hm⟩ := hR.value _ p hok fuel w hw'
+  obtain ⟨b, rfl⟩ := fevalA_boolValued hb hm
+  simp only [value_holds] at hvh
+  subst hvh
+  exact ⟨m, hm⟩
+
 /-- **The refinement of the type of the input at a part of a variable holds of the part of the input** where the
 parts selected from are of the constructors of the selections (`guardIn`), on a graph that gives the predicates of
 `truthOk` their values in the semantics (`RefsOn`) and answers no selection of a field that isn't of a quotient: the
@@ -401,28 +432,7 @@ theorem guardIn_holds (hO : O.Sound) (hTW : O.TypingWF P) {S : LSig} [S.Selects 
     (hok : truthOk S p = true) (hb : boolValued p = true) :
     ∃ m, ftruth Gs O P m (.Env [] bs) (guardIn gs (.Let z ai p)) = .Ok true := by
   obtain ⟨m, hm⟩ := guardIn_true hO hTW hpk hvr hx hE0 hv a hr hp hU (.Let z ai p) fun u E hu hE htu => by
-    have hwf := hTW.toAnswered.wf (q := .has_type P E u (.RefinementType z B p)) htu
-    rw [(hTW.so hO).has_type _ _ _ _ hwf] at htu
-    simp only [Bool.and_eq_true] at htu
-    have hh : O.holds P (env_bind E z u) p = true := htu.2
-    have hwfH := hTW.toAnswered.wf (q := .holds P (env_bind E z u) p) hh
-    rw [(hTW.so hO).holds _ _ _ hwfH] at hh
-    simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
-    obtain ⟨fuel, w, hw, hvh⟩ := hh
-    have hw' : eval O P true fuel (env_bind (.Env [] bs) z u) p = .Ok w := by
-      rw [← hw]
-      refine (eval_agree (xs := [z]) (fun x hx' => ?_) ?_ p hpu).symm
-      · simp only [List.mem_singleton] at hx'
-        subst hx'
-        cases E
-        simp [env_bind, env_vars, lookup_var]
-      · cases E
-        simp only [env_bind, env_types] at hE ⊢
-        exact hE
-    obtain ⟨m, hm⟩ := hR.value _ p hok fuel w hw'
-    obtain ⟨b, rfl⟩ := fevalA_boolValued hb hm
-    simp only [value_holds] at hvh
-    subst hvh
+    obtain ⟨m, hm⟩ := refine_feval hO hTW hR hE htu hpu hok hb bs
     exact ⟨m, by rw [fevalA, hu m]; exact hm⟩
   refine ⟨m, ?_⟩
   have hpf : Inox.FMono.propForm (guardIn gs (.Let z ai p)) = false := by
