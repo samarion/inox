@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 11:56 (Zurich).
+Last update: January 2, 2027, 13:40 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-seventh-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-eighth is being collected on `twenty-eighth-batch` |
+| Next | What `main` still lacks, see below | `twenty-eighth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-ninth is being collected on `twenty-ninth-batch` |
 
 ## Status
 
@@ -95,6 +95,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `20040ca7c` (twenty-fifth batch) | Passes, 10,357 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509, the same ones: `Formulas-1` went over the limit of a minute in the measurement, and is accepted in 58 seconds next to the checker of the twenty-fourth, which takes 60. CI's check on terms gives 504 in time, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `38c095f71` (twenty-sixth batch) | Passes, 10,364 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `281e7e524` (twenty-seventh batch) | Passes, 10,379 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones; sort-preserves-content-2 now takes 55 s instead of 39 s. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
+| `8a6388ead` (twenty-eighth batch) | Passes, 10,398 jobs, no `sorry`, the usual three axioms; the closed statement compiles with the soundness of Logos as an axiom | 496 of 509 within a minute each: `Formulas-1` went over the limit, and is accepted in 64 to 79 seconds on a busy machine, where the twenty-seventh takes as long. CI's check on terms gives 504 in time, with the 3 known failures. All 144 inputs with nested quantifiers, and 11 on data types with invariants | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -211,6 +212,7 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 13:40.** The twenty-eighth batch is built and measured (`8a6388ead`): see [Checks](#checks). It is proposed for `main` as one commit, on `lean-checker-generator-model` (#843 on the fork, where CI runs). The slower check of sort-preserves-content-2 is partly repaired: 67 s next to the twenty-seventh checker, which takes 81 s on the same busy machine. Open in the PR: the converse still has premises on calls in the bodies of quantifiers, on refinements that call functions where branches are merged, and on merged sites (`accepted-checks.md`).
 - **January 2, 2027, 11:56.** More in the twenty-eighth batch: the generator's model reads quantifiers as the certificates print them (`asForall`), takes any budget for refinements with calls (`budget_cost`) and has
   the refinements of refined Boolean results in `inoxOps` (`Refs`); and dispatchers take data that holds function values and quotients (`RepEqual.lean`). The last changes what the theorem assumes of the function values
   of variables (`linkI` under `InputRead.CongruentValues`): for functions on functions, or on data that holds functions, it asks related results on related arguments (`CongruentArgsAt`), which follows from what it asked before
