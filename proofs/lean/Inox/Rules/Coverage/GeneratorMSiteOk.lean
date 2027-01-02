@@ -37,6 +37,54 @@ conditions are fixed. -/
 def SiteAIsSite (I : PrintedInstance) : Prop :=
   ∀ g fi, SiteA I.o I.start I.e₀ I.run.2.clauses.paths g fi → Site I.o I.start I.e₀ I.run.2.clauses.paths g fi
 
+/-- **A site, under literals that make its guard hold**, seen through the expanding view, and don't clash: `red`
+under them gives the conditions of the way to the call their values (`site_red_ext`, which has the literals of the
+guard's own blocker; here any that make it hold, as those of a guard below it do, `MSite.desc`). -/
+theorem site_red_hold {o : Ops} (hO : Hyp o) {v : SmtTerm → SmtTerm} (hv : Homo v)
+    {start e₀ g fi : SmtTerm} {P : List PathRow} {K' : List (SmtTerm × Bool)} (hg : Holds K' (v g))
+    (hcl : clashK K' = false)
+    (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
+    (hkept : KeptConds o e₀) (hs : Site o start e₀ P g fi) :
+    Holds K' (v start) ∧ ∃ L s, (∀ x b, (x, b) ∈ L → red K' (v (plainOf x)) = .Boolean b) ∧
+      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
+      ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
+  have hF : NoFalse K' := noFalse_of_clashK hcl
+  obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
+  obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
+  obtain ⟨U, hU, hwu⟩ := Within.used hwi
+  have hpl := holds_of_pathLits hF hv hexp hL hg
+  refine ⟨hpl.1, U, _, fun x b hx => red_of_dec_clash hcl ?_, hwu.within.reach hf, hc, ⟨L, hwi⟩, fun hk hu => ?_⟩
+  · obtain ⟨b', g', c, t, extra, hr, hor, hle, hhc⟩ := hpl.2 (x, b) (hU _ hx)
+    exact linkedIn_of_kept hF hv (hkept U _ hwu).1 (hkept U _ hwu).2.1 (hkept U _ hwu).2.2 c extra hor hhc
+      (x, b) hle hx
+  · rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
+
+/-- **A site is reached under literals that make its guard hold** and don't clash (`reachedBy_of_site_ext`, for
+any such literals). -/
+theorem reachedBy_of_site_hold {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTerm} (hv : Homo v)
+    {start e₀ g fi : SmtTerm} {P : List PathRow} (hvs : v start = w start) (hsc : ∃ s T, w start = .UConst s T)
+    {K' : List (SmtTerm × Bool)} (hg : Holds K' (v g)) (hcl : clashK K' = false)
+    {J : List (SmtTerm × SmtTerm)} {j : SmtTerm × SmtTerm} (hj : j ∈ J) (hj1 : j.1 = w start)
+    {e : Equation} (he : e ∈ p.eqs) {lhs : SmtTerm} (het : __eo_to_smt e.term = .eq lhs (plainOf e₀))
+    (hh : smtHead lhs = smtHead j.2) (hpb : paramsB e.params (smtArgs j.2) = true)
+    (hσ : ∀ x, SubIn e₀ x → substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x))
+    {cq : SmtTerm} (hq2 : cq = substSmt (bindParams e.params (smtArgs j.2)) fi)
+    (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
+    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀) (hs : Site o start e₀ P g fi) :
+    reachedBy p.eqs p.base p.alls J K' cq = true := by
+  obtain ⟨hst, L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_hold hO hv hg hcl hexp hkept hs
+  have hk : known K' j.1 = some true := by
+    obtain ⟨s', T, hs'⟩ := hsc
+    rw [hvs, hs'] at hst
+    rw [hj1, hs']
+    exact known_of_mem_clash hcl (holds_const hst)
+  obtain ⟨hk', hu⟩ := hcalls L' s hwi hc
+  obtain ⟨L'', hL'', hr''⟩ := hr.sub
+  refine reachedBy_of_body _ _ _ hj hk ?_
+  rw [hq2, hfi hk' hu]
+  exact reachesBody_of_reach he het hh hpb
+    (fun x y hx => by rw [hσ x (hL'' _ hx).2]; exact hred x y (hL'' _ hx).1) hr''
+
 /-- **The conclusion of `MergedSiteOk` at a site of the paths**: where the literals of the blocker clash the check
 of merged calls accepts the call (`MergedAt`), and else a candidate through the naming view is the site's call at
 the parameters (`site_w_eq`). -/
@@ -73,6 +121,55 @@ theorem mergedSite_of_site {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {
   rw [hbg] at hK
   exact reachedBy_of_site_ext ok.hyp p ok.homo ok.vstart ok.start hK hcl' (List.mem_append_left _ hj) hj1 ok.eq
     ok.term hh hpb hσ hq2 hrow hexp hkept hcalls hs
+
+/-- **The literals that the check makes of the blocker of a row make the row hold**, seen through the expanding
+view. -/
+theorem holds_under_row (p : Paths) {w v : SmtTerm → SmtTerm} {b r : SmtTerm} (hrow : (w b, r) ∈ p.defs)
+    (hexp : v b = r) : Holds (p.withNorm (p.under (w b))) (v b) := by
+  have hlen := List.length_pos_of_mem (List.mem_append_left p.ones hrow)
+  obtain ⟨n, hn⟩ : ∃ n, p.defs.length + p.ones.length = n + 1 := ⟨p.defs.length + p.ones.length - 1, by
+    rw [List.length_append] at hlen; omega⟩
+  rw [hexp]
+  refine .lits fun l hl => withNorm_sub p _ l (under_sub p _ l ?_)
+  rw [hn]
+  exact closeK_def (defs := p.defs ++ p.ones) (by unfold lits; exact List.mem_cons_self)
+    (List.mem_append_left _ hrow) n l (closeK_sub _ n l hl)
+
+/-- **The conclusion of `MergedSiteOk` at a site below a guard** (`MSite.desc`): where the literals of the guard `b`
+make it hold (`hb`, as `holds_under_row` gives for the blocker of a row) and make one blocker of each merged blocker
+that holds hold (`hm`), they make the guard `g` of the site hold, and the call is reached under any literals that
+extend them without a clash. -/
+theorem mergedSite_of_desc {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {pre : List Extend.Step}
+    (hkept : KeptConds I.o I.e₀) (hcalls : KeptCalls I.o I.e₀)
+    (hwv : ∀ L s, Within L true I.e₀ s → I.w (plainOf s) = I.v (plainOf s))
+    {b : Eo.Term} {q j : SmtTerm × SmtTerm} {g b' fi : SmtTerm} (hbg : __eo_to_smt b = I.w b')
+    (hj : j ∈ candsOf (startCands r) (semTargets r) pre) (hj1 : j.1 = I.w I.start)
+    (hh : smtHead I.lhs = smtHead j.2) (hpb : paramsB I.e.params (smtArgs j.2) = true)
+    (hσ : ∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x))
+    (hq : q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi)
+    (hb : let p := pathsSemP (pathsOf r) (semTargets r) pre; Holds (p.withNorm (p.under (I.w b'))) (I.v b'))
+    (hm : ∀ K', (∀ l ∈ (pathsSemP (pathsOf r) (semTargets r) pre).withNorm
+        ((pathsSemP (pathsOf r) (semTargets r) pre).under (I.w b')), l ∈ K') → clashK K' = false →
+      ∀ bm bl t, (.eq (orC bl) bm, t) ∈ I.run.2.clauses.defs → Holds K' (I.v bm) → ∃ b ∈ bl, Holds K' (I.v b))
+    (hth : Through I.run.2.clauses g b') (hs : Site I.o I.start I.e₀ I.run.2.clauses.paths g fi) :
+    let p := pathsSemP (pathsOf r) (semTargets r) pre
+    ∀ K', (∀ l ∈ p.withNorm (p.under (__eo_to_smt b)), l ∈ K') → clashK K' = false →
+      reachedBy p.eqs p.base p.alls ((candsOf (startCands r) (semTargets r) pre) ++
+        (candsOf (startCands r) (semTargets r) pre).map fun j => (j.1, p.normCall j.2)) K' q.2 = true := by
+  intro p K' hK hcl
+  rw [hbg] at hK
+  have hexp := fun b' g' c' t' hr => ok.printed.exp (b', g', c', t') (by rw [genBody_paths]; exact hr)
+  have hg : Holds K' (I.v g) :=
+    holds_of_through (noFalse_of_clashK hcl) ok.homo hexp
+      (hm K' hK hcl) hth (holds_mono hK hb)
+  have hq2 : q.2 = substSmt (I.σ j) fi := by
+    rcases hq with hq | hq
+    · exact hq
+    obtain ⟨-, L, s, -, -, hc, ⟨L', hwi⟩, hfi⟩ := site_red_hold ok.hyp ok.homo hg hcl hexp hkept hs
+    obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
+    rw [hq, hfi hk hu, hwv L' s hwi, hσ s (within_subIn hwi)]
+  exact reachedBy_of_site_hold ok.hyp p ok.homo ok.vstart ok.start hg hcl (List.mem_append_left _ hj) hj1 ok.eq
+    ok.term hh hpb hσ hq2 hexp hkept hcalls hs
 
 end Sites
 
