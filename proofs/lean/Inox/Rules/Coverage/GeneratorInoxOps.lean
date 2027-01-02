@@ -315,13 +315,9 @@ theorem truthOf_apply_isSome (f y : SmtTerm) :
   case UConst s U => simp only [truthHead]; split <;> simp_all
   all_goals rfl
 
-/-- **Inox's operations meet what the proofs that the calls are reached need** (`Sites.Hyp`), where the refinements of the calls have no calls and no lets
-(`hplain`, which the model still needs: it fails where a refined function's refinement calls a function, or mentions a
-parameter where the call's argument has a call). -/
+/-- **Inox's operations meet what the proofs that the calls are reached need** (`Sites.Hyp`), where the
+refinements of the calls have no lets (`hlets`). -/
 theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders)
-    (hplain : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
-      Free (fun s => (inoxOps heads refs bnd).call s = true ∨ (letVarOf s).isSome) h ∧
-      Free (fun s => (inoxOps heads refs bnd).call s = true ∨ (letVarOf s).isSome) f)
     (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
       Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
       Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f) : Hyp (inoxOps heads refs bnd) where
@@ -367,12 +363,6 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : B
   repSelApp _ _ h := by cases h
   eqvApp _ _ h := by cases h
   truthApp _ h := (truthOf_call h).1
-  truthPlain := hplain
-  truthCalls t h f ht fi :=
-    have hn : ∀ u, Free (fun s => (inoxOps heads refs bnd).call s = true ∨ (letVarOf s).isSome) u →
-        ¬ CallIn (inoxOps heads refs bnd) u fi :=
-      fun _ hu => noCall_of_free (hu.weaken fun _ hx => .inl hx) fi
-    ⟨fun hc => (hn _ (hplain t h f ht).1 hc).elim, fun hc => (hn _ (hplain t h f ht).2 hc).elim⟩
   truthLets := hlets
   truthCall _ h := (truthOf_call h).2
   noQuotArg t := rfl
@@ -411,8 +401,7 @@ theorem inoxHd_headless (heads : List (native_String × Nat)) :
     · have hm : (s, k + 1) ∈ heads := by simpa using hc
       simp only [inoxHd, List.any_eq_false, beq_iff_eq] at h
       exact (h _ hm rfl).elim
-  · exact headless_of_ne (o := inoxOps heads) (inoxOps_hyp heads _ _ (fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all)
-    (fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all)) fun s T h => hU ⟨s, T, h⟩
+  · exact headless_of_ne (o := inoxOps heads) (inoxOps_hyp heads _ _ (fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all)) fun s T h => hU ⟨s, T, h⟩
 
 
 /-- Inox's fresh symbols have generator names. -/

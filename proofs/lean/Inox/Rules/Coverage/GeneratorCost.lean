@@ -441,7 +441,7 @@ theorem outCost_rc {s s' : SmtTerm} (h : Sites.Rc o s s') : outCost o C s' ≤ o
       cases hc : o.call (.UConst w U)
       · rfl
       · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
-    exact (outCost_replaceT_ite hO hC hm ⟨_, _, rfl⟩ hb (hc _ _) _ _).trans ih
+    exact (outCost_replaceT_ite hO hC (Sites.LetsTame.ite_of_letVarOf hm) ⟨_, _, rfl⟩ hb (hc _ _) _ _).trans ih
 
 omit hC in
 /-- **A refinement costs less than a quarter of its call**: the refinement of a call of `F` is an instance of the
@@ -474,8 +474,9 @@ theorem Decls.refine_lt {D : Decls} (hD : D.Lower o) {x u t : SmtTerm} (hc : o.c
 
 /-- **The refinements of the calls are instances of the templates of their functions, in a declaration order**:
 the calls of a function's templates are of functions declared before it (`Lower`); the refinement of a call is its
-function's template with the parameters bound to subterms of the call's arguments, and the parameters are not
-applied (`HeadsFixed`); a refinement with calls is tame, without lets, and its binders are deep. -/
+function's template with the parameters bound to subterms of the call's arguments (up to a renaming that costs
+nothing, as `freshenLocals`), and the parameters are not applied (`HeadsFixed`); at the calls that the generator
+makes, a refinement has no lets, and one with calls is tame and its binders are deep. -/
 structure TruthDecl (o : Ops) (D : Decls) : Prop where
   lower : D.Lower o
   inst : ∀ x h f, o.truthOf x = some (h, f) → o.call x = true ∧ ∃ σ : List (native_String × SmtType × SmtTerm),
@@ -483,9 +484,10 @@ structure TruthDecl (o : Ops) (D : Decls) : Prop where
       ((D.keys (spine x).1).find? (fun e => e.1 == s && e.2.1 == T)).isSome) ∧
     (∀ e ∈ σ, ∃ a ∈ argsOf x, SubIn a e.2.2) ∧
     HeadsFixed σ (D.tmpl (spine x).1).1 ∧ HeadsFixed σ (D.tmpl (spine x).1).2 ∧
-    h = substSmt σ (D.tmpl (spine x).1).1 ∧ f = substSmt σ (D.tmpl (spine x).1).2
-  shape : ∀ x u, Sites.TruthU o x u → Sites.LetFree u ∧ (¬ Free (fun s => o.call s = true) u →
-    Sites.TameS o false u ∧ Sites.DeepR u)
+    outCost o (D.cost o) h ≤ outCost o (D.cost o) (substSmt σ (D.tmpl (spine x).1).1) ∧
+    outCost o (D.cost o) f ≤ outCost o (D.cost o) (substSmt σ (D.tmpl (spine x).1).2)
+  shape : ∀ e₀ L x u, Sites.DeclS o e₀ L x → Sites.TruthU o x u → Sites.LetFree u ∧
+    (¬ Free (fun s => o.call s = true) u → Sites.TameS o false u ∧ Sites.DeepR u)
 
 /-- What the generator makes of the arguments of the tame calls whose lets are `Bare`, with marked values
 replaced by constants, costs no more than they do. -/
@@ -494,14 +496,21 @@ def OutCost (o : Ops) (μ : SmtTerm → Nat) : Prop :=
     List.Forall₂ (Sites.Out o) (argsOf s') as → μ (withArgsOf s' as) ≤ μ s'
 
 omit hO hC in
-theorem tameAt_sub {o : Ops} {st : Bool} {t u : SmtTerm} (h : SubIn t u) :
+theorem free_subIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : SubIn t u) : Free P u := by
+  induction hs with
+  | refl => exact h
+  | arg ha _ ih => exact ih (h.args _ ha)
+
+omit hO hC in
+theorem tameAt_sub {o : Ops} {st : Bool} {t u : SmtTerm} (h : SubIn t u) (hc : o.call u = true) :
     ∀ {v : Bool}, Sites.TameAt o st v t → ∃ v', Sites.TameAt o st v' u := by
   induction h with
   | refl => exact fun h => ⟨_, h⟩
-  | arg ha _ ih =>
+  | arg ha hs ih =>
     intro _ ht
     cases ht with
-    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih (hargs _ ha)
+    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih hc (hargs _ ha)
+    | closedQ _ _ _ hf _ => exact absurd hc ((free_subIn hf (.arg ha hs)).not)
 
 /-- `OutCost` from the output-size lemma (`outCost_withArgsOf_out`), where the calls of the refinements with their
 marked values replaced keep chains of applications as functions, and have operands whose lets are `Bare`. -/
@@ -516,7 +525,7 @@ theorem outCost_ok (hshape : ∀ s s', o.call s = true → (∃ v, Sites.TameAt 
     | refl => exact .inl ⟨_, _, rfl⟩
     | @step y m w U k hm _ _ ih =>
       have hne : ∀ y', (∃ g b, y' = .Apply g b) ∨ (∃ w U, y' = .UConst w U) → y' ≠ m := by
-        obtain ⟨c, x, z, rfl⟩ := hm
+        obtain ⟨c, x, z, rfl⟩ := Sites.LetsTame.ite_of_letVarOf hm
         rintro y' (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) h <;> cases h
       cases k with
       | zero => exact ih
@@ -533,36 +542,83 @@ theorem outCost_ok (hshape : ∀ s s', o.call s = true → (∃ v, Sites.TameAt 
   exact outCost_withArgsOf_out hO hC h1 hA hOr h4 has
 
 omit hC in
+/-- **Replacing marks of lets by constants that head no call keeps a call an application that is not special, and
+the lets of its operands `Bare`.** -/
+theorem rc_shape (hR : Sites.LetsTame.ReplHyp o) {s s' : SmtTerm}
+    (hs : ∃ g b, s = .Apply g b ∧ o.special s = false) (hl : Sites.LetsOk o s) (hr : Sites.Rc o s s') :
+    ((∃ g b, s' = .Apply g b ∧ o.special s' = false) ∨ ∃ w U, s' = .UConst w U) ∧ Sites.LetsOk o s' := by
+  induction hr with
+  | refl => exact ⟨.inl hs, hl⟩
+  | @step y m w U k hm hb _ ih =>
+    have hbare : Sites.Bare o (.UConst w U) := .mk (fun h => h hb) (by simp [argsOf]) (by simp [bodiesOf])
+    refine ⟨?_, Sites.letsOk_replaceT hO ⟨w, U, rfl⟩ hbare k ih.2⟩
+    have hne : ∀ y', ((∃ g b, y' = .Apply g b) ∨ ∃ w U, y' = .UConst w U) → y' ≠ m := by
+      obtain ⟨c, x, z, rfl⟩ := Sites.LetsTame.ite_of_letVarOf hm
+      rintro y' (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) h <;> cases h
+    rcases ih.1 with ⟨g, b, rfl, hsp⟩ | ⟨w', U', rfl⟩
+    · refine .inl ?_
+      have hsp' := hR.specialRepl m _ k _ hm ⟨w, U, rfl⟩ hsp
+      cases k with
+      | zero => exact ⟨g, b, rfl, hsp'⟩
+      | succ k =>
+        have h := hne _ (.inl ⟨g, b, rfl⟩)
+        rw [replaceT] at hsp' ⊢
+        simp only [h, ↓reduceIte, run_mapArgsM_pure] at hsp' ⊢
+        exact ⟨_, _, rfl, hsp'⟩
+    · refine .inr ?_
+      cases k with
+      | zero => exact ⟨w', U', rfl⟩
+      | succ k =>
+        have h := hne _ (.inr ⟨w', U', rfl⟩)
+        rw [replaceT]
+        simp only [h, ↓reduceIte, run_mapArgsM_pure]
+        exact ⟨w', U', rfl⟩
+
+/-- **The generator's outputs pay for the calls of tame terms** (`OutCost`), where the replacement of the marks of
+lets keeps the terms that are not special (`ReplHyp`). -/
+theorem outCost_of_repl (hR : Sites.LetsTame.ReplHyp o) : OutCost o (outCost o C) :=
+  outCost_ok hO hC fun s s' hc ht hl hr => by
+    obtain ⟨g, b, rfl, -⟩ := hO.callApp s hc
+    have hsp : o.special (.Apply g b) = false := by
+      obtain ⟨v, ht⟩ := ht
+      cases ht with
+      | mk hsp _ _ _ _ _ _ _ _ _ _ => exact hsp
+      | closedQ _ hsp _ _ _ => exact hsp
+    obtain ⟨hsh, hl'⟩ := rc_shape hO hR ⟨g, b, rfl, hsp⟩ hl hr
+    refine ⟨fun g' b' he => ?_, fun a ha => hl'.args a ha⟩
+    rcases hsh with ⟨g'', b'', he', hsp'⟩ | ⟨w, U, he'⟩
+    · rw [he'] at he; cases he; rw [he'] at hsp'; exact hO.chain _ _ hsp'
+    · rw [he'] at he; cases he
+
+omit hC in
 /-- **The cost pays for the refinements**, where the declarations are in order. -/
 theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost o (D.cost o))) (e₀ : SmtTerm) :
     Sites.Budget o e₀ (outCost o (D.cost o)) := by
-  intro L x u _ hu
-  obtain ⟨hlf, hsh⟩ := hT.shape x u hu
+  intro L x u hd hu
+  obtain ⟨hlf, hsh⟩ := hT.shape e₀ L x u hd hu
   by_cases hf : Free (fun s => o.call s = true) u
   · exact .inl (free_or₂ hf (hlf.weaken fun _ h => .inl h))
   right
   obtain ⟨h, f, ht, hu'⟩ := hu
   obtain ⟨hts, hdr⟩ := hsh hf
-  obtain ⟨hc, σ, hk, hσ, hH1, hH2, rfl, rfl⟩ := hT.inst x h f ht
+  obtain ⟨hc, σ, hk, hσ, hH1, hH2, hh, hf'⟩ := hT.inst x h f ht
   refine ⟨outCost o (D.cost o) u, ?_, ?_, hts, hdr, hlf⟩
   · have h1 := termSize_le_outCost (o := o) (C := D.cost o) u
     have h2 : 4 * outCost o (D.cost o) u < outCost o (D.cost o) x := hu'.elim
-      (fun e => D.refine_lt hO hT.lower hc hk hσ (.inl rfl) e hH1)
-      (fun e => D.refine_lt hO hT.lower hc hk hσ (.inr rfl) e hH2)
+      (fun e => by
+        have := D.refine_lt hO hT.lower hc hk hσ (.inl rfl) rfl hH1
+        subst e; omega)
+      (fun e => by
+        have := D.refine_lt hO hT.lower hc hk hσ (.inr rfl) rfl hH2
+        subst e; omega)
     omega
   · intro s hs s' hr as ha
     have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
     have hsub := subIn_of_callIn_tame hs hts
     have hcs : o.call s = true := callIn_call hs
     have hls : Sites.LetsOk o s := (Sites.LetFree.sub hlf hsub).weaken fun _ ⟨_, _, hx, _⟩ => .inl (by simp [hx])
-    exact (hout s s' as hcs (tameAt_sub hsub hts) hls hr ha).trans
+    exact (hout s s' as hcs (tameAt_sub hsub hcs hts) hls hr ha).trans
       ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
-
-omit hO hC in
-theorem free_subIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : SubIn t u) : Free P u := by
-  induction hs with
-  | refl => exact h
-  | arg ha _ ih => exact ih (h.args _ ha)
 
 omit hC in
 /-- **The calls of a tame source whose lets are `Bare` fit its own cost.** -/
@@ -571,7 +627,7 @@ theorem fits_cost {D : Decls} (hout : OutCost o (outCost o (D.cost o))) {e : Smt
   intro s hs s' hr as ha
   have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
   have hsub := subIn_of_callIn_tame hs ht
-  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub ht) (free_subIn hl hsub) hr ha).trans
+  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub (callIn_call hs) ht) (free_subIn hl hsub) hr ha).trans
     ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
 
 omit hC in

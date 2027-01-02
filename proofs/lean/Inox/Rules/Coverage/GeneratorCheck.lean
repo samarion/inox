@@ -1018,9 +1018,10 @@ def printedCheck (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_
 
 /-- At the model's fuel, where the refinements have no calls (`Hyp.truthPlain`). -/
 theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} {ls : List SmtTerm} (hO : Hyp o) {hd : SmtTerm → Bool}
-    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} (h : printedCheck r o hd nm ls = true) :
+    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} (h : printedCheck r o hd nm ls = true)
+    (hP : TruthPlain o) :
     PrintedThroughViews r ((findAll r o ls).map (Found.inst r o genFuel)) :=
-  printedThroughViews_of_checkOn hO hhd h fun _ _ => fuelOk_plain hO (Nat.le_refl _)
+  printedThroughViews_of_checkOn hO hhd h fun _ _ => fuelOk_plain hP (Nat.le_refl _)
 
 end Sites
 

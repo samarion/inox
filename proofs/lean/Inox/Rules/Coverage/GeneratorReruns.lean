@@ -35,6 +35,11 @@ structure CallHyp (o : Ops) : Prop extends Hyp o where
   specialIte : ∀ c x y, o.special (.ite c x y) = false
   guardLets : GuardKeepsLets o
   fnShaped : FnCallsShaped o
+  /-- the refinements of the calls typed by truth have no calls and no lets -/
+  truthPlain : TruthPlain o
+  /-- the calls of the refinements of a call typed by truth are calls of the call: of the arguments that its
+  parameters are put at (the merge reruns) -/
+  truthCalls : ∀ t h f, o.truthOf t = some (h, f) → ∀ fi, (CallIn o h fi → CallIn o t fi) ∧ (CallIn o f fi → CallIn o t fi)
 
 /-! ## The calls of a term -/
 
@@ -711,7 +716,7 @@ include hO
 
 
 /-- **The case of a call typed by truth knows what the operation does**: the clauses that it adds are of the call
-and of what `rq` makes of its refinements, whose calls are those of the call (`Hyp.truthCalls`). -/
+and of what `rq` makes of its refinements, whose calls are those of the call (`CallHyp.truthCalls`). -/
 theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
     {e : SmtTerm} {pol : Option Bool}
     (hop : CKg o D p A K (recOp o r p fs e) (fun _ => True) (fun x u => u = x))

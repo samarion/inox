@@ -442,12 +442,12 @@ def Bad (s : St) (u : SmtTerm) : Prop := (X.isB u ∧ ¬ PathB s u) ∨ Unclosed
 def Known (s : St) (t : SmtTerm) : Prop := Free (Bad X s) t
 
 /-- `u` is a subterm of `t`, outside of binders. -/
-inductive SubT (u : SmtTerm) : SmtTerm → Prop
-  | refl : SubT u u
-  | arg {t a : SmtTerm} : a ∈ argsOf t → SubT u a → SubT u t
+inductive SubU (u : SmtTerm) : SmtTerm → Prop
+  | refl : SubU u u
+  | arg {t a : SmtTerm} : a ∈ argsOf t → SubU u a → SubU u t
 
 /-- The calls in the term are known: the merged calls are read off the printed clauses. -/
-def CallsKnown (s : St) (t : SmtTerm) : Prop := ∀ u, SubT u t → X.isCall u = true → Known X s u
+def CallsKnown (s : St) (t : SmtTerm) : Prop := ∀ u, SubU u t → X.isCall u = true → Known X s u
 
 /-- **The meanings are ranked**: the meaning stored for a symbol mentions another symbol that the
 instance makes only if a meaning of that symbol was stored before. -/
@@ -686,7 +686,7 @@ theorem Known.of_closed {s s' : St} (h : ∀ d ∈ s.clauses.closed, d ∈ s'.cl
 theorem Known.grows {k : Nat} {s s' : St} (h : Grows X k s s') {t : SmtTerm} (ht : Known X s t) : Known X s' t :=
   Known.of_closed (fun _ hd => h.mem_closed hd) h.lhs h.paths ht
 
-theorem Known.sub {s : St} {t u : SmtTerm} (h : SubT u t) (ht : Known X s t) : Known X s u := by
+theorem Known.sub {s : St} {t u : SmtTerm} (h : SubU u t) (ht : Known X s t) : Known X s u := by
   induction h with
   | refl => exact ht
   | arg ha _ ih => exact ih (ht.args _ ha)

@@ -828,8 +828,8 @@ theorem ConstsBd.from {o : Ops} {Bd : SmtTerm → Prop} {v : SmtTerm} (h : Const
 
 
 /-- **The refinements of a call typed by truth have nothing that a property of lets and calls says**: they have
-neither (`Hyp.truthPlain`). -/
-theorem free_of_truth {o : Ops} (hO : Hyp o) {X : SmtTerm → Prop}
+neither (`TruthPlain`). -/
+theorem free_of_truth {o : Ops} (hP : TruthPlain o) {X : SmtTerm → Prop}
     (hX : ∀ s, X s → (letVarOf s).isSome = true ∨ ∃ f, CallIn o s f) {t h f : SmtTerm}
     (ht : o.truthOf t = some (h, f)) : Free X h ∧ Free X f := by
   have key : ∀ {u}, Free (fun s => o.call s = true ∨ (letVarOf s).isSome) u → Free X u := by
@@ -841,7 +841,7 @@ theorem free_of_truth {o : Ops} (hO : Hyp o) {X : SmtTerm → Prop}
       rcases hX _ hx with h | ⟨f, hf⟩
       · exact hn0 (.inr h)
       · exact hn f hf
-  exact ⟨key (hO.truthPlain _ _ _ ht).1, key (hO.truthPlain _ _ _ ht).2⟩
+  exact ⟨key (hP _ _ _ ht).1, key (hP _ _ _ ht).2⟩
 
 /-- **The refinements of a call typed by truth have nothing that a property of lets says**: they have no lets
 (`Hyp.truthLets`). -/
