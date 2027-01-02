@@ -1731,6 +1731,11 @@ structure TermSteps where
   /-- what the query assumes of `true` of the sets that their typings take elements out of
   (`assumeSplit`) -/
   splits : List Term := []
+  /-- for each rule, the template of its instance and the values that the instance gives the template's
+  symbols (`Checked.unfolds`), and the parameters and clauses of the templates (`Checked.templateClauses`),
+  as the certificate prints them: an instance's clauses are those of its template at these values -/
+  unfolds : List (Option (Nat × List (Sexp × Sexp))) := []
+  templateClauses : List (List Sexp × List Sexp) := []
 
 /-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
 (= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
@@ -4295,6 +4300,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             strict.map fun _ => ("Define", .atom "guarded"),
           cx := cxRead,
           tags,
+          unfolds := checked.unfolds, templateClauses := checked.templateClauses,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           -- those of the instances read with their definitions in place are only steps: their
           -- counterexamples are fresh, and no source expression has their instances
