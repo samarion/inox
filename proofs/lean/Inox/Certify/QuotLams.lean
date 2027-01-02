@@ -135,8 +135,8 @@ def quotDivLams (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (xs
 /-- Whether the equation `e` states the applications of the codes of a lambda of the parameters `ps` and
 the body `b`, whose dispatcher is `h`: its body is what `b` is lowered to where the captured variables are
 those of `Γ`, with results of a kind whose equality is kept, for the instances `es`, of a type that SMT
-compares, or, for a dispatcher of classes, of integers, Booleans, codes and tuples of these, which hold
-function values. The body may have applications of the lambdas that the query makes of its divisions in the places
+compares, or, for a dispatcher of classes, of integers, Booleans, codes and tuples of these, or of datatypes and tuples of
+`Link.mixRes`, which hold function values. The body may have applications of the lambdas that the query makes of its divisions in the places
 of these (`quotDivLams`). -/
 def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equation) (h : Id)
     (ps : List Param) (b : Expr) (Γ : Id → Option (Expr × LK)) : Bool :=
@@ -146,7 +146,8 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
     let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
       eqTyCheck (dataOf r) (sigOf e).ret &&
-      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsLK (L.clsSorts R) k &&
+      (L.clsDisp R h && L.codeRes R k && (clsLK (L.clsSorts R) k ||
+          L.mixRes R k && ((k matches .data _) || qArgF (dataOf r) (foDatas (dataOf r)) (sigOf e).ret)) &&
           !resFnFree R.program (arrowRes (erase (L.dTy R h))) ||
         repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           (!L.clsDisp R h || ks.all (clsArgB (L.fnTys R) (L.clsSorts R)))) &&
@@ -599,7 +600,12 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
   rcases hkd with hkd | ⟨⟨hrk, hkeys⟩, -⟩
   · rcases hveq with ⟨hf, -⟩ | ⟨-, rfl⟩
     · rw [hkd.2] at hf; cases hf
-    · rw [vk_cls_unique H.clsData H.codeOne hkd.1.2 hu hua hv' haT hvT]
+    · rcases hkd.1.2 with hk | hk
+      · rw [vk_cls_unique H.clsData H.codeOne hk hu hua hv' haT hvT]
+      · refine (H.holdOne _ _ _ hap hkd.1.1.1 hk.1 hu hua hv' haT hvT (hk.2.symm.imp id fun h => ?_)).symm
+        split at h
+        · exact ⟨_, rfl⟩
+        · cases h
   · rcases hveq with ⟨-, hveq⟩ | ⟨-, rfl⟩
     · exact (lowered_same H.hyps hkeys hrk hu hu2 hua hv' hveq (eqTy_of_check hDk hret) haT hvT).symm
     · exact (lowered_unique H.hyps hkeys hrk hu hua hv' (eqTy_of_check hDk hret) haT hvT).symm
