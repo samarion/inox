@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 09:28 (Zurich).
+Last update: January 2, 2027, 11:09 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-sixth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-seventh is being collected on `twenty-seventh-batch` |
+| Next | What `main` still lacks, see below | `twenty-seventh-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-eighth is being collected on `twenty-eighth-batch` |
 
 ## Status
 
@@ -94,6 +94,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `63d5dca16` (twenty-fourth batch) | Passes, 10,345 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `20040ca7c` (twenty-fifth batch) | Passes, 10,357 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509, the same ones: `Formulas-1` went over the limit of a minute in the measurement, and is accepted in 58 seconds next to the checker of the twenty-fourth, which takes 60. CI's check on terms gives 504 in time, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `38c095f71` (twenty-sixth batch) | Passes, 10,364 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
+| `281e7e524` (twenty-seventh batch) | Passes, 10,379 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones; sort-preserves-content-2 now takes 55 s instead of 39 s. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -210,6 +211,7 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 11:09.** The twenty-seventh batch is built and measured (`281e7e524`): see [Checks](#checks). Nothing is lost. Beyond what the entries below name, it has: refinements of constructor fields next to quotients (`Joined/RefHolds.lean`), nested merged calls in the checker (`reachedMergedN`), calls whose arguments are let variables (`SiteR.view_of_kept`, with the open premise `SiteAReplaced`), refinements with calls in the generator's model up to a budget, and tidy results asked of function values only at typed arguments (`TArgs`). The checker is slower on one large certificate (55 s instead of 39 s); the cause is being looked for. The twenty-eighth batch starts with `KeptWays`, which asks that conditions are kept only on the way to each call.
 - **January 2, 2027, 09:28.** The repair of `KeptConds` is in the twenty-seventh batch (`kept-conds`, `merge-site-accept`), and the build continues with it. `CallHyp.enablesSemBP_of_checkOn` needs no
   premise on kept conditions; `MergedSitesOk` does still, through `siteAIsSite_of_kept`, and its lemmas are to be restated for the sites up to lets (`SiteA`) next.
 - **January 2, 2027, 09:11.** Joined the twenty-seventh batch: lambdas in the bodies of functions that capture a bag (`functions-on-bags`); variables of data that hold both function values
