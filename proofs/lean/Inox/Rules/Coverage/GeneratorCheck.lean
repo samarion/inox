@@ -137,9 +137,15 @@ def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool 
     | .Apply f _ => decide (f = a)
     | _ => false)
 
-/-- `e` is tame where `v` says whether `rec` visits it: its root and its operands are. -/
+/-- `e` is a quantifier without calls, in which no symbol may be the function of a call (`TameAt.closedQ`). -/
+def closedQB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool :=
+  isForall e && !o.special e && freeB o e && allFree (fun s => !hd s) e &&
+    (argsOf e).all fun a => !hd (spine a).1 || o.call a
+
+/-- `e` is tame where `v` says whether `rec` visits it: it is a quantifier without calls, or its root and its
+operands are. -/
 def tameAtB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
-  tameRootB o hd v e && (argsOf e).attach.all fun a => tameAtB o hd (decide (a.1 ∈ visited e)) a.1
+  closedQB o hd e || (tameRootB o hd v e && (argsOf e).attach.all fun a => tameAtB o hd (decide (a.1 ∈ visited e)) a.1)
 termination_by sizeOf e
 decreasing_by exact argsOf_lt a.2
 
@@ -149,14 +155,28 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
     ∀ v e, tameAtB o hd v e = true → TameAt o true v e
   | v, e, h => by
       unfold tameAtB at h
+      rw [Bool.or_eq_true] at h
+      rcases h with hq | h
+      · unfold closedQB at hq
+        simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hq
+        obtain ⟨⟨⟨⟨hf, hs⟩, hc⟩, hb⟩, hh⟩ := hq
+        refine .closedQ hf hs (fun a ha' hn hc' => ?_) (free_of_freeB hc)
+          (free_weakenP (fun u hu => ?_) (free_of_allFree e hb))
+        · have := hh a ha'
+          cases hhq : hd (spine a).1
+          · exact (hn (hhd _ hhq)).elim
+          · rw [hhq, hc'] at this; cases this
+        · cases hh' : hd u
+          · exact (hu (hhd u hh')).elim
+          · simp
       simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
       obtain ⟨hr, hargs⟩ := h
       unfold tameRootB at hr
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hr
       obtain ⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hns⟩, hf⟩, hshape⟩, hbod⟩, hhead⟩ := hr
-      refine ⟨hs, fun c b hab => ?_, fun x w hv => ?_, fun ms b hlo m hm x w hv => ?_, fun f a he => ?_,
-        fun x y he => ?_, fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' hn hc => ?_,
-        fun a ha' => tameAt_of_tameAtB hhd _ a (hargs a ha')⟩
+      refine .mk hs (fun c b hab => ?_) (fun x w hv => ?_) (fun ms b hlo m hm x w hv => ?_) (fun f a he => ?_)
+        (fun x y he => ?_) (fun x y he => ?_) (fun x y he => ?_) (fun b hb => ?_) (fun a ha' hn hc => ?_)
+        (fun a ha' => tameAt_of_tameAtB hhd _ a (hargs a ha'))
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
         exact ⟨fun _ => free_of_freeB ha.1.1, ha.1.2,

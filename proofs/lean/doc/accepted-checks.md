@@ -116,7 +116,10 @@ into the bodies of quantifiers. A call anywhere in a body with a quantifier, ins
 therefore puts the whole body outside `bodySites_msite` and `bodyRows_blk`. The `bodiesOf` clause of `TameAt` is
 never used on a quantifier for the same reason.
 
-The plan to close this is in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
+A quantifier without calls no longer costs anything: `TameAt.closedQ` makes a quantifier tame where it has no
+call and no symbol in it heads a call (`Bare`), and `tameAtB` accepts it (`closedQB`). `TameAt.closed_of_forall`
+says that this is the only way a quantifier is tame for now, so the site theorems go through unchanged. The plan
+for quantifiers with calls is in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
 function's template, a forall node of `TameAt` asks for its lifted assumptions and closed conjuncts what it asks
 of operands, and for each conjunct that keeps variables only what its own template needs, so that a body whose
 quantifiers have no calls is `Tame` with no other premise. In the quantifier's template (`genQuant`), the calls of
