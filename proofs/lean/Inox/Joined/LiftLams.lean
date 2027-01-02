@@ -77,6 +77,18 @@ def defsIn (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) :
     | some d => d :: defsIn tups ds n d.2
     | none => []
 
+/-- The arguments of an application of a constant to any terms. -/
+def liftArgs : Term → Option (List Term)
+  | .Apply f a => (liftArgs f).map (· ++ [a])
+  | .UConst _ _ => some []
+  | _ => none
+
+/-- The calls of `f` with `n` arguments in `t`. -/
+def liftCallsIn (f : native_String) (n : Nat) : Term → List Term
+  | t@(.Apply g a) => (if headOf (__eo_to_smt t) == some f && (liftArgs t).any (·.length == n) then [t] else []) ++
+      liftCallsIn f n g ++ liftCallsIn f n a
+  | _ => []
+
 /-- The constants of what the lambda `c` captures and the equation of its applications that reads
 them, from the function that lifts it (`TermSteps.lifts`). -/
 def liftedEq (r : TermSteps) (c : Term) : Option (List Term × Equation) := do
@@ -127,7 +139,13 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
     | _ => none
   let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
   let vars := (varsOf r.tuples (fnVars r.tuples r.fns) S r.query).map Prod.fst
-  r.lambdas.flatMap fun e => Option.getD (dflt := []) do
+  -- the equations for any values of what the lambdas capture, at the values that they capture
+  let insts := r.lambdas.filterMap fun e => do
+    let c ← e.args.head?
+    let (xs, b) ← liftedEq r c
+    let us ← callArgs (← r.fresh.findSome? fun | .define k rhs => if k == c then some rhs else none | _ => none)
+    some { b with term := replaceAll (xs.zip us) b.term }
+  (r.lambdas.flatMap fun e => Option.getD (dflt := []) do
     let c ← e.args.head?
     let rhs ← r.fresh.findSome? fun
       | .define k rhs => if k == c then some rhs else none
@@ -153,7 +171,32 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
       | some (xs, b) =>
         let l' := lift b xs
         if l'.eq.term == l.eq.term then [l] else [l', l]
-      | none => [l])
+      | none => [l])) ++
+  -- also those that the body of another lambda has as such calls, and that no constant names
+  (r.lifts.flatMap fun d => Option.getD (dflt := []) do
+    let (call, v) ← match d.term with
+      | .Apply (.Apply (.UOp .eq) call) v => some (call, v)
+      | _ => none
+    let f ← headOf (__eo_to_smt call)
+    let e ← r.lifts.find? fun e => e.args.head? == some v
+    let s ← S.find? fun s => nm s.name == f
+    let calls := ((r.lambdas ++ insts).flatMap fun l => (liftCallsIn f d.args.length l.term).filter fun t =>
+      !l.args.any fun a => (constsOf t).contains a).eraseDups.filter fun t =>
+        !r.fresh.any fun | .define _ rhs => rhs == t | _ => false
+    some (calls.filterMap fun t => do
+      let us ← liftArgs t
+      let ks := us.zipIdx.map fun (u, i) => capConst i (__eo_typeof u)
+      let ids ← ks.mapM fun k => (asConst (__eo_to_smt k)).map (idOf ·.1)
+      some {
+        sig := s
+        caps := ((lamCaps L s.name).zip (ids.zip (s.params.zip us))).map
+          fun (p, x, q, u) => ⟨p.1, x, q.2, __eo_to_smt u⟩
+        eq := { e with
+          term := replaceAll (d.args.zip ks) e.term
+          source := e.source.map (replaceAll (d.args.zip ks))
+          locals := ids ++ vars }
+        defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
+        places := [] }))
 
 /-- A function that lifts a lambda of the input, with the lets around the lambda, its parameters and
 its body, and the variables that it captures, with their types. -/

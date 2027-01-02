@@ -870,7 +870,7 @@ def constDefs (r : TermSteps) : List (Term × Term) :=
 with the operations themselves: an application of a lambda of `lams` may be any operation. -/
 def sameOps (lams : List Term) : Term → Term → Bool
   | a@(.Apply f x), b =>
-    a == b || (match callArgs a with | some (c :: _ :: _) => lams.contains c | _ => false) ||
+    a == b || (b matches .Apply _ _) && (match callArgs a with | some (c :: _ :: _) => lams.contains c | _ => false) ||
       match b with
       | .Apply g y => sameOps lams f g && sameOps lams x y
       | _ => false
@@ -886,6 +886,12 @@ def opParams (lams : List Term) : List (Term × Term) → List (Term × Term) �
     | (a, z) :: az' => if sameOps lams a o then (opParams lams az' ((o, z) :: seen) os).map (z :: ·)
       else (opParams lams az seen os).map ((seen.lookup o).getD o :: ·)
     | [] => (opParams lams [] seen os).map ((seen.lookup o).getD o :: ·)
+
+/-- The terms `as` that a lambda for an operation is applied to, each with the operand of the operation that `opParams` takes
+it for. -/
+def opPairs (lams : List Term) : List Term → List Term → List (Term × Term)
+  | a :: as, o :: os => if sameOps lams a o then (a, o) :: opPairs lams as os else opPairs lams (a :: as) os
+  | _, _ => []
 
 /-- The function of an application and its arguments. -/
 def appliedTo : Term → Term × List Term
@@ -908,8 +914,7 @@ def opEquationsIn (lams : List Term) (n : Nat) : Nat → Term → Term → List 
             let zs := as.zipIdx.map fun (a, i) => Term.UConst (n + i) (__eo_typeof a)
             (match opParams lams (as.zip zs) [] os with
               | some os => (equationOf (.Apply (.Apply (.UOp .eq) ((c :: zs).foldl .Apply g)) (os.foldl .Apply o))).toList
-              | none => []) ++ as.flatMap fun a => os.flatMap fun o =>
-                if sameOps lams a o then opEquationsIn lams n d a o else []
+              | none => []) ++ (opPairs lams as os).flatMap fun (a, o) => opEquationsIn lams n d a o
       | [] => []
 
 /-- The equations of the solver's lambdas for the operations of the lambdas in the bodies of functions that `r` has none
@@ -933,14 +938,51 @@ def opEquations (r : TermSteps) : List Equation :=
     | _, _ => none
   found.foldl (init := []) fun acc e => if acc.any (·.args.head? == e.args.head?) then acc else acc ++ [e]
 
+/-- The applications of functions in `a` where `b`, the same term otherwise, has constants, with these constants. -/
+def namedCalls : Term → Term → List (Term × Term)
+  | a, b@(.UConst _ _) => if a == b || (callArgs a).all (·.isEmpty) then [] else [(a, b)]
+  | .Apply f x, .Apply g y => namedCalls f g ++ namedCalls x y
+  | _, _ => []
+
+/-- The term that the steps of `r` define the constant `t` as, among `us`, through at most `n` other constants. -/
+def definedAmong (r : TermSteps) (us : List Term) : Nat → Term → Option Term
+  | 0, _ => none
+  | n + 1, t => if us.contains t then some t else
+    (r.fresh.findSome? fun | .define k rhs => if k == t then some rhs else none | _ => none).bind (definedAmong r us n)
+
+/-- The solver's lambdas that functions lift in `r`, for any values of what they capture, where the steps have no such
+equations of them (`TermSteps.lifts`): one equation of a lambda has the call of the function, another the constant of the
+lambda in its place, and the equation of this one reads the arguments of the call. -/
+def liftedOps (r : TermSteps) : List Equation :=
+  let known := r.lifts.filterMap fun d => match d.term with
+    | .Apply (.Apply (.UOp .eq) u) _ => headOf (__eo_to_smt u)
+    | _ => none
+  let calls := (r.lambdas.flatMap fun e => r.lambdas.flatMap fun e' =>
+    if e.args == e'.args then namedCalls e.term e'.term else []).eraseDups
+  let found := calls.foldl (init := []) fun acc (t, c) => match headOf (__eo_to_smt t) with
+    | some f => if (known ++ acc.map (·.1)).contains f then acc else acc ++ [(f, t, c)]
+    | none => acc
+  found.zipIdx.flatMap fun ((_, t, c), i) => Option.getD (dflt := []) do
+    let us ← callArgs t
+    let e ← r.lambdas.find? (·.args.head? == some c)
+    let zs := us.zipIdx.map fun (u, j) => Term.UConst (2100000000 + 1000 * i + j) (__eo_typeof u)
+    let v := Term.UConst (2100000999 + 1000 * i) (__eo_typeof c)
+    let ρ := (constsOf e.term).eraseDups.filterMap fun k =>
+      ((definedAmong r us 10 k).bind ((us.zip zs).lookup ·)).map fun z => (k, z)
+    let d ← equationOf (.Apply (.Apply (.UOp .eq) (replaceAll (us.zip zs) t)) v)
+    let e' ← equationOf (replaceAll (us.zip zs) (Inox.Bridge.replaceConsts ((c, v) :: ρ) e.term))
+    some ([d, e'].map fun q => { q with tuples := e.tuples, fns := e.fns })
+
 /-- The steps `r` whose lambdas read each constant that a step defines as another one, or as data, as that
 term (`constDefs`), such as the constant through which the solver reads a value of a datatype that a lambda captures: the lambdas of the steps are what the
 link relates to those of the input, and the steps keep their assumptions (`withConstDefs_same`). Those of operations that
-the certificate has no equations of are added (`opEquations`). -/
+the certificate has no equations of are added (`opEquations`), and those of the functions that lift such ones
+(`liftedOps`). -/
 def withConstDefs (r : TermSteps) : TermSteps :=
   let r := match opEquations r with
     | [] => r
     | es => { r with lambdas := r.lambdas ++ es }
+  let r := { r with lifts := if r.lifts.isEmpty then [] else r.lifts ++ liftedOps r }
   match constDefs r with
   | [] => r
   | ρ => { r with lambdas := r.lambdas.map fun e =>

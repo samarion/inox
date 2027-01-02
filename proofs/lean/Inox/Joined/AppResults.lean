@@ -1896,14 +1896,17 @@ def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
 /-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, whose arguments have
-other such constants, with the definitions of these in their places. -/
+other such constants, or ones that `defs` define as data, such as a bag that a lambda captures, with the definitions of
+these in their places. -/
 def nestedConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let ds := defs.filter fun d => (match d.1 with
     | .UConst _ .Int => true
     | _ => false) && (match smtHead d.2 with
     | .UConst _ _ => true
     | _ => false)
-  let σ := Inox.Rules.bindsOf ds
+  let σ := Inox.Rules.bindsOf (ds ++ defs.filter fun d => match smtHead d.2 with
+    | .DtCons _ _ _ | .DtSel _ _ _ _ | .ite _ _ _ => true
+    | _ => false)
   ds.filterMap fun d => let t := Inox.Rules.normT σ 8 d.2; if t = d.2 then none else some (d.1, t)
 
 theorem nestedConsts_ok {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (h : DefsOk M defs) :
@@ -1926,7 +1929,7 @@ theorem nestedConsts_ok {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (h : D
       cases he
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       refine ⟨⟨hc.1.1.1, hc.1.2⟩, ?_⟩
-      have := hds d' hd'
+      have := (List.mem_append.mp hd').elim (hds d') fun h' => h d' (List.mem_filter.mp h').1
       rw [hs, __smtx_model_eval] at this
       exact this
     · cases he

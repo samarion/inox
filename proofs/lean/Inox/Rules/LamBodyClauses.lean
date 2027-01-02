@@ -61,9 +61,13 @@ def appsThrough (p : Paths) : Nat → List SmtTerm → List SmtTerm
     let ds := (p.defs.filter fun d => us.contains d.1).map (·.2)
     ts.flatMap appTerms ++ if ds.isEmpty then [] else appsThrough p n ds
 
+/-- The applications in the right sides of the clauses `cs` of equations. -/
+def bodyApps (cs : List SmtTerm) : List SmtTerm :=
+  ((cs.flatMap fun | .imp _ (.eq _ b) => appTerms b | _ => []).uniqT).filter fun c => !(smtArgs c).isEmpty
+
 /-- What the bodies of the lambdas `qs` are at the applications that a fact of `r` unfolds to a term that
 isn't the body (`lamUnfoldAtB`), at the applications in this term and in the definitions of its constants, such as
-that of the lambda that Inox makes of a part of the body, and at those of `guardApps`. -/
+that of the lambda that Inox makes of a part of the body, at those in these bodies, and at those of `guardApps`. -/
 def lamBodyClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
     (S : List Sig) (qs : List LamCode) : List SmtTerm :=
   if qs.isEmpty || !dataCheck D then [] else
@@ -71,8 +75,9 @@ def lamBodyClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (
     | some (prem, conc) => match unfoldConc conc with
       | some (lhs, rhs) =>
         if qs.any (lamUnfoldAtB p J D S prem lhs rhs) then [] else
-          (lhs :: (appsThrough p 8 [rhs]).uniqT.filter fun c => !(smtArgs c).isEmpty).flatMap fun lhs =>
+          let cs := (lhs :: (appsThrough p 8 [rhs]).uniqT.filter fun c => !(smtArgs c).isEmpty).flatMap fun lhs =>
             qs.filterMap (lamBodyClause? p J D S prem lhs)
+          cs ++ (bodyApps cs).flatMap fun lhs => qs.filterMap (lamBodyClause? p J D S prem lhs)
       | none => []
     | none => []).uniqT ++
   ((guardApps r).flatMap fun lhs => qs.filterMap (lamBodyClause? p J D S (.Boolean true) lhs)).uniqT
@@ -116,8 +121,8 @@ theorem lamBodyClauses_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p :
     · cases hc
     split at hc
     · cases hc
-    obtain ⟨l, -, hc⟩ := List.mem_flatMap.mp hc
-    exact key hc
+    exact (List.mem_append.mp hc).elim (fun hc => (List.mem_flatMap.mp hc).elim fun _ h => key h.2)
+      fun hc => (List.mem_flatMap.mp hc).elim fun _ h => key h.2
   · obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hc)
     exact key hc
 

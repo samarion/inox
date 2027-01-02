@@ -246,26 +246,33 @@ def liftRefB [TypedLams] (R : InputRead) (L : Link) (W : List (Callee × List Ty
     else none
 
 /-- Whether the term `u` is the call of a function that lifts a lambda of the body of a function of the
-input, at arguments that have values of the input, where it has a value. -/
+input, at arguments that have values of the input, where it has a value, given the definitions `Δ` of constants. -/
 def liftCallB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (u : SmtTerm) : Bool :=
+    (Δ : List (SmtTerm × SmtTerm)) (u : SmtTerm) : Bool :=
   S.any fun s => ((L.sig R).lams s.name).isSome && !s.prop &&
     decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
     decide (((L.sig R).lamArgs s.name).length = s.params.length) &&
     decide ((smtArgs u).length = s.params.length) &&
     decide (((L.sig R).lamArgs s.name).map Prod.fst).Nodup &&
     ((smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params)).all fun a =>
-      capTermB R L D S Γ [] [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
+      capTermB R L D S Γ Δ [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
 
-/-- The calls of the script that lift lambdas, which have values under no guard (`liftCallB`). -/
+/-- The codes of the lambdas of `liftLams` that read definitions of constants, each with the guard that these hold and
+the definitions. -/
+def definedLifts (r : TermSteps) (S : List Sig) (L : Link) (D : List Data) (Γ : List (Id × Ty)) :
+    List (SmtTerm × List (SmtTerm × SmtTerm) × SmtTerm) :=
+  (((liftLams r S L).filter fun l => !l.defs.isEmpty).map fun l =>
+    (l.defs.foldr defGuard (.Boolean true), l.defs, (l.code D Γ).code)).dedup
+
+/-- The calls of the script that lift lambdas, which have values under no guard (`liftCallB`), and those of
+`definedLifts`. -/
 def liftCalls (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × SmtTerm) :=
   if L0.lf.isEmpty then [] else
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  ((scriptTerms r).filter fun u =>
-    liftCallB R { L0 with ur := [] } D S Γ u && liftCallB R (L0.withRefs R r) D S Γ u).map
-      (.Boolean true, ·)
+  (((scriptTerms r).map fun u => (SmtTerm.Boolean true, ([] : List (SmtTerm × SmtTerm)), u)) ++ definedLifts r S L0 D Γ).filterMap fun (g, Δ, u) =>
+    if liftCallB R { L0 with ur := [] } D S Γ Δ u && liftCallB R (L0.withRefs R r) D S Γ Δ u then some (g, u) else none
 
 /-- `liftCalls`, which reads the link with the refinements of results once. -/
 def liftCallsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × SmtTerm) :=
@@ -274,9 +281,8 @@ def liftCallsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm ×
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let L2 := L0.withRefs R r
-  ((scriptTerms r).filter fun u =>
-    liftCallB R { L0 with ur := [] } D S Γ u && liftCallB R L2 D S Γ u).map
-      (.Boolean true, ·)
+  (((scriptTerms r).map fun u => (SmtTerm.Boolean true, ([] : List (SmtTerm × SmtTerm)), u)) ++ definedLifts r S L0 D Γ).filterMap fun (g, Δ, u) =>
+    if liftCallB R { L0 with ur := [] } D S Γ Δ u && liftCallB R L2 D S Γ Δ u then some (g, u) else none
 
 omit [ByResults] in
 @[csimp] theorem liftCalls_eq_once : @liftCalls = @liftCallsOnce := rfl
@@ -589,7 +595,7 @@ theorem liftRefB_inBs [TypedLams] (R : InputRead) (L : Link) (bs : List Binding)
 
 theorem liftCallB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     liftCallB R (L.withInBs bs) = liftCallB R L := by
-  funext D S Γ u
+  funext D S Γ Δ u
   simp only [liftCallB, sig_inBs, capTermB_inBs]
 
 /-- The calls of `liftCalls` have values. -/
@@ -606,14 +612,23 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) [AppsValued O R r L0 M] :
     Inox.Bridge.Inv G O (linkProgram R r L0) (dataOf r) (sigsR r) M (liftCalls R r L0) := by
-  intro q hq _
+  intro q hq hg
   unfold liftCalls at hq
   split at hq
   · cases hq
-  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨⟨g, Δ, u⟩, hm, hu⟩ := List.mem_filterMap.mp hq
+  obtain ⟨h, hu⟩ := Option.ite_none_right_eq_some.mp hu
+  cases hu
+  have hΔ : ∀ d ∈ Δ, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true := by
+    rcases List.mem_append.mp hm with hm | hm
+    · obtain ⟨_, -, he⟩ := List.mem_map.mp hm
+      cases he
+      exact fun _ h => absurd h List.not_mem_nil
+    · obtain ⟨_, -, he⟩ := List.mem_map.mp (List.mem_dedup.mp hm)
+      cases he
+      exact (guard_defs hg).1
   have hB : liftCallB R L (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u = true := by
-    have h := (List.mem_filter.mp hu).2
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Δ u = true := by
     simp only [Bool.and_eq_true] at h
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · rw [liftCallB_inBs]; exact h.1
@@ -624,7 +639,7 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨ps, b, k⟩, hlk⟩, hsp⟩, hu⟩, hla⟩, hlu⟩, hnd⟩, hargs⟩ := hc
   obtain ⟨_, _, -, -, -, -, -, h⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
     hlu hnd fun a ha => capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV
-      (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
+      hΔ (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
   exact h
 
 /-- The value of a term that `termTy` types, and the value of the input that it is the lowering of. -/
