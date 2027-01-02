@@ -593,17 +593,24 @@ theorem keptCalls_of_keptCallsB {o : Ops} {e₀ : SmtTerm} (h : keptCallsB o e�
   simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
   exact ⟨fun a ha fs => keep_of_keepOpB fs (this.1 a ha), unmarked_of_unmarkedB this.2⟩
 
-/-- **The check of `PrintedThroughViews`** on the instances `Fs`, and of the calls that their bodies keep. -/
+/-- The check that no condition of a body is deeper than the facts that the generator reads (`Deep`). -/
+def deepB (e₀ : SmtTerm) : Bool := allSub (fun s => decide (condDepth s < 999)) e₀
+
+theorem deep_of_deepB {e₀ : SmtTerm} (h : deepB e₀ = true) : Deep e₀ := fun s hs => by
+  simpa using allSub_sound h s hs
+
+/-- **The check of `PrintedThroughViews`** on the instances `Fs`, of the calls that their bodies keep, and of the
+depth of their conditions. -/
 def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
     Bool :=
-  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀)
+  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀) && Fs.all (deepB ·.e₀)
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
     (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨hok, hen⟩, -⟩ := h
+  obtain ⟨⟨⟨hok, hen⟩, -⟩, -⟩ := h
   refine ⟨fun I hI => ?_, fun pre c bs post hfr hc b hb q hq hqc => ?_⟩
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact ok_of_okB hO hhd (hok F hF)
@@ -642,15 +649,19 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     refine ⟨hk F hF, keptCalls_of_keptCallsB ?_⟩
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact h.2 F hF) hm (fun I hI => by
+    exact h.1.2 F hF) hm (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hR) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hRp) fun I hI => by
+    exact hRp) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact freshBelow_of_okB hnm (h.1.1 F hF)
+    exact freshBelow_of_okB hnm (h.1.1.1 F hF)) fun I hI _ => by
+    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
+    unfold printedCheckOn at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact deep_of_deepB (h.2 F hF)
 
 /-- `enablesSemBP_of_checkOn` for a program of `CallHyp`, whose merged arguments rerun the calls of their
 branches (`CallHyp.argRunHyp`). -/
