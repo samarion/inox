@@ -46,7 +46,7 @@ Limit: the other arguments and the results are of types whose values the program
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
-open Inox.Quotient (HasE Veq Shape Laws GLaws Alike CongruentT ArgRel ArgsRel dataT GoodArg goodArg_data SortsCmp TypedRep CmpArgs cmpT cmpA shapeT
+open Inox.Quotient (HasE Veq Shape Laws GLaws Alike CongruentT ArgRel ArgsRel GoodArg goodArg_data SortsCmp TypedRep CmpArgs cmpT cmpA shapeT
   shapeA fieldShapes classGraph inList allCtors allCtors_ok fieldTysB)
 
 /-! ## Values of one class -/
@@ -103,10 +103,10 @@ theorem plain_of_hasE {O : Oracle} {P : Program} {W : List (Id × List Ty)}
     exact plains_of_zip hl fun p hp => ih p hp (plainTysB_mem h _ (List.of_mem_zip hp).2)
 
 /-- The value `v` is of the erased type `t`, and its collections are stored, where the program compares the datatypes of `t`; where it
-doesn't (`adtsCmpT`), so that the values may hold function values, or `t` is a type of functions, `v` is of `t` as `TCV` says. -/
+doesn't (`adtsCmpT`), so that the values may hold function values, or `t` is a type of functions or of tuples that hold them, `v` is of `t` as `TCV` says. -/
 def ArgTyped (O : Oracle) (P : Program) (t : Ty) (v : Value) : Prop :=
-  (dataT t = true → Inox.Quotient.adtsCmpT P t = true → HasE O P t v ∧ Inox.Quotient.Stored O P t v) ∧
-    (dataT t = false ∨ Inox.Quotient.adtsCmpT P t = false → TCV O P t v)
+  (Inox.Quotient.fnFreeT t = true → Inox.Quotient.adtsCmpT P t = true → HasE O P t v ∧ Inox.Quotient.Stored O P t v) ∧
+    (Inox.Quotient.fnFreeT t = false ∨ Inox.Quotient.adtsCmpT P t = false → TCV O P t v)
 
 /-- The results of the function value on values of the types `ts` are of the type `u`, and their collections
 are stored, where the results hold no function values: `u` has no types of functions, and the program compares
@@ -115,12 +115,28 @@ def FnTyped (O : Oracle) (P : Program) (ts : List Ty) (u : Ty) (w : Value) : Pro
   Inox.Quotient.fnFreeT u = true → Inox.Quotient.adtsCmpT P u = true → ∀ vs, vs.length = ts.length → (∀ p ∈ vs.zip ts, ArgTyped O P p.2 p.1) →
     ∀ n r, fapply noGraph O P n w vs = .Ok r → HasE O P u r ∧ Inox.Quotient.Stored O P u r
 
+theorem fnFree_of_detB {W : Id → List Ty → Bool} : ∀ {t : Ty}, Inox.Quotient.detB W t = true → Inox.Quotient.fnFreeT t = true
+  | .TupleType ts, h => by
+    simp only [Inox.Quotient.detB] at h
+    simp only [Inox.Quotient.fnFreeT]
+    exact go h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [Inox.Quotient.detB] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _
+  | .BagType _, _ | .MapType _ _, _ | .ADTType _ _, _ | .RefinementType _ _ _, _ | .SigmaType _ _, _
+  | .PropType, _ => rfl
+where go : ∀ {ts : List Ty}, Inox.Quotient.detBs W ts = true → Inox.Quotient.fnFreeA ts = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [Inox.Quotient.detBs, Bool.and_eq_true] at h
+    simp only [Inox.Quotient.fnFreeA, fnFree_of_detB h.1, go h.2, Bool.and_self]
+
 /-- The values of the types `ts` that no functions are of are typed at these, where these are types of data. -/
 theorem argTyped_det {O : Oracle} {P P0 : Program} (hO : O.Sound) (hT : O.TypingWF P0)
     {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W) (hI : Inox.Quotient.InvDet O P W) {t : Ty}
     (ht : Inox.Quotient.detB W t = true) (hc : Inox.Quotient.adtsCmpT P t = true) {v : Value}
     (hv : ArgTyped O P t v) : O.has_type P (.Env [] []) v t = true :=
-  have hd : dataT t = true := by cases t <;> first | rfl | (simp [Inox.Quotient.detB] at ht)
+  have hd := fnFree_of_detB ht
   hT.detC _ _ (Inox.Quotient.hasE_closed hT hO hW hI (hv.1 hd hc).1 ht (hv.1 hd hc).2)
 
 /-- The result of the application of a function value of a function type to values of the types of its
@@ -226,18 +242,58 @@ theorem classGraph_not_stuck {w : Value} (hF : F w) {X : Asm} {n : Int} {vs : Li
   · simp
   · split <;> simp
 
+mutual
+/-- The types of kinds hold no function values outside data. -/
+theorem fnFree_kindTy {σ : Id → Id} {D : Id → List Ty} :
+    ∀ k : LK, Inox.Quotient.fnFreeT (Inox.Lowered.kindTy σ D k) = true
+  | .tuple ks => by
+    simp only [Inox.Lowered.kindTy, Inox.Quotient.fnFreeT]; exact fnFree_kindTys ks
+  | .int | .prim | .any | .data _ | .code _ | .wrap _ | .bool | .mset _ _ | .mmap _ _ _ _ | .bv _ _ | .char
+  | .real | .unit | .sbv _ | .fn _ _ | .fp _ _ | .rm | .str | .tupd _ _ | .truth => by
+    simp [Inox.Lowered.kindTy, Inox.Quotient.fnFreeT]
+/-- `fnFree_kindTy` of each kind. -/
+theorem fnFree_kindTys {σ : Id → Id} {D : Id → List Ty} :
+    ∀ ks : List LK, Inox.Quotient.fnFreeA (Inox.Lowered.kindTys σ D ks) = true
+  | [] => rfl
+  | k :: ks => by
+    simp only [Inox.Lowered.kindTys, Inox.Quotient.fnFreeA, fnFree_kindTy k, fnFree_kindTys ks, Bool.and_self]
+end
+
+mutual
 /-- The type of the values of a kind of an argument, where `τc` gives that of the function values of a
 dispatcher. -/
 def dispArgTy (σ : Id → Id) (D : Id → List Ty) (τc : Id → Ty) : LK → Ty
   | .code g => τc g
+  | .tuple ks => .TupleType (dispArgTys σ D τc ks)
   | k => Inox.Lowered.kindTy σ D k
+/-- `dispArgTy` of each kind. -/
+def dispArgTys (σ : Id → Id) (D : Id → List Ty) (τc : Id → Ty) : List LK → List Ty
+  | [] => []
+  | k :: ks => dispArgTy σ D τc k :: dispArgTys σ D τc ks
+end
 
-theorem dispArgTy_rep {σ : Id → Id} {D : Id → List Ty} {τc : Id → Ty} {E : Id → Bool} {k : LK}
-    (h : repKind E k = true) : dispArgTy σ D τc k = Inox.Lowered.kindTy σ D k := by
-  cases k <;> first | rfl | (simp [repKind] at h)
+theorem dispArgTys_map {σ : Id → Id} {D : Id → List Ty} {τc : Id → Ty} : ∀ ks : List LK,
+    dispArgTys σ D τc ks = ks.map (dispArgTy σ D τc)
+  | [] => rfl
+  | k :: ks => by rw [dispArgTys, dispArgTys_map ks, List.map_cons]
 
-theorem dataT_kindTy {σ : Id → Id} {D : Id → List Ty} (k : LK) : dataT (Inox.Lowered.kindTy σ D k) = true := by
-  cases k <;> rfl
+mutual
+theorem dispArgTy_rep {σ : Id → Id} {D : Id → List Ty} {τc : Id → Ty} {E : Id → Bool} : ∀ {k : LK},
+    repKind E k = true → dispArgTy σ D τc k = Inox.Lowered.kindTy σ D k
+  | .tuple ks, h => by
+    simp only [repKind] at h
+    simp only [dispArgTy, Inox.Lowered.kindTy, dispArgTys_rep h]
+  | .code _, h => by simp [repKind] at h
+  | .int, _ | .bool, _ | .prim, _ | .any, _ | .wrap _, _ | .mset _ _, _ | .mmap _ _ _ _, _
+  | .bv _ _, _ | .char, _ | .real, _ | .unit, _ | .sbv _, _ | .fn _ _, _ | .data _, _
+  | .fp _ _, _ | .rm, _ | .str, _ | .tupd _ _, _ | .truth, _ => rfl
+theorem dispArgTys_rep {σ : Id → Id} {D : Id → List Ty} {τc : Id → Ty} {E : Id → Bool} : ∀ {ks : List LK},
+    repKinds E ks = true → dispArgTys σ D τc ks = Inox.Lowered.kindTys σ D ks
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [repKinds, Bool.and_eq_true] at h
+    simp only [dispArgTys, Inox.Lowered.kindTys, dispArgTy_rep h.1, dispArgTys_rep h.2]
+end
 
 /-- What is needed of the kind `i` of an argument of a dispatcher: it is one over the datatypes of `Eb`
 whose equality is kept, or one of the function values of a dispatcher, which are congruent functions of
@@ -253,8 +309,8 @@ inductive ArgKind [ByResults] (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
       (∀ v, Cd.code g v → HasE O Ps (τc g) v ∧ TCV O Ps (τc g) v ∧ CongruentT O Ps Rep ts u v) →
       (∀ v w v', Cd.code g v → Cd.code g w → VK S.cmap C (.code g) v v' CT → VK S.cmap C (.code g) w v' CT →
         CSame O Ps (τc g) v w) → ArgKind O Ps S C Cd CT Rep Eb E' D σ N τc (.code g)
-  | hold {i : LK} : dataT (dispArgTy σ D τc i) = true →
-      Inox.Quotient.adtsCmpT Ps (dispArgTy σ D τc i) = false →
+  | hold {i : LK} :
+      (Inox.Quotient.fnFreeT (dispArgTy σ D τc i) && Inox.Quotient.adtsCmpT Ps (dispArgTy σ D τc i)) = false →
       (∀ v, Has S.kinds Cd i v → TCV O Ps (dispArgTy σ D τc i) v ∧ GoodArg O Ps Rep (dispArgTy σ D τc i) v) →
       (∀ a b v', Has S.kinds Cd i a → Has S.kinds Cd i b → VK S.cmap C i a v' CT → VK S.cmap C i b v' CT →
         ∃ c, ArgRel O Ps Rep (dispArgTy σ D τc i) a c ∧ CSame O Ps (dispArgTy σ D τc i) c b) →
@@ -318,8 +374,8 @@ theorem goodArgs [ByResults] {P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P0)
         have hac := Inox.Quotient.adtCmp_of_cmpT (hEC ▸ cmpT_kindTy hcmp _ k1')
         refine ⟨⟨fun _ _ => ⟨z, stored_of_has (fun xs => (hcl xs).1) k1' k3 hx⟩, fun h => by
           rcases h with h | h
-          · rw [dataT_kindTy] at h; cases h
-          · exact absurd hac (by simp [Inox.Quotient.AdtCmp, h])⟩, (goodArg_data (dataT_kindTy k) hac).2 ⟨?_,
+          · rw [fnFree_kindTy] at h; cases h
+          · exact absurd hac (by simp [Inox.Quotient.AdtCmp, h])⟩, (goodArg_data (fnFree_kindTy k) hac).2 ⟨?_,
           Inox.Quotient.pos_of_hasE hTW hO hSC z (cmpT_kindTy hcmp _ k1')
             (stored_of_has (fun xs => (hcl xs).1) k1' k3 hx)⟩⟩
         rw [Inox.Lowered.shapeT_kindTy k1']
@@ -330,8 +386,8 @@ theorem goodArgs [ByResults] {P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P0)
         refine ⟨⟨fun h => (by rw [show dispArgTy σ D τc (.code g) = τc g from rfl, e] at h; cases h), fun _ => a2⟩, ?_⟩
         show GoodArg O Ps _ (τc g) x
         rw [e]; exact a3
-      | hold _ hnc hv _ =>
-        exact ⟨⟨fun _ h => (by rw [hnc] at h; cases h), fun _ => (hv x hx).1⟩, (hv x hx).2⟩
+      | hold hnc hv _ =>
+        exact ⟨⟨fun h1 h => (by rw [h1, h] at hnc; cases hnc), fun _ => (hv x hx).1⟩, (hv x hx).2⟩
     refine ⟨by simpa using h1, forall_zip_cons hh.1 h2, fun i t a e1 e2 => ?_⟩
     cases i with
     | zero => cases e1; cases e2; exact hh.2
@@ -351,10 +407,10 @@ theorem selfTs_args [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO 
     cases hc : Inox.Quotient.adtsCmpT Ps p.2 with
     | false => exact (hz p hp).2 (.inr hc)
     | true =>
-      obtain ⟨z1, z2⟩ := (hz p hp).1 (by rw [← e, dispArgTy_rep k1]; exact dataT_kindTy i) hc
+      obtain ⟨z1, z2⟩ := (hz p hp).1 (by rw [← e, dispArgTy_rep k1]; exact fnFree_kindTy i) hc
       exact tcv_of_hasE hO hTW hN z1 z2 (e ▸ dispArgTy_rep k1 ▸ k4)
-  | fn e' _ _ => exact (hz p hp).2 (.inl (by rw [← e]; show dataT (τc _) = _; rw [e']; rfl))
-  | hold _ hnc _ _ => exact (hz p hp).2 (.inr (by rw [← e]; exact hnc))
+  | fn e' _ _ => exact (hz p hp).2 (.inl (by rw [← e]; show Inox.Quotient.fnFreeT (τc _) = _; rw [e']; rfl))
+  | hold hnc _ _ => exact (hz p hp).2 (by rw [← e]; exact Bool.and_eq_false_iff.mp hnc)
 
 /-- Arguments of the kinds of a dispatcher that are of one lowering are related by way of others, which
 are equal to the first ones, and are the same where these are functions, and of one class with the
@@ -404,23 +460,6 @@ theorem app_same_code [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (h
   obtain ⟨m4, h4⟩ := hD h3
   exact ⟨m4, u1, h4⟩
 
-mutual
-/-- The types of kinds hold no function values outside data. -/
-theorem fnFree_kindTy {σ : Id → Id} {D : Id → List Ty} :
-    ∀ k : LK, Inox.Quotient.fnFreeT (Inox.Lowered.kindTy σ D k) = true
-  | .tuple ks => by
-    simp only [Inox.Lowered.kindTy, Inox.Quotient.fnFreeT]; exact fnFree_kindTys ks
-  | .int | .prim | .any | .data _ | .code _ | .wrap _ | .bool | .mset _ _ | .mmap _ _ _ _ | .bv _ _ | .char
-  | .real | .unit | .sbv _ | .fn _ _ | .fp _ _ | .rm | .str | .tupd _ _ | .truth => by
-    simp [Inox.Lowered.kindTy, Inox.Quotient.fnFreeT]
-/-- `fnFree_kindTy` of each kind. -/
-theorem fnFree_kindTys {σ : Id → Id} {D : Id → List Ty} :
-    ∀ ks : List LK, Inox.Quotient.fnFreeA (Inox.Lowered.kindTys σ D ks) = true
-  | [] => rfl
-  | k :: ks => by
-    simp only [Inox.Lowered.kindTys, Inox.Quotient.fnFreeA, fnFree_kindTy k, fnFree_kindTys ks, Bool.and_self]
-end
-
 /-! ## Dispatchers whose applications agree by classes -/
 
 mutual
@@ -432,11 +471,37 @@ def clsTy (τc : Id → Ty) (δ : Id → Ty) : LK → Ty
   | .code g => τc g
   | .data s => δ s
   | .tuple ks => .TupleType (clsTys τc δ ks)
-  | _ => .UnitType
+  | .mset _ e => .SetType (clsTy τc δ e)
+  | .mmap _ _ k w => .MapType (clsTy τc δ k) (clsTy τc δ w)
+  | k => Inox.Lowered.kindTy id (fun _ => []) k
 /-- `clsTy` of each kind. -/
 def clsTys (τc : Id → Ty) (δ : Id → Ty) : List LK → List Ty
   | [] => []
   | k :: ks => clsTy τc δ k :: clsTys τc δ ks
+end
+
+mutual
+/-- The type of a kind without function values is that of its values. -/
+theorem clsTy_rep {σ : Id → Id} {D : Id → List Ty} {τc : Id → Ty} {E : Id → Bool} : ∀ {k : LK}, repKind E k = true →
+    clsTy τc (fun s => .ADTType (σ s) (D s)) k = Inox.Lowered.kindTy σ D k
+  | .tuple ks, h => by
+    simp only [repKind] at h
+    simp only [clsTy, Inox.Lowered.kindTy, clsTys_rep h]
+  | .mset _ e, h => by
+    simp only [repKind] at h
+    simp only [clsTy, Inox.Lowered.kindTy, clsTy_rep h]
+  | .mmap _ _ k w, h => by
+    simp only [repKind, Bool.and_eq_true] at h
+    simp only [clsTy, Inox.Lowered.kindTy, clsTy_rep h.1.1, clsTy_rep h.1.2]
+  | .code _, h => by simp [repKind] at h
+  | .int, _ | .bool, _ | .prim, _ | .any, _ | .wrap _, _ | .bv _ _, _ | .char, _ | .real, _ | .unit, _ | .sbv _, _
+  | .fn _ _, _ | .data _, _ | .fp _ _, _ | .rm, _ | .str, _ | .tupd _ _, _ | .truth, _ => rfl
+theorem clsTys_rep {σ : Id → Id} {D : Id → List Ty} {τc : Id → Ty} {E : Id → Bool} : ∀ {ks : List LK}, repKinds E ks = true →
+    clsTys τc (fun s => .ADTType (σ s) (D s)) ks = Inox.Lowered.kindTys σ D ks
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [repKinds, Bool.and_eq_true] at h
+    simp only [clsTys, Inox.Lowered.kindTys, clsTy_rep h.1, clsTys_rep h.2]
 end
 
 theorem clsTys_map {τc δ : Id → Ty} : ∀ ks : List LK, clsTys τc δ ks = ks.map (clsTy τc δ)
@@ -807,22 +872,35 @@ compare, or one that `ResRel` relates to itself. -/
 def ClsResOk (O : Oracle) (Ps : Program) (Rep : Id → List Ty → Value → Prop) (t : Ty) (x : Value) : Prop :=
   (Inox.Quotient.fnFreeT t = true ∧ Inox.Quotient.AdtCmp Ps t) ∨ Inox.Quotient.ResRel O Ps Rep t x x
 
-/-- The fields of a result related to itself field by field are results of their types. -/
-theorem resOk_of_field {Rep : Id → List Ty → Value → Prop} {t : Ty} {x : Value}
-    (h : Inox.Quotient.FieldRel O Ps Rep (Inox.Quotient.ResFn O Ps Rep) t x x) : ClsResOk O Ps Rep t x := by
-  cases h with
-  | cmp hc _ => exact .inl ⟨Inox.Quotient.fnFree_of_cmpT hc, Inox.Quotient.adtCmp_of_cmpT hc⟩
-  | fn hts hu hf =>
-    right
+mutual
+/-- Values related field by field are related as results. -/
+theorem resRel_of_field {Rep : Id → List Ty → Value → Prop} : ∀ {t : Ty} {x y : Value},
+    Inox.Quotient.FieldRel O Ps Rep (Inox.Quotient.ResFn O Ps Rep) t x y → Inox.Quotient.ResRel O Ps Rep t x y
+  | _, _, _, .cmp hc h =>
+    (Inox.Quotient.resRel_data (Inox.Quotient.fnFree_of_cmpT hc) (Inox.Quotient.adtCmp_of_cmpT hc)).2 h
+  | _, _, _, .fn hts hu hf => by
     have c0 := (Inox.Quotient.cmpArgs_of_cmpA hts).2
-    have e := Inox.Quotient.congruentT_iff (O := O) (Rep := Rep) (f := x)
+    have e := fun f : Value => Inox.Quotient.congruentT_iff (O := O) (Rep := Rep) (f := f)
       (fun t ht => ⟨(c0 t ht).1, Inox.Quotient.adtCmp_of_cmpT (c0 t ht).2⟩)
       (Inox.Quotient.fnFree_of_cmpT hu) (Inox.Quotient.adtCmp_of_cmpT hu)
-    exact Inox.Quotient.resRel_fn.2 ⟨e.2 hf.1, e.2 hf.2⟩
-  | data hnc hcs hse hft hfr =>
-    right
+    exact Inox.Quotient.resRel_fn.2 ⟨(e _).2 hf.1, (e _).2 hf.2⟩
+  | _, _, _, .data hnc hcs hse hft hfr => by
     simp only [Inox.Quotient.ResRel, hnc, Bool.false_eq_true, ite_false]
     exact .data hnc hcs hse hft hfr
+  | _, _, _, .tuple hnc h => by
+    simp only [Inox.Quotient.ResRel, hnc, Bool.false_eq_true, ite_false]
+    exact resRels_of_fields h
+/-- `resRel_of_field` position by position. -/
+theorem resRels_of_fields {Rep : Id → List Ty → Value → Prop} : ∀ {ts : List Ty} {xs ys : List Value},
+    Inox.Quotient.FieldRels O Ps Rep (Inox.Quotient.ResFn O Ps Rep) ts xs ys → Inox.Quotient.ResRels O Ps Rep ts xs ys
+  | _, _, _, .nil => trivial
+  | _, _, _, .cons h hs => ⟨resRel_of_field h, resRels_of_fields hs⟩
+end
+
+/-- The fields of a result related to itself field by field are results of their types. -/
+theorem resOk_of_field {Rep : Id → List Ty → Value → Prop} {t : Ty} {x : Value}
+    (h : Inox.Quotient.FieldRel O Ps Rep (Inox.Quotient.ResFn O Ps Rep) t x x) : ClsResOk O Ps Rep t x :=
+  .inr (resRel_of_field h)
 
 theorem resOks_of_fields {Rep : Id → List Ty → Value → Prop} : ∀ {ts : List Ty} {xs : List Value},
     Inox.Quotient.FieldRels O Ps Rep (Inox.Quotient.ResFn O Ps Rep) ts xs xs →
@@ -1145,13 +1223,13 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (dispArgTy σ D τc))
         (Inox.Lowered.kindTy σ D k) j w)
     {Dc : Id → Bool} {dc : List Id} {δ : Id → Ty} (hCD : ClsData S.cmap C Dc dc) (hTy : ClsTys Ps S.kinds Dc τc δ)
-    (hcls : ∀ g ks k, S.apps g = some (ks, k) → Cls g → clsLKs Dc ks = true ∧ clsLK Dc k = true)
+    (hcls : ∀ g ks k, S.apps g = some (ks, k) → Cls g → clsLKs Dc ks = true)
+    (hvr : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ a b v', Has S.kinds Cd k a → Has S.kinds Cd k b →
+      CSame O Ps (clsTy τc δ k) a b → VK S.cmap C k a v' CT → VK S.cmap C k b v' CT)
     (hwc : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ j w, TakesCode CT C Cd g j w →
       TypedCodeOf O Ps cd (T g) w j ∧ erase (T g) = .FunctionType (clsTys τc δ ks) (clsTy τc δ k) ∧ F w)
     (hcodeS : ∀ g a b v', Has S.kinds Cd (.code g) a → Has S.kinds Cd (.code g) b →
       VK S.cmap C (.code g) a v' CT → VK S.cmap C (.code g) b v' CT → CSame O Ps (τc g) a b)
-    (hcodeV : ∀ g a b v', Has S.kinds Cd (.code g) a → Has S.kinds Cd (.code g) b → CSame O Ps (τc g) a b →
-      VK S.cmap C (.code g) a v' CT → VK S.cmap C (.code g) b v' CT)
     (hres : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ j w, TakesCode CT C Cd g j w →
       ∀ vs m r, Has S.kinds Cd (.tuple ks) (.TupleV vs) → fapply noGraph O Ps m w vs = .Ok r →
         Has S.kinds Cd k r)
@@ -1166,7 +1244,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   by_cases hc0 : Cls g0
   · -- the applications of a dispatcher of classes agree by the classes of the arguments and the results
     intro hw1 vs us vs' hvs hus hv hu n r hr
-    obtain ⟨cks, ck⟩ := hcls g0 ks0 k0 hg0 hc0
+    have cks := hcls g0 ks0 k0 hg0 hc0
     obtain ⟨hc1, ht1, hF1⟩ := hwc g0 ks0 k0 hg0 hc0 j0 w0 hw0
     obtain ⟨hc2, -, hF2⟩ := hwc g0 ks0 k0 hg0 hc0 j0 w0' hw1
     obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hF1).1 hr
@@ -1180,7 +1258,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     obtain ⟨m3, u1, h3, h4⟩ := csame_apply hO hTW hcs (csames_of_cls off hCD hTy hcodeS cks hvs hus hv hu)
       (Inox.Truth.fapply_sound_guarded hO hTW hm)
     cases Inox.Bridge.apply_ok_unique hO h3 (Inox.Truth.fapply_sound_guarded hO hTW hu')
-    exact vk_of_cls hCD hTy hcodeV ck tr tu h4 hr'
+    exact hvr g0 ks0 k0 hg0 hc0 _ _ _ tr tu h4 hr'
   let S' : LSig := { S with apps := fun g => if Dead g ∨ Cls g then none else S.apps g }
   have hS' : ∀ {g ks k}, S'.apps g = some (ks, k) → S.apps g = some (ks, k) ∧ ¬ Dead g ∧ ¬ Cls g :=
     fun {g ks k} h => by
@@ -1223,13 +1301,14 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
           (fun i' hi' => by rw [List.mem_singleton.mp hi']; exact .data k1 k2 k3 k4)
         have hac : Inox.Quotient.AdtCmp Ps (dispArgTy σ D τc i) := Inox.Quotient.adtCmp_of_cmpT
           (by rw [dispArgTy_rep k1, ← hEC]; exact cmpT_kindTy hcmp _ (repKind_le hB.sub k1))
-        have ga := (goodArg_data (by rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac).1
+        have ga := (goodArg_data (by rw [dispArgTy_rep k1]; exact fnFree_kindTy i) hac).1
           ((g1 (.tupleCons ha .tupleNil)).2.2 0 _ a rfl rfl)
         obtain ⟨-, b1, b2⟩ := g1 (.tupleCons hb .tupleNil)
-        have gb := (goodArg_data (by rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac).1 (b2 0 _ b rfl rfl)
-        obtain ⟨z1, z2⟩ := (b1 (b, _) (.head _)).1 (by show dataT (dispArgTy σ D τc i) = true; rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac
+        have gb := (goodArg_data (by rw [dispArgTy_rep k1]; exact fnFree_kindTy i) hac).1 (b2 0 _ b rfl rfl)
+        obtain ⟨z1, z2⟩ := (b1 (b, _) (.head _)).1
+          (by show Inox.Quotient.fnFreeT (dispArgTy σ D τc i) = true; rw [dispArgTy_rep k1]; exact fnFree_kindTy i) hac
         have tb := tcv_of_hasE hO hTW hN z1 z2 (dispArgTy_rep k1 ▸ k4)
-        exact ⟨b, (Inox.Quotient.argRel_data (by rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac).2 ⟨ga, gb,
+        exact ⟨b, (Inox.Quotient.argRel_data (by rw [dispArgTy_rep k1]; exact fnFree_kindTy i) hac).2 ⟨ga, gb,
           (veq_low (K := S.cmap) hO hQ hS hL hB hT hK hI hrep hR hq k2 k1 ha hb h1).2 h2⟩,
           .step (cstep_self ⟨tb, fun on => absurd on off⟩)⟩
       | @fn g ts u e hv hc =>
@@ -1239,7 +1318,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
         show ArgRel O Ps _ (τc g) a a
         rw [e]
         exact Inox.Quotient.argRel_fn.2 ⟨rfl, (hv a ha).2.2⟩
-      | hold _ _ _ hm => exact hm a b v' ha hb h1 h2) hvs hus hv hu
+      | hold _ _ hm => exact hm a b v' ha hb h1 h2) hvs hus hv hu
   -- the function value has equal results on these
   obtain ⟨m2, u0, h1, h2⟩ := hf.congr vs cs hc1 m r hm
   replace h2 := (Inox.Quotient.resRel_data (fnFree_kindTy k)
