@@ -95,6 +95,16 @@ def CollK.has : CollK → Value → Prop
   | .map k w, v => ∃ K V ents d, v = .MapV K V ents d ∧ w.has d ∧
       ∀ e ∈ ents, ∃ a b, e = .MapEntry a b ∧ k.has a ∧ w.has b
 
+/-- The collections of a kind of collections, whatever their members. -/
+def CollK.shape : CollK → Value → Prop
+  | .set _, v => ∃ T es, v = .SetV T es
+  | .map _ _, v => ∃ K V ents d, v = .MapV K V ents d
+
+theorem CollK.shape_of_has {k : CollK} {v : Value} (h : k.has v) : k.shape v := by
+  cases k
+  · obtain ⟨T, es, rfl, -⟩ := h; exact ⟨T, es, rfl⟩
+  · obtain ⟨K, V, ents, d, rfl, -⟩ := h; exact ⟨K, V, ents, d, rfl⟩
+
 /-- The expression of the query for the set or map `e` of an invariant, with its kind: a selection
 `fc` of the value of the datatype, or of a component of a tuple that it holds. -/
 def invColl (fc : Id → List Int → Option (Expr × CollK)) (σ : Id → Option ISrc) (e : Expr) :
@@ -353,20 +363,21 @@ theorem bind_srcs : ∀ {ps : List Id} {srcs : List ISrc} {ws : List Value},
       obtain ⟨w', h1, h2⟩ := h x s' hx
       exact ⟨w', by simpa [hxp] using h1, h2⟩
 
-/-- The expression `e'` of the query gives the collection `w`, of the kind `k`, whatever the fuel. -/
+/-- The expression `e'` of the query gives the collection `w`, a set or a map as `k` says, whatever
+the fuel. -/
 def CollLowV (A : Asm) (G : Graph) (O : Oracle) (Q : Program) (env : Env) (e' : Expr) (k : CollK)
-    (w : Value) : Prop := k.has w ∧ ∀ fuel, fevalA A G O Q fuel env e' = .Ok w
+    (w : Value) : Prop := k.shape w ∧ ∀ fuel, fevalA A G O Q fuel env e' = .Ok w
 
 /-- The elements of a set, or the entries and the default of a map. -/
 def mapValParts : Value → Option (List MapEntry × Value)
   | .MapV _ _ xs d => some (xs, d)
   | _ => none
 
-/-- The collection `u` of the input reads as `w` of the query: both are of the kind `k`, with the same
-members, or the same values at the keys, whatever the program and the fuel. The order of the elements
-and the types of the collections may differ. -/
+/-- The collection `u` of the input, of the kind `k`, reads as `w` of the query: they have the same
+members of the kind of the elements, or the same values at the keys of the kind of the keys, whatever
+the program and the fuel. The order of the elements and the types of the collections may differ. -/
 def CollSame (O : Oracle) (k : CollK) (u w : Value) : Prop :=
-  k.has u ∧ k.has w ∧ match k with
+  k.has u ∧ match k with
   | .set e => ∀ x, e.has x → ∀ P fuel,
       O.set_contains P fuel (set_elems u) x = O.set_contains P fuel (set_elems w) x
   | .map e _ => ∀ x, e.has x → ∀ P fuel,
@@ -374,7 +385,7 @@ def CollSame (O : Oracle) (k : CollK) (u w : Value) : Prop :=
         (mapValParts w).map fun (xs, d) => O.map_get P fuel xs x d
 
 theorem CollSame.refl {O : Oracle} {k : CollK} {w : Value} (h : k.has w) : CollSame O k w w :=
-  ⟨h, h, by cases k <;> exact fun _ _ _ _ => rfl⟩
+  ⟨h, by cases k <;> exact fun _ _ _ _ => rfl⟩
 
 /-- The set or map `e` of the input reads as that of the query (`invColl`). -/
 theorem invColl_eval {cs : List Constructor} {ss : List ADTSort}
@@ -450,7 +461,7 @@ theorem set_contains_dec (hO : O.Sound) {k : ValK} (hk : k ≠ .other) {v : Valu
 theorem collSame_set (hO : O.Sound) {k : ValK} (hk : k ≠ .other) {u w : Value}
     (hu : (CollK.set k).has u) (hw : (CollK.set k).has w)
     (h : ∀ x, k.has x → (x ∈ set_elems u ↔ x ∈ set_elems w)) : CollSame O (.set k) u w := by
-  refine ⟨hu, hw, fun x hx P fuel => ?_⟩
+  refine ⟨hu, fun x hx P fuel => ?_⟩
   obtain ⟨_, xs, rfl, hxs⟩ := hu
   obtain ⟨_, ys, rfl, hys⟩ := hw
   simp only [set_elems]
@@ -703,12 +714,12 @@ theorem invGen_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
           obtain ⟨rfl, hk⟩ := hk
           cases h
           obtain ⟨wa, ⟨hka, la⟩, N, ea⟩ := ih a (by simp; omega) _ _ h1
-          obtain ⟨wt, ⟨⟨T, es, rfl, hes⟩, lt⟩, u, ⟨⟨U, us, rfl, -⟩, -, hsame⟩, et⟩ :=
+          obtain ⟨wt, ⟨⟨T, es, rfl⟩, lt⟩, u, ⟨⟨U, us, rfl, hus⟩, hsame⟩, et⟩ :=
             invColl_eval hfc hE h2
-          obtain ⟨b, hb⟩ := set_contains_kind hO hk hka hes
-          have hb' := fun P fuel => (hsame wa hka P fuel).trans (hb P fuel)
-          simp only [set_elems] at hb'
-          exact genV_mk (b := b) (fun f => by simp only [fevalA, feval_setA, la f, lt f, set_elems, hb])
+          obtain ⟨b', hb'⟩ := set_contains_kind hO hk hka hus
+          have hb := fun P fuel => (hsame wa hka P fuel).symm.trans (hb' P fuel)
+          simp only [set_elems] at hb
+          exact genV_mk (b := b') (fun f => by simp only [fevalA, feval_setA, la f, lt f, set_elems, hb])
             (N := N) fun qa f hf => by
               simp only [eval_with, eval_set_with, ea qa f hf, et qa f, set_elems, hb']
         · cases h
@@ -721,14 +732,14 @@ theorem invGen_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
         · next hk =>
           obtain ⟨rfl, hk⟩ := hk
           cases h
-          obtain ⟨wm, ⟨⟨K, V, ents, d, rfl, hd, hents⟩, lm⟩, u,
-            ⟨⟨K', V', ents', d', rfl, -, -⟩, -, hsame⟩, em⟩ := invColl_eval hfc hE h1
+          obtain ⟨wm, ⟨⟨K, V, ents, d, rfl⟩, lm⟩, u,
+            ⟨⟨K', V', ents', d', rfl, hd, hents⟩, hsame⟩, em⟩ := invColl_eval hfc hE h1
           obtain ⟨wx, ⟨hkx, lx⟩, N, ex⟩ := ih x (by simp) _ _ h2
-          obtain ⟨r, hr, hg⟩ := map_get_kind hO hk hkx hd hents
-          have hg' : ∀ P fuel, O.map_get P fuel ents' wx d' = .Ok r := fun P fuel => by
+          obtain ⟨r, hr, hg'⟩ := map_get_kind hO hk hkx hd hents
+          have hg : ∀ P fuel, O.map_get P fuel ents wx d = .Ok r := fun P fuel => by
             have := hsame wx hkx P fuel
             simp only [mapValParts, Option.map_some, Option.some.injEq] at this
-            rw [this, hg]
+            rw [← this, hg']
           exact ⟨r, ⟨hr, fun f => by simp only [fevalA, lm f, lx f, hg]⟩, N, fun qa f hf => by
             simp only [eval_with, em qa f, ex qa f hf, hg']⟩
         · cases h
