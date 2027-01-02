@@ -94,6 +94,16 @@ theorem isSome_findSome? {α β : Type} {f : α → Option β} :
       obtain ⟨y, hy, hfy⟩ := isSome_findSome? h
       exact ⟨y, .tail _ hy, hfy⟩
 
+theorem answering_same (r : TermSteps) (ans : List Semantics.Id) :
+    (r.answering ans).assums = r.assums ∧ (r.answering ans).trusted = r.trusted := ⟨rfl, rfl⟩
+
+/-- The steps with the functions of `Link.withDispatchers`, where there are some, have the same assumptions. -/
+theorem Link.withDispatchers_getD (R : InputRead) (r : TermSteps) (L : Link) :
+    ((L.withDispatchers R r).getD r).assums = r.assums ∧ ((L.withDispatchers R r).getD r).trusted = r.trusted := by
+  cases h : L.withDispatchers R r with
+  | none => exact ⟨rfl, rfl⟩
+  | some r' => exact Link.withDispatchers_same h
+
 /-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
 with the same assumptions. -/
 theorem withDispatchers_isSome {R : InputRead} {r : TermSteps} {L : Link}
@@ -1169,6 +1179,9 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   rw [← hs1.1] at hassums
   rw [← hs1.2] at htr
   generalize oneEach r = r at h hassums htr
+  rw [← (sharedDefs_same r).1] at hassums
+  rw [← (sharedDefs_same r).2] at htr
+  generalize (sharedDefs r).getD r = r at h hassums htr
   obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs input checked' r, (withCalls _ r0 _ _ _).isSome = true := by
     simpa only [List.findSome?_isSome_iff] using h
   rw [← (withFactEqvs_same hr0).1] at hassums
@@ -1187,7 +1200,10 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
         obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
         simp only [markSafe, markRound_fields] at hs1 hs2
         rw [← ha1, ← ht1]
-        exact ⟨hs1.trans (defChoices_same hr2).1, hs2.trans (defChoices_same hr2).2⟩
+        have hd := Link.withDispatchers_getD R r1 L
+        have ha := answering_same ((L.withDispatchers R r1).getD r1) Q.ans
+        exact ⟨hs1.trans ((defChoices_same hr2).1.trans (ha.1.trans hd.1)),
+          hs2.trans ((defChoices_same hr2).2.trans (ha.2.trans hd.2))⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [quotArm, ← quotCheck_interps (hK := hK), ← quotClasses_interps R is, ← nestClasses_interps R is,

@@ -498,7 +498,9 @@ A function that builds a value of a quotient with an invariant is lowered to the
 assumption of the invariant of its value (`LowersAt.quotInv`). `letAssumes` (`Certify/LetAssumes.lean`) reads such
 bodies, under `let`s and the conditions of branches, so that the clauses of a call may state the value of the
 function without the assumption where the call has one, and `calledX` (`Certify/CalledClasses.lean`) gives the clauses
-of the classes of these calls, and the invariants of their values.
+of the classes of these calls, and the invariants of their values. These clauses compare two classes by the equivalence
+of their representations, which the certificate need not call: `calledV` adds these calls (`calledEqvs`), for an
+equivalence that isn't a proposition, so that its body is read at them.
 
 Under partial functions, an instance of a quantifier that gets stuck counts neither for nor against it, so that the
 lowered call has to get stuck where the invariant fails, rather than have no answer. The class functions of the
@@ -527,7 +529,11 @@ tries the reading of the refinements with these checks.
 
 The certificate may leave out functions of the input that the constraints call, and the equivalence of a quotient
 that only the facts of the steps call: the link adds them to the query without a definition (`Link.withCalls` and
-`withFactEqvs`, `Joined/ExtraCalls.lean`).
+`withFactEqvs`, `Joined/ExtraCalls.lean`). It also leaves out the dispatcher of the function values that only such
+functions apply: the link with quotients reads their bodies, and `Link.withDispatchers` (`Joined/Dispatchers.lean`) adds
+it to the query. Two constraints that construct the same value of a quotient share the symbol of its class, and each
+defines it under its own guard: `sharedDefs` (`Certify/Check.lean`) makes one definition without a guard of these, and
+the guarded ones are facts.
 
 A quantifier over a sort without quotients in its values is lowered to one over its datatype, as each
 value of that datatype is one that a value of the sort is lowered to (`quotPairs_up`,

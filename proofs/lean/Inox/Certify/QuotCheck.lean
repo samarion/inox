@@ -648,7 +648,11 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
           (fun s h => (Bool.or_eq_true _ _).mp h |>.elim
             (fun h => by simp only [quotXq, Bool.and_eq_true] at h; exact h.1) fun h => by simp [fnXq] at h)
           h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c) (atomX_hold hO hty H hsrc hS hP h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c)) fun hc => ?_,
-        fun q hq => (List.mem_append.mp hq).elim (hx.2 q) (calledV_ok hO hty hS hP hctx hEB hJ q)⟩
+        fun q hq => (List.mem_append.mp hq).elim (hx.2 q) (calledV_ok hO (hTX _) hty hqt hh H.toQuotBase hS hP hsat.1 hctx hEB
+          (fun x T hx => bind_lookup_typed _ vs' bs hbs h4.1 x T hx)
+          (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv
+            (by obtain ⟨v', h, hT⟩ := bind_lookup_typed _ vs' bs hbs h4.1 x _ hx; cases hv.symm.trans h; exact hT))
+          hM.1.1 hM.1.2.1 hJ q)⟩
       have hlook := fun x T hx => bind_lookup_typed _ vs' bs hbs h4.1 x T hx
       have hty' : ∀ x T, (queryVars r).lookup x = some T → ∀ v, lookup_var bs x = .Ok v → HasV (dataOf r) v T :=
         fun x T hx v hv => by
