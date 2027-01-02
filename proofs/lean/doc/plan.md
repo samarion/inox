@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 11:09 (Zurich).
+Last update: January 2, 2027, 11:16 (Zurich).
 
 ## The goal
 
@@ -211,6 +211,10 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 11:16.** Joined the twenty-eighth batch: `KeptWays` (`accepted-premises`: conditions and arguments are asked to be kept only on the way to each call), sets, tuple selections and applications in
+  invariants of data types (`rich-invariant-reads`), and refinements of the elements of sets unfolded next to quotients (`refinements-set-element-unfoldings`). The likely cause of the slower check of
+  sort-preserves-content-2 is that `callReached` and `settledCalls` (`Rules/LamRule.lean`) look each condition up in all definitions; the thread that added this has been asked to confirm and repair it. Next in the generator's
+  model: quantifiers, which the certificate writes as `¬∃¬` and the model doesn't recognize yet (`model-forall-form`), and a budget for refinements with calls from the order of the declarations.
 - **January 2, 2027, 11:09.** The twenty-seventh batch is built and measured (`281e7e524`): see [Checks](#checks). Nothing is lost. Beyond what the entries below name, it has: refinements of constructor fields next to quotients (`Joined/RefHolds.lean`), nested merged calls in the checker (`reachedMergedN`), calls whose arguments are let variables (`SiteR.view_of_kept`, with the open premise `SiteAReplaced`), refinements with calls in the generator's model up to a budget, and tidy results asked of function values only at typed arguments (`TArgs`). The checker is slower on one large certificate (55 s instead of 39 s); the cause is being looked for. The twenty-eighth batch starts with `KeptWays`, which asks that conditions are kept only on the way to each call.
 - **January 2, 2027, 09:28.** The repair of `KeptConds` is in the twenty-seventh batch (`kept-conds`, `merge-site-accept`), and the build continues with it. `CallHyp.enablesSemBP_of_checkOn` needs no
   premise on kept conditions; `MergedSitesOk` does still, through `siteAIsSite_of_kept`, and its lemmas are to be restated for the sites up to lets (`SiteA`) next.
