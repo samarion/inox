@@ -117,9 +117,15 @@ therefore puts the whole body outside `bodySites_msite` and `bodyRows_blk`. The 
 never used on a quantifier for the same reason.
 
 A quantifier without calls no longer costs anything: `TameAt.closedQ` makes a quantifier tame where it has no
-call and no symbol in it heads a call (`Bare`), and `tameAtB` accepts it (`closedQB`). `TameAt.closed_of_forall`
-says that this is the only way a quantifier is tame for now, so the site theorems go through unchanged. The plan
-for quantifiers with calls is in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
+call and no symbol in it heads a call (`Bare`), and `tameAtB` accepts it (`closedQB`). A quantifier with calls is tame
+too (`TameAt.quant`, checked by `quantB`) where its calls are all in its conjuncts with variables, whose calls are
+those of the templates of the quantifier, and where its lets are plain: no let form in it has a call, and the
+values of its lets are `Bare`. `rec` walks none of those conjuncts: it registers them as quantifiers and gives them
+hidden clauses, so the forall case of `spec_rec` (`spec_recForallQ`) adds no site to the function's template. The
+values of lets, whose constants `rec` gives back, have no such quantifier (`QFree`, part of the marks of `TameAt`).
+Left out: a quantifier whose lifted assumptions or conjuncts without variables have calls, which `rec` walks on the
+path of the quantifier (it needs `WithinA` to go into them). The calls in the quantifier's own templates are the
+next part of the plan in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
 function's template, a forall node of `TameAt` asks for its lifted assumptions and closed conjuncts what it asks
 of operands, and for each conjunct that keeps variables only what its own template needs, so that a body whose
 quantifiers have no calls is `Tame` with no other premise. In the quantifier's template (`genQuant`), the calls of
