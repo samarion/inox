@@ -512,9 +512,11 @@ private theorem valEqCN_size_indep (P : Program) :
           sizeOf (entryKey z) < s ∧ sizeOf (entryKey z) < s' := fun z hz => by
         rcases List.mem_append.mp hz with hz | hz
         · have := List.sizeOf_lt_of_mem hz; obtain ⟨z1, z2⟩ := z
-          simp only [entryKey, MapEntry.MapEntry.sizeOf_spec] at this ⊢; omega
+          simp only [entryKey, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+          exact ⟨by omega, by omega, by omega⟩
         · have := List.sizeOf_lt_of_mem hz; obtain ⟨z1, z2⟩ := z
-          simp only [entryKey, MapEntry.MapEntry.sizeOf_spec] at this ⊢; omega
+          simp only [entryKey, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+          exact ⟨by omega, by omega, by omega⟩
       have hk : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys,
           valEqCN P s (entryKey x) (entryKey y) ↔ valEqCN P s' (entryKey x) (entryKey y) :=
         fun x hx y hy =>
@@ -526,14 +528,16 @@ private theorem valEqCN_size_indep (P : Program) :
           (valEqCN P s a b ↔ valEqCN P s' a b) := fun a b ha hb => by
         have sa : sizeOf a < m ∧ sizeOf a < s ∧ sizeOf a < s' := by
           rcases ha with rfl | ⟨z, hz, rfl⟩
-          · omega
+          · exact ⟨by omega, by omega, by omega⟩
           · have := List.sizeOf_lt_of_mem hz; obtain ⟨z1, z2⟩ := z
-            simp only [entryVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢; omega
+            simp only [entryVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+            exact ⟨by omega, by omega, by omega⟩
         have sb : sizeOf b < m ∧ sizeOf b < s ∧ sizeOf b < s' := by
           rcases hb with rfl | ⟨z, hz, rfl⟩
-          · omega
+          · exact ⟨by omega, by omega, by omega⟩
           · have := List.sizeOf_lt_of_mem hz; obtain ⟨z1, z2⟩ := z
-            simp only [entryVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢; omega
+            simp only [entryVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+            exact ⟨by omega, by omega, by omega⟩
         exact ih a b (max_lt sa.1 sb.1) (max_lt sa.2.1 sb.2.1) (max_lt sa.2.2 sb.2.2)
       exact mapEqBy_congr hk hv
 where
@@ -555,9 +559,11 @@ theorem valEqC_map_iff (P : Program) (k t k' t' : Ty)
   let s := max (sizeOf (Value.MapV k t xs d)) (sizeOf (Value.MapV k' t' ys e))
   change valEqCN P (s + 1) (.MapV k t xs d) (.MapV k' t' ys e) ↔ _
   simp only [valEqCN]
-  have hs : sizeOf xs < s ∧ sizeOf d < s ∧ sizeOf ys < s ∧ sizeOf e < s := by
-    simp only [s, Value.MapV.sizeOf_spec, max_lt_iff]
-    constructor <;> omega
+  have hs1 : sizeOf (Value.MapV k t xs d) ≤ s := Nat.le_max_left _ _
+  have hs2 : sizeOf (Value.MapV k' t' ys e) ≤ s := Nat.le_max_right _ _
+  simp only [Value.MapV.sizeOf_spec] at hs1 hs2
+  have hs : sizeOf xs < s ∧ sizeOf d < s ∧ sizeOf ys < s ∧ sizeOf e < s :=
+    ⟨by omega, by omega, by omega, by omega⟩
   refine mapEqBy_congr (fun x hx y hy => ?_) (fun a b ha hb => ?_)
   · have sz : ∀ z ∈ xs ++ ys, sizeOf (entryKey z) < s := fun z hz => by
       rcases List.mem_append.mp hz with hz | hz
