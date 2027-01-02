@@ -434,7 +434,7 @@ theorem fieldColl_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sou
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
       O.params_have_types Q E ws fs' = true → EqPrim fk fs us ws →
       fieldColl p fs (maskFs fk fs fs') g ix = some (e, k) →
-      ∃ w, CollLowV As G O Q env e k w ∧ ∃ u, select_field fs us g = .Ok u ∧ tupSelV u ix = .Ok w
+      ∃ w, CollLowV As G O Q env e k w ∧ k.has w ∧ ∃ u, select_field fs us g = .Ok u ∧ tupSelV u ix = .Ok w
   | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, [], us, E, _, _, _, _, ht, _, _ => by
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf); simp at ht
   | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, [], E, _, _, _, _, _, hv, _ => by
@@ -458,17 +458,18 @@ theorem fieldColl_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sou
           simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
           obtain ⟨w'', hsv, hty⟩ := tupComp_val hO hTQ ix hT ht.1
-          exact ⟨w'', ⟨collKOf_has hO hTQ hk' hty, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
-            w, by simp only [select_field, dite_true], hsv⟩
+          have hw := collKOf_has hO hTQ hk' hty
+          exact ⟨w'', ⟨CollK.shape_of_has hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
+            hw, w, by simp only [select_field, dite_true], hsv⟩
         · cases h
       · simp only [hk] at h
         cases ix with
         | nil => simp [tupComp, collKOf] at h
         | cons => simp [tupComp] at h
     · simp only [hfg, ite_false] at h
-      obtain ⟨w', h1, h2⟩ := fieldColl_valK (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T'])
+      obtain ⟨w', h1, h0, h2⟩ := fieldColl_valK (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T'])
         (vpre ++ [w]) ws us _ (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 hv.2 h
-      exact ⟨w', h1, by simpa only [select_field, hfg, dite_false] using h2⟩
+      exact ⟨w', h1, h0, by simpa only [select_field, hfg, dite_false] using h2⟩
   | [], _, _, _, _, _, _, _, _, _, _, _, _, h => by simp [fieldColl] at h
   | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, h => by simp [maskFs, fieldColl] at h
 
@@ -532,9 +533,9 @@ theorem invTail_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound
     exact fieldSel_valK (As := As) (G := G) hO hTQ fs fs' [] [] ws us E (by simpa using hp)
       (by simpa using hc) rfl (by simpa using hn) ht he hs
   · rw [Inox.Simplified.substParams_nil] at hs
-    obtain ⟨w, h1, u, h2, h3⟩ := fieldColl_valK (As := As) (G := G) hO hTQ fs fs' [] [] ws us E
+    obtain ⟨w, h1, h0, u, h2, h3⟩ := fieldColl_valK (As := As) (G := G) hO hTQ fs fs' [] [] ws us E
       (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht he hs
-    exact ⟨w, h1, u, w, h2, h3, .refl h1.1⟩
+    exact ⟨w, h1, u, w, h2, h3, .refl h0⟩
 
 /-- **The calls of the typing functions of `A0 ++ AK` at values of their datatypes of Logos have Boolean
 values**, where those of `A0` do and those of `AK` are of `typFnEntryK`. -/
