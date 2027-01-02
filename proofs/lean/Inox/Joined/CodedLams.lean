@@ -148,9 +148,52 @@ def InputRead.unintCalls (R : InputRead) : List (Id × List Ty) :=
   let fs := (R.final.flatMap (calledE 1000)).eraseDups
   (R.final ++ calledBodies R.funs (reachE R.funs R.funs.length fs fs)).flatMap (unintsE 1000)
 
-/-- The input has function values that nothing defines: variables of functions, or uninterpreted functions
-(`InputRead.unintCalls`), whose interpretations are such values. -/
+mutual
+/-- The sorts that the type names, outside of the types of functions in it. -/
+def tySorts : Ty → List Id
+  | .ADTType s ts => s :: tysSorts ts
+  | .TupleType ts => tysSorts ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => tySorts t
+  | .MapType k v => tySorts k ++ tySorts v
+  | _ => []
+/-- `tySorts` of each type. -/
+def tysSorts : List Ty → List Id
+  | [] => []
+  | t :: ts => tySorts t ++ tysSorts ts
+end
+
+mutual
+/-- The type is one of functions, or has one in it. -/
+def arrowIn : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | .ADTType _ ts | .TupleType ts => arrowsIn ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => arrowIn t
+  | .MapType k v => arrowIn k || arrowIn v
+  | _ => false
+/-- `arrowIn` of some type. -/
+def arrowsIn : List Ty → Bool
+  | [] => false
+  | t :: ts => arrowIn t || arrowsIn ts
+end
+
+/-- The types of the fields of the sort `s`, among the constructors `cs`. -/
+def ctorFieldTys (cs : List Constructor) (s : Id) : List Ty := cs.flatMap fun
+  | .Constructor _ s' fs => if s' == s then fs.map fun | .Param _ T => T else []
+
+/-- The sorts `S` and those of the types of their fields, in at most `n` rounds. -/
+def reachedSorts (cs : List Constructor) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S =>
+    let new := (S.flatMap fun s => tysSorts (ctorFieldTys cs s)).eraseDups.filter (!S.contains ·)
+    if new.isEmpty then S else reachedSorts cs n (S ++ new)
+
+/-- The values of the type may hold function values: in the fields of datatypes, at any depth. -/
+def InputRead.holdsFns (R : InputRead) (T : Ty) : Bool :=
+  arrowIn T || (reachedSorts R.ctors R.sorts.length (tySorts T).eraseDups).any fun s => arrowsIn (ctorFieldTys R.ctors s)
+
+/-- The input has function values that nothing defines: variables of functions or of values that hold some, or
+uninterpreted functions (`InputRead.unintCalls`), whose interpretations are such values. -/
 def InputRead.takesFns (R : InputRead) : Bool :=
-  R.vars.any (fun p => isFunArrow p.2) || !R.unintCalls.isEmpty
+  R.vars.any (fun p => isFunArrow p.2 || R.holdsFns p.2) || !R.unintCalls.isEmpty
 
 end Inox.Joined

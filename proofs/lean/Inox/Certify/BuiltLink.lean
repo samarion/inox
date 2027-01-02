@@ -56,6 +56,7 @@ def paramReads (gs ss xs : List Id) : Nat → Expr → List (Id × List Ty × Ex
     | .ADTSelector a f => if ss.contains f && over a then [(f, [], a)] else go [a]
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => go es
     | .Let _ v b => go [v, b]
+    | .Application f es => go (f :: es)
     | .IsConstructor a _ | .TupleSelect a _ => go [a]
     | e => match Inox.Joined.operands e with
       | some (_, es) => go es
@@ -81,6 +82,7 @@ def nameReads (rs : NamedReads) : Nat → Expr → Expr
     | .UninterpretedCall g tps es => .UninterpretedCall g tps (es.map go)
     | .ADT c tps es => .ADT c tps (es.map go)
     | .Let x v b => .Let x (go v) (go b)
+    | .Application f es => .Application (go f) (es.map go)
     | .IsConstructor a c => .IsConstructor (go a) c
     | .TupleSelect a i => .TupleSelect (go a) i
     | .Tuple es => .Tuple (es.map go)
