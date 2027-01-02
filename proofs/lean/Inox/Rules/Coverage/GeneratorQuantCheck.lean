@@ -210,6 +210,60 @@ theorem printedThroughViewsQ_of_checkOn {r : TermSteps} {t : TOps} (hO : Hyp t.o
       rw [← hpre]
       exact List.take_subset_take_left _ hk hst
 
+/-! ## The domain's action, on the state that `rec` leaves -/
+
+/-- The check of `DomAt`, on the state `s`: the clauses and failures kept, the domain and the new guarded clauses
+and path conditions without calls, and the new blockers fresh, of numbers below the state's after the action. -/
+def domAtB (o : Ops) (dom : G SmtTerm) (s : St) : Bool :=
+  let (d, s') := dom.run s
+  (s.clauses.paths.all fun q => decide (q ∈ s'.clauses.paths)) &&
+  (s.clauses.defs.all fun q => decide (q ∈ s'.clauses.defs)) &&
+  (s.clauses.meanings.all fun q => decide (q ∈ s'.clauses.meanings)) &&
+  (s.clauses.failures.all fun f => decide (f ∈ s'.clauses.failures)) &&
+  callFree o d &&
+  (s'.clauses.guarded.all fun q => decide (q ∈ s.clauses.guarded) || callFree o q.2.1) &&
+  (s'.clauses.paths.all fun q => decide (q ∈ s.clauses.paths) ||
+    (callFree o q.2.2.1 && (List.range s'.next).any fun n => decide (q.1 = o.fresh n "b" .Bool)))
+
+theorem domAt_of_domAtB {o : Ops} {dom : G SmtTerm} {s : St} (h : domAtB o dom s = true) : DomAt o dom s := by
+  unfold domAtB at h
+  generalize hr : dom.run s = r at h
+  obtain ⟨d, s'⟩ := r
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true, List.any_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨hp, hd⟩, hm⟩, hf⟩, hc⟩, hg⟩, hpt⟩ := h
+  refine ⟨⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩, fun f hf' => ?_, ?_, fun q hq => ?_, fun q hq => ?_⟩ <;>
+    try rw [hr]
+  · exact hp q hq
+  · exact hd q hq
+  · exact hm q hq
+  · exact hf f hf'
+  · exact noCall_of_callFree hc
+  · rw [hr] at hq
+    exact (hg q hq).imp id noCall_of_callFree
+  · rw [hr] at hq
+    rcases hpt q hq with h | ⟨hcf, n, -, hn⟩
+    · exact .inl h
+    · exact .inr ⟨noCall_of_callFree hcf, n, hn⟩
+
+/-- The check of the parts of `QuantInstance.RunOk` that depend on the instance: a literal without calls, and the
+domain that the type generator unrolls adding none (`DomAt`). -/
+def quantRunB (r : TermSteps) (t : TOps) (Q : QFound) : Bool :=
+  let I := Q.inst r t
+  (match I.inst with | some i => callFree t.ops i | none => true) &&
+  domAtB t.ops (quantDomain I.t I.g I.start I.vars)
+    ((Gen.rec I.o (genFuel I.e₀) I.start [] I.e₀ none).run { next := I.next }).2
+
+theorem runOk_of_quantRunB {r : TermSteps} {t : TOps} {Q : QFound} (h : quantRunB r t Q = true)
+    (hR : ArgRunHyp t.ops) (hRp : LetsTame.ReplHyp t.ops) (hfr : FreshBelow t.ops Q.next Q.e₀)
+    (hfu : FuelOk t.ops Q.e₀ (genFuel Q.e₀)) : (Q.inst r t).RunOk := by
+  unfold quantRunB at h
+  simp only [Bool.and_eq_true] at h
+  refine ⟨hR, hRp, hfr, hfu, fun i hi => ?_, domAt_of_domAtB h.2⟩
+  have h1 := h.1
+  simp only [QFound.inst] at hi h1
+  rw [hi] at h1
+  exact noCall_of_callFree h1
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
