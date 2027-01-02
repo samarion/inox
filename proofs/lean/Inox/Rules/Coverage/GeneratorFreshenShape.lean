@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.Coverage.GeneratorFreshenCost
+public import Inox.Rules.Coverage.GeneratorShaped
 
 @[expose] public section
 
@@ -815,13 +816,15 @@ theorem guardedConjs_false : ∀ (before l : List SmtTerm), guardedConjs (fun _ 
   | _, [] => rfl
   | before, c :: cs => by simp [guardedConjs, guardedConjs_false]
 
-/-- **The conjuncts without variables of Inox's quantifiers keep having no calls** when the binders are renamed
-by an injective `ρ` that makes no name of a binder of a `choice`, in an environment that renames by `ρ`. -/
-theorem inoxOps_quantFresh {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders}
-    (hρ : Function.Injective ρ) :
-    QuantFresh (inoxOps heads refs bnd) ρ (fun env e => RenEnv ρ env ∧ ChoiceFree ρ e) := by
-  intro env e ⟨he, hc⟩ hf _ _ h6
-  refine ⟨fun a ha => by simp [inoxOps] at ha, ?_⟩
+/-- **The conjuncts without variables of a renamed quantifier of Inox's operations are renamed conjuncts without
+variables of the quantifier**, where `ρ` is injective and makes no name of a binder of a `choice`, in an
+environment that renames by `ρ`. -/
+theorem inoxOps_conj_freshenL {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders}
+    (hρ : Function.Injective ρ) {env : List ((native_String × SmtType) × native_String)} {e : SmtTerm}
+    (he : RenEnv ρ env) (hc : ChoiceFree ρ e) (hf : isForall e = true)
+    {x' : SmtTerm × List (native_String × SmtType)} (hx' : x' ∈ quantConjs (inoxOps heads refs bnd) (freshenL ρ env e))
+    (hx2 : x'.2 = []) : ∃ env' x, RenEnv ρ env' ∧ x ∈ quantConjs (inoxOps heads refs bnd) e ∧ x.2 = [] ∧
+      x'.1 = freshenL ρ env' x.1 ∧ ChoiceFree ρ x.1 := by
   obtain ⟨x, T, b, rfl⟩ := exists_of_isForall hf
   have hb : ∃ P, (Gen.existsVars b).2 = .not P := by
     have := hf
@@ -852,18 +855,28 @@ theorem inoxOps_quantFresh {heads : List (native_String × Nat)} {refs : Refs} {
   have hq : ∀ e, quantConjs (inoxOps heads refs bnd) e = (Gen.andParts (forallVars e).2).map
       (fun c => (c, (forallVars e).1.filter fun q => mentionsVar q.1 q.2 1000 c)) := by
     intro e; simp [quantConjs, forallConjuncts, inoxOps, guardedConjs_false]
-  intro x' hx' hx2
   rw [hq, hfv] at hx'
   obtain ⟨c', hc', rfl⟩ := List.mem_map.mp hx'
   simp only at hc' hx2 ⊢
   rw [andParts_freshenL] at hc'
   obtain ⟨c, hcm, rfl⟩ := List.mem_map.mp hc'
-  refine (inoxOps_opsFreshen.freeCall env' c).mpr (h6 _ (by rw [hq, hfv0]; exact List.mem_map_of_mem hcm) ?_)
+  refine ⟨env', _, h2 (he.cons x T), by rw [hq, hfv0]; exact List.mem_map_of_mem hcm, ?_, rfl, hcP.andParts hcm⟩
   refine List.filter_eq_nil_iff.mpr fun q hq' hm => List.filter_eq_nil_iff.mp hx2 (ρ q.1, q.2) ?_
     (mentionsVar_freshenL hρ 1000 env' c (h2 (he.cons x T)) (hall q hq') (hcP.andParts hcm) hm)
   rcases List.mem_cons.mp hq' with rfl | hq'
   · exact List.mem_cons_self
   · exact List.mem_cons_of_mem _ (List.mem_map_of_mem hq')
+
+/-- **The conjuncts without variables of Inox's quantifiers keep having no calls** when the binders are renamed
+by an injective `ρ` that makes no name of a binder of a `choice`, in an environment that renames by `ρ`. -/
+theorem inoxOps_quantFresh {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders}
+    (hρ : Function.Injective ρ) :
+    QuantFresh (inoxOps heads refs bnd) ρ (fun env e => RenEnv ρ env ∧ ChoiceFree ρ e) := by
+  intro env e ⟨he, hc⟩ hf _ _ h6
+  refine ⟨fun a ha => by simp [inoxOps] at ha, fun x' hx' hx2 => ?_⟩
+  obtain ⟨env', x, -, hx, hx0, heq, -⟩ := inoxOps_conj_freshenL hρ he hc hf hx' hx2
+  rw [heq]
+  exact (inoxOps_opsFreshen.freeCall env' x.1).mpr (h6 x hx hx0)
 
 /-- **A tame term stays tame for Inox's operations when its binders are renamed** by an injective `ρ` that makes
 no name of a binder of a `choice` of the term, in an environment that renames by `ρ` (such as `[]`, as
@@ -876,5 +889,106 @@ theorem inoxOps_tameAt_freshenL {heads : List (native_String × Nat)} {refs : Re
     ⟨he, hc⟩
 
 theorem renEnv_nil : RenEnv ρ [] := fun _ h => by cases h
+
+/-! ## Shaped terms stay shaped -/
+
+theorem ChoiceFree.sub {t u : SmtTerm} (h : ChoiceFree ρ t) (hs : SubIn t u) : ChoiceFree ρ u := by
+  induction hs with
+  | refl => exact h
+  | arg ha _ ih => exact ih (h.args _ ha)
+
+section inoxShaped
+
+variable {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders}
+
+theorem inoxOps_headOk_freshenL (env : List ((native_String × SmtType) × native_String)) (t : SmtTerm) :
+    HeadOk (inoxOps heads refs bnd) (freshenL ρ env t) ↔ HeadOk (inoxOps heads refs bnd) t := by
+  unfold HeadOk
+  rw [spine_freshenL, inoxOps_headless_freshenL, inoxOps_call_freshenL]
+
+theorem kept_freshenL {env : List ((native_String × SmtType) × native_String)} {s : SmtTerm} (h : Kept s) :
+    Kept (freshenL ρ env s) := by
+  refine ⟨Gen.AndKept.freshenL h.1, Gen.OrKept.freshenL h.2.1, fun x hx => ?_⟩
+  obtain ⟨a, b, rfl, -, hb⟩ := fr_inv_imp hx
+  exact h.2.2 a (by rw [freshenL_eq_bool.mp hb])
+
+/-- **A shaped term stays shaped for Inox's operations when its binders are renamed** by an injective `ρ` that
+makes no name of a binder of a `choice` of the term, in an environment that renames by `ρ` (such as `[]`, as
+`truthOf` renames). -/
+theorem inoxOps_shaped_freshenL (hρ : Function.Injective ρ) {st : Bool} {t : SmtTerm}
+    (h : Shaped (inoxOps heads refs bnd) st t) :
+    ∀ {env : List ((native_String × SmtType) × native_String)}, RenEnv ρ env → ChoiceFree ρ t →
+      Shaped (inoxOps heads refs bnd) st (freshenL ρ env t) := by
+  induction h with
+  | @mk a h1 h2 h3 h4 h5 _ h7 ih =>
+    intro env he hc
+    refine .mk (inoxOps_tameAt_freshenL hρ he h1 hc) ((inoxOps_qFree_freshenL env).mpr h2) ?_ ?_ ?_ ?_ ?_
+    · refine (free_freshenL_iff (fun env s => ?_) env a).mpr h3
+      rw [letVarOf_freshenL]
+      constructor
+      · rintro ⟨x, v, hx, hv⟩
+        cases hl : letVarOf s with
+        | none => rw [hl] at hx; cases hx
+        | some p =>
+          rw [hl] at hx
+          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hx
+          obtain ⟨rfl, rfl⟩ := hx
+          exact ⟨p.1, p.2, rfl, fun hb => hv ((inoxOps_opsFreshen.freeHead env _).mpr hb)⟩
+      · rintro ⟨x, v, hx, hv⟩
+        exact ⟨x, freshenL ρ env v, by rw [hx]; rfl, fun hb => hv ((inoxOps_opsFreshen.freeHead env _).mp hb)⟩
+    · intro s' hs' f' x' he'
+      obtain ⟨s, hs, rfl⟩ := subIn_freshenL hs'
+      obtain ⟨g, x, rfl, -, rfl⟩ := fr_inv_apply he'
+      exact (inoxOps_headOk_freshenL env x).mpr (h4 _ hs g x rfl)
+    · intro s' hs'
+      obtain ⟨s, hs, rfl⟩ := subIn_freshenL hs'
+      exact kept_freshenL (h5 s hs)
+    · intro s' hs' hq x' hx' h0
+      obtain ⟨s, hs, rfl⟩ := subIn_freshenL hs'
+      rw [isForall_freshenL] at hq
+      obtain ⟨env', x, he', hx, hx0, heq, hcx⟩ := inoxOps_conj_freshenL hρ he (hc.sub hs) hq hx' h0
+      rw [heq]
+      exact ih s hs hq x hx hx0 he' hcx
+    · intro s' hs' hq x' hx' h0
+      obtain ⟨s, hs, rfl⟩ := subIn_freshenL hs'
+      rw [isForall_freshenL] at hq
+      obtain ⟨env', x, -, hx, hx0, heq, -⟩ := inoxOps_conj_freshenL hρ he (hc.sub hs) hq hx' h0
+      rw [heq]
+      exact (inoxOps_headOk_freshenL env' x.1).mpr (h7 s hs hq x hx hx0)
+
+end inoxShaped
+
+/-! ## A check for `ChoiceFree` -/
+
+theorem scopeOf_lt {t b : SmtTerm} (h : b ∈ scopeOf t) : sizeOf b < sizeOf t := by
+  cases t <;> simp [scopeOf] at h <;> subst h <;> simp
+
+/-- No binder of a `choice` of `t`, as far as `mentionsVar` walks, is a name that `p` says. -/
+def choiceNamesOk (p : native_String → Bool) (t : SmtTerm) : Bool :=
+  (match t with
+    | .choice w _ _ => !p w
+    | _ => true) &&
+  (argsOf t).attach.all (fun ⟨a, _⟩ => choiceNamesOk p a) && (scopeOf t).attach.all (fun ⟨b, _⟩ => choiceNamesOk p b)
+termination_by sizeOf t
+decreasing_by
+  · exact argsOf_lt ‹_›
+  · exact scopeOf_lt ‹_›
+
+/-- **`ChoiceFree` of a check of the names of the binders of `choice`**: where `ρ` makes names that `p` says (such
+as Inox's fresh names, `isFreshName`) and no binder of a `choice` has such a name. -/
+theorem choiceFree_of_check {p : native_String → Bool} (hp : ∀ q, p (ρ q) = true) :
+    ∀ t, choiceNamesOk p t = true → ChoiceFree ρ t
+  | t, h => by
+    have h' := h
+    unfold choiceNamesOk at h'
+    simp only [Bool.and_eq_true, List.all_eq_true] at h'
+    obtain ⟨⟨-, h2⟩, h3⟩ := h'
+    refine .mk (fun ⟨w, V, b, q, he, hq⟩ => ?_) (fun a ha => ?_) (fun b hb => ?_)
+    · subst he hq; unfold choiceNamesOk at h; simp [hp] at h
+    · have := argsOf_lt ha
+      exact choiceFree_of_check hp a (h2 ⟨a, ha⟩ (List.mem_attach _ _))
+    · have := scopeOf_lt hb
+      exact choiceFree_of_check hp b (h3 ⟨b, hb⟩ (List.mem_attach _ _))
+termination_by t => sizeOf t
 
 end Inox.Rules.Coverage.Gen
