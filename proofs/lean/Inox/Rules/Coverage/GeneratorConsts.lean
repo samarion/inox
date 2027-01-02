@@ -648,6 +648,41 @@ theorem ck_recOr {n : Nat} {p : SmtTerm} {fs ps : List SmtTerm} {pol : Option Bo
     · exact ck_fresh_ret fun n1 _ => nk_of o (rk_bind ((rk_levels hfresh hinj n).2.2.2.2.2 _ p fs _ pol).gen
         fun _ _ => rk_bind (rk_meaning _ trivial) fun _ _ => rk_pure rfl)
 
+omit hfresh hinj in
+theorem nk_recOp {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
+    (hr : ∀ a, RK o (fun _ => True) (fun _ => True) L (r a) (fun _ => True)) (he : ∀ w T, e ≠ .UConst w T) :
+    NK L (recOp o r p fs e) (fun res => ∀ w T, res ≠ .UConst w T) := by
+  unfold recOp
+  have hm : NK L (mapArgsM r e) (fun res => ∃ as, res = withArgsOf e as) := by
+    unfold mapArgsM
+    exact nk_bind (nk_of o (rk_mapM fun a _ => hr a)) fun as _ => nk_pure ⟨as, rfl⟩
+  refine nk_bind hm fun res hres => ?_
+  obtain ⟨as, rfl⟩ := hres
+  have hne : ∀ w T, withArgsOf e as ≠ .UConst w T := fun w T h => he w T (withArgsOf_uconst _ _ h)
+  split
+  · split
+    · exact nk_pure hne
+    · split
+      · exact nk_bind (nk_of o (rk_failure _ _ _)) fun _ _ => nk_pure hne
+      · exact nk_pure hne
+  · exact nk_pure hne
+
+omit hfresh hinj in
+theorem ck_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hr : ∀ a, RK o (fun _ => True) (fun _ => True) L (r a) (fun _ => True))
+    (hq : ∀ {L : Nat} a q, RK o (fun _ => True) (fun _ => True) L (rq a q) (fun _ => True))
+    (he : ∀ w T, e ≠ .UConst w T) : CK o L (recTruth o r rq p fs e pol) := by
+  unfold recTruth
+  refine ck_bind (nk_recOp hr he) fun call hc => ?_
+  split
+  · exact ck_pure hc
+  · split
+    · exact ck_bind (nk_of o (hq _ _)) fun _ _ => ck_bind (nk_of o (rk_guarded (by decide))) fun _ _ => ck_pure hc
+    · exact ck_bind (nk_of o (hq _ _)) fun _ _ => ck_bind (nk_of o (rk_guarded (by decide))) fun _ _ => ck_pure hc
+    · exact ck_bind (nk_of o (hq _ _)) fun _ _ => ck_bind (nk_of o (rk_guarded (by decide))) fun _ _ =>
+        ck_bind (nk_of o (rk_guarded (by decide))) fun _ _ => ck_pure hc
+
 variable (hsel : ∀ e x r w T, o.quotArg e = some x → o.reselect e r ≠ .UConst w T)
 include hsel
 
@@ -713,13 +748,16 @@ theorem ck_levels : ∀ n : Nat,
       cases e
       all_goals dsimp only
       all_goals try (
+        unfold recTail
         split
         · rename_i x hx
           exact ck_bind (nk_of o (hrec p fs _ none).gen) fun x' _ => ck_bind (nk_of o (rk_quotRep _ x')) fun rep _ =>
             ck_pure (hsel _ _ rep · · hx)
         · split
-          · exact ck_recCons fun a => (hrec p fs a none).gen
-          · exact ck_recOp (fun a => (hrec p fs a none).gen) hne)
+          · exact ck_recTruth (fun a => (hrec p fs a none).gen) (fun {_} a q => (hrec p fs a q).gen) hne
+          · split
+            · exact ck_recCons fun a => (hrec p fs a none).gen
+            · exact ck_recOp (fun a => (hrec p fs a none).gen) hne)
       case eq a b =>
         cases hq : o.quotEq (.eq a b)
         rotate_left
@@ -730,13 +768,16 @@ theorem ck_levels : ∀ n : Nat,
             rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
             rk_pure rfl)
         · dsimp only
+          unfold recTail
           split
           · rename_i x hx
             exact ck_bind (nk_of o (hrec p fs _ none).gen) fun x' _ => ck_bind (nk_of o (rk_quotRep _ x')) fun rep _ =>
               ck_pure (hsel _ _ rep · · hx)
           · split
-            · exact ck_recCons fun a => (hrec p fs a none).gen
-            · exact ck_recOp (fun a => (hrec p fs a none).gen) hne
+            · exact ck_recTruth (fun a => (hrec p fs a none).gen) (fun {_} a q => (hrec p fs a q).gen) hne
+            · split
+              · exact ck_recCons fun a => (hrec p fs a none).gen
+              · exact ck_recOp (fun a => (hrec p fs a none).gen) hne
       case «forall» x T b => simp [mayConst] at hme
       case not x => exact ck_bind (nk_of o (hrec p fs x _).gen) fun _ _ => ck_pure fun _ _ h => by cases h
       case imp l r => simp [mayConst] at hme
@@ -1303,6 +1344,23 @@ theorem nl_recForall (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx
       exact rk_fresh_bind fun n' _ => rk_bind (rk_defn _ fun _ _ _ _ => .inl trivial) fun _ _ =>
         rk_bind (rk_quant _ _ _ _) fun _ _ => rk_bind (rk_quant _ _ _ _) fun _ _ => rk_pure rfl
 
+theorem nl_recTruth (hQm : QMono Q) {L : Nat} {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm}
+    {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} (he : OQ Q L e)
+    (hr : ∀ a ∈ argsOf e, NL L (r a) (fun x N => valArgs e = argsOf e → OQ Q N x))
+    (hq : ∀ {L : Nat} a q, RK o (fun _ => True) (fun _ => True) L (rq a q) (fun _ => True)) :
+    NL L (recTruth o r rq p fs e pol) (fun x N => OQ Q N x) := by
+  unfold recTruth
+  refine nl_bind (nl_recOp hQm he hr) fun call L' _ hc => ?_
+  split
+  · exact nl_pure hQm hc
+  · split
+    · exact nl_bindK (nk_of o (hq _ _)) fun _ _ => nl_bindK (nk_of o (rk_guarded (by decide))) fun _ _ =>
+        nl_pure hQm hc
+    · exact nl_bindK (nk_of o (hq _ _)) fun _ _ => nl_bindK (nk_of o (rk_guarded (by decide))) fun _ _ =>
+        nl_pure hQm hc
+    · exact nl_bindK (nk_of o (hq _ _)) fun _ _ => nl_bindK (nk_of o (rk_guarded (by decide))) fun _ _ =>
+        nl_bindK (nk_of o (rk_guarded (by decide))) fun _ _ => nl_pure hQm hc
+
 section
 variable (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q)
   (hinj : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q)
@@ -1437,11 +1495,14 @@ theorem rec_argConsts : ∀ n : Nat,
       cases e
       all_goals dsimp only
       all_goals try (
+        unfold recTail
         split
         · rename_i x hx; rw [hqa] at hx; cases hx
         · split
-          · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
-          · exact nl_recOp hQm he (harg p fs _ L he))
+          · exact nl_recTruth hQm he (harg p fs _ L he) (fun {_} a q => (hrec p fs a q).gen)
+          · split
+            · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
+            · exact nl_recOp hQm he (harg p fs _ L he))
       case eq a b =>
         cases hq : o.quotEq (.eq a b)
         rotate_left
@@ -1452,11 +1513,14 @@ theorem rec_argConsts : ∀ n : Nat,
             rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
             rk_pure rfl)
         · dsimp only
+          unfold recTail
           split
           · rename_i x hx; rw [hqa] at hx; cases hx
           · split
-            · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
-            · exact nl_recOp hQm he (harg p fs _ L he)
+            · exact nl_recTruth hQm he (harg p fs _ L he) (fun {_} a q => (hrec p fs a q).gen)
+            · split
+              · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
+              · exact nl_recOp hQm he (harg p fs _ L he)
       case «forall» x T b =>
         exact nl_recForall hQm hfresh hQf (hlift _) he fun c pol' hc => ihrec p fs c pol' L hc
       case not x =>
