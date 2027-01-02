@@ -7923,22 +7923,23 @@ def typFnsKOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 /-- The link with the typing functions of `Link.typFnsK`: those of the certificate (`typingFunNames`) at the
 datatypes of the quantifiers of the input that `typFnOk` doesn't accept and whose fields match by their kinds
 (`typFnEntryK`), one for each datatype of Logos. Their sorts are not those whose invariants refine their
-fields (`Link.iv`). -/
+fields (`Link.iv`), nor those whose quantifiers the invariants guard (`Link.invSorts`). -/
 def Link.withTypFnsK (L : Link) (R : InputRead) (r : TermSteps) (ns : List String) : Link :=
   let Q := linkProgram R r L
   let M := keptPairs R L Q L.sortPairs
   let A0 := ((typingSigs r ns).flatMap fun (g, s') =>
       (typCands R (L.bodyQuants R)).map fun T => (T, g, s')).filter fun e =>
-    !L.typFns.any (·.2.1 == e.2.1) && !M.any (·.2.2 == e.2.2) && !L.typFns.any (·.2.2 == e.2.2) &&
-      !L.invSorts.any (·.2.2 == e.2.2)
+    !L.typFns.any (·.2.1 == e.2.1) && !M.any (·.2.2 == e.2.2) && !L.typFns.any (·.2.2 == e.2.2)
   let free := L.freeElem R r
   let K := (List.range 8).foldl
     (fun A _ => A0.filter fun e => typFnEntryK R L Q free (L.typFns ++ e :: A) e) []
   let K := K.foldl (fun acc e => if acc.any (·.2.2 == e.2.2) then acc else acc ++ [e]) []
-  let typed (s : Id) := K.any fun t => match t.1 with
+  let typed (s : Id) := K.any (fun t => match t.1 with
     | .ADTType s' _ => s' == s
-    | _ => false
-  { L with typFnsK := K, iv := L.iv.filter fun s => !typed s }
+    | _ => false)
+  let iv := L.iv.filter fun s => !typed s
+  let invSorts := L.invSorts.filter fun t => !K.any (·.2.2 == t.2.2)
+  { L with typFnsK := K, iv := iv, invSorts := invSorts }
 
 /-- The typing functions of the link are those of their instances (`typFnOk`), or next to quotients those that
 `Inox.Certify.typFnsQuotCheck` accepts, defined by equations of the certificate, and the typing symbols and the free functions answered by
