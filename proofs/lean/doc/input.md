@@ -2608,7 +2608,10 @@ connectives, assumptions, conditionals or calls of functions of the input, and
 mentions its own variable only (`ownOnly`), is read the same way, with the
 conjunction of the constraints of its refinements, innermost first
 (`peelRefs`): a value is of the sort where each predicate evaluates to `true`,
-which is where the conjunction does. The refinement of a parameter of a
+which is where the conjunction does. The predicates may also mention the other
+variables that the input declares, such as `(! Rat :var r :restrict (not (= r x)))`
+for a variable `x`: the constraint reads them as the other constraints do, as
+variables of the input, whose values are those of the same solution. The refinement of a parameter of a
 quantifier, of a lambda or of a function is read with equalities, connectives,
 assumptions, calls, applications and selections too (`Input.readPure`).
 
