@@ -10411,32 +10411,32 @@ theorem quantRows_msite_budget {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S 
     subst hq
     exact fun fi hfi => (SiteD.mSite (c := s.clauses) (hres' fi hfi)).mono hc
 
-/-- Where the refinements have no calls (`Hyp.truthPlain`), at any fuel from the model's. -/
+/-- At any fuel that is enough (`FuelOk`). -/
 theorem quantRows_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S)
     (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o) {start c dom : SmtTerm}
     {inst : Option SmtTerm} (failing : Bool) (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
     (hdom : NoCall o dom) (hinst : ∀ i, inst = some i → NoCall o i)
-    (next : Nat) (hfr : FreshBelow o next c) (n : Nat) (hn : genFuel c ≤ n) :
+    (next : Nat) (hfr : FreshBelow o next c) (n : Nat) (hn : FuelOk o c n) :
     (∀ q ∈ (genQuant o start c dom inst failing next n).1.guarded, hiddenTag q.2.2 = false →
       CallsM o start c (genQuant o start c dom inst failing next n).1 q.1 q.2.1) ∧
     (∀ q ∈ (genQuant o start c dom inst failing next n).1.paths,
       CallsM o start c (genQuant o start c dom inst failing next n).1 q.2.1 q.2.2.1) ∧
     (∀ q ∈ (genQuant o start c dom inst failing next n).1.paths, Blk o q.1) :=
-  quantRows_msite_budget hO hA hR hRp failing he hdom hinst next hfr (budget_zero fun t h f ht =>
-    ⟨(hO.truthPlain t h f ht).1.weaken fun _ h => .inl h, (hO.truthPlain t h f ht).2.weaken fun _ h => .inl h⟩) 0
-    (Fits.zero _) n (Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn)
+  let ⟨_, K, hB, hfit, hn⟩ := hn
+  quantRows_msite_budget hO hA hR hRp failing he hdom hinst next hfr hB K hfit n hn
 
-/-- At the model's fuel. -/
-theorem quantRows_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S)
-    (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o) {start c dom : SmtTerm}
-    {inst : Option SmtTerm} (failing : Bool) (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
+/-- At the model's fuel, where the refinements have no calls (`TruthPlain`). -/
+theorem quantRows_msite {o : Ops} (hO : Hyp o) (hP : TruthPlain o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop}
+    (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
+    {start c dom : SmtTerm} {inst : Option SmtTerm} (failing : Bool)
+    (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
     (hdom : NoCall o dom) (hinst : ∀ i, inst = some i → NoCall o i) (next : Nat) (hfr : FreshBelow o next c) :
     (∀ q ∈ (genQuant o start c dom inst failing next).1.guarded, hiddenTag q.2.2 = false →
       CallsM o start c (genQuant o start c dom inst failing next).1 q.1 q.2.1) ∧
     (∀ q ∈ (genQuant o start c dom inst failing next).1.paths,
       CallsM o start c (genQuant o start c dom inst failing next).1 q.2.1 q.2.2.1) ∧
     (∀ q ∈ (genQuant o start c dom inst failing next).1.paths, Blk o q.1) :=
-  quantRows_msite_at hO hA hR hRp failing he hdom hinst next hfr _ (Nat.le_refl _)
+  quantRows_msite_at hO hA hR hRp failing he hdom hinst next hfr _ (fuelOk_plain hP (Nat.le_refl _))
 
 end Sites
 

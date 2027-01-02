@@ -123,6 +123,142 @@ theorem printedThroughViewsQ_nil {r : TermSteps} {Is : List PrintedInstance} :
   unfold PrintedThroughViewsQ PrintedThroughViews
   simp
 
+/-! ## The domain that the type generator unrolls
+
+`genQuantWith` runs the domain's action after `rec`, on its state. Where that action adds only clauses without
+calls, paths of fresh blockers without calls, and keeps the failures, the rows of its template are at merged
+sites as those of `genQuant` are (`quantRows_msite_at`). -/
+
+/-- The action `dom`, run on the state `s`, keeps its clauses and failures, makes a domain without calls, and adds
+guarded clauses without calls and paths of fresh blockers with conditions without calls. -/
+structure DomAt (o : Ops) (dom : G SmtTerm) (s : St) : Prop where
+  sub : CSub s.clauses (dom.run s).2.clauses
+  failures : ∀ f ∈ s.clauses.failures, f ∈ (dom.run s).2.clauses.failures
+  val : NoCall o (dom.run s).1
+  guarded : ∀ q ∈ (dom.run s).2.clauses.guarded, q ∈ s.clauses.guarded ∨ NoCall o q.2.1
+  paths : ∀ q ∈ (dom.run s).2.clauses.paths, q ∈ s.clauses.paths ∨ (NoCall o q.2.2.1 ∧ Blk o q.1)
+
+/-- What `genQuant` and `genQuantWith` make of the result `p` of `rec`, the domain `d` and the final state `s`. -/
+def quantEnd (o : Ops) (start : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (p d : SmtTerm) (s : St) :
+    Clauses × Nat :=
+  let c := s.clauses
+  let fails := o.fresh s.next "fails" .Bool
+  let body := SmtTerm.imp d (if failing then orOf [p, fails] else p)
+  let (res, tag) : SmtTerm × Tag := match inst with
+    | some i => (.eq i body, ("forall", "instance"))
+    | none => (body, ("forall", "body"))
+  ({ c with guarded := c.guarded ++ [(start, res, tag)],
+            defs := if failing then c.defs else
+              c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next + 1)
+
+theorem genQuant_eq_quantEnd (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (next fuel : Nat) :
+    genQuant o start e dom inst failing next fuel =
+      quantEnd o start inst failing ((rec o fuel start [] e none).run { next }).1 dom
+        ((rec o fuel start [] e none).run { next }).2 := rfl
+
+theorem genQuantWith_eq_quantEnd (o : Ops) (start e : SmtTerm) (dom : G SmtTerm) (inst : Option SmtTerm)
+    (failing : Bool) (next fuel : Nat) :
+    genQuantWith o start e dom inst failing next fuel =
+      quantEnd o start inst failing ((rec o fuel start [] e none).run { next }).1
+        (dom.run ((rec o fuel start [] e none).run { next }).2).1
+        (dom.run ((rec o fuel start [] e none).run { next }).2).2 := rfl
+
+/-- The result of the template of `quantEnd`: the clause of the body (`(=> d p)`, or with the failure), or its
+equation with the literal. -/
+theorem quantEnd_guarded (o : Ops) (start : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (p d : SmtTerm) (s : St) :
+    ∃ res tag, (quantEnd o start inst failing p d s).1.guarded = s.clauses.guarded ++ [(start, res, tag)] ∧
+      hiddenTag tag = false ∧
+      (∀ fi, CallIn o p fi → CallIn o res fi) ∧
+      (Hyp o → NoCall o d → (∀ i, inst = some i → NoCall o i) → ∀ fi, CallIn o res fi → CallIn o p fi) := by
+  have hb : ∀ fi, CallIn o p fi → CallIn o (.imp d (if failing then orOf [p, o.fresh s.next "fails" .Bool] else p)) fi := by
+    intro fi h
+    refine .arg (a := if failing then orOf [p, o.fresh s.next "fails" .Bool] else p) (by simp [argsOf]) ?_
+    split
+    · exact .arg (a := p) (by simp [orOf, argsOf]) h
+    · exact h
+  have hb' : Hyp o → NoCall o d → ∀ fi,
+      CallIn o (.imp d (if failing then orOf [p, o.fresh s.next "fails" .Bool] else p)) fi → CallIn o p fi := by
+    intro hO hd fi h
+    rcases hO.callIn_imp h with h | h
+    · exact (hd fi h).elim
+    · split at h
+      · have ho : orOf [p, o.fresh s.next "fails" .Bool] = .or p (.or (o.fresh s.next "fails" .Bool) (.Boolean false)) :=
+          rfl
+        rw [ho] at h
+        rcases hO.callIn_or h with h | h
+        · exact h
+        · rcases hO.callIn_or h with h | h
+          · exact (hO.callIn_fresh h).elim
+          · exact (hO.callIn_bool h).elim
+      · exact h
+  unfold quantEnd
+  cases inst with
+  | some i =>
+    refine ⟨_, _, rfl, by decide, fun fi h => .arg (a := .imp d _) (by simp [argsOf]) (hb fi h),
+      fun hO hd hi fi h => ?_⟩
+    rcases hO.callIn_eq h with h | h
+    · exact (hi i rfl fi h).elim
+    · exact hb' hO hd fi h
+  | none => exact ⟨_, _, rfl, by decide, hb, fun hO hd _ => hb' hO hd⟩
+
+/-- More clauses from the domain's action: those of `genQuant` at the domain it makes are among those of
+`genQuantWith`, but for the guarded clauses. -/
+theorem quantEnd_csub {o : Ops} {start : SmtTerm} {inst : Option SmtTerm} {failing : Bool} {p d d' : SmtTerm} {s s' : St}
+    (hc : CSub s.clauses s'.clauses) (hf : ∀ f ∈ s.clauses.failures, f ∈ s'.clauses.failures) :
+    CSub (quantEnd o start inst failing p d s).1 (quantEnd o start inst failing p d' s').1 := by
+  refine ⟨hc.paths, fun x hx => ?_, hc.meanings⟩
+  unfold quantEnd at hx ⊢
+  cases failing
+  · simp only [Bool.false_eq_true, ite_false, List.mem_append, List.mem_map] at hx ⊢
+    rcases hx with hx | ⟨f, hf', rfl⟩
+    · exact .inl (hc.defs _ hx)
+    · exact .inr ⟨f, hf f hf', rfl⟩
+  · simp only [ite_true] at hx ⊢
+    exact hc.defs _ hx
+
+theorem quantEnd_paths (o : Ops) (start : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (p d : SmtTerm) (s : St) :
+    (quantEnd o start inst failing p d s).1.paths = s.clauses.paths := rfl
+
+/-- **The rows of a quantifier's template with the domain that an action makes are at merged sites**
+(`quantRows_msite_at` for `genQuantWith`), where the action, on the state that `rec` leaves, is `DomAt`. -/
+theorem quantRowsWith_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S)
+    (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o) {start c : SmtTerm}
+    {dom : G SmtTerm} {inst : Option SmtTerm} (failing : Bool) (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
+    (hinst : ∀ i, inst = some i → NoCall o i) (next : Nat) (hfr : FreshBelow o next c) (n : Nat) (hn : FuelOk o c n)
+    (hdom : DomAt o dom ((rec o n start [] c none).run { next }).2) :
+    (∀ q ∈ (genQuantWith o start c dom inst failing next n).1.guarded, hiddenTag q.2.2 = false →
+      CallsM o start c (genQuantWith o start c dom inst failing next n).1 q.1 q.2.1) ∧
+    (∀ q ∈ (genQuantWith o start c dom inst failing next n).1.paths,
+      CallsM o start c (genQuantWith o start c dom inst failing next n).1 q.2.1 q.2.2.1) ∧
+    (∀ q ∈ (genQuantWith o start c dom inst failing next n).1.paths, Blk o q.1) := by
+  obtain ⟨h1, h2, h3⟩ := quantRows_msite_at hO hA hR hRp failing he hdom.val hinst next hfr n hn
+  rw [genQuant_eq_quantEnd] at h1 h2 h3
+  rw [genQuantWith_eq_quantEnd]
+  generalize ((rec o n start [] c none).run { next }) = r at h1 h2 h3 hdom ⊢
+  obtain ⟨p, s⟩ := r
+  simp only at h1 h2 h3 hdom ⊢
+  obtain ⟨hsub, hfl, hval, hgd, hpt⟩ := hdom
+  have hc := quantEnd_csub (o := o) (start := start) (inst := inst) (failing := failing) (p := p)
+    (d := (dom.run s).1) (d' := (dom.run s).1) hsub hfl
+  obtain ⟨res, tag, hg, htg, hin, _⟩ := quantEnd_guarded o start inst failing p (dom.run s).1 s
+  obtain ⟨res', tag', hg', ht', _, hout'⟩ := quantEnd_guarded o start inst failing p (dom.run s).1 (dom.run s).2
+  rw [quantEnd_paths] at h2 h3 ⊢
+  refine ⟨fun q hq ht => ?_, fun q hq fi hfi => ?_, fun q hq => ?_⟩
+  · rw [hg'] at hq
+    rcases List.mem_append.mp hq with hq | hq
+    · rcases hgd q hq with hq | hq
+      · exact fun fi hfi => (h1 q (by rw [hg]; exact List.mem_append_left _ hq) ht fi hfi).mono hc
+      · exact fun fi hfi => (hq fi hfi).elim
+    · simp only [List.mem_singleton] at hq
+      subst hq
+      exact fun fi hfi => (h1 (start, res, tag) (by rw [hg]; simp) htg fi (hin fi (hout' hO hval hinst fi hfi))).mono hc
+  · rcases hpt q hq with hq | hq
+    · exact (h2 q hq fi hfi).mono hc
+    · exact (hq.1 fi hfi).elim
+  · rcases hpt q hq with hq | hq
+    · exact h3 q hq
+    · exact hq.2
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
