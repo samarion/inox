@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 11:16 (Zurich).
+Last update: January 2, 2027, 11:56 (Zurich).
 
 ## The goal
 
@@ -211,6 +211,12 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 11:56.** More in the twenty-eighth batch: the generator's model reads quantifiers as the certificates print them (`asForall`), takes any budget for refinements with calls (`budget_cost`) and has
+  the refinements of refined Boolean results in `inoxOps` (`Refs`); and dispatchers take data that holds function values and quotients (`RepEqual.lean`). The last changes what the theorem assumes of the function values
+  of variables (`linkI` under `InputRead.CongruentValues`): for functions on functions, or on data that holds functions, it asks related results on related arguments (`CongruentArgsAt`), which follows from what it asked before
+  (`CongruentAt.args`). Found on the way: a body with any quantifier is outside of the theorem on the generator today, since `TameAt` refuses each one. What is being worked on in the model, each by one
+  thread: quantifiers in bodies (`TameQ`, then the calls in the templates of quantifiers), the search for the templates of quantifiers in certificates, quotient sorts in `inoxOps` (representatives and classes), refinements
+  with calls where branches are merged, and refinements with binders.
 - **January 2, 2027, 11:16.** Joined the twenty-eighth batch: `KeptWays` (`accepted-premises`: conditions and arguments are asked to be kept only on the way to each call), sets, tuple selections and applications in
   invariants of data types (`rich-invariant-reads`), and refinements of the elements of sets unfolded next to quotients (`refinements-set-element-unfoldings`). The likely cause of the slower check of
   sort-preserves-content-2 is that `callReached` and `settledCalls` (`Rules/LamRule.lean`) look each condition up in all definitions; the thread that added this has been asked to confirm and repair it. Next in the generator's

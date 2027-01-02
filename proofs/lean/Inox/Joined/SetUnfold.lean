@@ -193,6 +193,7 @@ def setRootOf (ns : List (Expr × Id × Id)) : Nat → Expr → Expr
     | none => .Variable r
   | _ + 1, q => q
 
+omit [FunTyping] in
 /-- The elements of a set of the unfoldings `ns` are ones of the set whose unfoldings have it as rest. -/
 theorem heads_root {D : List Data} {lk : Id → Result Value} {ns : List (Expr × Id × Id)} (hN : Heads D lk ns) :
     ∀ (n : Nat) {q : Expr} {B : Ty} {xs : List Value}, partV D lk q = .Ok (.SetV B xs) →
@@ -218,6 +219,7 @@ theorem heads_root {D : List Data} {lk : Id → Result Value} {ns : List (Expr �
       · exact ⟨_, _, h, fun _ h => h⟩
     | _ => exact ⟨_, _, h, fun _ h => h⟩
 
+omit [FunTyping] in
 /-- The first element of a set of the unfoldings `ns` is one of the set whose unfoldings have it as rest. -/
 theorem heads_elem {D : List Data} {lk : Id → Result Value} {ns : List (Expr × Id × Id)} (hN : Heads D lk ns)
     (n : Nat) {q : Expr} {e rest : Id} (hm : (q, e, rest) ∈ ns) :
