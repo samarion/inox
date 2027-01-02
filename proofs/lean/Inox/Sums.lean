@@ -63,7 +63,8 @@ inductive Sums (O : Oracle) (P : Program) (N : Names) : Ty → Value → Prop
   | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ tkeys N t, WSum N (encTy N A) k) :
       Sums O P N (.BagType A) (.ADTV N.wrap tps [t])
   | fn {ts : List Ty} {u : Ty} {f : Value}
-      (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Sums O P N u r) :
+      (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, TArgs O P N ts vs → apply_with O qa P true n f vs = .Ok r →
+        Sums O P N u r) :
       Sums O P N (.FunctionType ts u) f
   | tupleCons {t : Ty} {ts : List Ty} {v : Value} {vs : List Value} (h : Sums O P N t v)
       (hr : Sums O P N (.TupleType ts) (.TupleV vs)) (hl : vs.length = ts.length) :
@@ -237,10 +238,12 @@ theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t
     cases T with
     | FunctionType ts' u' =>
       simp only [erase, Ty.FunctionType.injEq] at e
-      exact .fn (fun qa hq vs n r hr => ih qa hq vs n r hr u' e.2)
+      exact .fn (fun qa hq vs n r ha hr => ih qa hq vs n r (by
+        rw [← e.1]; simpa only [TArgs, erase_all_erase_all] using ha) hr u' e.2)
     | «PiType» ps u' =>
       simp only [erase, Ty.FunctionType.injEq] at e
-      exact .pi (fun qa hq vs n r hr => ih qa hq vs n r hr u' e.2)
+      exact .pi (fun qa hq vs n r ha hr => ih qa hq vs n r (by
+        rw [← e.1]; simpa only [TArgs, erase_all_erase_all] using ha) hr u' e.2)
     | RefinementType x u p => exact absurd rfl (hn x u p)
     | _ => simp [erase] at e
   | @tupleCons t ts v vs _ _ hl ih1 ih2 =>
@@ -276,8 +279,10 @@ theorem _root_.Inox.Encoded.Tidy.erase {T : Ty} {v : Value} (h : Tidy O P N ow T
   | free h => exact .free (tidyFree_erase _ h)
   | bag h hk => exact .bag h fun k hk' => by rw [← erase_enc]; exact (wsum_erase N _ k).2 (hk k hk')
   | refine _ ih => simpa only [Inox.Semantics.erase] using ih
-  | fn _ ih => exact .fn ih
-  | pi _ ih => exact .fn ih
+  | fn _ ih => exact .fn fun qa hq vs n r ha hr => ih qa hq vs n r (by
+      simpa only [TArgs, erase_all_erase_all] using ha) hr
+  | pi _ ih => exact .fn fun qa hq vs n r ha hr => ih qa hq vs n r (by
+      simpa only [TArgs, erase_all_erase_all] using ha) hr
   | tupleCons _ _ ih ihr => exact .tupleCons ih (by simpa only [Inox.Semantics.erase] using ihr)
   | sigmaLast _ ih =>
     simp only [Inox.Semantics.erase, erase_params, append_types]
@@ -327,7 +332,7 @@ theorem sums_drop_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D :
     Sums O P N (.FunctionType ts (.BagType A)) (.ClosureV ps (.UninterpretedCall drop [encTy N A] args) env) := by
   have hres0 : ∀ T, D T = true → erase_all (O.resolve_all [] [T]) = [T] := fun T hT => by
     rw [resolve_all_closed hO [] [T] (by simp [closedTys, (hres T hT).1]), erase_all, erase_all, (hres T hT).2]
-  refine .fn fun qa _ vs n r hr => ?_
+  refine .fn fun qa _ vs n r _ hr => ?_
   rw [← Inox.Encoded.fapply_with] at hr
   cases env with
   | Env tys vars =>
@@ -394,7 +399,7 @@ theorem sums_tuple_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D 
     (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t) {cs : List Expr}
     (hcs : Pairs (DropComp drop) cs (us.map (rebuildT N D))) {ps : List Param} {env : Env} :
     Sums O P N (.FunctionType ts (.TupleType us)) (.ClosureV ps (.Tuple cs) env) := by
-  refine .fn fun qa _ vs n r hr => ?_
+  refine .fn fun qa _ vs n r _ hr => ?_
   rw [← Inox.Encoded.fapply_with] at hr
   cases env with
   | Env tys vars =>

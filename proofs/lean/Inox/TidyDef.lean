@@ -76,9 +76,16 @@ theorem wsum_erase (N : Names) : ∀ (X : Ty) (v : Value), WSum N (erase X) v �
   | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _ | .FunctionType _ _, _
   | .PiType _ _, _ | .SigmaType _ _, _ => by simp [erase, WSum]
 
+/-- The arguments `vs` of the encoded program `P` at the types `ts` of the input: they have types, or are arguments of
+parameters, whose erasures are the encodings of the erasures of `ts`, in some variables. The results of functions are
+tidy at such arguments. -/
+def TArgs (O : Oracle) (P : Program) (N : Names) (ts : List Ty) (vs : List Value) : Prop :=
+  ∃ vars, (∃ ts', erase_all ts' = encTys N (erase_all ts) ∧ O.have_types P (.Env [] vars) vs ts' = true) ∨
+    (∃ ps', erase_params ps' = encTys N (erase_all ts) ∧ O.params_have_types P (.Env [] vars) vs ps' = true)
+
 /-- The tidy values of the encoded program `P` at the type `T` of the input: at the positions of `T` that have
 bags of refined elements, or of elements that `ow` doesn't take, the trees give each of their keys a positive
-multiplicity, also in the results of functions. -/
+multiplicity, also in the results of functions at arguments of the encodings of their types (`TArgs`). -/
 inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Ty → Bool) : Ty → Value → Prop
   | free {T : Ty} {v : Value} (h : tidyFree ow T = true) : Tidy O P N ow T v
   | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ Inox.Bags.tkeys N t, WSum N (encTy N A) k) :
@@ -86,10 +93,12 @@ inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Ty → Bool) : Ty �
   | refine {x : Id} {t : Ty} {p : Expr} {v : Value} (h : Tidy O P N ow t v) :
       Tidy O P N ow (.RefinementType x t p) v
   | fn {ts : List Ty} {u : Ty} {f : Value}
-      (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Tidy O P N ow u r) :
+      (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, TArgs O P N ts vs → apply_with O qa P true n f vs = .Ok r →
+        Tidy O P N ow u r) :
       Tidy O P N ow (.FunctionType ts u) f
   | pi {ps : List Param} {u : Ty} {f : Value}
-      (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Tidy O P N ow u r) :
+      (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, TArgs O P N (erase_params ps) vs → apply_with O qa P true n f vs = .Ok r →
+        Tidy O P N ow u r) :
       Tidy O P N ow (.PiType ps u) f
   | tupleCons {t : Ty} {ts : List Ty} {v : Value} {vs : List Value} (h : Tidy O P N ow t v)
       (hr : Tidy O P N ow (.TupleType ts) (.TupleV vs)) : Tidy O P N ow (.TupleType (t :: ts)) (.TupleV (v :: vs))
@@ -107,17 +116,19 @@ theorem Tidy.refine_inv {x : Id} {t : Ty} {p : Expr} {v : Value} (h : Tidy O P N
   | free h => exact .free (by simpa only [tidyFree] using h)
   | refine h => exact h
 
-/-- The results of a tidy function are tidy. -/
+/-- The results of a tidy function at arguments of the encodings of its types are tidy. -/
 theorem Tidy.results {ts : List Ty} {u : Ty} {f : Value} (h : Tidy O P N ow (.FunctionType ts u) f) :
-    ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Tidy O P N ow u r := by
+    ∀ qa, O.ConsistentC qa → ∀ vs n r, TArgs O P N ts vs → apply_with O qa P true n f vs = .Ok r →
+      Tidy O P N ow u r := by
   cases h with
-  | free h => exact fun _ _ _ _ _ _ => .free (by simpa only [tidyFree] using h)
+  | free h => exact fun _ _ _ _ _ _ _ => .free (by simpa only [tidyFree] using h)
   | fn h => exact h
 
 theorem Tidy.pi_results {ps : List Param} {u : Ty} {f : Value} (h : Tidy O P N ow (.PiType ps u) f) :
-    ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Tidy O P N ow u r := by
+    ∀ qa, O.ConsistentC qa → ∀ vs n r, TArgs O P N (erase_params ps) vs → apply_with O qa P true n f vs = .Ok r →
+      Tidy O P N ow u r := by
   cases h with
-  | free h => exact fun _ _ _ _ _ _ => .free (by simpa only [tidyFree] using h)
+  | free h => exact fun _ _ _ _ _ _ _ => .free (by simpa only [tidyFree] using h)
   | pi h => exact h
 
 theorem Tidy.tuple_inv {t : Ty} {ts : List Ty} {v : Value} {vs : List Value}
