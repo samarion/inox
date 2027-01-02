@@ -218,6 +218,33 @@ theorem mergedAt_of_picked (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTe
     · exact mergeLeaf_of_clash s p _ J c h
     · exact mergeLeaf_of_reachedBy s p _ J _ c h
 
+/-- The literals of a case of a merged blocker make the case hold. -/
+theorem holds_case (p : Paths) (nm : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (u : SmtTerm) :
+    Holds (K ++ p.under u ++ (p.under u).map fun k => (nm k.1, k.2)) u :=
+  .lits fun l hl => List.mem_append_left _ (List.mem_append_right _ (under_sub p u l (closeK_sub _ _ l hl)))
+
+/-- **A step of the check of nested merged calls**: where the literals `new` that a case adds make the disjunction
+of a merged blocker true, whose cases are the blockers `bl` seen through `v` (`hleaves`), the check accepts the call
+`c` a merge deeper where, in each case, a blocker that the guard excludes makes the literals clash (`hexcl`, as
+`clashK_of_excl` gives), and the branch of each other one is accepted under any literals that make it hold
+(`hch`, the same step a merge less deep, or a site). -/
+theorem reachedMergedN_of_merge (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (c : SmtTerm) (n : Nat) {v : SmtTerm → SmtTerm} {K new : List (SmtTerm × Bool)}
+    {x y : SmtTerm} {bl : List SmtTerm} {X : SmtTerm → Prop} (hK : (.or x y, true) ∈ new)
+    (hleaves : ∀ u ∈ orLeaves (.or x y), ∃ b ∈ bl, u = v b)
+    (hexcl : ∀ b ∈ bl, X b → ∀ K', (∀ l ∈ K, l ∈ K') → Holds K' (v b) → clashK K' = true)
+    (hch : ∀ b ∈ bl, ¬ X b → ∀ K' new', Holds K' (v b) → (∀ l ∈ K, l ∈ K') →
+      reachedMergedN s p md nm J c n K' new' = true) :
+    reachedMergedN s p md nm J c (n + 1) K new = true := by
+  refine reachedMergedN_of_cases s p md nm J c n hK fun u hu => ?_
+  obtain ⟨b, hb, rfl⟩ := hleaves u hu
+  have hsub : ∀ l ∈ K, l ∈ K ++ p.under (v b) ++ (p.under (v b)).map fun k => (nm k.1, k.2) :=
+    fun l hl => List.mem_append_left _ (List.mem_append_left _ hl)
+  by_cases hx : X b
+  · exact reachedMergedN_of_leaf s p md nm J c n _
+      (mergeLeaf_of_clash s p md J c (hexcl b hb hx _ hsub (holds_case p nm K (v b))))
+  · exact hch b hb hx _ _ (holds_case p nm K (v b)) hsub
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
