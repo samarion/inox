@@ -941,13 +941,6 @@ theorem clsDataB_interps : clsDataB { R with interps := is } r L = clsDataB R r 
   rw [h1, h2, h3, h4, h5, h6, h7, h8]
   rfl
 
-unseal Inox.Joined.Link.rtypSym in
-theorem quotLinkCheck_interps :
-    quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
-  simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps]
-  rfl
-
 theorem fieldsFlat_interps : Joined.fieldsFlat ({ R with interps := is } : InputRead).program =
     Joined.fieldsFlat R.program := by
   have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl
@@ -993,6 +986,24 @@ theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).progr
   funext W
   simp only [invsFlat, noInvB, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
     Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, h5, List.all_nil]
+
+theorem stuckPartCheck_interps {cs : List Id} :
+    stuckPartCheck { R with interps := is } L es cs = stuckPartCheck R L es cs := by
+  have h1 : injInsts { R with interps := is } L = injInsts R L := rfl
+  have h2 : injInstOk { R with interps := is } L = injInstOk R L := rfl
+  have h3 : quotTab { R with interps := is } L = quotTab R L := rfl
+  have h4 : ctorSort ({ R with interps := is } : InputRead).program = ctorSort R.program := rfl
+  have h5 : sorts ({ R with interps := is } : InputRead).program = sorts R.program := rfl
+  simp only [stuckPartCheck, flatAll, h1, h2, h3, h4, h5, flatInst_interps, invsFlat_interps, quotInsts_interps,
+    typedInsts_interps]
+
+unseal Inox.Joined.Link.rtypSym in
+theorem quotLinkCheck_interps :
+    quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
+  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
+  simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps,
+    stuckPartCheck_interps]
+  rfl
 
 theorem varInst_interps : Joined.varInst ({ R with interps := is } : InputRead).program =
     Joined.varInst R.program := by

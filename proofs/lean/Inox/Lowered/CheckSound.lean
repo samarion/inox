@@ -779,8 +779,10 @@ theorem quotInvChk_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr
   unfold quotInvChk at h
   split at h
   · next g tps' c' tps0 b' g0 s k0 f hq hf _ =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨hnp, rfl⟩, hc⟩, hs⟩, hl⟩, hi⟩ := h
+    replace hnp : S.isPartial = true → S.partInv c = true ∧ invStuckB g0 c' b' J = true := fun hp => by
+      simpa [hp] using hnp
     obtain ⟨hcl, hq⟩ := absAt_spec hq
     have hi := hchk _ _ _ _ hi
     cases l with

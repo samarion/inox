@@ -142,11 +142,11 @@ include H
 
 /-- A representation whose class is the SMT value that a value of the quotient is lowered to is equivalent to that of
 the value. -/
-theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
+theorem rep_alike {st : Bool} {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c') {x m m' w' w2 : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hv : VK K C (.data s) (.ADTV c tps [x]) w' CT)
     (hm : Has K.kinds Cd k m) (hd : Cd.data (.ADTV c tps [m])) (hvm : VK K C k m m' CT)
-    (ha : absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' [] [m']] = .Ok w2)
+    (ha : absBy st K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' [] [m']] = .Ok w2)
     (hp : qArg S (kindLowTy nm (.data s)) = true) (hT : HasV D w' (kindLowTy nm (.data s)))
     (hT2 : HasV D w2 (kindLowTy nm (.data s))) (he : trV D w' = trV D w2)
     (hb : ∀ y z, Rep f tps y → Rep f tps z → BoolOn O Ps f tps y z) : RepR O Ps Rep f tps x m := by

@@ -208,7 +208,7 @@ theorem interpLamsEnc_of (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : Fi
   obtain ⟨hlen, hdp⟩ := hCQ _ _ _ _ _ _ hmem hpure
   obtain ⟨hlk, hT, hcov⟩ := hIC _ _ _ _ _ _ hmem hpure
   obtain ⟨gi, hgi, ⟨U0, hU0⟩, hLm, hfree, hcl', hTy⟩ := hLe _ _ _ _ _ _ hmem hpure hlk hT hcov
-  have hzt := param_types_zip (ids := qs) (ts := erase_all pts) (by rw [erase_all_length]; exact hlen)
+  have hzt := param_types_zip (ids := qs) (ts := erase_all pts) (by rw [Inox.Encoded.erase_all_length]; exact hlen)
   have hnz : noTPPs (zip_params qs (erase_all pts)) = true := noTPPs_zip_of (noTPs_erase_of hntp)
   have hcl : entryClosed (zip_params qs (erase_all pts)) b [] = true := by
     simp [entryClosed, hnz, hnte, noTPPs]

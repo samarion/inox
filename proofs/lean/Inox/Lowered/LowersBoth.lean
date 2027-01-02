@@ -897,6 +897,11 @@ theorem invPOk_none {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C :
     {CT : DCodes} (h : ∀ c, S.invPred c = none) : InvPOk Gs G O Ps P S C Cd CT :=
   by intro c _ _ _ _ _ _ _ _ _ _ hg; rw [h c] at hg; cases hg
 
+/-- The input constructs the values of the constructor `c` at `θ` that `Cd.data` holds of, with enough fuel. -/
+def PartOk (Gs : Graph) (O : Oracle) (Ps : Program) (Cd : Vals) (c : Id) (θ : List Ty) : Prop :=
+  ∀ vs, Cd.data (.ADTV c θ vs) → ∀ env tps, erase_all (O.resolve_all (env_types env) tps) = θ →
+    ∃ N : Int, ∀ m, N ≤ m → fconstructA (asmC Gs O Ps) Gs O Ps m env c tps vs = .Ok (.ADTV c θ vs)
+
 /-- What the lowering needs of how the input `Ps` is read, beyond its evaluation: the graph `Gs` that
 answers some of its functions, and the choice `C` of the representatives of the classes of its
 quotients. The functions that it answers are those that the lowering calls or reads
@@ -949,6 +954,13 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
       Cd.data (.ADTV c tps [x]) → VK S.cmap C k x x' CT →
         ∃ w', (∀ c' tps', S.ctors c tps = some c' → gg [.ADTV c' tps' [x']] = .Ok w') ∧
           VK S.cmap C (.data s) (.ADTV c tps [x]) w' CT
+  /-- the class functions of the constructors of `LSig.partInv` get stuck at the lowerings of representations of
+  which the input constructs no value, -/
+  part : ∀ c tps g s k, S.absf c tps = some (g, s, k) → S.partInv c = true → ∃ gg, G g = some gg ∧ ∀ x x',
+    Has S.kinds Cd k x → VK S.cmap C k x x' CT → ∀ c' tps', S.ctors c tps = some c' →
+      Cd.data (.ADTV c tps [x]) ∨ gg [.ADTV c' tps' [x']] = .Stuck
+  /-- and it constructs the others with enough fuel -/
+  partOk : ∀ c tps g s k, S.absf c tps = some (g, s, k) → S.partInv c = true → PartOk Gs O Ps Cd c tps
   read : ∀ f s f' k, S.reads f s = some (f', k) → ∃ hs, Gs f = some hs ∧ ∀ v v',
     Has S.kinds Cd (.data s) v → VK S.cmap C (.data s) v v' CT → ∃ r r', hs [v] = .Ok r ∧
       Has S.kinds Cd k r ∧ VK S.cmap C k r r' CT ∧ selectOf P v' f' = .Ok r'
@@ -988,11 +1000,55 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   call h := absurd h (by rw [hsep]; simp)
   own _ _ _ _ := by rw [hr]
   abs _ _ _ _ _ h := by rw [ha] at h; cases h
+  part _ _ _ _ _ h := by rw [ha] at h; cases h
+  partOk _ _ _ _ _ h := by rw [ha] at h; cases h
   read _ _ _ _ h := by rw [hd] at h; cases h
   selRead _ _ _ _ h := by rw [hsd] at h; cases h
   qty := hqty
   uconst := huc
   invP := hip
+
+/-- A construction at more fuel. -/
+theorem construct_mono (hO : O.Sound) (hnm : n ≤ m) (env : Env) (c : Id) (tps : List Ty)
+    (vs : List Value) :
+    Inox.Bridge.Le (fconstructA A G O P n env c tps vs) (fconstructA A G O P m env c tps vs) := by
+  rw [fconstructA, fconstructA]
+  repeat' (first | exact Inox.Bridge.Le.refl _ | le_step (Inox.FMono.fcall_mono_all hO hnm _ _ _ _) | split)
+
+/-- The environment of the body of the let of the representation `a'` of a quotient (`LowersAt.quotInv`), if any,
+where the representation has the value `x'`. -/
+theorem repEnv_ok {G : Graph} {O : Oracle} {P : Program} {xs : List Id} {es : List Expr} {a' b' : Expr}
+    (hb : xs = [] ∧ es = [] ∧ b' = a' ∨
+      ∃ x, xs = [x] ∧ es = [a'] ∧ b' = .Variable x ∧ occurs_free_exprs x [a'] = false) {env : Env} {x' : Value}
+    {N : Int} (e1 : ∀ f, N ≤ f → feval G O P f env a' = .Ok x') :
+    ∃ env1, (∀ b f, N ≤ f → feval G O P f env (lets xs es b) = feval G O P f env1 b) ∧
+      ∀ f, N ≤ f → feval G O P f env1 b' = .Ok x' := by
+  rcases hb with ⟨rfl, rfl, rfl⟩ | ⟨y, rfl, rfl, rfl, hfr⟩
+  · exact ⟨env, fun b f _ => rfl, e1⟩
+  · cases env with
+    | Env tys l =>
+    refine ⟨.Env tys (letEnv [y] [x'] l), fun b f hf => lets_ok (fun z hz => ?_) rfl ?_, fun f _ => ?_⟩
+    · cases List.mem_singleton.mp hz; exact hfr
+    · simp only [feval_listA, e1 f hf]
+    · simp [fevalA, env_vars, letEnv, lookup_var]
+
+/-- The assumption of a construction of a quotient gets stuck where its class function does (`invStuckB`). -/
+theorem invJ_stuck {G : Graph} {O : Oracle} {P : Program} {g c' : Id} {b' J : Expr}
+    (h : invStuckB g c' b' J = true) {ps : List Param} (hP : CtorOf c' ps P) {gg : List Value → Result Value}
+    (hgg : G g = some gg) {x' : Value} (hs : ∀ tps', gg [.ADTV c' tps' [x']] = .Stuck) {f : Int} (hf : 1 ≤ f)
+    {env : Env} (e : feval G O P f env b' = .Ok x') (r : Expr) :
+    feval G O P f env (.Assume J r) = .Stuck := by
+  obtain ⟨f', t1, t2, t3, rfl⟩ := invStuckB_spec h
+  simp only [fevalA, feval_boolA, feval_listA, e, construct_of hP]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega : ¬ f ≤ 0)), hgg]
+  simp only [hs]
+
+/-- It also gets stuck where the representation does. -/
+theorem invJ_stuck_arg {G : Graph} {O : Oracle} {P : Program} {g c' : Id} {b' J : Expr}
+    (h : invStuckB g c' b' J = true) {f : Int} {env : Env} (e : feval G O P f env b' = .Stuck) (r : Expr) :
+    feval G O P f env (.Assume J r) = .Stuck := by
+  obtain ⟨f', t1, t2, t3, rfl⟩ := invStuckB_spec h
+  simp only [fevalA, feval_boolA, feval_listA, e]
 
 /-- The conclusion of `lowers_both` at the fuel `n`. -/
 def BothAt (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (A : Asm) (C : Codes)
@@ -6410,17 +6466,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         have hkv : Has S.kinds Cd (.data s) (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) [x]) :=
           .data hT' hks hgd
         -- the environment of the lowered assumption, where the representation has its value
-        obtain ⟨env1, hlow, eb⟩ : ∃ env1, (∀ b f', max fuel Ne1 ≤ f' → feval G O P f' env' (lets xs es' b) =
-            feval G O P f' env1 b) ∧ ∀ f', max fuel Ne1 ≤ f' → feval G O P f' env1 b' = .Ok x' := by
-          rcases hb with ⟨rfl, rfl, rfl⟩ | ⟨y, rfl, rfl, rfl, hfr⟩
-          · exact ⟨env', fun b f' _ => rfl, e1⟩
-          · cases env' with
-            | Env tys' l' =>
-            refine ⟨.Env tys' (letEnv [y] [x'] l'), fun b f' hf' => lets_ok (fun z hz => ?_) rfl ?_,
-              fun f' _ => ?_⟩
-            · cases List.mem_singleton.mp hz; exact hfr
-            · simp only [feval_listA, e1 f' hf']
-            · simp [fevalA, env_vars, letEnv, lookup_var]
+        obtain ⟨env1, hlow, eb⟩ := repEnv_ok hb e1
         have eg : ∀ f', max (max fuel Ne1) 1 ≤ f' → feval G O P f' env1
             (.FunctionInvocation g tps' [.ADT c' tps0 [b']]) = .Ok w' := fun f' hf' => by
           simp only [fevalA, feval_listA, eb f' (by omega), construct_of hP]

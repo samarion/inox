@@ -1299,6 +1299,9 @@ structure LSig where
   are lowered to calls of, which gives the class of its argument, with the instance that they are
   of and the kind of the representation -/
   absf : Id → List Ty → Option (Id × Id × LK) := fun _ _ => none
+  /-- the constructors of quotients with an invariant whose class functions get stuck where the invariant fails,
+  as the constructions of the input do, rather than having no answer -/
+  partInv : Id → Bool := fun _ => false
   /-- the functions of the input that read the representative of the class of a value of an instance
   of a quotient, with the field that reads it in the lowered program and its kind -/
   reads : Id → Id → Option (Id × LK) := fun _ _ => none

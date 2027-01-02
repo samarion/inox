@@ -215,7 +215,7 @@ theorem raw_up (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} 
     exact a3.1
   refine ⟨hm', f, ?_⟩
   obtain ⟨n, a1', hn, ha1, hea⟩ := ha
-  have habs : absBy (L.sig R).cmap (quotVals (cmpSorts R.program) O R L es F)
+  have habs : absBy ((L.sig R).partInv c) (L.sig R).cmap (quotVals (cmpSorts R.program) O R L es F)
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (linkLows r L) c θ s1 k1 [.ADTV q.c [] [m']] = .Ok a1' := by
     by_cases h0 : n ≤ 0

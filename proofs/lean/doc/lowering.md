@@ -494,6 +494,19 @@ constructor whose values all do, whatever their fields are (`headInvB`, `Joined/
 `Certify/BuiltNest.lean`). A refinement of the fields of the query may follow from the invariant of a sort whose values
 hold no quotient, as such values are their own representatives (`ownSort`, `Joined/OwnSorts.lean`).
 
+A function that builds a value of a quotient with an invariant is lowered to the call of the class function under an
+assumption of the invariant of its value (`LowersAt.quotInv`). `letAssumes` (`Certify/LetAssumes.lean`) reads such
+bodies, under `let`s and the conditions of branches, so that the clauses of a call may state the value of the
+function without the assumption where the call has one, and `calledX` (`Certify/CalledClasses.lean`) gives the clauses
+of the classes of these calls, and the invariants of their values.
+
+Under partial functions, an instance of a quantifier that gets stuck counts neither for nor against it, so that the
+lowered call has to get stuck where the invariant fails, rather than have no answer. The class functions of the
+constructors of `Quots.part` do so: each representation in the input has a lowering that no other one has
+(`part_inj`), and the input constructs the values with a class (`partOk_typed`, `Joined/QuotPart.lean`). `stuckPartCheck`
+accepts constructors with representations of scalars, tuples and datatypes without quotients, sets and maps. The
+query can't read the class functions of these as total (`Link.neverStuck`).
+
 The result of an uninterpreted function may be refined next to quotients, in a query without typing symbols. Its interpretation is of its type, so
 that the predicate holds of the result of each call in the semantics (`uref_holds`, `Joined/QuotUrefs.lean`). A predicate that reads no
 representation then holds of what the call is lowered to as well (`refHolds_graph`), and one that does is assumed not to tell the members

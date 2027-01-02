@@ -3387,7 +3387,56 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · cases hsl
     · cases hs
   case quotInv c c' f g q s k0 tps tps' tps0 a a' b' J xs es' hnp hq htp hc' hf hb hi ha ihi iha =>
-    exact absurd (hnp.symm.trans hSP) (by simp)
+    obtain ⟨hp, hJ⟩ := hnp hSP
+    generalize hθ : erase_all (tps.map (tyAt _)) = θ at hq hc'
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hpl : ∀ J r, peel (lets xs es' (.Assume J r)) = lets xs es' (.Assume J r) := fun J r => peel_lets rfl _ _
+    have hsC := (Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) _ env).stuck hs
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC Gs O Ps) (fun a _ =>
+        Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
+      simp only [fevalA, hvsC] at hsC
+      simp only [feval_listA] at hvs
+      split at hvs
+      · next x hx =>
+        cases hvs
+        obtain ⟨hkx, x', rx, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn x hx
+        obtain ⟨_, _, _, -, hP, -⟩ := hC.ctor c _ c' hc'
+        obtain ⟨gg, hgg, hst⟩ := hSrc.part c _ g s k0 hq hp
+        obtain ⟨env1, hlow, eb⟩ := repEnv_ok hb e1
+        have hd : ¬ Cd.data (.ADTV c θ [x]) := fun hd => by
+          obtain ⟨N, hN⟩ := hSrc.partOk c _ g s k0 hq hp _ hd env tps (by rw [resolve_all_tyAt hO hTy htp]; exact hθ)
+          have h2 := construct_mono (A := asmC Gs O Ps) (G := Gs) (P := Ps) hO
+            (Int.le_max_left fuel N) env c tps [x]
+          rw [hN _ (Int.le_max_right _ _)] at h2
+          cases h2.stuck hsC
+        refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
+        simp only [peelK, hpl]
+        rw [hlow _ f' (by omega)]
+        exact invJ_stuck hJ hP hgg (fun tps' => (hst x x' hkx rx c' tps' hc').resolve_left hd) (by omega)
+          (eb f' (by omega)) _
+      · cases hvs
+      · cases hvs
+    · next hsl =>
+      simp only [feval_listA] at hsl
+      split at hsl
+      · cases hsl
+      · next hsa =>
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        refine ⟨m, fun f hf => ?_⟩
+        simp only [peelK, hpl]
+        have ha' := peelK_stuck (hm f hf)
+        rcases hb with ⟨rfl, rfl, rfl⟩ | ⟨y, rfl, rfl, rfl, hfr⟩
+        · exact invJ_stuck_arg hJ ha' _
+        · cases env' with
+          | Env tys' l' =>
+          refine lets_stuck (fun z hz => ?_) rfl ?_
+          · cases List.mem_singleton.mp hz; exact hfr
+          · simp only [feval_listA, ha']
+      · cases hsl
+    · cases hs
   case read f f' s k0 tps a a' hr ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨gs, hGs, hrd⟩ := hSrc.read f s f' k0 hr

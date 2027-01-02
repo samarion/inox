@@ -174,10 +174,16 @@ theorem freeSigs_safe {r : TermSteps} {s : Sig} (hs : s ∈ freeSigs r) (h : s.s
     rw [hg] at h; cases h
 
 /-- Whether `g` is a class function of the quotients of the link, which the graph of the query answers and
-which never gets stuck (`Inox.Lowered.absBy_ns`). -/
+which never gets stuck (`Inox.Lowered.absBy_ns`) unless it is one of `Link.partFn`. -/
 def Link.absFn (L : Link) (g : Id) : Bool :=
   match L.quots with
   | some Q => Q.abs.any (·.2.2 == g)
+  | none => false
+
+/-- Whether `g` is a class function that gets stuck where the invariant of the sort fails (`Quots.part`). -/
+def Link.partFn (L : Link) (g : Id) : Bool :=
+  match L.quots with
+  | some Q => Q.abs.any fun e => e.2.2 == g && Q.part.contains e.1
   | none => false
 
 /-- The variables of the query. -/
@@ -1636,9 +1642,10 @@ it applies, so that their applications to values of the types of their parameter
 def Link.totalDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
   R.total && ((L.sig R).apps g).isSome && L.clTyped R g
 
-/-- Whether the graph of the query answers `g` and never gets stuck: a class function (`Link.absFn`), or a
+/-- Whether the graph of the query answers `g` and never gets stuck: a class function (`Link.absFn`) that isn't to get
+stuck (`Link.partFn`), or a
 dispatcher of `Link.totalDisp`. -/
-def Link.neverStuck (L : Link) (R : InputRead) (g : Id) : Bool := L.absFn g || L.totalDisp R g
+def Link.neverStuck (L : Link) (R : InputRead) (g : Id) : Bool := L.absFn g && !L.partFn g || L.totalDisp R g
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
@@ -1656,7 +1663,7 @@ def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq :
   R.vars.all (fun p => L.noFnVarTy R p.2) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
-  (noAdtWits R L && (r.safe.all (fun g => L.neverStuck R g || !L.answers g) && matchOk R r L M)) &&
+  (noAdtWits R L && (r.safe.all (fun g => L.neverStuck R g || !L.answers g && !L.absFn g) && matchOk R r L M)) &&
   ((freeSigs r).all (fun s => !s.app && !s.fail && !s.ord) && lamsClosed R r L)
 
 /-- An environment that is lowered as the one with the representatives of its values. -/

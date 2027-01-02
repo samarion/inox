@@ -8,6 +8,7 @@ public import Inox.Joined.QuotFacts
 public import Inox.Joined.QuotExtLow
 public import Inox.Joined.QuotFnExt
 public import Inox.Joined.QuotInsts
+public import Inox.Joined.QuotPart
 public import Inox.Joined.QuotLink
 public import Inox.Joined.QuotPred
 public import Inox.Joined.InvsRead
@@ -660,7 +661,7 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
     dataFinFree (dataOf r)) &&
   (dispatchOk R r L Q es && ((lamsApart L Q && (unintsApart r L Q && symsCheck R r L Q)) && (constsApart R r L Q && (mergesApart R r L Q &&
-    (quotKeysB R L es && (invFunsCheck R r L && (clsDataB R r L && L.lem.isEmpty)))))))
+    (quotKeysB R L es && (invFunsCheck R r L && (clsDataB R r L && (L.lem.isEmpty && stuckPartCheck R L es Q.part))))))))
 
 theorem clsDataB_of_check {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
     (h : quotLinkCheck R r L Q es = true) : clsDataB R r L = true := by
@@ -1255,12 +1256,13 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
 theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k : LK}
     (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none)
     (h : Q.absAt c θ = some g) (hk : L.ctorKinds R c θ = some (s, [k])) :
-    linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (quotVals E O R L es F)
+    linkGraph E O R r L Q es F g = some (absBy ((L.sig R).partInv c) (L.sig R).cmap (quotVals E O R L es F)
       (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (linkLows r L) c θ s k) := by
   have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
   exact ansGraph_some hA (by simp only [baseGraph, quotGraph, Quots.absAt_find h, hk'])
 
+omit [FunTyping] [ByResults] in
 theorem nth_getElem? : ∀ {vs : List Value} {i : Int} {v : Value}, 1 ≤ i → nth vs i = .Ok v → vs[(i - 1).toNat]? = some v
   | [], i, v, _, h => by simp [nth] at h
   | w :: ws, i, v, hi, h => by
@@ -1318,7 +1320,7 @@ theorem own_low {E : Bool → Id → Bool} (H : QuotBase E O R r L Q es F)
     (hu : Has (L.sig R).kinds (quotVals E O R L es F) (.data s) u)
     (hv : VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program))
       (.data s) u v (linkCT O (linkCd O R.program) R L)) (hT : HasV (dataOf r) v (.ADTType d0 [])) :
-    ∃ w', absBy (L.sig R).cmap (quotVals E O R L es F) (linkCodes E O R.program (linkCd O R.program))
+    ∃ w', absBy ((L.sig R).partInv c) (L.sig R).cmap (quotVals E O R L es F) (linkCodes E O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) (linkLows r L) c θ s k [v] = .Ok w' ∧
       HasV (dataOf r) w' (.ADTType d0 []) ∧ trV (dataOf r) w' = trV (dataOf r) v := by
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
@@ -1647,7 +1649,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have : G.Unfolds := inferInstanceAs (baseGraph E O R r L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, ⟨q11, q11w⟩⟩, ⟨q12, q15⟩, qFF⟩, q13⟩ := hq
-  obtain ⟨q13, ⟨q16, qυ, qsy⟩, q17, q18, q19, q20, q21, q22⟩ := q13
+  obtain ⟨q13, ⟨q16, qυ, qsy⟩, q17, q18, q19, q20, q21, q22, q23⟩ := q13
   have hLem : ∀ f, (L.sig R).lemmas f = none := fun f => by
     show (if R.propAsm then (L.lem.lookup f).bind _ else none) = none
     rw [List.isEmpty_iff.mp q22]; split <;> rfl
@@ -1808,12 +1810,31 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         ⟨Ne.symm h.1, Ne.symm h.2⟩)
       (fun p hp => Ne.symm (((unintsCheck_spec hUck).2 _ _ hp).2.2.2.2.1 _ hm))
       fun e he h' => (hsyC e he).2.1.1.2 _ hm h'.symm⟩
-  have hsig : QuotSig Gs G R.program (linkProgram R r L) (L.sig R) C Cd CT B
+  -- the constructors whose class functions get stuck are those of `Quots.part`
+  have hpart : ∀ {c g s : Id} {θ : List Ty} {k : LK}, (L.sig R).absf c θ = some (g, s, k) →
+      (L.sig R).partInv c = true → Q.part.contains c = true ∧ L.ctorKinds R c θ = some (s, [k]) :=
+    fun {c g s θ k} h hp => by
+    refine ⟨by simpa only [Link.sig, hQL, Option.any_some] using hp, ?_⟩
+    simp only [Link.sig, hQL, Quots.absf] at h
+    split at h
+    · next hk =>
+      obtain ⟨_, -, e⟩ := Option.map_eq_some_iff.mp h
+      cases e; exact hk
+    · cases h
+  have hsig : QuotSig (O := O) Gs G R.program (linkProgram R r L) (L.sig R) C Cd CT B
       (linkCh E O R F) N0 := by
     refine quotSig_of hTab hRQ q1 (fun f sel h => ?_)
       (fun sel h => by simp [Gs, classGraph, readGraph, h]) (fun f ps b h => ?_) (fun c x _ => ?_)
       (fun f o g ks k hs h h' => ?_) (fun c θ s ks h _ => ?_) hkeys
       (fun f θ => by simp [Link.sig, hQL])
+      (fun c θ g s k h hp x y x' hx hy hvx hvy => by
+        obtain ⟨hp, hk⟩ := hpart h hp
+        exact part_inj q23 hC.ctorInj (fun c hc tps vs => by
+          simp only [linkCodes_of_eq hHQ]
+          exact chosenRep_own hc tps vs) hp hk hx hy hvx hvy)
+      (fun c θ g s k h hp => by
+        obtain ⟨hp, hk⟩ := hpart h hp
+        exact partOk_typed q23 hO hTW hheld hHG hri hRI (fun _ h => h) hp hk)
     · simp [Gs, classGraph, readGraph, h]
     · refine hrd f ?_
       simp only [Link.sig, hQL, Option.any_some] at h
@@ -2322,12 +2343,13 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       G s.name = none ∧ L.neverStuck R s.name = false ∧ L.answers s.name = false := by
     intro s hs h
     have h := hsafe _ (freeSigs_safe hs h)
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
     cases hab : L.absFn s.name with
     | false =>
       cases htd : L.totalDisp R s.name with
       | false =>
         have h0 : L.neverStuck R s.name = false := by simp [Link.neverStuck, hab, htd]
-        have h : L.answers s.name = false := by simpa [h0] using h
+        have h : L.answers s.name = false := (h.resolve_left (by rw [h0]; decide)).1
         exact .inr ⟨hAnsN _ hab h, h0, h⟩
       | true =>
       -- a dispatcher of total functions
@@ -2350,6 +2372,18 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         ⟨by decide, _, fapply_of_apply hO (hD ⟨w, hw.1.2.1⟩) hv⟩⟩
     | true =>
     left
+    have hnp : L.partFn s.name = false := by
+      have h := h.resolve_right fun h => by rw [hab] at h; cases h.2
+      cases hpf : L.partFn s.name with
+      | false => rfl
+      | true =>
+        -- a class function that gets stuck is no dispatcher
+        have h : L.totalDisp R s.name = true := by simpa [Link.neverStuck, hpf] using h
+        simp only [Link.totalDisp, Bool.and_eq_true, Option.isSome_iff_exists] at h
+        obtain ⟨⟨-, ⟨ks, k⟩, hg⟩, -⟩ := h
+        have h1 := (hdq hg).1
+        simp only [Link.absFn, hQL] at hab
+        rw [hab] at h1; cases h1
     have h := hab
     simp only [Link.absFn, hQL] at h
     have h10 := q10 s hs
@@ -2360,7 +2394,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     split at h10
     · next i k x A hk hps =>
       have hk' : (L.sig R).kinds c θ = some (i, [k]) := hk
-      exact ⟨_, by simp only [G, quotGraph, hf, hk']; rfl, fun vs _ => absBy_ns vs⟩
+      have hpf : (L.sig R).partInv c = false := by
+        simp only [Link.partFn, hQL, List.any_eq_false, Bool.and_eq_true, not_and, beq_iff_eq] at hnp
+        have := hnp _ (List.mem_of_find?_eq_some hf) (by simpa using List.find?_some hf)
+        simpa only [Link.sig, hQL, Option.any_some, Bool.not_eq_true] using this
+      exact ⟨_, by simp only [G, quotGraph, hf, hk']; rfl, fun vs _ => by rw [hpf]; exact absBy_ns vs⟩
     · cases h10
   have hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v → Has (L.sig R).kinds Cd k v := by
@@ -2811,7 +2849,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       exact chosenRep_own h tps vs
   -- the variables of quotients are their own classes, on a graph that answers the class functions
   have hOv : ∀ {G1 : Graph}, (∀ c g s θ k, Q.absAt c θ = some g → L.ctorKinds R c θ = some (s, [k]) →
-      G1 g = some (absBy (L.sig R).cmap (quotVals E O R L es F) (linkCodes E O R.program (linkCd O R.program))
+      G1 g = some (absBy ((L.sig R).partInv c) (L.sig R).cmap (quotVals E O R L es F) (linkCodes E O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) (linkLows r L) c θ s k)) → ∀ a g, (a, g) ∈ quotOwnParts R r L xq →
       ∃ x y k T, x ∈ R.vars.map Prod.fst ∧ L.ctx R x = some (.Variable y, k) ∧ (queryVars r).lookup y = some T ∧
         ∀ v v', Has (L.sig R).kinds Cd k v →
