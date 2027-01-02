@@ -664,4 +664,311 @@ theorem guard_evIs {O : Oracle} (hO : O.Sound) {R : InputRead}
       true k (.Env [] (.Binding y v :: bindsOf xs ws)) p) at this
   rwa [h] at this
 
+/-! ## Evaluation agreement for `guardInterpsQ` (no purity restriction) -/
+
+section
+variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {is : List Interpretation} {A : Ask} {P0 Pu : Program}
+  {Q : Expr → Prop} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {eq : FunctionEquality}
+  {ft : FunctionTypes}
+
+/-- Evaluation of the optionally-wrapped body inside `guardInterpQ` equals evaluation of `c`. -/
+theorem eval_guardBodyQ (O' : Oracle) (P' : Program) (m : Int) (tys : List TypeBinding) (vars : List Binding)
+    (qs : List Id) (pts : List Ty) (av : List Id) (c : Expr) (hsub : ∀ x ∈ fvE c, x ∈ av) :
+    eval O' P' true m (.Env tys vars)
+        (if pure_expr R0.sorts c then c else keepOrigBody qs pts (freshThird av qs.length) c) =
+      eval O' P' true m (.Env tys vars) c := by
+  split
+  · rfl
+  · exact eval_keepOrigBody (freshThird_not_free hsub)
+
+/-- Free variables of `keepOrigBody` outside `qs'` remain false whenever `qs'` is fresh. -/
+theorem occurs_free_guardBodyQ_false {qs : List Id} {pts : List Ty} {T' : Ty} {y x : Id} {c : Expr}
+    (hx : x ∈ freshNames (guardAvoid qs T' y c) qs.length)
+    (hpe : ∀ t ∈ erase_all pts, occurs_free_type x t = false) :
+    occurs_free x (if pure_expr R0.sorts c then c
+      else keepOrigBody qs pts (freshThird (guardAvoid qs T' y c) qs.length) c) = false := by
+  have hfc : occurs_free x c = false := by
+    cases hc : occurs_free x c
+    · rfl
+    · exact absurd (List.mem_append_right _ (fvE_sound _ hc)) (freshNames_not_mem hx)
+  split
+  · exact hfc
+  · exact occurs_free_keepOrigBody_of_not_free hfc (occurs_free_params_zip_erase x qs (erase_all pts) hpe)
+
+/-- Forward evaluation agreement for `guardInterpsQ`: calls of `guardInterpsQ` eventually produce the
+same results as calls of `is` — **without** any purity restriction on guarded functions. -/
+theorem interpsAgreeAt_guardQ (hB : BodiesTyped A P0 is)
+    (hAQ : ∀ f us ps pts r c, Interpretation.Interpretation f us ps pts r c ∈ is → AsmsOk Q c)
+    (hGd : GuardHolds O C R0 Re is A P0 (.Program fs cs ss is eq ft)
+      (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft))
+    (qa qa' : Question → Bool) (n : Int)
+    (hEv : EvAgreeBelow A P0 Pu Q (O.withAnswers qa) (.Program fs cs ss is eq ft) (O.withAnswers qa')
+      (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) n) :
+    InterpsAgreeAt A P0 (O.withAnswers qa) (.Program fs cs ss is eq ft) (O.withAnswers qa')
+      (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) n := by
+  intro GT hGT f tps Ts U hf tps0 tenv xs ht hx hne
+  have hn' : 0 < n := by
+    by_contra hn
+    apply hne
+    rw [callInterp]
+    split
+    · rfl
+    · omega
+  have hEv := (hEv hn').1
+  have ht' : erase_all ((O.withAnswers qa').resolve_all tenv tps0) = tps := ht
+  rw [callInterp_pos hn', ht] at hne ⊢
+  cases hl : lookup_interpretation is f tps with
+  | OutOfFuel => exact absurd hl lookup_interpretation_ne_oof
+  | Stuck =>
+    simp only [hl] at hne ⊢
+    refine evIs_const fun m hm => ?_
+    have hlGs : lookup_interpretation (guardInterpsQ C R0 Re is) f tps = .Stuck :=
+      lookup_interpretation_map_stuck (interpKey_guardInterpQ C R0 Re) hl
+    rw [callInterp_pos hm, ht', hlGs]
+  | Ok i =>
+    obtain ⟨f', us, qs, pts, r, c⟩ := i
+    simp only [hl] at hne ⊢
+    have hlG : lookup_interpretation (guardInterpsQ C R0 Re is) f tps =
+        .Ok (guardInterpQ C R0 Re (.Interpretation f' us qs pts r c)) :=
+      lookup_interpretation_map_of (interpKey_guardInterpQ C R0 Re) hl
+    obtain ⟨GT', hGT', hlen, hok, hL⟩ := hB GT hGT f tps Ts U hf _ _ _ _ _ _ hl
+    obtain ⟨rfl, rfl, hmem⟩ := lookup_interpretation_spec hl
+    have hQc := hAQ _ _ _ _ _ _ hmem
+    rcases guardInterpQ_cases (C := C) (R0 := R0) (Re := Re) f' us qs pts r c with
+      hg | ⟨T', y, B, q, hT', hr, hu, hk, hlq, hg⟩
+    · rw [hg] at hlG
+      cases hbs : bind_all qs xs with
+      | OutOfFuel => simp [hbs] at hne
+      | Stuck =>
+        refine evIs_const fun m hm => ?_
+        rw [callInterp_pos hm, ht', hlG]
+        simp only [hbs]
+      | Ok bs =>
+        simp only [hbs] at hne ⊢
+        obtain ⟨N, hN⟩ := body_evIs hEv hGT' hlen hok hL hx hbs hQc hne
+        refine ⟨max N 0 + 1, fun m hm => ?_⟩
+        dsimp only
+        rw [callInterp_pos (by omega), ht', hlG]
+        simp only [hbs]
+        exact hN (m - 1) (by omega)
+    · subst hu
+      rw [hg] at hlG
+      obtain ⟨hnd, hl1, hl2, hpq, hxq, hy0, hy0x, hfc, hfp⟩ :=
+        guardNames (c := c) (p := resGuard R0 f') hlq (guard_fv hk hT' hr)
+      have hsub : ∀ x ∈ fvE c, x ∈ guardAvoid qs T' y c := fun x hxm =>
+        List.mem_append_right _ hxm
+      have hbq : ∀ m vars,
+          eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true m (.Env [] vars)
+            (if pure_expr R0.sorts c then c
+              else keepOrigBody qs pts (freshThird (guardAvoid qs T' y c) qs.length) c) =
+          eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true m (.Env [] vars) c :=
+        fun m vars => eval_guardBodyQ (R0 := R0) _ _ m [] vars qs pts (guardAvoid qs T' y c) c hsub
+      cases hbs : bind_all qs xs with
+      | OutOfFuel => simp [hbs] at hne
+      | Stuck =>
+        refine evIs_const fun m hm => ?_
+        rw [callInterp_pos hm, ht', hlG]
+        simp only [bind_all_stuck_of_length hl1 hbs]
+      | Ok bs =>
+        obtain ⟨rfl, hlx⟩ := bind_all_bindsOf hbs
+        have hbs' := bind_all_eq_bindsOf (hl1.symm.trans hlx)
+        simp only [hbs] at hne ⊢
+        have hc := body_evIs hEv hGT' hlen hok hL hx hbs hQc hne
+        have hloc : ∀ m, eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true m
+            (.Env [] (bindsOf qs xs ++ bindsOf (freshNames (guardAvoid qs T' y c) qs.length) xs ++ []))
+            (if pure_expr R0.sorts c then c
+              else keepOrigBody qs pts (freshThird (guardAvoid qs T' y c) qs.length) c) =
+            eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true m
+            (.Env [] (bindsOf qs xs)) c := fun m => by
+          rw [hbq, List.append_nil]
+          exact Inox.Local.eval_local (agree_bindsOf_append hfc hlx) m
+        cases hR : eval (O.withAnswers qa) (.Program fs cs ss is eq ft) true (n - 1) (.Env [] (bindsOf qs xs)) c with
+        | OutOfFuel => exact absurd hR hne
+        | Stuck =>
+          rw [hR] at hc
+          obtain ⟨N, hN⟩ := hc
+          refine ⟨max N 0 + 1, fun m hm => ?_⟩
+          dsimp only
+          rw [callInterp_pos (by omega), ht', hlG]
+          simp only [hbs']
+          rw [← List.append_nil (bindsOf _ xs)]
+          exact eval_guardWrap_of_body hnd (hl1.symm.trans hlx) hl1 hpq
+            (by rw [hloc]; exact hN (m - 1) (by omega)) fun v h => by cases h
+        | Ok v =>
+          rw [hR] at hc
+          obtain ⟨N1, hN1⟩ := hc
+          obtain ⟨N2, hN2⟩ := hGd qa qa' GT f' Ts U qs pts r c T' y B q xs v hGT hf hx hl hk hT' hr hlq
+            ⟨_, hR⟩
+          refine ⟨max (max N1 N2) 0 + 1, fun m hm => ?_⟩
+          have := le_max_left N1 N2
+          have := le_max_right N1 N2
+          have := le_max_left (max N1 N2) 0
+          have := le_max_right (max N1 N2) 0
+          dsimp only
+          rw [callInterp_pos (by omega), ht', hlG]
+          simp only [hbs']
+          rw [← List.append_nil (bindsOf _ xs)]
+          refine (eval_guardWrap hnd (hl1.symm.trans hlx) hl1 hl2 hpq hxq hy0 hy0x).2
+            ⟨by rw [hloc]; exact hN1 (m - 1) (by omega), ?_⟩
+          have hag := agree_bindsOf (p := resGuard R0 f') (y := y) (r := v)
+            (.Binding (freshAfter (guardAvoid qs T' y c) qs.length) v ::
+              bindsOf (freshNames (guardAvoid qs T' y c) qs.length) xs) [] hfp
+            (hl2.trans (hl1.symm.trans hlx))
+          rw [List.append_nil] at hag
+          have := Inox.Local.eval_local (O := O.withAnswers qa')
+            (P := .Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) (tys := []) hag (m - 1)
+          simp only [List.cons_append, List.append_assoc, List.append_nil] at this ⊢
+          rw [this]
+          exact hN2 (m - 1) (by omega)
+
+/-- Backward evaluation agreement for `guardInterpsQ`: calls of `is` eventually produce the same
+results as calls of `guardInterpsQ` — **without** any purity restriction on guarded functions. -/
+theorem interpsAgreeAt_guardQ_back (hO : O.Sound) (hB : BodiesTyped A P0 is)
+    (hAQ : ∀ f us ps pts r c, Interpretation.Interpretation f us ps pts r c ∈ is → AsmsOk Q c)
+    (hGd : GuardHolds O C R0 Re is A P0 (.Program fs cs ss is eq ft)
+      (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft))
+    (qa qa' : Question → Bool) (n : Int)
+    (hEv : EvAgreeBelow A P0 Pu Q (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft)
+      (O.withAnswers qa) (.Program fs cs ss is eq ft) n) :
+    InterpsAgreeAt A P0 (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft)
+      (O.withAnswers qa) (.Program fs cs ss is eq ft) n := by
+  intro GT hGT f tps Ts U hf tps0 tenv xs ht hx hne
+  have hn' : 0 < n := by
+    by_contra hn
+    apply hne
+    rw [callInterp]
+    split
+    · rfl
+    · omega
+  have hEv := (hEv hn').1
+  have ht' : erase_all ((O.withAnswers qa).resolve_all tenv tps0) = tps := ht
+  rw [callInterp_pos hn', ht] at hne ⊢
+  cases hl : lookup_interpretation is f tps with
+  | OutOfFuel => exact absurd hl lookup_interpretation_ne_oof
+  | Stuck =>
+    have hlGs : lookup_interpretation (guardInterpsQ C R0 Re is) f tps = .Stuck :=
+      lookup_interpretation_map_stuck (interpKey_guardInterpQ C R0 Re) hl
+    rw [hlGs]
+    refine evIs_const fun m hm => ?_
+    rw [callInterp_pos hm, ht', hl]
+  | Ok i =>
+    obtain ⟨f', us, qs, pts, r, c⟩ := i
+    have hlG : lookup_interpretation (guardInterpsQ C R0 Re is) f tps =
+        .Ok (guardInterpQ C R0 Re (.Interpretation f' us qs pts r c)) :=
+      lookup_interpretation_map_of (interpKey_guardInterpQ C R0 Re) hl
+    obtain ⟨GT', hGT', hlen, hok, hL⟩ := hB GT hGT f tps Ts U hf _ _ _ _ _ _ hl
+    obtain ⟨rfl, rfl, hmem⟩ := lookup_interpretation_spec hl
+    have hQc := hAQ _ _ _ _ _ _ hmem
+    rcases guardInterpQ_cases (C := C) (R0 := R0) (Re := Re) f' us qs pts r c with
+      hg | ⟨T', y, B, q, hT', hr, hu, hk, hlq, hg⟩
+    · rw [hg] at hlG
+      rw [hlG] at hne ⊢
+      simp only at hne ⊢
+      cases hbs : bind_all qs xs with
+      | OutOfFuel => simp [hbs] at hne
+      | Stuck =>
+        refine evIs_const fun m hm => ?_
+        dsimp only
+        rw [callInterp_pos hm, ht', hl]
+        simp only [hbs]
+      | Ok bs =>
+        simp only [hbs] at hne ⊢
+        obtain ⟨N, hN⟩ := body_evIs hEv hGT' hlen hok hL hx hbs hQc hne
+        refine ⟨max N 0 + 1, fun m hm => ?_⟩
+        dsimp only
+        rw [callInterp_pos (by omega), ht', hl]
+        simp only [hbs]
+        exact hN (m - 1) (by omega)
+    · subst hu
+      rw [hg] at hlG
+      rw [hlG] at hne ⊢
+      simp only at hne ⊢
+      obtain ⟨hnd, hl1, hl2, hpq, hxq, hy0, hy0x, hfc, hfp⟩ :=
+        guardNames (c := c) (p := resGuard R0 f') hlq (guard_fv hk hT' hr)
+      have hsub : ∀ x ∈ fvE c, x ∈ guardAvoid qs T' y c := fun x hxm =>
+        List.mem_append_right _ hxm
+      cases hbs : bind_all qs xs with
+      | OutOfFuel =>
+        exfalso
+        have : ∀ {xs : List Id} {vs : List Value}, bind_all xs vs ≠ .OutOfFuel := by
+          intro xs
+          induction xs with
+          | nil => intro vs; cases vs <;> simp [bind_all]
+          | cons x xs ih =>
+            intro vs; cases vs with
+            | nil => simp [bind_all]
+            | cons v vs =>
+              simp only [bind_all]
+              cases hb : bind_all xs vs with
+              | Ok => simp
+              | Stuck => simp
+              | OutOfFuel => exact absurd hb ih
+        exact this hbs
+      | Stuck =>
+        rw [bind_all_stuck_of_length hl1 hbs]
+        refine evIs_const fun m hm => ?_
+        dsimp only
+        rw [callInterp_pos hm, ht', hl]
+        simp only [hbs]
+      | Ok bs =>
+        obtain ⟨rfl, hlx⟩ := bind_all_bindsOf hbs
+        have hbs' := bind_all_eq_bindsOf (hl1.symm.trans hlx)
+        rw [hbs'] at hne ⊢
+        simp only at hne ⊢
+        have hloc : eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true (n - 1)
+            (.Env [] (bindsOf qs xs ++ bindsOf (freshNames (guardAvoid qs T' y c) qs.length) xs ++ []))
+            (if pure_expr R0.sorts c then c
+              else keepOrigBody qs pts (freshThird (guardAvoid qs T' y c) qs.length) c) =
+            eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true (n - 1)
+            (.Env [] (bindsOf qs xs)) c := by
+          rw [eval_guardBodyQ (R0 := R0) _ _ _ _ _ qs pts (guardAvoid qs T' y c) c hsub, List.append_nil]
+          exact Inox.Local.eval_local (agree_bindsOf_append hfc hlx) _
+        have hP : ∀ res, eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true (n - 1)
+            (.Env [] (bindsOf qs xs)) c = res → res ≠ .OutOfFuel →
+            EvIs (fun m => callInterp (O.withAnswers qa) (.Program fs cs ss is eq ft) true m f' tps0 tenv xs) res := by
+          intro res hres hne'
+          obtain ⟨N, hN⟩ := body_evIs hEv hGT' hlen hok hL hx hbs hQc (by rw [hres]; exact hne')
+          refine ⟨max N 0 + 1, fun m hm => ?_⟩
+          dsimp only
+          rw [callInterp_pos (by omega), ht', hl]
+          simp only [hbs]
+          exact (hN (m - 1) (by omega)).trans hres
+        rw [← List.append_nil (bindsOf _ xs)] at hne ⊢
+        cases hR : eval (O.withAnswers qa') (.Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) true (n - 1)
+            (.Env [] (bindsOf qs xs)) c with
+        | OutOfFuel =>
+          exact absurd (eval_guardWrap_of_body hnd (hl1.symm.trans hlx) hl1 hpq (hloc.trans hR)
+            fun v h => by cases h) hne
+        | Stuck =>
+          rw [eval_guardWrap_of_body hnd (hl1.symm.trans hlx) hl1 hpq (hloc.trans hR) fun v h => by cases h]
+          exact hP _ hR (by simp)
+        | Ok v =>
+          have hPv := hP _ hR (by simp)
+          obtain ⟨N, hN⟩ := hPv
+          have hcP : ∃ k, eval (O.withAnswers qa) (.Program fs cs ss is eq ft) true k (.Env [] (bindsOf qs xs)) c =
+              .Ok v := by
+            have := hN (max N 0 + 1) (by have := le_max_left N 0; omega)
+            dsimp only at this
+            rw [callInterp_pos (by have := le_max_right N 0; omega), ht', hl] at this
+            simp only [hbs] at this
+            exact ⟨_, this⟩
+          have hgd := hGd qa qa' GT f' Ts U qs pts r c T' y B q xs v hGT hf hx hl hk hT' hr hlq hcP
+          have hgne := guard_ne_oof_of_guardWrap (p := resGuard R0 f') hnd (hl1.symm.trans hlx) hl1 hl2 hpq hxq hy0
+            hy0x (hloc.trans hR) hne
+          have hag := agree_bindsOf (p := resGuard R0 f') (y := y) (r := v)
+            (.Binding (freshAfter (guardAvoid qs T' y c) qs.length) v ::
+              bindsOf (freshNames (guardAvoid qs T' y c) qs.length) xs) [] hfp
+            (hl2.trans (hl1.symm.trans hlx))
+          rw [List.append_nil] at hag
+          have hloc' := Inox.Local.eval_local (O := O.withAnswers qa')
+            (P := .Program fs cs ss (guardInterpsQ C R0 Re is) eq ft) (tys := []) hag (n - 1)
+          simp only [List.cons_append, List.append_assoc, List.append_nil] at hloc' hgne
+          rw [hloc'] at hgne
+          have hgt := eval_settled hO hgd hgne
+          rw [(eval_guardWrap hnd (hl1.symm.trans hlx) hl1 hl2 hpq hxq hy0 hy0x).2
+            ⟨hloc.trans hR, by simp only [List.cons_append, List.append_assoc, List.append_nil]; rw [hloc']; exact hgt⟩]
+          exact ⟨N, hN⟩
+
+end
+
 end Inox.BagInput
