@@ -5153,6 +5153,24 @@ def Ctx (o : Ops) (e₀ : SmtTerm) (L : List (SmtTerm × Bool)) (top : Bool) (e 
     ∃ x u b L₂ k₂, DeclS o e₀ (L ++ L') x ∧ DeclOf o x u b ∧ WithinA L₂ k₂ true u s' ∧
       Free (fun t => (letVarOf t).isSome = true) u
 
+/-- **The static site of a call that the generator makes**: of a call of the source, or at a place of a term taken from a
+declaration, with the arguments that it made. -/
+theorem declS_of_self {o : Ops} {e₀ e : SmtTerm} {L : List (SmtTerm × Bool)} {as : List SmtTerm}
+    (hc : o.call e = true)
+    (hself : (∃ k L₀ s, ReplL o L₀ L ∧ WithinA L₀ k true e₀ s ∧ Repl o s e ∧ o.call s = true) ∨
+      ∃ x u b L₂ k₂, DeclS o e₀ L x ∧ DeclOf o x u b ∧ WithinA L₂ k₂ true u e)
+    (has : List.Forall₂ (Out o) (argsOf e) as) : DeclS o e₀ L (withArgsOf e as) := by
+  rcases hself with ⟨k, L₀, s, hr, hw, hrep, hcs⟩ | ⟨x, u, b, L₂, k₂, hx, hd, hw⟩
+  · exact .site ⟨L₀, s, e, k, hr, hw, hrep, hcs, hc, as, has, rfl⟩
+  · exact .decl hx hd hw ⟨as, has, rfl⟩
+
+/-- **A term taken from a declaration at a term with a static site is a place of the generator's walk**, under the
+literals of that site, where it has no lets. -/
+theorem Ctx.ofDecl {o : Ops} {e₀ x u : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)}
+    (hx : DeclS o e₀ L x) (hd : DeclOf o x u b) (hu : Free (fun t => (letVarOf t).isSome = true) u) :
+    Ctx o e₀ L true u :=
+  fun L' _ _ hw => .inr ⟨x, u, b, L', _, hx.mono fun _ hl => List.mem_append_left _ hl, hd, hw, hu⟩
+
 theorem xor_mem_of_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) :
     SmtTerm.xor c (.Boolean false) ∈ argsOf e := by
   unfold assumeOf at h
