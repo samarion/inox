@@ -1,0 +1,129 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+public import Inox.Rules.Coverage.GeneratorExpand
+public import Inox.Rules.Coverage.GeneratorAccept
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+
+/-!
+# Sites below replaced lets
+
+A site of `SiteA` is a call of the source with the marked values of let variables replaced by the symbols that
+the generator binds the variables to (`Repl`). Through a view `v` that is a substitution and maps each such
+symbol to the view of the plain value, the plain forms of the replaced terms are those of the source
+(`plain_repl`), so `site_red_ext` holds of them with `v fi = v (plainOf s)` (`siteA_red_ext`).
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
+
+namespace Sites
+
+set_option linter.internalConstructors false in
+/-- A substitution of a node depends only on the substitutions of its operands. -/
+theorem substSmt_withArgsOf_congr (σ : List (native_String × SmtType × SmtTerm)) (t : SmtTerm)
+    {as as' : List SmtTerm} (h : ∀ i, substSmt σ (as.getD i .None) = substSmt σ (as'.getD i .None)) :
+    substSmt σ (withArgsOf t as) = substSmt σ (withArgsOf t as') := by
+  cases t <;> simp only [withArgsOf, substSmt, h 0, h 1, h 2]
+
+open LetsPaths in
+/-- **The replacement of a marked let value by a symbol that the view maps to the view of the plain value keeps
+the view of the plain form**, where no let in the term lists the mark among its own. -/
+theorem plain_rt {σ : List (native_String × SmtType × SmtTerm)} {m bd : SmtTerm} {p : native_String × SmtTerm}
+    (hm : letVarOf m = some p) (hbd : ∃ s T, bd = .UConst s T) (hv : substSmt σ bd = substSmt σ (plainOf m)) :
+    ∀ (d : Nat) (t : SmtTerm), (∀ u, SubIn t u → ∀ ms b, letOf u = some (ms, b) → m ∉ ms) →
+      substSmt σ (plainOf (replaceT m bd d t)) = substSmt σ (plainOf t)
+  | d, t, hns => by
+    have hmi : ∃ c a b, m = .ite c a b := LetsTame.ite_of_letVarOf (by simp [hm])
+    rcases rep_view (m := m) (bd := bd) d t with ⟨rfl, -, e⟩ | ⟨hne, e⟩
+    · rw [e]
+      obtain ⟨s, T, rfl⟩ := hbd
+      rw [plainOf_none (by simp [markOf])]
+      exact hv
+    · cases hmt : markOf t with
+      | some b =>
+        obtain ⟨b', hb'⟩ := markOf_rep_fwd hbd hmi hm hmt hne (fun ms b hl => hns t .refl ms b hl)
+        obtain ⟨b0, hb0, d', -, rfl⟩ := markOf_rep hbd hmi hb'
+        rw [hmt] at hb0
+        cases hb0
+        rw [plainOf_mark hb', plainOf_mark hmt]
+        exact plain_rt hm hbd hv d' b (fun u hu => hns u (.arg (markOf_mem_argsOf hmt) hu))
+      | none =>
+        have hmr : markOf (replaceT m bd d t) = none := by
+          cases h : markOf (replaceT m bd d t) with
+          | none => rfl
+          | some b' =>
+            obtain ⟨b0, hb0, -⟩ := markOf_rep hbd hmi h
+            rw [hmt] at hb0
+            cases hb0
+        rw [plainOf_none hmr, plainOf_none hmt, e, argsOf_withArgsOf _ _ (by simp), withArgsOf_withArgsOf,
+          List.map_map]
+        apply substSmt_withArgsOf_congr
+        intro i
+        by_cases hi : i < (argsOf t).length
+        · have ha : (argsOf t)[i] ∈ argsOf t := List.getElem_mem hi
+          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi,
+            Option.map_some, Option.getD_some, Function.comp_apply]
+          exact plain_rt hm hbd hv (d - 1) _ (fun u hu => hns u (.arg ha hu))
+        · simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_none (by omega : (argsOf t).length ≤ i),
+            Option.map_none, Option.getD_none]
+termination_by _ t => sizeOf t
+decreasing_by
+  all_goals first | exact markOf_lt hmt | exact argsOf_lt ha
+
+open LetsPaths in
+/-- The replacement of a mark leaves a term without marks as it is. -/
+theorem rt_unmarked {m bd : SmtTerm} (hm : markOf m ≠ none) :
+    ∀ (d : Nat) {t : SmtTerm}, Unmarked t → replaceT m bd d t = t
+  | d, t, .mk ht ha => by
+    rcases rep_view (m := m) (bd := bd) d t with ⟨rfl, -, -⟩ | ⟨-, e⟩
+    · exact absurd ht hm
+    · rw [e]
+      conv => rhs; rw [← withArgsOf_argsOf t]
+      congr 1
+      conv => rhs; rw [← List.map_id (argsOf t)]
+      exact List.map_congr_left fun a h => rt_unmarked hm (d - 1) (ha a h)
+termination_by _ t => sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
+open LetsPaths in
+/-- **A replaced term without marks is the source term**: a term without marks has no marked let value to
+replace. -/
+theorem Repl.eq_of_unmarked {o : Ops} {x y : SmtTerm} (h : Repl o x y) (hx : Unmarked x) : y = x := by
+  induction h with
+  | refl => rfl
+  | step _ hm _ _ _ ih =>
+    rw [ih]
+    exact rt_unmarked (markOf_of_letVarOf hm) _ hx
+
+/-- **A site of `SiteA` is a site of `Site`** in a source without calls in the conditions of its assumptions,
+where the calls and the literals of the paths to them have no marks (`KeptCalls`, `KeptConds`, which the check's
+consumers of sites ask): the generator's call and literals are then those of the source. -/
+theorem SiteA.site_of_kept {o : Ops} {start e₀ : SmtTerm} {P : List PathRow} {g fi : SmtTerm} (hA : AsmFree o e₀)
+    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀) (h : SiteA o start e₀ P g fi) : Site o start e₀ P g fi := by
+  obtain ⟨L, L', s, s', hL, hr, hw, hs, hc, -, as, has, hfi⟩ := h.site hA
+  obtain ⟨U, hU, hwu⟩ := Within.used hw
+  have hs' : s' = s := hs.eq_of_unmarked (hcalls L s hw hc).2
+  rw [hs'] at has hfi
+  have hUL' : ∀ l ∈ U, l ∈ L' := fun l hl => by
+    obtain ⟨l', hl', hrl, hb⟩ := hr l (hU l hl)
+    have := hrl.eq_of_unmarked ((hkept U s hwu).1 l hl).2.1
+    obtain ⟨x, b⟩ := l
+    obtain ⟨x', b'⟩ := l'
+    simp only at this hb
+    subst this hb
+    exact hl'
+  exact ⟨L', s, hL, hwu.within.mono hUL', hc, as, has, hfi⟩
+
+end Sites
+
+end Inox.Rules.Coverage.Gen
