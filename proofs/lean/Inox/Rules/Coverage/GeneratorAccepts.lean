@@ -468,4 +468,54 @@ theorem intendedCheckAny_of_model {r : TermSteps} (M : ModelOrder r) (hlo : ∀ 
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hG
     exact M.ok g hg
 
+/-- **What the certificate prints for each of its steps**: the parts of `StepsGiven` that are about a step on its own (or
+the names of the input), and not about the order of the steps. -/
+structure PrintGiven (base : List Term) (sts : List Step) : Prop where
+  introduces : ∀ st ∈ sts, Introduces st
+  new : ∀ st ∈ sts, ∀ s, symName st = some s → (addClauseNames {} base).contains s = false
+  blocked : ∀ c bs, Step.enables c bs ∈ sts → bs ≠ []
+  given : Inox.Rules.Coverage.CutMeant.ConstsGiven base sts
+
+/-- **The steps have a symbol each**, where they are put together from groups emitted in order, and each group gives
+each of its symbols once. -/
+theorem stepsGiven_of_groups {calls : Term → Bool} {base : List Term} {sts : List Step}
+    (h : PrintGiven base sts) (hn : sts.Nodup) {num : native_String → Option Nat} (Gs : List (Nat × Nat × List Step))
+    (hcover : ∀ st ∈ sts, ∃ g ∈ Gs, st ∈ g.2.2) (hG : ∀ g ∈ Gs, Numbered num calls g.1 g.2.1 g.2.2)
+    (hord : Gs.Pairwise fun g h => g.2.1 ≤ h.1)
+    (hone : ∀ g ∈ Gs, ∀ st ∈ g.2.2, ∀ st' ∈ g.2.2, st ≠ st' → symName st ≠ symName st') :
+    StepsGiven base sts := by
+  refine ⟨h.introduces, h.new, ?_, h.blocked, h.given⟩
+  refine once_of_groups hn (Gs.map (·.2.2)) (fun st hst => ?_) (fun G hG' st hst st' hst' hne => ?_)
+    (fun st hst => ?_) (pairwise_before_of_numbered hG hord)
+  · obtain ⟨g, hg, h⟩ := hcover st hst
+    exact ⟨g.2.2, List.mem_map_of_mem hg, h⟩
+  · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hG'
+    exact .inl (hone g hg st hst st' hst' hne)
+  · obtain ⟨s, hs⟩ := (h.introduces st hst).name
+    rw [hs]
+    exact Option.some_ne_none s
+
+/-- **The model's order, from what each step prints**: `ModelOrder` where `StepsGiven` comes from what is printed for each
+step, the certificate gives each step once, and each group gives each of its symbols once. -/
+def ModelOrder.ofPrinted {r : TermSteps} (num : native_String → Option Nat) (groups : List (Nat × Nat × List Step))
+    (cover : ∀ st ∈ (Inox.Rules.firstArranged r).1, ∃ g ∈ groups, st ∈ g.2.2)
+    (ok : ∀ g ∈ groups, GroupOk (Inox.Rules.startsCall r) g.2.2)
+    (numbered : ∀ g ∈ groups, Numbered num (Inox.Rules.startsCall r) g.1 g.2.1 g.2.2)
+    (chain : groups.IsChain fun g h => g.2.1 ≤ h.1) (hlo : ∀ g ∈ groups, g.1 ≤ g.2.1)
+    (nodup : (Inox.Rules.firstArranged r).1.Nodup)
+    (one : ∀ g ∈ groups, ∀ st ∈ g.2.2, ∀ st' ∈ g.2.2, st ≠ st' → symName st ≠ symName st')
+    (printed : PrintGiven (Inox.Rules.modelBase (Inox.Rules.withSteps r (Inox.Rules.firstArranged r)))
+      (Inox.Rules.firstArranged r).1)
+    (printedCut : Inox.Rules.loopTargets (Inox.Rules.startsCall r) (Inox.Rules.firstArranged r).1 ≠ [] →
+      PrintGiven (Inox.Rules.modelBase (Inox.Rules.withSteps r (Inox.Rules.cutArranged r (Inox.Rules.firstArranged r))))
+        (Inox.Rules.firstArranged r).1) : ModelOrder r where
+  num := num
+  groups := groups
+  cover := cover
+  ok := ok
+  numbered := numbered
+  chain := chain
+  given := stepsGiven_of_groups printed nodup groups cover numbered (pairwise_of_chain chain hlo) one
+  givenCut := fun hc => stepsGiven_of_groups (printedCut hc) nodup groups cover numbered (pairwise_of_chain chain hlo) one
+
 end Inox.Rules.Coverage.Gen
