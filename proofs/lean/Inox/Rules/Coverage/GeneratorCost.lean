@@ -144,19 +144,21 @@ theorem not_callIn_of_free {o : Ops} {P : SmtTerm → Prop} (hP : ∀ t, o.call 
 
 /-- The calls of a tame term are among its operands: its binders' bodies have none. -/
 theorem subIn_of_callIn_tame {o : Ops} {st : Bool} {t s : SmtTerm} (hs : CallIn o t s) :
-    ∀ {v : Bool}, Sites.TameAt o st v t → SubIn t s := by
+    ∀ {v : Bool}, Sites.TameAt o st v t → Sites.QFree o t → SubIn t s := by
   induction hs with
-  | here => exact fun _ => .refl
+  | here => exact fun _ _ => .refl
   | arg ha hs ih =>
-    intro _ ht
+    intro _ ht hq
     cases ht with
-    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact .arg ha (ih (hargs _ ha))
+    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact .arg ha (ih (hargs _ ha) (hq.args _ ha))
     | closedQ _ _ _ hc => exact (not_callIn_of_free (fun _ h => h) hs (hc.args _ ha)).elim
+    | quant hf _ _ hnc => exact absurd ⟨hf, hnc⟩ hq.not
   | body hb hs _ =>
-    intro _ ht
+    intro _ ht _
     cases ht with
     | mk _ _ _ _ _ _ _ _ hbody _ _ => exact (not_callIn_of_free (fun _ h => .inl h) hs (hbody _ hb)).elim
     | closedQ _ _ _ hc => exact (not_callIn_of_free (fun _ h => h) hs (hc.bodies _ hb)).elim
+    | quant hf => obtain ⟨y, T, c, rfl⟩ := Sites.exists_of_isForall hf; simp [bodiesOf] at hb
 
 /-! ## The declarations: templates of refinements in a declaration order -/
 
@@ -341,7 +343,7 @@ structure TruthDecl (o : Ops) (D : Decls) : Prop where
     HeadsFixed σ (D.tmpl (spine x).1).1 ∧ HeadsFixed σ (D.tmpl (spine x).1).2 ∧
     h = substSmt σ (D.tmpl (spine x).1).1 ∧ f = substSmt σ (D.tmpl (spine x).1).2
   shape : ∀ x u, Sites.TruthU o x u → ¬ Free (fun s => o.call s = true) u →
-    Sites.TameS o false u ∧ Sites.DeepR u ∧ Sites.LetFree u
+    Sites.TameS o false u ∧ Sites.DeepR u ∧ Sites.LetFree u ∧ Sites.QFree o u
 
 /-- What the generator makes of the arguments of a term costs no more than they do. -/
 def OutCost (o : Ops) (μ : SmtTerm → Nat) : Prop :=
@@ -356,7 +358,7 @@ theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (costW o 
   · exact .inl hf
   right
   obtain ⟨h, f, ht, hu'⟩ := hu
-  obtain ⟨hts, hdr, hlf⟩ := hT.shape x u ⟨_, _, ht, hu'⟩ hf
+  obtain ⟨hts, hdr, hlf, hqf⟩ := hT.shape x u ⟨_, _, ht, hu'⟩ hf
   obtain ⟨hc, σ, hk, hσ, hH1, hH2, rfl, rfl⟩ := hT.inst x h f ht
   refine ⟨costW o (D.cost o) u, ?_, ?_, hts, hdr, hlf⟩
   · have h1 := termSize_le_costW o (D.cost o) u
@@ -366,7 +368,7 @@ theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (costW o 
     omega
   · intro s hs s' hr as ha
     have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
-    exact (hout s' as ha).trans ((costW_rc hO hC hr).trans (costW_sub o _ (subIn_of_callIn_tame hs hts)))
+    exact (hout s' as ha).trans ((costW_rc hO hC hr).trans (costW_sub o _ (subIn_of_callIn_tame hs hts hqf)))
 
 end
 
