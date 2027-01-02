@@ -440,6 +440,7 @@ variable (hO : EvalOk O P) (hy : lookup_var (env_vars env') y = .Ok (.ADTV c ts 
     (hL : ∀ (e : Expr) {L : LinF}, ctorLin int mul y fs es e = some L → LinIs O P env env' R e L)
 include hO hy hc hv hNN htr hL
 
+set_option linter.unusedSectionVars false in
 mutual
 theorem linBool_ok : ∀ (e : Expr) {b : Bool}, linBool int mul NN tr y c fs es e = some b →
     ∃ j, eval O P true j env' e = .Ok (.BoolV b)
@@ -535,7 +536,6 @@ theorem linBool_ok : ∀ (e : Expr) {b : Bool}, linBool int mul NN tr y c fs es 
       simp only [e1, e2, hO.rest.value_eq, Value.IntV.injEq, hb]
     · cases h
 termination_by e => sizeOf e
-omit k s vs ts hy hc hv hNN htr hL in
 theorem linBools_ok : ∀ (l : List Expr) {b : Bool},
     (linBools int mul NN tr y c fs es true l = some b → ∃ j, eval_and O P true j env' l = .Ok (.BoolV b)) ∧
       (linBools int mul NN tr y c fs es false l = some b → ∃ j, eval_or O P true j env' l = .Ok (.BoolV b))

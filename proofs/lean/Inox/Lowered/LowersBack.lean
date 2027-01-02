@@ -3555,14 +3555,76 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       | _ => simp [peelK, peel, fevalA, feval_listA, h0] at hv
     obtain ⟨N, r, hr, hN⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
-    refine adt_halts hO H.hC hSP hc' (hni hSP) (H.hSrc.inv c) ⟨N, ?_⟩ _
-    simp only [fevalA, feval_listA, hN N (Int.le_refl _)]
+    rcases hni hSP with hni | hp
+    · refine adt_halts hO H.hC hSP hc' hni (H.hSrc.inv c) ⟨N, ?_⟩ _
+      simp only [fevalA, feval_listA, hN N (Int.le_refl _)]
+      cases r with
+      | OutOfFuel => exact absurd rfl hr
+      | Stuck => simp
+      | Ok w => simp
+    generalize hθ : erase_all (tps.map (tyAt _)) = θ at hq hc'
+    have hv0 := hv
+    simp only [peelK, peel] at hv0
     cases r with
     | OutOfFuel => exact absurd rfl hr
-    | Stuck => simp
-    | Ok w => simp
+    | Stuck => exact ⟨N, by simp only [fevalA, feval_listA, hN N (Int.le_refl _)]; simp⟩
+    | Ok x =>
+      obtain ⟨hkx, x', rx, Ne1, -, e1⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) _
+        (hN N (Int.le_refl _))
+      obtain ⟨_, _, _, -, hP, -⟩ := H.hC.ctor c _ c' hc'
+      obtain ⟨gg, hgg, hst⟩ := H.hSrc.part c _ g s k0 hq hp
+      have hd : Cd.data (.ADTV c θ [x]) := by
+        by_cases hd : Cd.data (.ADTV c θ [x])
+        · exact hd
+        have h1 := classCall_stuck (O := O) hP hgg (fun tps' => (hst x x' hkx rx c' tps' hc').resolve_left hd)
+          (by omega : 1 ≤ max (max fuel (max N Ne1)) 1) (e1 _ (by omega)) tps' tps0
+        have h2 := (Inox.FMono.feval_mono_all hO (by omega : fuel ≤ max (max fuel (max N Ne1)) 1) _ env').ok
+          (toC hO hAl hv0)
+        rw [h1] at h2; cases h2
+      obtain ⟨M, hM⟩ := H.hSrc.partOk c _ g s k0 hq hp _ hd env tps (by rw [resolve_all_tyAt hO hTy htp]; exact hθ)
+      refine ⟨max N M, ?_⟩
+      simp only [fevalA, feval_listA, hN _ (Int.le_max_left N M), hM _ (Int.le_max_right N M)]
+      simp
   case quotInv c c' f g q s k0 tps tps' tps0 a a' b' J xs es' hnp hq htp hc' hf hb hi ha ihi iha =>
-    exact absurd (hnp.symm.trans hSP) (by simp)
+    obtain ⟨hp, hJ⟩ := hnp hSP
+    generalize hθ : erase_all (tps.map (tyAt _)) = θ at hq hc'
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    have hv0 := hv
+    simp only [peelK] at hv0
+    rw [peel_lets rfl] at hv0
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by
+      rcases hb with ⟨rfl, rfl, rfl⟩ | ⟨y, rfl, rfl, rfl, hfr⟩
+      · obtain ⟨f', t1, t2, t3, rfl⟩ := invStuckB_spec hJ
+        cases h0 : fevalA Al G O P fuel env' b' with
+        | Ok w => exact ⟨w, rfl⟩
+        | _ => simp [lets, fevalA, feval_boolA, feval_listA, h0] at hv0
+      · cases h0 : fevalA Al G O P fuel env' a' with
+        | Ok w => exact ⟨w, rfl⟩
+        | _ => simp [lets, fevalA, h0] at hv0
+    obtain ⟨N, r, hr, hN⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    cases r with
+    | OutOfFuel => exact absurd rfl hr
+    | Stuck => exact ⟨N, by simp only [fevalA, feval_listA, hN N (Int.le_refl _)]; simp⟩
+    | Ok x =>
+      obtain ⟨hkx, x', rx, Ne1, -, e1⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) _
+        (hN N (Int.le_refl _))
+      obtain ⟨_, _, _, -, hP, -⟩ := H.hC.ctor c _ c' hc'
+      obtain ⟨gg, hgg, hst⟩ := H.hSrc.part c _ g s k0 hq hp
+      obtain ⟨env1, hlow, eb⟩ := repEnv_ok hb e1
+      have hd : Cd.data (.ADTV c θ [x]) := by
+        by_cases hd : Cd.data (.ADTV c θ [x])
+        · exact hd
+        have h1 := invJ_stuck (O := O) hJ hP hgg (fun tps' => (hst x x' hkx rx c' tps' hc').resolve_left hd)
+          (by omega : 1 ≤ max (max fuel (max N Ne1)) 1) (eb _ (by omega)) (.FunctionInvocation g tps' [.ADT c' tps0 [b']])
+        rw [← hlow _ _ (by omega)] at h1
+        have h2 := (Inox.FMono.feval_mono_all hO (by omega : fuel ≤ max (max fuel (max N Ne1)) 1) _ env').ok
+          (toC hO hAl hv0)
+        rw [h1] at h2; cases h2
+      obtain ⟨M, hM⟩ := H.hSrc.partOk c _ g s k0 hq hp _ hd env tps (by rw [resolve_all_tyAt hO hTy htp]; exact hθ)
+      refine ⟨max N M, ?_⟩
+      simp only [fevalA, feval_listA, hN _ (Int.le_max_left N M), hM _ (Int.le_max_right N M)]
+      simp
   case read f f' s k0 tps a a' hr ha iha =>
     obtain ⟨_, h, -⟩ := H.hSrc.read f s f' k0 hr
     cases h

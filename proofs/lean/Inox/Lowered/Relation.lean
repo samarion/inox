@@ -911,6 +911,22 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _ => false
   | _, _, _ => false
 
+/-- The assumption `J` calls a function on the call of the class function `g` on the construction of `b'` with
+`c'`, so that it gets stuck where that call does. -/
+def invStuckB (g c' : Id) (b' : Expr) : Expr → Bool
+  | .FunctionInvocation _ _ [.FunctionInvocation g1 _ [.ADT c1 _ [b1]]] => g1 == g && c1 == c' && exprEq 1000 b1 b'
+  | _ => false
+
+theorem invStuckB_spec {g c' : Id} {b' J : Expr} (h : invStuckB g c' b' J = true) :
+    ∃ f' t1 t2 t3, J = .FunctionInvocation f' t1 [.FunctionInvocation g t2 [.ADT c' t3 [b']]] := by
+  unfold invStuckB at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    cases exprEq_eq _ _ _ h
+    exact ⟨_, _, _, _, rfl⟩
+  · cases h
+
 /-- The check of a construction of a value of a quotient with an invariant (`quotInv`), which is lowered to
 the call `e1` of its class function under the assumption `J`, with the let `l` of the representation, if
 any. The variable of the value is named `c`. -/
@@ -919,7 +935,7 @@ def quotInvChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr 
     (J e1 : Expr) (k : LK) : Bool :=
   match e1, S.absAt c tps, S.invFn c with
   | .FunctionInvocation g tps' [.ADT c' tps0 [b']], some (g0, s, k0), some f =>
-    !S.isPartial && g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && Sub (.data s) k &&
+    (!S.isPartial || S.partInv c && invStuckB g c' b' J) && g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && Sub (.data s) k &&
       (match l with
         | none => chk Γ a b' k0
         | some (x, a') => (match b' with | .Variable y => y == x | _ => false) &&
@@ -935,7 +951,7 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
   match e, e' with
   | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a]) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a] || S.partInv c) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
   | .ADT c tps [a], .Assume J e1 => quotInvChk S chk Γ c tps a none J e1 k
@@ -2793,22 +2809,23 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hqf : S.quotf f = false) (he : LowersAt S Θ Γ e e' (.data s)) :
       LowersAt S Θ Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- A construction of a value of a quotient, which is a call of the function that gives the class
-  of the construction of the datatype it is lowered to (`LSig.absf`). -/
+  of the construction of the datatype it is lowered to (`LSig.absf`). Under partial functions, the invariant of
+  the sort holds (`LSig.invTrue`), or the class function gets stuck where it fails (`LSig.partInv`). -/
   | quot {Γ : Id → Option (Expr × LK)} {c c' g s : Id} {k : LK} {tps tps' tps0 : List Ty}
       {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
-      (hni : S.isPartial = true → S.invTrue c [a] = true) :
+      (hni : S.isPartial = true → S.invTrue c [a] = true ∨ S.partInv c = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A construction of a value of a quotient whose sort has an invariant: the call of the class function
   of `quot` under the assumption `J` of the invariant of its value, which is the lowering of a call of
   the function `f` of the invariant on a variable `q` of the value. The representation `b'` may be that of
-  a let around both. Where the invariant fails, the class function gives no value, and the lowered
-  expression needn't get stuck. -/
+  a let around both. Where the invariant fails, the class function gives no value. Under partial functions, it
+  gets stuck there (`LSig.partInv`), and with it the assumption, as the construction of the input. -/
   | quotInv {Γ : Id → Option (Expr × LK)} {c c' f g q s : Id} {k : LK} {tps tps' tps0 : List Ty}
       {a a' b' J : Expr} {xs : List Id} {es' : List Expr}
-      (hnp : S.isPartial = false)
+      (hnp : S.isPartial = true → S.partInv c = true ∧ invStuckB g c' b' J = true)
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c')

@@ -494,6 +494,31 @@ constructor whose values all do, whatever their fields are (`headInvB`, `Joined/
 `Certify/BuiltNest.lean`). A refinement of the fields of the query may follow from the invariant of a sort whose values
 hold no quotient, as such values are their own representatives (`ownSort`, `Joined/OwnSorts.lean`).
 
+A function that builds a value of a quotient with an invariant is lowered to the call of the class function under an
+assumption of the invariant of its value (`LowersAt.quotInv`). `letAssumes` (`Certify/LetAssumes.lean`) reads such
+bodies, under `let`s and the conditions of branches, so that the clauses of a call may state the value of the
+function without the assumption where the call has one, and `calledX` (`Certify/CalledClasses.lean`) gives the clauses
+of the classes of these calls, and the invariants of their values.
+
+Under partial functions, an instance of a quantifier that gets stuck counts neither for nor against it, so that the
+lowered call has to get stuck where the invariant fails, rather than have no answer. The class functions of the
+constructors of `Quots.part` do so: each representation in the input has a lowering that no other one has
+(`part_inj`), and the input constructs the values with a class (`partOk_typed`, `Joined/QuotPart.lean`). `stuckPartCheck`
+accepts constructors with representations of scalars, tuples and datatypes without quotients, sets and maps. The
+query can't read the class functions of these as total (`Link.neverStuck`, `markSafe`), and the bare call of one lowers a
+construction (rule `quot`), as both get stuck where the invariant fails. The premises of an instance are split at the
+equality of the value with its class and at the conditions of its invariant (`splitPrems`), so that each can follow on its own.
+
+A refinement of the type of a variable of the input is a constraint of the input. The query only states it as a typing of the
+variable, and the typing symbols hold of every value next to quotients, so that the steps use what the constraints
+and their conjuncts are lowered to as clauses (`atomX_hold`, `Certify/VarClauses.lean`): these hold in the model as the
+constraints do in the solution of the input (`QuotCtx.atoms`).
+
+A quantifier over sets or tuples that hold values of quotients is guarded by the typing symbol of their type. `symLows`
+(`Certify/SymClauses.lean`) gives the terms of the steps of which the symbol holds: the variables of the input, and the
+sets, tuples and datatypes (`ctorLows`) that the steps build from these and from calls of class functions (`classCalls`),
+which are what constructions of quotients are lowered to (`nest_up`). The elements of such a set are their own classes.
+
 The result of an uninterpreted function may be refined next to quotients, in a query without typing symbols. Its interpretation is of its type, so
 that the predicate holds of the result of each call in the semantics (`uref_holds`, `Joined/QuotUrefs.lean`). A predicate that reads no
 representation then holds of what the call is lowered to as well (`refHolds_graph`), and one that does is assumed not to tell the members

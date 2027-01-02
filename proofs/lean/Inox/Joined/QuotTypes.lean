@@ -7,6 +7,7 @@ public import Inox.Joined.InvFlat
 public import Inox.Joined.HeldIn
 public import Inox.Joined.CodedCheck
 public import Inox.Joined.QuotModel
+public import Inox.Joined.QuotPart
 public import Inox.Joined.QuotCapSame
 public import Inox.Joined.QuotRefs
 public import Inox.Joined.RepBags
@@ -107,14 +108,6 @@ theorem nodup_collPrim {O : Oracle} {P : Program} {A : Ty} {p : PK} (h : collPri
     · cases h
   · cases h
 
-/-- The declared types of fields have no refinements, or refinements whose predicates don't assume
-propositions and have Boolean results (`fieldB`), where the invariants of the program don't hang on what is
-assumed (`checkInvs`), with the functions that `autoInvs` finds. -/
-def fieldsFlat (P : Program) (ts : List Ty) : Bool :=
-  simpleA ts || Inox.Quotient.checkInvs P (invSorts P) (autoInvs P) &&
-    ts.all (Inox.Quotient.fieldB (autoInvs P).ho.contains (autoInvs P).bools.contains
-      (Inox.Quotient.invIn P (autoInvs P).bools.contains))
-
 /-- The constructor declares fields without refinements. -/
 def ctorSimple (P : Program) (c : Id) : Bool := ctorPlainB (ctors P) c
 
@@ -127,31 +120,6 @@ refinements. -/
 theorem ctorSimple_builds {R : InputRead} {L : Link} {Q : Quots} (hQL : L.quots = some Q) {c : Id}
     (h : (L.sig R).builds c = true) : ctorSimple R.program c = true := by
   simpa [Link.sig, hQL, ctorSimple, InputRead.program, ctors] using h
-
-/-- The fields of `fieldsFlat` have accepted types (`FieldOk`). -/
-theorem fieldsFlat_ok {O : Oracle} (hO : O.SoundRest) {P : Program} {ts : List Ty}
-    (h : fieldsFlat P ts = true) : ∀ t ∈ ts, Inox.Quotient.FieldOk O P t := by
-  simp only [fieldsFlat, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
-  rcases h with h | ⟨hc, h⟩
-  · exact fun t m => Inox.Quotient.FieldOk.simple (Inox.Quotient.simpleA_mem h t m)
-  · exact fun t m => Inox.Quotient.clean_field hO (Inox.Quotient.checkInvs_ho hc) (Inox.Quotient.checkInvs_un hc)
-      (Inox.Quotient.checkInvs_eqs hc) (fun _ => Inox.Quotient.checkInvs_sub hc) (Inox.Quotient.checkInvs_bools hc)
-      (h t m)
-
-/-- The sort `p.1` at the type arguments `p.2` has constructors whose fields are of flat types, without
-refinements or with refinements of `fieldsFlat`, whose sorts are instances of `W`. -/
-def flatInst (P : Program) (W : List (Id × List Ty)) (p : Id × List Ty) : Bool :=
-  allCtors P p.1 fun c =>
-    (match lookup_ctor (ctors P) c with
-      | .Ok (.Constructor _ _ fs) => fieldsFlat P (param_types fs)
-      | _ => true) &&
-    match fieldTysB P c p.2 with
-      | some ts => detBs (inList W) ts && flatTysB (pSs P) ts
-      | none => true
-
-/-- The instances `W` are flat (`flatInst`), and their sorts have no invariants or simple ones
-(`invsFlat`). -/
-def flatAll (P : Program) (W : List (Id × List Ty)) : Bool := W.all (flatInst P W) && invsFlat P W
 
 /-- The types of the values of the instances `W`. -/
 def InstTy (P : Program) (W : List (Id × List Ty)) (T : Ty) : Prop :=
@@ -230,20 +198,6 @@ theorem quotTys_var {P : Program} {V W : List (Id × List Ty)} (hV : ∀ p ∈ V
 section
 variable {P : Program} {W : List (Id × List Ty)} (hW : flatAll P W = true)
 include hW
-
-/-- The constructors of an instance of `W` have fields of `fieldsFlat`, of sorts of `W` and of flat types. -/
-theorem flat_ctor {s c k : Id} {θ : List Ty} {fs : List Param} (hs : inList W s θ = true)
-    (hk : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs)) : fieldsFlat P (param_types fs) = true ∧
-      ∀ ts, fieldTys P c θ = some ts → detBs (inList W) ts = true ∧ flatTysB (pSs P) ts = true := by
-  have hc : ctorSort P c = some s := by
-    cases P; simp only [ctors] at hk; simp only [ctorSort, hk]
-  have h := allCtors_ok (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hW).1 _ (Inox.Quotient.inList_mem hs)) hc
-  simp only [hk, Bool.and_eq_true] at h
-  exact ⟨h.1, fun ts hf => by simpa [Inox.Quotient.fieldTysB_eq, hf] using h.2⟩
-
-theorem detFields_flat {O : Oracle} (hO : O.SoundRest) : Inox.Quotient.DetFields O P (inList W) :=
-  fun _ _ _ _ _ hs hk =>
-  ⟨fieldsFlat_ok hO (flat_ctor hW hs hk).1, fun ts hf => ((flat_ctor hW hs hk).2 ts hf).1⟩
 
 /-- The fields of an instance of `W` are of flat types. -/
 theorem flat_fields {s c : Id} {θ ts : List Ty} (hs : inList W s θ = true)

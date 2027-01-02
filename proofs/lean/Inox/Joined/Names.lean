@@ -4997,6 +4997,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   quotf f := match L.quots with
     | some Q => Q.sels.contains f
     | none => false
+  partInv c := L.quots.any (·.part.contains c)
   absf c θ := match L.quots with
     | some Q => Q.absf (L.ctorKinds R) c θ
     | none => none
