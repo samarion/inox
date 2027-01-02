@@ -367,6 +367,49 @@ theorem numbered_genBody {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {st
     Numbered num calls X.k0 (genBody o start call e failing X.k0).2 G :=
   numbered_of_printed V hV hlo (genBody_syms hG hX hs hc he failing) (genBody_ranked hG hX hs hc he failing) calls hP
 
+/-- **A step of its own is emitted at the number of its symbol**: a step of no instance of the model (the `Enables` steps of
+targets that start no call, `Typed`, `Dispatched`, the counterexamples) is a group `(n, n + 1, [st])` where its symbol has the
+number `n` and it mentions, where it isn't cut, no symbol of a higher number. -/
+theorem numbered_single {num : native_String → Option Nat} {calls : Term → Bool} {st : Step} {n : Nat}
+    (hs : ∀ s, symName st = some s → num s = some n)
+    (hm : ¬ Cut calls st → ∀ s m, Mentions st s → num s = some m → m ≤ n) :
+    Numbered num calls n (n + 1) [st] := by
+  refine ⟨fun st' hst' s h => ?_, fun st' hst' hc s m h hn => ?_⟩
+  · rw [List.mem_singleton] at hst'
+    subst hst'
+    exact ⟨n, hs s h, Nat.le_refl _, Nat.lt_succ_self _⟩
+  · rw [List.mem_singleton] at hst'
+    subst hst'
+    exact Nat.lt_succ_of_le (hm hc s m h hn)
+
+/-- **The steps have a symbol each**, where they are in groups one before the other, each of whose steps have a symbol
+each, and no step is twice in the list. -/
+theorem once_of_groups {calls : Term → Bool} {sts : List Step} (hn : sts.Nodup) (Gs : List (List Step))
+    (hcover : ∀ st ∈ sts, ∃ G ∈ Gs, st ∈ G)
+    (hone : ∀ G ∈ Gs, ∀ st ∈ G, ∀ st' ∈ G, st ≠ st' → symName st ≠ symName st' ∨ symName st = none)
+    (hnone : ∀ st ∈ sts, symName st ≠ none) (hp : Gs.Pairwise (Before calls)) :
+    sts.Pairwise fun a b => symName a ≠ symName b := by
+  refine List.Pairwise.imp_of_mem (R := (· ≠ ·)) (fun {a b} ha hb hab => ?_) (List.nodup_iff_pairwise_ne.mp hn)
+  obtain ⟨G, hG, haG⟩ := hcover a ha
+  obtain ⟨H, hH, hbH⟩ := hcover b hb
+  obtain ⟨s, hs⟩ := Option.ne_none_iff_exists'.mp (hnone a ha)
+  by_cases e : G = H
+  · subst e
+    rcases hone G hG a haG b hbH hab with h | h
+    · exact h
+    · exact absurd h (hnone a ha)
+  · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hG
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hH
+    have hij : i ≠ j := fun h => e (by subst h; rfl)
+    rcases Nat.lt_or_gt_of_ne hij with h | h
+    · have := (List.pairwise_iff_getElem.mp hp) i j hi hj h
+      rw [hs]
+      exact fun h' => this.2 a haG b hbH s hs h'.symm
+    · have := (List.pairwise_iff_getElem.mp hp) j i hj hi h
+      obtain ⟨s', hs'⟩ := Option.ne_none_iff_exists'.mp (hnone b hb)
+      rw [hs']
+      exact fun h' => this.2 b hbH a haG s' hs' h'
+
 /-! ## The intended model of the steps that the model emits -/
 
 /-- **The steps as the checker arranges them have an intended model**, where they are in groups, each a group with an
