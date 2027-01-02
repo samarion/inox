@@ -3860,12 +3860,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         let uf := replaceAll failDefs ((closedK.lookup c).getD u)
         let up := replaceAll failPaths ((closedK.lookup c).getD u)
         let ud := replaceAll [(g, .Boolean true)] (stepsSubst fresh g 8 u)
-        -- where the body may fail, first the instance with the definitions of the steps in place,
-        -- those under its guard too, where the guard holds: as the definition of its literal has it,
-        -- once these are in place in both (`Rules.Coverage.sameAtB`)
-        let us := (if failDefs.isEmpty then [] else [ud, up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
-        (us ++ if splitRests.isEmpty then [] else us.map foldSetTypingsR).findSome? fun uf =>
-          (tryAt uf).map fun (k, q) => (k, q, Instantiate.unguard uf, false))
+        let us := (if failDefs.isEmpty then [] else [up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
+        -- where the body may fail and none of these has a counterexample, the instance with the
+        -- definitions of the steps in place, those under its guard too, where the guard holds: as the
+        -- definition of its literal has it, once these are in place in both (`Rules.Coverage.sameAtB`)
+        let us := us ++ (if splitRests.isEmpty then [] else us.map foldSetTypingsR) ++
+          (if failDefs.isEmpty then [] else [ud])
+        us.findSome? fun uf => (tryAt uf).map fun (k, q) => (k, q, Instantiate.unguard uf, false))
     -- the body of a quantifier that has others, whose counterexamples depend on the one of this
     -- quantifier, is stated with these in the place of their instances, from the inner ones on
     let depth := min 8 (sks0.countP fun e => e.2.2.2.isNone)
