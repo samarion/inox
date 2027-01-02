@@ -3622,7 +3622,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     · -- the refinements of the results of the applications of the variables of functions
       obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
       refine (fun ⟨n, hn⟩ => hH n e c h hn) (appRefs_hold hO hTW (decides hO _hRsp hTW.toAnswered R.program)
-        hIn.refs (fun y T hy => ?_) (fun y T v hy hc hv => ?_) e he)
+        hIn.refs (fun y T hy => ?_) (fun y T v hy hc hv => ?_) hsol e he)
       · obtain ⟨v, hv, h⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsT y T hy
         rw [bindsOf_eq hbs] at h
         exact ⟨v, hv, by rcases h with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h⟩
