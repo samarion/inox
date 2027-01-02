@@ -76,6 +76,17 @@ function's templates are of functions declared before it (`Decls.Lower`). It sti
 no more than its inputs (`OutCost`, in progress). Open: giving `inoxOps` its real `truthOf` (`typingByTruth`), and dropping
 `truthPlain`, which the merge reruns (`CallHyp.ckg_recTruth`) and `free_truth` still use.
 
+**The leaves and binders of refinements.** A refinement is its function's template at the call's arguments, with its
+binders renamed as Inox's `freshenLocals` does (`freshenL`, [`GeneratorFreshen.lean`](../Inox/Rules/Coverage/GeneratorFreshen.lean),
+with the names `bnd` that Inox gives them). It mentions what the call does and what the template brings: the functions
+that it calls, its literals and its binders. So `Good.truthFree` and `Good2.truth` ask that it be made of the call and of
+the names of the declaration (`PartsOf`, `MadeOf`), which are no fresh names. `inoxOps_good_truthFree` and
+`inoxOps_good2_truth` ([`GeneratorInoxTruth.lean`](../Inox/Rules/Coverage/GeneratorInoxTruth.lean)) prove them of `inoxOps`
+where the templates mention no fresh name (`RefsNamed`) and the context's symbols and blockers are fresh, and
+`Example.good2_truth` checks them on a refinement with a quantifier, a call and a literal. Bound variables are `.Var`, so
+neither the substitution nor the renaming changes a constant. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
+constants that `letBound` binds head no call (`Headless`), so none names a refined function.
+
 No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
 planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
 below in case a refinement ever stops appearing among the clauses.

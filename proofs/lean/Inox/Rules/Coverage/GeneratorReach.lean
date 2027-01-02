@@ -7809,9 +7809,11 @@ structure ReplHyp (o : Ops) : Prop where
   /-- nor an equality of values of quotients -/
   quotRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
     (∃ s U, bd = .UConst s U) → o.quotEq t = false → o.quotEq (replaceT m bd n t) = false
-  /-- nor does it make a call typed by truth -/
+  /-- nor does it make a call typed by truth, where the constant is the function of no call (`Headless`, as the
+  constants that `letBound` binds are: no refined function is one) -/
   truthRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
-    (∃ s U, bd = .UConst s U) → (o.truthOf t).isSome = false → (o.truthOf (replaceT m bd n t)).isSome = false
+    (∃ s U, bd = .UConst s U) → Headless o bd → (o.truthOf t).isSome = false →
+    (o.truthOf (replaceT m bd n t)).isSome = false
 
 theorem ite_of_letVarOf {m : SmtTerm} (h : (letVarOf m).isSome = true) : ∃ c x y, m = .ite c x y := by
   obtain ⟨⟨x, v⟩, hx⟩ := Option.isSome_iff_exists.mp h
@@ -8403,7 +8405,7 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
         simp only [Bool.or_eq_true, Bool.and_eq_true] at hpol ⊢
         rcases hpol with h | ⟨h, hp⟩
         · exact .inl h
-        · exact .inr ⟨h, polarized_rt (ite_of_letVarOf hmv) hbd hO (fun n t => hR.truthRepl m bd n t hmv hbd) (fun n t => hR.quotRepl m bd n t hmv hbd) hp⟩
+        · exact .inr ⟨h, polarized_rt (ite_of_letVarOf hmv) hbd hO (fun n t => hR.truthRepl m bd n t hmv hbd hbh) (fun n t => hR.quotRepl m bd n t hmv hbd) hp⟩
       exact free_of_noCall (noCall_replaceT hO hbl hbh hbc i (noCall_of_free (hfree this)))
     · rw [rt_free i c (hmk.weaken fun u hu => by subst hu; exact hmv)]; exact hmk
   · -- the marks of let variables

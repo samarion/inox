@@ -152,6 +152,40 @@ theorem mentionsName_args {d : native_String} {t : SmtTerm} (h0 : argsOf t ≠ [
   cases t <;> simp_all [argsOf, mentionsName, or_assoc]
 end
 
+theorem mentionsName_of_mem_args {d : native_String} {t a : SmtTerm} (ha : a ∈ argsOf t)
+    (h : mentionsName d a = true) : mentionsName d t = true := by
+  cases t <;> simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
+    rcases ha with rfl | rfl | rfl <;> simp [mentionsName, h]
+
+/-- A name that a subterm that the generator reads mentions, the term mentions. -/
+theorem mentionsName_of_subF {d : native_String} {u t : SmtTerm} (hu : SubF u t) (h : mentionsName d u = true) :
+    mentionsName d t = true := by
+  induction hu with
+  | refl => exact h
+  | arg ha _ ih => exact mentionsName_of_mem_args ha ih
+  | @body t b hb _ ih =>
+    cases t <;> simp only [bodiesOf, List.mem_cons, List.not_mem_nil, or_false] at hb
+    subst hb; simpa [mentionsName] using ih
+
+/-- **A name that a term mentions is mentioned by one of its leaves** (a subterm that the generator reads and that has
+no arguments, such as a constant or a binder). -/
+theorem leaf_of_mentionsName {d : native_String} : ∀ {t : SmtTerm}, mentionsName d t = true →
+    ∃ v, SubF v t ∧ argsOf v = [] ∧ mentionsName d v = true
+  | t, h => by
+    by_cases h0 : argsOf t = []
+    · exact ⟨t, .refl, h0, h⟩
+    · obtain ⟨a, ha, h'⟩ := mentionsName_args h0 h
+      have := Inox.Fresh.argsOf_lt ha
+      obtain ⟨v, hv, hv0, hvn⟩ := leaf_of_mentionsName h'
+      exact ⟨v, .arg ha hv, hv0, hvn⟩
+termination_by t => sizeOf t
+
+/-- **`h` is made of the parts of `t` and of the names of `D`** (`PartsOf`), and so are the names that it mentions,
+also under binders: each is one that `t` mentions, or one of `D`. -/
+structure MadeOf (D : native_String → Prop) (t h : SmtTerm) : Prop where
+  parts : PartsOf D t h
+  names : ∀ d, mentionsName d h = true → D d ∨ mentionsName d t = true
+
 theorem idxOf_append_of_mem {l l' : List native_String} {a : native_String} (h : a ∈ l) :
     (l ++ l').idxOf a = l.idxOf a := by
   rw [List.idxOf_append]; simp [h]
@@ -1047,8 +1081,11 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
     Free P (o.eqvCall e r1 r2)
   /-- the assumptions lifted out of a quantifier, and what is left of it, are parts of it -/
   lift : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e, Free P e → (∀ a ∈ (o.liftAsm e).1, Free P a) ∧ Free P (o.liftAsm e).2
-  /-- what the refinement of a call typed by truth says mentions only what the call does -/
-  truth : ∀ (P : SmtTerm → Prop), Leafy P → ∀ t h f, o.truthOf t = some (h, f) → Free P t → Free P h ∧ Free P f
+  /-- what the refinement of a call typed by truth says is made of the call and of the names of its declaration
+  (`D`: the function's templates bring their own called functions, literals and binders), which are no symbols that
+  the instance makes and no blockers -/
+  truth : ∀ t h f, o.truthOf t = some (h, f) → ∃ D : native_String → Prop,
+    (∀ d, D d → X.made d = false ∧ ∀ T, ¬ X.isB (.UConst d T)) ∧ MadeOf D t h ∧ MadeOf D t f
   /-- the calls are those of the context, which are applications -/
   call : ∀ t, o.fnCall t = X.isCall t
   /-- whether an application is a call depends only on its function and its number of arguments -/
@@ -1068,6 +1105,27 @@ theorem ck_of_isB {o : Ops} (hG : Good2 o X) {s : St} {w : SmtTerm} (h : X.isB w
 theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : Leafy (Bad X s) :=
   fun u hu => hu.elim (fun h => Leafy.of_uconst hG.leaf u h.1) fun hu => hu.elim (unclosed_leaf s u)
     fun ⟨_, _, e, _⟩ => by subst e; exact ⟨by simp [argsOf], fun _ h => nomatch h⟩
+
+/-- **A term made of a known term and of names that are no symbols of the instance and no blockers is known.** -/
+theorem MadeOf.known {o : Ops} (hG : Good2 o X) {s : St} {D : native_String → Prop} {t h : SmtTerm}
+    (hm : MadeOf D t h) (hD : ∀ d, D d → X.made d = false ∧ ∀ T, ¬ X.isB (.UConst d T)) (ht : Known X s t) :
+    Known X s h :=
+  free_of_subF fun u hu hb => by
+    rcases hb with ⟨hB, hnp⟩ | ⟨h1, h2, d, hn, hmade, hc⟩ | hS
+    · obtain ⟨d, T, rfl⟩ := hG.leaf u hB
+      rcases hm.parts d T hu with hd | hs
+      · exact (hD d hd).2 T hB
+      · exact ht.subF hs (.inl ⟨hB, hnp⟩)
+    · rcases hm.names d (mentionsName_of_subF hu hn) with hd | ht'
+      · rw [(hD d hd).1] at hmade; cases hmade
+      · obtain ⟨v, hv, hv0, hvn⟩ := leaf_of_mentionsName ht'
+        refine ht.subF hv (.inr (.inl ⟨hv0, fun b hb => ?_, d, hvn, hmade, hc⟩))
+        subst hb; simp [mentionsName] at hvn
+    · have hS' := hS
+      obtain ⟨d, T, rfl, hmade, -⟩ := hS'
+      rcases hm.parts d T hu with hd | hs
+      · rw [(hD d hd).1] at hmade; cases hmade
+      · exact ht.subF hs (.inr (.inr hS))
 
 /-- A fresh symbol: made by the instance, of the next number, of no stored meaning. -/
 structure FreshAt (X : Ctx) (s : St) (r : SmtTerm) (d : native_String) (T : SmtType) : Prop where
@@ -1765,7 +1823,9 @@ theorem okAt_recTruth {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : S
   split
   · exact okAt_pure hs1 hc
   · next h fl ht =>
-    obtain ⟨hh, hf⟩ := hG.truth _ (bad_leaf hG s1) _ _ _ ht hc
+    obtain ⟨D, hD, hmh, hmf⟩ := hG.truth _ _ _ ht
+    have hh := hmh.known hG hD hc
+    have hf := hmf.known hG hD hc
     split
     · refine okAt_bind (hq _ _ s1 hs1 g1 hh) fun s2 t hs2 g2 htt => ?_
       have hk : Known X s2 (.imp call t) := free_imp (bad_leaf hG s2) (Known.grows g2 hc) htt
