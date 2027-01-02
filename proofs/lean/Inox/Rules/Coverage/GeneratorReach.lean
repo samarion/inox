@@ -3690,6 +3690,8 @@ structure ArgPred (o : Ops) (A : SmtTerm → Prop) (S : Nat → SmtTerm → Prop
   src : ∀ N e, A e → S N e
   srcMono : ∀ N N' e, N ≤ N' → S N e → S N' e
   tame : ∀ N e, TameS o false e → FreshBelow o N e → S N e
+  /-- terms without lets, such as the refinements of calls typed by truth, have the property at every level -/
+  letFree : ∀ N e, Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) e → S N e
   free : ∀ e, NoCall o e → LetsOk o e → A e
   /-- terms without operands have the property, and applications of terms of the property (the reads of
   representatives and the calls of equivalences of quotients) -/
@@ -5440,6 +5442,18 @@ theorem Fits.rtC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {m t : 
     · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
   obtain ⟨fi₀, k', h0, rfl⟩ := callIn_replaceT hO (by simp [argsOf]) (by simp [bodiesOf]) hb hc k hs
   exact h fi₀ h0 s' (Rc.head hr) as ha
+
+/-- **The budgets pay for the refinements**: at each call that the generator can make at a static site of `e₀`, a
+term that the call takes from a declaration has no calls (so its walk needs no fuel), or its size and a budget `K'`
+that its own calls fit are below the call's budget. -/
+def Budget (o : Ops) (e₀ : SmtTerm) (β : SmtTerm → Nat) : Prop :=
+  ∀ L x u b, DeclS o e₀ L x → DeclOf o x u b →
+    Free (fun s => o.call s = true) u ∨ ∃ K', 3 * termSize u + K' < β x ∧ Fits o β K' u
+
+/-- With no budgets, the terms taken from declarations at the calls of `e₀` have no calls. -/
+theorem budget_zero {o : Ops} {e₀ : SmtTerm}
+    (h : ∀ L x u b, DeclS o e₀ L x → DeclOf o x u b → Free (fun s => o.call s = true) u) : Budget o e₀ (fun _ => 0) :=
+  fun L x u b hx hd => .inl (h L x u b hx hd)
 
 /-- `t` has no lets and no marked values of let variables. -/
 def LetFree (t : SmtTerm) : Prop := Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) t
