@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 07:07 (Zurich).
+Last update: January 2, 2027, 07:21 (Zurich).
 
 ## The goal
 
@@ -209,6 +209,10 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 07:21.** Joined the twenty-sixth batch: sites of calls that a template takes from declarations, such as the refinement of a result type (`MSite.decl`, `model-truth-quotients`). What
+  the generator's model still leaves out, in the order of work: the repair of `KeptConds`; quotient equalities in the proofs on reach, lets and reruns; calls in the
+  refinements of results typed by truth (`truthPlain`), which also need a rule of the checker; calls in the bodies of quantifiers, which the model excludes
+  everywhere (`TameAt`), and which nobody works on until the repair of `KeptConds` is in, as both change the same proofs.
 - **January 2, 2027, 07:07.** Joined the twenty-sixth batch: the definitions of negated instances are read again where a failure is strict (`bst-certificate-25`). Its thread ran the 144 inputs
   with nested quantifiers, all accepted, and has 6 of 504 facts of `BST-0` left, 12 before.
 - **January 2, 2027, 07:04.** Joined the twenty-sixth batch: the first part of quotient equalities in the generator's model, for any quotient sort (`quotient-equality-generator`; the proofs on
