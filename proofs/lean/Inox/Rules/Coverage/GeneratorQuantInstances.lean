@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.Coverage.GeneratorEnables
+public import Inox.Rules.Coverage.GeneratorCheck
 public import Inox.Rules.Coverage.GeneratorTypes
 
 @[expose] public section
@@ -12,8 +12,8 @@ public import Inox.Rules.Coverage.GeneratorTypes
 What `PrintedInstance` is for the template of a function's body, `QuantInstance` is for that of a quantifier
 (`genQuantTyped`): one of its instances in a certificate, at the values that the instance gives its variables
 (the open conjunct's body `e₀` has them in place), printed through the views `w` and `v`. Its instance is placed:
-its quantifier is an entry of the `quants` of a printed template, a function's body or another quantifier's
-(`QuantInstance.Placed`), which is where the reach of the body's place says the quantifier is reached.
+its quantifier is an entry of the `quants` of a printed template, a function's body, an expression of the query or
+another quantifier's (`QuantInstance.Placed`, `QuantsPlaced`).
 
 `PrintedThroughViewsQ` is `PrintedThroughViews` with the sites of these instances next to those of the functions:
 a blocker of an `Enables` step of a target may be the image of the guard of a site of a quantifier's instance,
@@ -64,12 +64,52 @@ def instBody (fa : SmtTerm) (xs : List SmtTerm) : Option (SmtTerm × SmtTerm) :=
     | .imp d p => (d, p)
     | p => (.Boolean true, p))
 
+/-- `t` with the subterm `a` replaced by `b` wherever it occurs. -/
+def replaceT (a b : SmtTerm) (t : SmtTerm) : SmtTerm :=
+  if t = a then b else withArgsOf t ((argsOf t).attach.map fun x => replaceT a b x.1)
+termination_by sizeOf t
+decreasing_by exact argsOf_lt x.2
+
+/-- The definitions that the steps fold into their terms: the values of counterexamples that `defineGuarded` steps
+name under a guard, and the shared definitions (`sharedBindings`), as pairs of the value and its symbol. -/
+def foldDefs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  (sharedBindings r).map (fun (x, T, u) => (u, .UConst x T)) ++ r.fresh.filterMap fun st => match st with
+    | .defineGuarded c _ rhs => some (__eo_to_smt rhs, __eo_to_smt c)
+    | _ => none
+
+/-- `t` with the values of `fs` folded into their symbols, in order. -/
+def foldAll (fs : List (SmtTerm × SmtTerm)) (t : SmtTerm) : SmtTerm :=
+  fs.foldl (fun t (u, c) => replaceT u c t) t
+
 /-- **The instance is of a quantifier of the template `c`**, printed through `w`: an entry `(g, pol, inst, fa)` of
 its `quants` whose literal is the instance's through `w` (where the instance has one, it is that of the entry), and
-whose body at the instance's values is `e₀`, with or without its domain. -/
-def QuantInstance.Placed (Q : QuantInstance) (w : SmtTerm → SmtTerm) (c : Clauses) : Prop :=
+whose body at the instance's values is `e₀`, with or without its domain, as it is or with the definitions of the
+steps folded into it (`foldDefs`: the steps name the values of counterexamples by their symbols). -/
+def QuantInstance.Placed (r : TermSteps) (Q : QuantInstance) (w : SmtTerm → SmtTerm) (c : Clauses) : Prop :=
   ∃ gp pol i fa, (gp, pol, i, fa) ∈ c.quants ∧ (Q.inst = none ↔ i = none) ∧ (∀ l, i = some l → Q.inst = some (w l)) ∧
-    ∃ xs d p, instBody (w fa) xs = some (d, p) ∧ xs = Q.vars.map (·.1) ∧ (Q.e₀ = p ∨ Q.e₀ = .imp d p)
+    ∃ xs d p, instBody (w fa) xs = some (d, p) ∧ xs = Q.vars.map (·.1) ∧
+      (Q.e₀ = p ∨ Q.e₀ = .imp d p ∨ Q.e₀ = foldAll (foldDefs r) p ∨ Q.e₀ = foldAll (foldDefs r) (.imp d p))
+
+/-- The template of an expression of the query (`genClauses` at the start of its `Instance` rule), printed through
+`w` and `v` by the steps `sts`: its statement is a query term read back (`unprintForalls`) with the quantifiers
+that the certificate names by literals put in place (`named`, pairs of a term and its quantifier). -/
+structure ExprParent where
+  o : Ops
+  w : SmtTerm → SmtTerm
+  v : SmtTerm → SmtTerm
+  start : SmtTerm
+  stmt : SmtTerm
+  named : List (SmtTerm × SmtTerm)
+  sts : List Extend.Step
+
+/-- The clauses of the template of the expression. -/
+abbrev ExprParent.clauses (E : ExprParent) : Clauses := (genClauses E.o E.start E.stmt (some true) 0).1
+
+/-- The expression's template is printed, and its statement is a query term with the named quantifiers in place. -/
+structure ExprParent.Ok (r : TermSteps) (E : ExprParent) : Prop where
+  printed : PrintedExp E.w E.v E.clauses E.sts
+  query : ∃ q ∈ r.query, E.stmt = E.named.foldl (fun t (a, f) => replaceT a f t) (unprintForalls (__eo_to_smt q))
+  named : ∀ x ∈ E.named, isForall x.2 = true
 
 /-- The meanings of the template are the certificate's only definitions of their symbols (`PrintedInstance.MeansOk`),
 for the clauses `c`. -/
@@ -93,19 +133,25 @@ structure QuantInstance.Ok (r : TermSteps) (Q : QuantInstance) : Prop where
   means : MeansOkOn r Q.w Q.v Q.clauses
   wv : ∀ x, SubIn Q.e₀ x → Q.w (plainOf x) = Q.v (plainOf x)
 
-/-- The instance is placed among the printed instances `Is` of functions and `Qs` of quantifiers: its quantifier is
-an entry of the template of one of them, through that one's view. -/
-def QuantInstance.PlacedIn (Is : List PrintedInstance) (Qs : List QuantInstance) (Q : QuantInstance) : Prop :=
-  (∃ I ∈ Is, Q.Placed I.w (genBody I.o I.start I.call I.e₀ I.failing I.next I.fuel).1) ∨
-    ∃ Q' ∈ Qs, Q.Placed Q'.w Q'.clauses
+/-- The instance is placed among the printed instances `Is` of functions, `Es` of expressions and `Qs` of
+quantifiers: its quantifier is an entry of the template of one of them, through that one's view. -/
+def QuantInstance.PlacedIn (r : TermSteps) (Is : List PrintedInstance) (Es : List ExprParent)
+    (Qs : List QuantInstance) (Q : QuantInstance) : Prop :=
+  (∃ I ∈ Is, Q.Placed r I.w (genBody I.o I.start I.call I.e₀ I.failing I.next I.fuel).1) ∨
+    (∃ E ∈ Es, E.Ok r ∧ Q.Placed r E.w E.clauses) ∨ ∃ Q' ∈ Qs, Q.Placed r Q'.w Q'.clauses
+
+/-- **Each quantifier's instance is placed**, under a function's body, an expression of the query or another
+quantifier's instance. The `Enables` steps don't need it (`enablesSemBP_of_printedQ`): it ties the instances to
+the certificate's quantifiers. -/
+def QuantsPlaced (r : TermSteps) (Is : List PrintedInstance) (Es : List ExprParent) (Qs : List QuantInstance) : Prop :=
+  ∀ Q ∈ Qs, Q.PlacedIn r Is Es Qs
 
 /-- **The certificate is printed from the generator's templates through one view for each instance**, those of
-functions (`PrintedThroughViews`) and of quantifiers: each instance is (`Ok`), each quantifier's instance is placed,
-and for each `Enables` step of a target that means its calls, each blocker `b` and each candidate call `q` of the
+functions (`PrintedThroughViews`) and of quantifiers: each instance is (`Ok`), and for each `Enables` step of a target that means its calls, each blocker `b` and each candidate call `q` of the
 target, the literals under `b` clash, or `b` is the image of the blocker of a site of an instance of a function,
 as in `PrintedThroughViews`, or of a quantifier's instance printed before the step, with `q` the site's call. -/
 def PrintedThroughViewsQ (r : TermSteps) (Is : List PrintedInstance) (Qs : List QuantInstance) : Prop :=
-  (∀ I ∈ Is, I.Ok r) ∧ (∀ Q ∈ Qs, Q.Ok r ∧ Q.PlacedIn Is Qs) ∧
+  (∀ I ∈ Is, I.Ok r) ∧ (∀ Q ∈ Qs, Q.Ok r) ∧
   ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
     ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c →
       let p := pathsSemP (pathsOf r) (semTargets r) pre
@@ -341,7 +387,7 @@ theorem enablesSemBP_of_printedQ {r : TermSteps} {Is : List PrintedInstance} {Qs
       · exact .inl hcl
       · exact .inr (.inr (hr _ (fun _ h => h) (by simpa using hcl)))
     · exact .inr (.inl hM)
-  · have ok := (hp.2.1 Q hQm).1
+  · have ok := hp.2.1 Q hQm
     have ro := hQ Q hQm
     have hms : MSite Q.o Q.start Q.e₀ Q.clauses g fi :=
       (QuantInstance.sites_msite ok.hyp ro.argRun.choose_spec.choose_spec.1 ro.argRun.choose_spec.choose_spec.2 ro.repl

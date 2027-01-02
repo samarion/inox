@@ -14,7 +14,8 @@ import all Cpc.SmtEval
 # The check of the instances of the templates of quantifiers
 
 `printedCheckOn` with the instances of the templates of quantifiers next to those of the functions' bodies: what
-the search finds of each (`QFound`), the check that it is printed through its views and placed (`quantOkB`), and
+the search finds of each (`QFound`), the check that it is printed through its views (`quantOkB`) and placed
+(`placedCheckOn`), and
 the check of the `Enables` steps that reads the sites of both (`enablesQB`). `printedThroughViewsQ_of_checkOn` says
 that a certificate that the check accepts is `PrintedThroughViewsQ`.
 -/
@@ -25,11 +26,49 @@ open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
 
 namespace Sites
 
+/-- Where the search finds the parent of a quantifier's instance: among the instances of functions, the expressions
+or the instances of quantifiers. -/
+inductive QParent where
+  | body (i : Nat)
+  | expr (i : Nat)
+  | quant (i : Nat)
+
+/-- What the search finds of the template of an expression of the query (`ExprParent`). -/
+structure EFound where
+  start : SmtTerm
+  stmt : SmtTerm
+  named : List (SmtTerm × SmtTerm)
+  σw : List (native_String × SmtType × SmtTerm)
+  σv : List (native_String × SmtType × SmtTerm)
+  k : Nat
+
+/-- The expression's template that `E` describes. -/
+def EFound.inst (r : TermSteps) (o : Ops) (E : EFound) : ExprParent where
+  o := o
+  w := substSmt E.σw
+  v := substSmt E.σv
+  start := E.start
+  stmt := E.stmt
+  named := E.named
+  sts := r.fresh.take E.k
+
+/-- The check of `ExprParent.Ok`. -/
+def exprOkB (r : TermSteps) (o : Ops) (E : EFound) : Bool :=
+  let P := E.inst r o
+  printedB P.w P.v P.clauses P.sts &&
+  r.query.any (fun q => decide (E.stmt = E.named.foldl (fun t (a, f) => replaceT a f t) (unprintForalls (__eo_to_smt q)))) &&
+  E.named.all (fun x => isForall x.2)
+
+theorem exprOk_of_exprOkB {r : TermSteps} {o : Ops} {E : EFound} (h : exprOkB r o E = true) : (E.inst r o).Ok r := by
+  unfold exprOkB at h
+  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  exact ⟨printedExp_of_printedB h.1.1, h.1.2, h.2⟩
+
 /-- What the search finds of an instance of the template of a quantifier: the type generator, the start (the
 blocker of the matcher or of the counterexample), the open conjunct at the values, the values and their types, the
 literal, whether the body may fail, the first fresh number, the views as substitutions, how many of the
-certificate's steps print it, and its parent: the place of a function's instance (`.inl`) or of a quantifier's
-(`.inr`) among those of the search, of whose template it is an entry of the quantifiers. -/
+certificate's steps print it, and its parent: the place of a function's instance, of an expression or of a
+quantifier's instance among those of the search, of whose template it is an entry of the quantifiers. -/
 structure QFound where
   g : TGen
   start : SmtTerm
@@ -41,12 +80,12 @@ structure QFound where
   σw : List (native_String × SmtType × SmtTerm)
   σv : List (native_String × SmtType × SmtTerm)
   k : Nat
-  parent : Nat ⊕ Nat
+  parent : QParent
 
 instance : Inhabited TGen := ⟨.free⟩
 instance : Inhabited QFound :=
   ⟨{ g := .free, start := default, e₀ := default, vars := [], lit := none, failing := false, next := 0, σw := [],
-     σv := [], k := 0, parent := .inl 0 }⟩
+     σv := [], k := 0, parent := .body 0 }⟩
 
 /-- The instance that `Q` describes, with the type operations `t`. -/
 def QFound.inst (r : TermSteps) (t : TOps) (Q : QFound) : QuantInstance where
@@ -63,18 +102,19 @@ def QFound.inst (r : TermSteps) (t : TOps) (Q : QFound) : QuantInstance where
   sts := r.fresh.take Q.k
 
 /-- The check of `QuantInstance.Placed`. -/
-def placedB (Q : QuantInstance) (w : SmtTerm → SmtTerm) (c : Clauses) : Bool :=
+def placedB (r : TermSteps) (Q : QuantInstance) (w : SmtTerm → SmtTerm) (c : Clauses) : Bool :=
   c.quants.any fun x =>
     decide (Q.inst.isNone = x.2.2.1.isNone) &&
     (match x.2.2.1 with
       | some l => decide (Q.inst = some (w l))
       | none => true) &&
     match instBody (w x.2.2.2) (Q.vars.map (·.1)) with
-    | some (d, p) => decide (Q.e₀ = p) || decide (Q.e₀ = .imp d p)
+    | some (d, p) => decide (Q.e₀ = p) || decide (Q.e₀ = .imp d p) || decide (Q.e₀ = foldAll (foldDefs r) p) ||
+        decide (Q.e₀ = foldAll (foldDefs r) (.imp d p))
     | none => false
 
-theorem placed_of_placedB {Q : QuantInstance} {w : SmtTerm → SmtTerm} {c : Clauses} (h : placedB Q w c = true) :
-    Q.Placed w c := by
+theorem placed_of_placedB {r : TermSteps} {Q : QuantInstance} {w : SmtTerm → SmtTerm} {c : Clauses}
+    (h : placedB r Q w c = true) : Q.Placed r w c := by
   unfold placedB at h
   simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨gp, pol, i, fa⟩, hx, ⟨hn, hl⟩, hb⟩ := h
@@ -87,24 +127,29 @@ theorem placed_of_placedB {Q : QuantInstance} {w : SmtTerm → SmtTerm} {c : Cla
     | some dp =>
       intro hb
       simp only [Bool.or_eq_true, decide_eq_true_eq] at hb
-      exact ⟨_, dp.1, dp.2, hib, rfl, hb⟩
+      exact ⟨_, dp.1, dp.2, hib, rfl, by rcases hb with ((h | h) | h) | h <;> simp [h]⟩
 
 /-- The check of `QuantInstance.PlacedIn`, at the parent that the search gives. -/
-def placedInB (r : TermSteps) (t : TOps) (fu : SmtTerm → Nat) (Fs : List Found) (Qs : List QFound) (Q : QFound) : Bool :=
+def placedInB (r : TermSteps) (t : TOps) (fu : SmtTerm → Nat) (Fs : List Found) (Es : List EFound) (Qs : List QFound)
+    (Q : QFound) : Bool :=
   let I := Q.inst r t
   match Q.parent with
-  | .inl i => match Fs[i]? with
+  | .body i => match Fs[i]? with
     | some F => let P := F.inst r t.ops fu
-      placedB I P.w (genBody P.o P.start P.call P.e₀ P.failing P.next P.fuel).1
+      placedB r I P.w (genBody P.o P.start P.call P.e₀ P.failing P.next P.fuel).1
     | none => false
-  | .inr i => match Qs[i]? with
+  | .expr i => match Es[i]? with
+    | some E => let P := E.inst r t.ops
+      exprOkB r t.ops E && placedB r I P.w P.clauses
+    | none => false
+  | .quant i => match Qs[i]? with
     | some Q' => let P := Q'.inst r t
-      placedB I P.w P.clauses
+      placedB r I P.w P.clauses
     | none => false
 
-theorem placedIn_of_placedInB {r : TermSteps} {t : TOps} {fu : SmtTerm → Nat} {Fs : List Found} {Qs : List QFound}
-    {Q : QFound} (h : placedInB r t fu Fs Qs Q = true) :
-    (Q.inst r t).PlacedIn (Fs.map (Found.inst r t.ops fu)) (Qs.map (QFound.inst r t)) := by
+theorem placedIn_of_placedInB {r : TermSteps} {t : TOps} {fu : SmtTerm → Nat} {Fs : List Found} {Es : List EFound}
+    {Qs : List QFound} {Q : QFound} (h : placedInB r t fu Fs Es Qs Q = true) :
+    (Q.inst r t).PlacedIn r (Fs.map (Found.inst r t.ops fu)) (Es.map (EFound.inst r t.ops)) (Qs.map (QFound.inst r t)) := by
   unfold placedInB at h
   split at h
   · split at h
@@ -112,9 +157,27 @@ theorem placedIn_of_placedInB {r : TermSteps} {t : TOps} {fu : SmtTerm → Nat} 
       exact .inl ⟨_, List.mem_map_of_mem (List.mem_of_getElem? hF), placed_of_placedB h⟩
     · cases h
   · split at h
-    · next Q' hQ' =>
-      exact .inr ⟨_, List.mem_map_of_mem (List.mem_of_getElem? hQ'), placed_of_placedB h⟩
+    · next E hE =>
+      simp only [Bool.and_eq_true] at h
+      exact .inr (.inl ⟨_, List.mem_map_of_mem (List.mem_of_getElem? hE), exprOk_of_exprOkB h.1, placed_of_placedB h.2⟩)
     · cases h
+  · split at h
+    · next Q' hQ' =>
+      exact .inr (.inr ⟨_, List.mem_map_of_mem (List.mem_of_getElem? hQ'), placed_of_placedB h⟩)
+    · cases h
+
+/-- **The check of `QuantsPlaced`**, at the parents that the search gives. -/
+def placedCheckOn (r : TermSteps) (t : TOps) (fu : SmtTerm → Nat) (Fs : List Found) (Es : List EFound)
+    (Qs : List QFound) : Bool :=
+  Qs.all (placedInB r t fu Fs Es Qs)
+
+theorem quantsPlaced_of_checkOn {r : TermSteps} {t : TOps} {fu : SmtTerm → Nat} {Fs : List Found} {Es : List EFound}
+    {Qs : List QFound} (h : placedCheckOn r t fu Fs Es Qs = true) :
+    QuantsPlaced r (Fs.map (Found.inst r t.ops fu)) (Es.map (EFound.inst r t.ops)) (Qs.map (QFound.inst r t)) := by
+  intro Q hQ
+  obtain ⟨Q, hQ', rfl⟩ := List.mem_map.mp hQ
+  unfold placedCheckOn at h
+  exact placedIn_of_placedInB (List.all_eq_true.mp h Q hQ')
 
 theorem meansOkOn_of_meansB {r : TermSteps} {w v : SmtTerm → SmtTerm} {c : Clauses}
     (h : meansB r w v (mergedMeanings c) = true) : MeansOkOn r w v c := by
@@ -173,7 +236,7 @@ depth of the conditions of the functions' bodies. -/
 def quantCheckOn (r : TermSteps) (t : TOps) (hd : SmtTerm → Bool) (nm : native_String → Bool) (fu : SmtTerm → Nat)
     (Fs : List Found) (Qs : List QFound) : Bool :=
   Fs.all (okB r t.ops hd nm fu) && Fs.all (deepB ·.e₀) &&
-  Qs.all (fun Q => quantOkB r t hd Q && placedInB r t fu Fs Qs Q) && enablesQB r t fu Fs Qs
+  Qs.all (quantOkB r t hd) && enablesQB r t fu Fs Qs
 
 theorem printedThroughViewsQ_of_checkOn {r : TermSteps} {t : TOps} (hO : Hyp t.ops) {hd : SmtTerm → Bool}
     (hhd : ∀ u, hd u = false → Headless t.ops u) {nm : native_String → Bool} {Fs : List Found} {Qs : List QFound}
@@ -186,7 +249,7 @@ theorem printedThroughViewsQ_of_checkOn {r : TermSteps} {t : TOps} (hO : Hyp t.o
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact ok_of_okB hO hhd (hok F hF) (hfu F hF)
   · obtain ⟨Q, hQ', rfl⟩ := List.mem_map.mp hQ
-    exact ⟨quantOk_of_quantOkB hO hhd (hq Q hQ').1, placedIn_of_placedInB (hq Q hQ').2⟩
+    exact quantOk_of_quantOkB hO hhd (hq Q hQ')
   · have hi : pre.length < r.fresh.length := by rw [hfr]; simp
     have hget : r.fresh[pre.length]? = some (.enables c bs) := by rw [hfr]; simp
     have hpre : r.fresh.take pre.length = pre := by rw [hfr]; simp
