@@ -584,8 +584,8 @@ theorem inv_settledCalls [G.Reads] (hty : LogosTyping) {p : Paths} {M : SmtModel
   intro q hq hg
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hq
   split at hg
-  · next h => rw [if_pos h]; exact hJ j hj (settled_eval hty hctx h)
-  · next h => rw [if_neg h]; exact hJ j hj hg
+  · next h => rw [ite_eq_left h]; exact hJ j hj (settled_eval hty hctx h)
+  · next h => rw [ite_eq_right h]; exact hJ j hj hg
 
 theorem called_of_reachedIn [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
     {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
