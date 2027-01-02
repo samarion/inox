@@ -12,6 +12,7 @@ import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
+@[expose] public section
 
 /-!
 # Sites below replaced lets
@@ -116,7 +117,7 @@ theorem SiteA.site_of_kept {o : Ops} {start e₀ : SmtTerm} {P : List PathRow} {
   rw [hs'] at has hfi
   have hUL' : ∀ l ∈ U, l ∈ L' := fun l hl => by
     obtain ⟨l', hl', hrl, hb⟩ := hr l (hU l hl)
-    have := hrl.eq_of_unmarked ((hkept U s hwu).1 l hl).2.1
+    have := hrl.eq_of_unmarked (hkept U s hwu l hl).2.1
     obtain ⟨x, b⟩ := l
     obtain ⟨x', b'⟩ := l'
     simp only at this hb

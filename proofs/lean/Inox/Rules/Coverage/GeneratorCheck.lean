@@ -455,7 +455,8 @@ def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String �
   meansB r I.w I.v (mergedMeanings (genBody o F.start F.call F.e₀ F.failing F.next).1) &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
-  decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀))
+  decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀)) &&
+  allSub (fun x => decide (I.w (plainOf x) = I.v (plainOf x))) F.e₀
 
 /-- Where `nm` tells every fresh name, the check gives that the body mentions none. -/
 theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm : native_String → Bool}
@@ -464,16 +465,17 @@ theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm 
   unfold okB at h
   simp only [Bool.and_eq_true] at h
   intro j pfx T s U hf hm
-  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.1.2 hm
+  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.1.1.2 hm
   rw [hnm j pfx T s U hf] at this; cases this
 
 theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t)
     {nm : native_String → Bool} {F : Found} (h : okB r o hd nm F = true) : (F.inst r o).Ok r := by
   unfold okB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩, hwv⟩ := h
   refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
-    meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb)⟩
+    meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb),
+    fun x hx => of_decide_eq_true (allSub_sound hwv x hx)⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs
@@ -509,17 +511,106 @@ def enablesB (r : TermSteps) (o : Ops) (Fs : List Found) : Bool :=
         !decide (q.1 = __eo_to_smt c) || siteB r o Fs cyc (r.fresh.take i) i b q
     | _ => true
 
-/-- **The check of `PrintedThroughViews`** on the instances `Fs`. -/
+/-! ## The calls that the generator keeps -/
+
+/-- Whether `t` has no mark (`Unmarked`). -/
+def unmarkedB (t : SmtTerm) : Bool :=
+  (markOf t).isNone && (argsOf t).attach.all fun a => unmarkedB a.1
+termination_by sizeOf t
+decreasing_by exact argsOf_lt a.2
+
+theorem unmarked_of_unmarkedB : ∀ {t : SmtTerm}, unmarkedB t = true → Unmarked t
+  | t, h => by
+    rw [unmarkedB] at h
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.all_eq_true] at h
+    exact .mk h.1 fun a ha => unmarked_of_unmarkedB (h.2 ⟨a, ha⟩ (List.mem_attach _ _))
+termination_by t => sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
+/-- Whether `rec` gives `e` back whatever the facts, as an operation of such arguments or a negation
+(`Keep.op`, `Keep.not`). -/
+def keepOpB (o : Ops) : SmtTerm → Bool
+  | .not x => !o.special (.not x) && keepOpB o x
+  | e => !o.special e && (assumeOf e).isNone && (letOf e).isNone && opCase e && !o.quotEq e &&
+      (o.quotArg e).isNone && (o.classOf e).isNone && !(o.partialFns && o.construction e && (o.guard e).isSome) &&
+      (argsOf e).attach.all fun ⟨a, _⟩ => keepOpB o a
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | exact argsOf_lt ‹_›
+    | exact argsOf_lt (by simp [argsOf])
+
+theorem keep_of_keepOpB {o : Ops} (fs : List SmtTerm) : ∀ {e : SmtTerm}, keepOpB o e = true → Keep o fs e
+  | e, h => by
+    unfold keepOpB at h
+    split at h
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+      exact .not h.1 (keep_of_keepOpB fs h.2)
+    · simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none, List.all_eq_true] at h
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hc⟩, hq⟩, hqa⟩, hcl⟩, hg⟩, hargs⟩ := h
+      exact .op hs ha hl hc ⟨hq, hqa, hcl, hg⟩ fun a h => keep_of_keepOpB fs (hargs ⟨a, h⟩ (List.mem_attach _ _))
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | exact argsOf_lt ‹_›
+    | (subst_vars; exact argsOf_lt (by simp [argsOf]))
+
+theorem markOf_mem_argsOf {t b : SmtTerm} (h : markOf t = some b) : b ∈ argsOf t := by
+  unfold markOf at h
+  split at h
+  · cases h; simp [argsOf]
+  · split at h
+    · cases h; simp [argsOf]
+    · cases h
+  · cases h
+
+/-- The places of a term are among its subterms. -/
+theorem subIn_of_within {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : Within L top e s) :
+    SubIn e s := by
+  induction h with
+  | here => exact .refl
+  | fn _ ih => exact .arg (by simp [argsOf]) ih
+  | arg _ ih => exact .arg (by simp [argsOf]) ih
+  | mark hm _ ih => exact .arg (markOf_mem_argsOf hm) ih
+  | iteCond _ _ ih => exact .arg (by simp [argsOf]) ih
+  | iteThen _ _ _ ih => exact .arg (by simp [argsOf]) ih
+  | iteElse _ _ _ ih => exact .arg (by simp [argsOf]) ih
+  | andL _ ih => exact .arg (by simp [argsOf]) ih
+  | andR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | orL _ ih => exact .arg (by simp [argsOf]) ih
+  | orR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | impL _ ih => exact .arg (by simp [argsOf]) ih
+  | impR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | op ha _ ih => exact .arg (entered_sub_argsOf ha) ih
+
+/-- Whether the calls of `e₀` have their arguments kept whatever the facts, and no marks (`KeptCalls`). -/
+def keptCallsB (o : Ops) (e₀ : SmtTerm) : Bool :=
+  allSub (fun s => !o.call s || ((argsOf s).all (keepOpB o) && unmarkedB s)) e₀
+
+theorem keptCalls_of_keptCallsB {o : Ops} {e₀ : SmtTerm} (h : keptCallsB o e₀ = true) : KeptCalls o e₀ := by
+  intro L s hs hc
+  have := allSub_sound h s (subIn_of_within hs)
+  simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
+  exact ⟨fun a ha fs => keep_of_keepOpB fs (this.1 a ha), unmarked_of_unmarkedB this.2⟩
+
+/-- The check that no condition of a body is deeper than the facts that the generator reads (`Deep`). -/
+def deepB (e₀ : SmtTerm) : Bool := allSub (fun s => decide (condDepth s < 999)) e₀
+
+theorem deep_of_deepB {e₀ : SmtTerm} (h : deepB e₀ = true) : Deep e₀ := fun s hs => by
+  simpa using allSub_sound h s hs
+
+/-- **The check of `PrintedThroughViews`** on the instances `Fs`, of the calls that their bodies keep, and of the
+depth of their conditions. -/
 def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
     Bool :=
-  Fs.all (okB r o hd nm) && enablesB r o Fs
+  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀) && Fs.all (deepB ·.e₀)
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
     (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨hok, hen⟩ := h
+  obtain ⟨⟨⟨hok, hen⟩, -⟩, -⟩ := h
   refine ⟨fun I hI => ?_, fun pre c bs post hfr hc b hb q hq hqc => ?_⟩
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact ok_of_okB hO hhd (hok F hF)
@@ -543,8 +634,8 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 
-/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions and
-calls of the bodies of its instances are kept. -/
+/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions of
+the bodies of its instances are kept (the check reads that their calls are, `keptCallsB`). -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
@@ -557,11 +648,15 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hR) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hRp) fun I hI => by
+    exact hRp) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact freshBelow_of_okB hnm (h.1 F hF)
+    exact freshBelow_of_okB hnm (h.1.1.1 F hF)) fun I hI _ => by
+    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
+    unfold printedCheckOn at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact deep_of_deepB (h.2 F hF)
 
 /-- `enablesSemBP_of_checkOn` for a program of `CallHyp`, whose merged arguments rerun the calls of their
 branches (`CallHyp.argRunHyp`). -/
@@ -633,41 +728,51 @@ def findOne (r : TermSteps) (o : Ops) (ls : List SmtTerm) (ei : Nat) (e : Equati
   let mstart := SmtTerm.UConst (native_string_lit "m.start") .Bool
   let mcall := SmtTerm.UConst (native_string_lit "m.call") (__smtx_typeof lhs)
   let cl := (genBody o mstart mcall e₀ true 0).1
-  -- the variables: the parameters, and the symbols of the template that are not the body's own
-  -- the symbols that the template defines: the blockers of its rows and the symbols of its meanings
+  -- the symbols that the template defines: the blockers of its rows and the symbols of its meanings. Those of
+  -- the meanings that the checker defines (`mergedMeanings`) must be printed; the others, such as those of the
+  -- lets that Inox keeps, are matched where the certificate defines them, and otherwise are variables
   let ms := mergedMeanings cl
-  let own := cl.paths.flatMap (fun (b, _, _, _) => constNames b) ++ ms.flatMap fun m => constNames m.1
-  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++ own ++
+  let extras := cl.meanings.filter fun m => !ms.contains m
+  let own0 := cl.paths.flatMap (fun (b, _, _, _) => constNames b) ++ cl.meanings.flatMap fun m => constNames m.1
+  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++ own0 ++
     cl.paths.flatMap fun (_, g, c, _) => constNames g ++ constNames c
   -- a symbol that the template defines is a variable only where it is defined (`h`): elsewhere it is in place of
   -- its definition, once that is matched
-  let pvAt (h : native_String) (s : native_String) : Bool :=
+  let pvAt (own : List native_String) (h : native_String) (s : native_String) : Bool :=
     params.contains s || (made.contains s && !fixed.contains s && (!own.contains s || s == h))
-  let σ0 ← matchT (pvAt (native_string_lit "m.start")) [(native_string_lit "m.start", .Bool, st)] lhs call
+  let σ0 ← matchT (pvAt own0 (native_string_lit "m.start")) [(native_string_lit "m.start", .Bool, st)] lhs call
   let defs : List (Nat × SmtTerm × SmtTerm) := r.fresh.zipIdx.filterMap fun (s, i) => match s with
     | .define c rhs => some (i, __eo_to_smt c, __eo_to_smt rhs)
     | _ => none
   -- the rows and the meanings, each symbol bound to the certificate's constant (`w`) and to its expanded
-  -- definition (`v`), each once the symbols that its definition mentions are
-  let items : List (SmtTerm × SmtTerm) :=
-    cl.paths.map (fun (b, g, c, _) => (b, andC [g, c])) ++ ms
-  let step (acc : Binding × Binding × Nat) (x : SmtTerm × SmtTerm) : Option (Binding × Binding × Nat) := do
+  -- definition (`v`), each once the symbols that its definition mentions are; with whether it must be printed
+  let items : List ((SmtTerm × SmtTerm) × Bool) :=
+    (cl.paths.map fun (b, g, c, _) => ((b, andC [g, c]), true)) ++ ms.map (·, true) ++ extras.map (·, false)
+  let step (own : List native_String) (acc : Binding × Binding × Nat) (x : SmtTerm × SmtTerm) :
+      Option (Binding × Binding × Nat) := do
     let (σw, σx, k) := acc
     let .UConst s T := x.1 | none
     let row := substSmt (σx ++ σw) x.2
     defs.findSome? fun (i, B, R) => do
-      let σw' ← matchT (pvAt s) σw x.1 B
-      let σw'' ← matchT (pvAt s) σw' row R
+      let σw' ← matchT (pvAt own s) σw x.1 B
+      let σw'' ← matchT (pvAt own s) σw' row R
       some (σw'', (s, T, R) :: σx, max k (i + 1))
-  let rec pass : Nat → Binding × Binding × Nat → List (SmtTerm × SmtTerm) → Option (Binding × Binding × Nat)
-    | _, acc, [] => some acc
-    | 0, _, _ => none
-    | n + 1, acc, xs =>
-      let (acc', rest) := xs.foldl (fun (acc, rest) x => match step acc x with
+  let rec pass : Nat → List native_String → Binding × Binding × Nat → List ((SmtTerm × SmtTerm) × Bool) →
+      Option (Binding × Binding × Nat)
+    | _, _, acc, [] => some acc
+    | 0, _, _, _ => none
+    | n + 1, own, acc, xs =>
+      let (acc', rest) := xs.foldl (fun (acc, rest) x => match step own acc x.1 with
         | some acc' => (acc', rest)
         | none => (acc, rest ++ [x])) (acc, [])
-      if rest.length == xs.length then none else pass n acc' rest
-  let (σw, σx, k) ← pass (items.length + 1) (σ0, [], 0) items
+      if rest.length != xs.length then pass n own acc' rest
+      else
+        -- stuck: the meanings that needn't be printed and aren't become variables
+        let opt := rest.filter (!·.2)
+        if opt.isEmpty then none
+        else pass n (own.filter fun s => !(opt.flatMap fun x => constNames x.1.1).contains s) acc'
+          (rest.filter (·.2))
+  let (σw, σx, k) ← pass (items.length + 1) own0 (σ0, [], 0) items
   some { ei, e₀, lhs, start := mstart, call := mcall, σw, σv := σx ++ σw, failing := true, next := 0, k }
 
 /-- The instances of the certificate that the search finds, with the bodies of the equations `ls` with every let

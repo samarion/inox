@@ -3,6 +3,7 @@ module
 
 public import Inox.Rules.Coverage.GeneratorEnables
 public import Inox.Rules.Coverage.GeneratorPicks
+public import Inox.Rules.Coverage.GeneratorSiteRepl
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -30,12 +31,15 @@ open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
 
 namespace Sites
 
-/-- **Placeholder, to replace**: the sites of the paths up to the replacement of lets (`SiteA`) are sites
-(`Site`). `SiteA.site_of_kept` gives it from `AsmFree`, `KeptConds` and `KeptCalls`, but `KeptConds` doesn't yet hold
-of bodies with a call below a true condition (`not_keptConds`), so this stays a premise until the origins of
-conditions are fixed. -/
+/-- The sites of the paths up to the replacement of lets (`SiteA`) are sites (`Site`). -/
 def SiteAIsSite (I : PrintedInstance) : Prop :=
   ∀ g fi, SiteA I.o I.start I.e₀ I.run.2.clauses.paths g fi → Site I.o I.start I.e₀ I.run.2.clauses.paths g fi
+
+/-- **The sites up to lets are sites** in a body whose conditions and calls are kept and whose assumptions have no
+calls in their conditions (`SiteA.site_of_kept`: a term without marks has nothing to replace). -/
+theorem siteAIsSite_of_kept {I : PrintedInstance} (hA : AsmFree I.o I.e₀) (hkept : KeptConds I.o I.e₀)
+    (hcalls : KeptCalls I.o I.e₀) : SiteAIsSite I :=
+  fun _ _ h => SiteA.site_of_kept hA hkept hcalls h
 
 /-- **A site, under literals that make its guard hold**, seen through the expanding view, and don't clash: `red`
 under them gives the conditions of the way to the call their values (`site_red_ext`, which has the literals of the
@@ -55,7 +59,7 @@ theorem site_red_hold {o : Ops} (hO : Hyp o) {v : SmtTerm → SmtTerm} (hv : Hom
   have hpl := holds_of_pathLits hF hv hexp hL hg
   refine ⟨hpl.1, U, _, fun x b hx => red_of_dec_clash hcl ?_, hwu.within.reach hf, hc, ⟨L, hwi⟩, fun hk hu => ?_⟩
   · obtain ⟨b', g', c, t, extra, hr, hor, hle, hhc⟩ := hpl.2 (x, b) (hU _ hx)
-    exact linkedIn_of_kept hF hv (hkept U _ hwu).1 (hkept U _ hwu).2.1 (hkept U _ hwu).2.2 c extra hor hhc
+    exact linkedIn_of_kept hO hF hv (hkept U _ hwu) c extra hor hhc
       (x, b) hle hx
   · rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 
