@@ -1455,6 +1455,8 @@ structure Hyp (o : Ops) : Prop where
   specialOr : ∀ x y, o.special (.or x y) = false
   specialBool : ∀ b, o.special (.Boolean b) = false
   noQuotEq : ∀ t, o.quotEq t = false
+  /-- no call is typed by truth, whose encoding the model doesn't cover yet -/
+  noByTruth : ∀ t, o.byTruth t = false
   noQuotArg : ∀ t, o.quotArg t = none
   noClass : ∀ t, o.classOf t = none
   noInv : ∀ t, (o.partialFns && o.construction t && (o.guard t).isSome) = false
@@ -6972,10 +6974,10 @@ include hbd in
 /-- A replaced condition is polarized only where the condition is. -/
 theorem polarized_rt {o : Ops} (hO : Hyp o) {j : Nat} {c : SmtTerm} (h : polarized o (replaceT m bd j c) = true) :
     polarized o c = true := by
-  refine mentions_rt_true hbd (q := fun t => isForall t || o.quotEq t) (fun i u hu => ?_) ?_ 1000 j c h
-  · simp only [Bool.or_eq_true, hO.noQuotEq, Bool.false_eq_true, or_false] at hu ⊢
+  refine mentions_rt_true hbd (q := fun t => isForall t || o.quotEq t || o.byTruth t) (fun i u hu => ?_) ?_ 1000 j c h
+  · simp only [Bool.or_eq_true, hO.noQuotEq, hO.noByTruth, Bool.false_eq_true, or_false] at hu ⊢
     exact rt_forall hbd hu
-  · obtain ⟨s, T, rfl⟩ := hbd; simp [isForall, hO.noQuotEq]
+  · obtain ⟨s, T, rfl⟩ := hbd; simp [isForall, hO.noQuotEq, hO.noByTruth]
 
 /-- **The replacement makes no call** where `bd` is not the function of one. -/
 theorem call_rt {o : Ops} (hO : Hyp o) (hbd : ∃ s T, bd = .UConst s T) (hbh : Headless o bd) :

@@ -246,9 +246,9 @@ structure PrintedExp (w v : SmtTerm → SmtTerm) (c : Clauses) (sts : List Exten
   /-- the meanings of the symbols (`G.meaning`: merged blockers, merged arguments and calls, the results of
   conditionals, …) are printed by `define` steps, the meaning expanded (the checker reads them from the
   template's meanings, not from the guarded clauses, which are facts) -/
-  means : ∀ x ∈ c.meanings, ∃ B R, Extend.Step.define B R ∈ sts ∧ __eo_to_smt B = w x.1 ∧ __eo_to_smt R = v x.2
+  means : ∀ x ∈ mergedMeanings c, ∃ B R, Extend.Step.define B R ∈ sts ∧ __eo_to_smt B = w x.1 ∧ __eo_to_smt R = v x.2
   /-- `v` expands each symbol that has a meaning to it -/
-  mexp : ∀ x ∈ c.meanings, v x.1 = v x.2
+  mexp : ∀ x ∈ mergedMeanings c, v x.1 = v x.2
 
 /-- The definitions of the rows, among the steps before a target, are those that the check reads (`doneDefs`). -/
 theorem defs_of_printedExp {w v : SmtTerm → SmtTerm} {c : Clauses} {sts done : List Extend.Step}
@@ -263,7 +263,7 @@ theorem defs_of_printedExp {w v : SmtTerm → SmtTerm} {c : Clauses} {sts done :
 (`doneDefs`). -/
 theorem means_of_printedExp {w v : SmtTerm → SmtTerm} {c : Clauses} {sts done : List Extend.Step}
     (h : PrintedExp w v c sts) (hd : ∀ st ∈ sts, st ∈ done) :
-    ∀ x m, (x, m) ∈ c.meanings → (w x, v m) ∈ doneDefs done := by
+    ∀ x m, (x, m) ∈ mergedMeanings c → (w x, v m) ∈ doneDefs done := by
   intro x m hx
   obtain ⟨B, R, hs, hB, hR⟩ := h.means _ hx
   refine List.mem_filterMap.mpr ⟨_, hd _ hs, ?_⟩

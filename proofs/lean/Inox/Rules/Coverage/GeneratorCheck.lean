@@ -208,7 +208,7 @@ def printedB (w v : SmtTerm → SmtTerm) (c : Clauses) (sts : List Extend.Step) 
     sts.any fun st => match st with
       | .define B R => decide (__eo_to_smt B = w x.1) && decide (__eo_to_smt R = v (andC [x.2.1, x.2.2.1]))
       | _ => false) &&
-  c.meanings.all fun x =>
+  (mergedMeanings c).all fun x =>
     decide (v x.1 = v x.2) &&
     sts.any fun st => match st with
       | .define B R => decide (__eo_to_smt B = w x.1) && decide (__eo_to_smt R = v x.2)
@@ -224,7 +224,7 @@ def meansB (r : TermSteps) (w v : SmtTerm → SmtTerm) (ms : List (SmtTerm × Sm
     | _ => false
 
 theorem meansOk_of_meansB {r : TermSteps} {I : PrintedInstance}
-    (h : meansB r I.w I.v I.run.2.clauses.meanings = true) : I.MeansOk r := by
+    (h : meansB r I.w I.v (mergedMeanings I.run.2.clauses) = true) : I.MeansOk r := by
   unfold meansB at h
   simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
     decide_eq_true_eq] at h
@@ -452,7 +452,7 @@ def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String �
   decide (F.ei < (pathsOf r).eqs.length) &&
   tameB o hd F.e₀ && namesFreeB nm F.e₀ &&
   printedB I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1 I.sts &&
-  meansB r I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1.meanings &&
+  meansB r I.w I.v (mergedMeanings (genBody o F.start F.call F.e₀ F.failing F.next).1) &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
   decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀))
@@ -473,7 +473,7 @@ theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩ := h
   refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
-    meansOk_of_meansB hmb⟩
+    meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb)⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs
@@ -637,7 +637,8 @@ def findOne (r : TermSteps) (o : Ops) (ls : List SmtTerm) (ei : Nat) (e : Equati
   let cl := (genBody o mstart mcall e₀ true 0).1
   -- the variables: the parameters, and the symbols of the template that are not the body's own
   -- the symbols that the template defines: the blockers of its rows and the symbols of its meanings
-  let own := cl.paths.flatMap (fun (b, _, _, _) => constNames b) ++ cl.meanings.flatMap fun m => constNames m.1
+  let ms := mergedMeanings cl
+  let own := cl.paths.flatMap (fun (b, _, _, _) => constNames b) ++ ms.flatMap fun m => constNames m.1
   let made := [native_string_lit "m.start", native_string_lit "m.call"] ++ own ++
     cl.paths.flatMap fun (_, g, c, _) => constNames g ++ constNames c
   -- a symbol that the template defines is a variable only where it is defined (`h`): elsewhere it is in place of
@@ -651,7 +652,7 @@ def findOne (r : TermSteps) (o : Ops) (ls : List SmtTerm) (ei : Nat) (e : Equati
   -- the rows and the meanings, each symbol bound to the certificate's constant (`w`) and to its expanded
   -- definition (`v`), each once the symbols that its definition mentions are
   let items : List (SmtTerm × SmtTerm) :=
-    cl.paths.map (fun (b, g, c, _) => (b, andC [g, c])) ++ cl.meanings
+    cl.paths.map (fun (b, g, c, _) => (b, andC [g, c])) ++ ms
   let step (acc : Binding × Binding × Nat) (x : SmtTerm × SmtTerm) : Option (Binding × Binding × Nat) := do
     let (σw, σx, k) := acc
     let .UConst s T := x.1 | none
