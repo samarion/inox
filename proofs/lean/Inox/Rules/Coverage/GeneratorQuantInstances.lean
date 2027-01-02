@@ -259,6 +259,35 @@ theorem quantRowsWith_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S 
     · exact h3 q hq
     · exact hq.2
 
+/-- **The sites of a template without a result part are at merged sites** where the calls of its printed guarded
+clauses and of the conditions of its paths are (`CallsM`). -/
+theorem bodySites_true_msite {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {C : Clauses}
+    (h1 : ∀ q ∈ C.guarded, hiddenTag q.2.2 = false → CallsM o start e₀ C q.1 q.2.1)
+    (h2 : ∀ q ∈ C.paths, CallsM o start e₀ C q.2.1 q.2.2.1) :
+    ∀ q ∈ bodySites o start (.Boolean true) C, MSite o start e₀ C q.1 q.2 := by
+  intro q hq
+  unfold bodySites at hq
+  rw [List.mem_eraseDups] at hq
+  simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hq
+  rcases hq with (⟨x, hx, fi, hfi, rfl⟩ | ⟨x, hx, fi, hfi, rfl⟩) | ⟨fi, hfi, rfl⟩
+  · rw [List.mem_filter] at hx
+    exact h1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
+  · exact h2 x hx fi (callIn_of_invocations hfi)
+  · exact (hO.callIn_bool (callIn_of_invocations hfi)).elim
+
+/-- **The sites of a quantifier's instance are at merged sites of its template** (`MSite`), where its body is
+tame at `false`, its literal and the domain that the type generator unrolls have no calls (`DomAt`), the fresh
+numbers start above those of the body, and the fuel is enough; and the blockers of its paths are fresh. -/
+theorem QuantInstance.sites_msite {Q : QuantInstance} (hO : Hyp Q.o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop}
+    (hA : ArgPred Q.o A S) (hR : ∀ n, ArgRun Q.o A (fun q a => Gen.rec Q.o n q [] a none)) (hRp : LetsTame.ReplHyp Q.o)
+    (he : (NoCall Q.o Q.e₀ ∧ LetsOk Q.o Q.e₀) ∨ (TameS Q.o false Q.e₀ ∧ Deep Q.e₀))
+    (hinst : ∀ i, Q.inst = some i → NoCall Q.o i) (hfr : FreshBelow Q.o Q.next Q.e₀) (hn : FuelOk Q.o Q.e₀ (genFuel Q.e₀))
+    (hdom : DomAt Q.o (quantDomain Q.t Q.g Q.start Q.vars)
+      ((Gen.rec Q.o (genFuel Q.e₀) Q.start [] Q.e₀ none).run { next := Q.next }).2) :
+    (∀ q ∈ Q.sites, MSite Q.o Q.start Q.e₀ Q.clauses q.1 q.2) ∧ ∀ q ∈ Q.clauses.paths, Blk Q.o q.1 := by
+  obtain ⟨h1, h2, h3⟩ := quantRowsWith_msite_at hO hA hR hRp Q.failing he hinst Q.next hfr _ hn hdom
+  exact ⟨bodySites_true_msite hO h1 h2, h3⟩
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
