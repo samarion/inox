@@ -841,41 +841,167 @@ theorem acyclic_of_views {mk : native_String → Bool} (V : View mk) (r : native
 /-- A printed step of an instance: a step of the model (a guarded one or the definition of a path) of a symbol of no
 meaning, whose clause is the view of the model's, or the definition of a symbol of one meaning. The checker defines a
 symbol of a meaning by its meaning (`e!12` of MergeSort2-0 is defined by its meaning, not by its clause under the
-blocker of the failing branch). -/
-def PrintedStep {mk : native_String → Bool} (V : View mk) (c : Clauses) (st : Step) : Prop :=
+blocker of the failing branch). The view is of the symbols that the model ranks (`mk`) and of its failure literals
+(`fl`), whose steps are meanings. -/
+def PrintedStep {mk fl : native_String → Bool} (V : View fun d => mk d || fl d) (c : Clauses) (st : Step) : Prop :=
   (∃ p ∈ c.steps mk, p.1 ∉ c.closed ∧ mk p.1 = true ∧ symName st = some (V.name p.1) ∧
     ∃ t, st.clauses = [t] ∧ __eo_to_smt t = V.w p.2) ∨ PrintedMeaningStep V c st
 
 theorem firstMeaning_le (c : Clauses) (d : native_String) : firstMeaning c d ≤ c.meanings.length :=
   List.findIdx_le_length
 
-/-- **The printed steps of an instance have an order** (the model's order of first meanings, through
-the view), bounded, where its steps and its meanings are ranked. -/
-theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ranked mk c) (_hm : MRanked mk c)
-    (V : View mk) {sts : List Step} (hs : ∀ st ∈ sts, PrintedStep V c st) (calls : Term → Bool) :
+/-! ## The order of the failure literals
+
+The rank that the model keeps is chronological, of the symbols that it ranks: Inox mentions a failure literal in the
+definitions of the blockers of its assumption before it stores its meaning, the failure of the condition as it is
+encoded where it fails. The printed steps have the order of the levels of their symbols first, the number of failure
+literals that they reach, then of the failure literals below the others, then of the chronological rank. What this
+needs of the model is that no failure literal is reached from what its meaning mentions (`FailsAcyclic`). -/
+
+/-- A step of the model that the certificate prints, from its symbol `s` to a symbol `d` that it mentions: the step of
+a ranked symbol of no meaning, or the meaning of a symbol of one meaning. -/
+def MEdge (mk fl : native_String → Bool) (c : Clauses) (s d : native_String) : Prop :=
+  (mk d || fl d) = true ∧ d ≠ s ∧
+    ((∃ p ∈ c.steps mk, p.1 = s ∧ s ∉ c.closed ∧ mk s = true ∧ Occurs d p.2) ∨
+      ∃ i, ∃ hi : i < c.meanings.length, nameOf c.meanings[i].1 = some s ∧
+        (∀ j (hj : j < c.meanings.length), nameOf c.meanings[j].1 = some s → j = i) ∧ Occurs d c.meanings[i].2)
+
+/-- What the printed steps reach from a symbol. -/
+inductive MReach (mk fl : native_String → Bool) (c : Clauses) : native_String → native_String → Prop
+  | refl (s : native_String) : MReach mk fl c s s
+  | step {s d e : native_String} : MEdge mk fl c s d → MReach mk fl c d e → MReach mk fl c s e
+
+/-- **No failure literal is reached from what its meaning mentions.** -/
+def FailsAcyclic (mk fl : native_String → Bool) (c : Clauses) : Prop :=
+  ∀ f, fl f = true → ∀ d, MEdge mk fl c f d → ¬ MReach mk fl c d f
+
+open Classical in
+/-- The level of a symbol: the number of the failure literals of a meaning that it reaches. -/
+noncomputable def failLevel (mk fl : native_String → Bool) (c : Clauses) (s : native_String) : Nat :=
+  (c.closed.filter fun f => fl f && decide (MReach mk fl c s f)).length
+
+theorem filter_length_le_of {α : Type} {p q : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, p x = true → q x = true) →
+    (l.filter p).length ≤ (l.filter q).length
+  | [], _ => Nat.le_refl _
+  | x :: l, h => by
+    have ih := filter_length_le_of (l := l) fun y hy => h y (List.mem_cons_of_mem _ hy)
+    simp only [List.filter_cons]
+    by_cases hp : p x = true
+    · simp [hp, h x (List.mem_cons_self ..) hp]; exact ih
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      split
+      · simp only [List.length_cons]; omega
+      · exact ih
+
+theorem filter_length_lt_of {α : Type} {p q : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, p x = true → q x = true) →
+    (∃ x ∈ l, q x = true ∧ p x = false) → (l.filter p).length < (l.filter q).length
+  | [], _, ⟨_, h, _⟩ => absurd h (List.not_mem_nil)
+  | x :: l, h, ⟨y, hy, hq, hp⟩ => by
+    have hle := filter_length_le_of (l := l) fun z hz => h z (List.mem_cons_of_mem _ hz)
+    simp only [List.filter_cons]
+    rcases List.mem_cons.mp hy with rfl | hy
+    · simp [hq, hp]; omega
+    · have ih := filter_length_lt_of (l := l) (fun z hz => h z (List.mem_cons_of_mem _ hz)) ⟨y, hy, hq, hp⟩
+      by_cases hpx : p x = true
+      · simp [hpx, h x (List.mem_cons_self ..) hpx]; exact ih
+      · simp only [hpx, Bool.false_eq_true, ↓reduceIte]
+        split
+        · simp only [List.length_cons]; omega
+        · exact ih
+
+theorem failLevel_le {mk fl : native_String → Bool} {c : Clauses} {s d : native_String} (h : MEdge mk fl c s d) :
+    failLevel mk fl c d ≤ failLevel mk fl c s :=
+  filter_length_le_of fun f _ hf => by
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hf ⊢
+    exact ⟨hf.1, .step h hf.2⟩
+
+theorem failLevel_lt {mk fl : native_String → Bool} {c : Clauses} (hF : FailsAcyclic mk fl c) {f d : native_String}
+    (hf : fl f = true) (hc : f ∈ c.closed) (h : MEdge mk fl c f d) : failLevel mk fl c d < failLevel mk fl c f :=
+  filter_length_lt_of (fun g _ hg => by
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hg ⊢
+    exact ⟨hg.1, .step h hg.2⟩) ⟨f, hc, by simp [hf, MReach.refl], by simp [hF f hf d h]⟩
+
+theorem failLevel_le_length (mk fl : native_String → Bool) (c : Clauses) (s : native_String) :
+    failLevel mk fl c s ≤ c.closed.length :=
+  List.length_filter_le _ _
+
+/-- The rank of the printed steps: the level, then the failure literals below the others, then the chronological rank
+`ρ`, bounded by `B`. -/
+noncomputable def levRank (mk fl : native_String → Bool) (c : Clauses) (ρ : native_String → Nat) (B : Nat)
+    (s : native_String) : Nat :=
+  failLevel mk fl c s * (2 * (B + 1)) + (if fl s = true then 0 else B + 1) + ρ s
+
+/-- **The printed steps go down the rank**, where the model ranks its steps and no failure literal is reached from
+what its meaning mentions. -/
+theorem levRank_lt {mk fl : native_String → Bool} {c : Clauses} {ρ : native_String → Nat} {B : Nat}
+    (hρ : RankOk mk (fun _ => false) c ρ B) (hdis : ∀ d, mk d = true → fl d = false) (hF : FailsAcyclic mk fl c)
+    {s d : native_String} (h : MEdge mk fl c s d) : levRank mk fl c ρ B d < levRank mk fl c ρ B s := by
+  have hle := failLevel_le h
+  have hρd := hρ.le d
+  have hρs := hρ.le s
+  unfold levRank
+  obtain ⟨hmd, hne, hk⟩ := h
+  by_cases hfs : fl s = true
+  · -- a failure literal: its step is its meaning, and its level is above those of what it mentions
+    have hcl : s ∈ c.closed := by
+      rcases hk with ⟨p, _, rfl, _, hmk, _⟩ | ⟨i, hi, hs, _, _⟩
+      · rw [hdis _ hmk] at hfs; cases hfs
+      · exact name_mem_closed hi hs
+    have hlt := failLevel_lt hF hfs hcl ⟨hmd, hne, hk⟩
+    have : (failLevel mk fl c d + 1) * (2 * (B + 1)) ≤ failLevel mk fl c s * (2 * (B + 1)) :=
+      Nat.mul_le_mul_right _ hlt
+    simp only [hfs, ↓reduceIte]
+    split <;> rw [Nat.add_mul] at this <;> omega
+  · have hfs' : fl s = false := by simpa using hfs
+    have hm : failLevel mk fl c d * (2 * (B + 1)) ≤ failLevel mk fl c s * (2 * (B + 1)) := Nat.mul_le_mul_right _ hle
+    simp only [hfs', Bool.false_eq_true, ↓reduceIte]
+    by_cases hfd : fl d = true
+    · simp only [hfd, ↓reduceIte]; omega
+    · have hmk : mk d = true := by simpa [hfd] using hmd
+      have hlt : ρ d < ρ s := by
+        rcases hk with ⟨p, hp, rfl, _, _, ho⟩ | ⟨i, hi, hs, hu, ho⟩
+        · exact hρ.steps p hp rfl d hmk hne ho
+        · exact hρ.unique hi hs hu hmk hne ho
+      simp only [hfd, Bool.false_eq_true, ↓reduceIte]; omega
+
+theorem levRank_le {mk fl : native_String → Bool} {c : Clauses} {ρ : native_String → Nat} {B : Nat}
+    (hρ : RankOk mk (fun _ => false) c ρ B) (s : native_String) :
+    levRank mk fl c ρ B s ≤ c.closed.length * (2 * (B + 1)) + (B + 1) + B := by
+  unfold levRank
+  have := Nat.mul_le_mul_right (2 * (B + 1)) (failLevel_le_length mk fl c s)
+  have := hρ.le s
+  split <;> omega
+
+/-- **The printed steps of an instance have an order** (the levels of the failure literals, then the model's order,
+through the view), bounded, where its steps and its meanings are ranked and no failure literal is reached from what
+its meaning mentions. -/
+theorem instance_cutRanked {mk fl : native_String → Bool} {c : Clauses} (hr : Ranked mk c)
+    (hdis : ∀ d, mk d = true → fl d = false) (hF : FailsAcyclic mk fl c)
+    (V : View fun d => mk d || fl d) {sts : List Step} (hs : ∀ st ∈ sts, PrintedStep V c st) (calls : Term → Bool) :
     ∃ r B, (∀ st ∈ sts, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r sts := by
   obtain ⟨ρ, B, hρ⟩ := hr
-  have hac := views_ranked V ρ (sts := sts) fun st hst => by
-    rcases hs st hst with ⟨p, hp, -, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
-    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp rfl d hd hne ho⟩
+  have hac := views_ranked V (levRank mk fl c ρ B) (sts := sts) fun st hst => by
+    rcases hs st hst with ⟨p, hp, hpc, hmk, hn, t, ht, htr⟩ | ⟨B', R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
+    · refine ⟨p.1, p.2, by simp [hmk], hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho =>
+        levRank_lt hρ hdis hF ⟨hd, hne, .inl ⟨p, hp, rfl, hpc, hmk, ho⟩⟩⟩
       rw [ht, List.mem_singleton] at ht'
       rw [ht', htr] at hma
       exact hma
     · refine ⟨s, c.meanings[i].2, hmk, ?_, fun a ⟨t', ht', hma⟩ => ?_, fun d hd hne ho =>
-        hρ.unique hi (by rw [hl]; rfl) hu hd hne ho⟩
+        levRank_lt hρ hdis hF ⟨hd, hne, .inr ⟨i, hi, by rw [hl]; rfl, hu, ho⟩⟩⟩
       · rw [V.const _ _ hmk] at hB
         simp only [symName, Step.const, hB, asConst, Option.map_some]
       · simp only [Step.clauses, List.mem_singleton] at ht'
         subst ht'
-        have htr : __eo_to_smt (Extend.mkEq B R) = .eq (__eo_to_smt B) (__eo_to_smt R) := rfl
+        have htr : __eo_to_smt (Extend.mkEq B' R) = .eq (__eo_to_smt B') (__eo_to_smt R) := rfl
         rw [htr, hB, V.const _ _ hmk, hR] at hma
         simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hma
         exact hma.imp_left Eq.symm
-  refine ⟨V.rank ρ, B + 1, fun _ _ d _ => Nat.lt_succ_of_le ?_,
-    fun st hst _ st' hst' => hac st hst st' hst'⟩
+  refine ⟨V.rank (levRank mk fl c ρ B), c.closed.length * (2 * (B + 1)) + (B + 1) + B + 1,
+    fun _ _ d _ => Nat.lt_succ_of_le ?_, fun st hst _ st' hst' => hac st hst st' hst'⟩
   unfold View.rank
   split
-  · exact hρ.le _
+  · exact levRank_le hρ _
   · exact Nat.zero_le _
 
 /-! ## All the steps -/
@@ -883,8 +1009,8 @@ theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ran
 /-- The kinds of groups: those of an instance, printed from the model, and the others, with an order
 of their own. -/
 def GroupOk (calls : Term → Bool) (G : List Step) : Prop :=
-  (∃ (mk : native_String → Bool) (c : Clauses) (V : View mk), Ranked mk c ∧ MRanked mk c ∧
-    ∀ st ∈ G, PrintedStep V c st) ∨
+  (∃ (mk fl : native_String → Bool) (c : Clauses) (V : View fun d => mk d || fl d), Ranked mk c ∧
+    (∀ d, mk d = true → fl d = false) ∧ FailsAcyclic mk fl c ∧ ∀ st ∈ G, PrintedStep V c st) ∨
   ∃ r B, (∀ st ∈ G, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r G
 
 /-- **The steps have an order but for the cut ones** (`LoopsCut`, and so levels once the loops are
@@ -894,8 +1020,8 @@ theorem loopsCut_of_groups {calls : Term → Bool} {sts : List Step} (Gs : List 
     (hcover : ∀ st ∈ sts, ∃ G ∈ Gs, st ∈ G) (hG : ∀ G ∈ Gs, GroupOk calls G) (hp : Gs.Pairwise (Before calls)) :
     LoopsCut calls sts := by
   refine (loopsCut_join Gs (fun G hG' => ?_) hp).perm fun st hst => ?_
-  · rcases hG G hG' with ⟨mk, c, V, hr, hm, hs⟩ | h
-    · exact instance_cutRanked hr hm V hs calls
+  · rcases hG G hG' with ⟨mk, fl, c, V, hr, hdis, hF, hs⟩ | h
+    · exact instance_cutRanked hr hdis hF V hs calls
     · exact h
   · obtain ⟨G, hG', hst⟩ := hcover st hst
     exact List.mem_flatten.mpr ⟨G, hG', hst⟩
