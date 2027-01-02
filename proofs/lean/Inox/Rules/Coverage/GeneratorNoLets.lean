@@ -817,6 +817,23 @@ def ConstsBdFrom (o : Ops) (Bd : SmtTerm → Prop) (N : Nat) (v : SmtTerm) : Pro
 theorem ConstsBd.from {o : Ops} {Bd : SmtTerm → Prop} {v : SmtTerm} (h : ConstsBd o Bd v) (N : Nat) :
     ConstsBdFrom o Bd N v := fun n p fs st _ s T hr => h n p fs st s T hr
 
+
+/-- **The refinements of a call typed by truth have nothing that a property of lets and calls says**: they have
+neither (`Hyp.truthPlain`). -/
+theorem free_of_truth {o : Ops} (hO : Hyp o) {X : SmtTerm → Prop}
+    (hX : ∀ s, X s → (letVarOf s).isSome = true ∨ ∃ f, CallIn o s f) {t h f : SmtTerm}
+    (ht : o.truthOf t = some (h, f)) : Free X h ∧ Free X f := by
+  have key : ∀ {u}, Free (fun s => o.call s = true ∨ (letVarOf s).isSome) u → Free X u := by
+    intro u hu
+    have hn : NoCall o u := noCall_of_free (hu.weaken fun _ hx => .inl hx)
+    induction hu with
+    | mk hn0 _ _ iha ihb =>
+      refine .mk (fun hx => ?_) (fun a ha => iha a ha (hn.arg ha)) (fun b hb => ihb b hb fun s hs => hn s (.body hb hs))
+      rcases hX _ hx with h | ⟨f, hf⟩
+      · exact hn0 (.inr h)
+      · exact hn f hf
+  exact ⟨key (hO.truthPlain _ _ _ ht).1, key (hO.truthPlain _ _ _ ht).2⟩
+
 /-- What the generator needs of a property `X` of terms (`Free X`), with the property `isB` that its outputs
 keep where its inputs have it (`Free isB`, the values of lets): `X` only says conditionals (`IteMarks`), `negate`
 keeps it, a fresh symbol has both, the values of the marks of a term of the property have `isB`, replacing a
@@ -837,6 +854,8 @@ structure Kit (o : Ops) (X isB : SmtTerm → Prop) : Type where
   repA : ∀ a b, (∃ s T, b = .UConst s T) → A a → ∀ n t, A t → A (replaceT a b n t)
   replace : ∀ a b, A a → (∃ s T, b = .UConst s T) → Bd b → ∀ t, Free X t → Free X (replaceT a b 1000 t)
   guard : ∀ e g, o.guard e = some g → Free X e → Free X g
+  /-- what the property says is a let or has a call -/
+  plain : ∀ s, X s → (letVarOf s).isSome = true ∨ ∃ f, CallIn o s f
 
 section
 variable {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X isB)
@@ -1070,6 +1089,33 @@ theorem nok_mergeCalls {r : SmtTerm → SmtTerm → G SmtTerm}
   simp only [List.append_assoc]
 
 /-! ### The generator -/
+
+
+/-- The refinements of a call typed by truth have nothing that the property says. -/
+theorem free_truth {t h f : SmtTerm} (ht : o.truthOf t = some (h, f)) : Free X h ∧ Free X f :=
+  free_of_truth hO hK.plain ht
+
+/-- The case of a call typed by truth keeps what the operation does: the clauses that it adds are of the call and
+of what `rq` makes of its refinements. -/
+theorem nok_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hop : NOk X pre (recOp o r p fs e) (fun r' => Free X r' ∧ (Free isB e → Free isB r')))
+    (hq : ∀ u pol', Free X u → NOk X pre (rq u pol') (fun t => Free X t)) :
+    NOk X pre (recTruth o r rq p fs e pol) (fun r' => Free X r' ∧ (Free isB e → Free isB r')) := by
+  unfold recTruth
+  refine nok_bind hop fun c hc => ?_
+  split
+  · exact nok_pure hc
+  · next h fl ht =>
+    obtain ⟨hh, hf⟩ := free_truth hO hK ht
+    split
+    · exact nok_bind (hq h _ hh) fun t htx => nok_bind (nok_guarded _ _ _ fun _ => freeX_imp hK.marks hc.1 htx)
+        fun _ _ => nok_pure hc
+    · exact nok_bind (hq fl _ hf) fun t htx =>
+        nok_bind (nok_guarded _ _ _ fun _ => freeX_imp hK.marks (freeX_not hK.marks hc.1) htx) fun _ _ => nok_pure hc
+    · exact nok_bind (hq h _ hh) fun t htx => nok_bind (nok_guarded _ _ _ fun _ => freeX_imp hK.marks hc.1 htx)
+        fun _ _ => nok_bind (nok_guarded _ _ _ fun _ => freeX_imp hK.marks (freeX_not hK.marks hc.1) (freeX_not hK.marks htx))
+        fun _ _ => nok_pure hc
 
 end
 
@@ -1308,10 +1354,21 @@ theorem gen_kitIn : ∀ n : Nat,
       cases e
       case «forall» x T b' =>
         exact nok_recForall hO hK (fun p' a pol' ha => hrec _ p' fs a pol' (hI.ofX a ha) pre rfl) (hI.quant _ _ _ he hP)
+      case Apply f a =>
+        dsimp only
+        try simp only [hq]
+        have hop := nok_recOp hO hK (r := fun a => rec o n p fs a none) (p := p) (fs := fs) (e := .Apply f a)
+          (pre := pre) (fun a ha => hrec _ p fs a none
+            (hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) ha) pre rfl)
+            (fun _ _ _ h => by cases h) (fun b hb => by simp [bodiesOf] at hb)
+        rcases recTail_truth hO (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs (.Apply f a) pol
+          with h | h <;> rw [h]
+        · exact hop
+        · exact nok_recTruth hO hK hop fun u pol' hu => nok_mono (hrec _ p fs u pol' (hI.ofX u hu) pre rfl) fun _ h => h.1
       all_goals try dsimp only
       all_goals try simp only [hq]
       all_goals try dsimp only
-      all_goals try rw [recTail_op hO]
+      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_call (hO.not_call fun _ _ h => by cases h))]
       all_goals first
         | exact nok_recOp hO hK (fun a ha => hrec _ p fs a none
             (hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) ha) pre rfl)
@@ -1583,6 +1640,7 @@ def kit_noLets {o : Ops} (hG : GuardKeeps o) : Kit o LetMark (fun _ => False) wh
   repA _ _ _ _ _ _ _ := trivial
   replace _ _ _ hb _ _ ht := noLets_replaceT hb 1000 ht
   guard := hG
+  plain _ h := .inl h
 
 /-- **The generator adds no lets**: on terms without marks, what each case makes has none, and so have the
 bodies of the printed clauses that it adds after those of `pre`. `recLets` is given the values of its marks and
@@ -1826,6 +1884,7 @@ def kit_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCall
     obtain ⟨h1, h2⟩ := badLet_iff.mp ht
     exact badLet_iff.mpr ⟨letsCallFree_replaceT hO ha hb hbB 1000 h1, letsOk_replaceT hO hb hbB 1000 h2⟩
   guard := hG
+  plain _ h := h.elim (fun h => .inr h.2) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
 
 /-- **The let forms that the generator keeps have no calls**: on inputs whose let forms have no calls and whose
 let values are `Bare` (`Free (BadLet o)`, that is `LetsCallFree ∧ LetsOk`, `badLet_iff`), what each case makes is
@@ -2004,6 +2063,7 @@ def kit_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk o V)
     obtain ⟨h1, h2⟩ := callLet_iff.mp ht
     exact callLet_iff.mpr ⟨letsCallFree_replaceT hO ha hb hbB 1000 h1, LetsV.replaceT hb (hV.rep a b ha hb hbB) 1000 h2⟩
   guard := hG
+  plain _ h := h.elim (fun h => .inr h.2) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
 
 /-- **The let forms that the generator keeps have no calls, for let values that may have calls**: on inputs
 whose let forms have no calls and whose let values are of `V` (`ValsOk`), what each case makes is so too, and so

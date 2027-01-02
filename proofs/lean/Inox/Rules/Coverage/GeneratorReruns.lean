@@ -146,6 +146,9 @@ theorem CallHyp.cl_not {x : SmtTerm} (hx : Cl o P x) : Cl o P (.not x) :=
 theorem CallHyp.cl_eq {x y : SmtTerm} (hx : Cl o P x) (hy : Cl o P y) : Cl o P (.eq x y) :=
   hO.cl_args (by intro _ _ h; cases h) rfl (by simp [argsOf, hx, hy])
 
+theorem CallHyp.cl_imp {x y : SmtTerm} (hx : Cl o P x) (hy : Cl o P y) : Cl o P (.imp x y) :=
+  hO.cl_args (by intro _ _ h; cases h) rfl (by simp [argsOf, hx, hy])
+
 theorem CallHyp.cl_and {x y : SmtTerm} (hx : Cl o P x) (hy : Cl o P y) : Cl o P (.and x y) :=
   hO.cl_args (by intro _ _ h; cases h) rfl (by simp [argsOf, hx, hy])
 
@@ -536,6 +539,9 @@ section
 variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (hO : CallHyp o)
 include hO
 
+theorem CallHyp.der_imp {x y : SmtTerm} (hx : Der o D p A K x) (hy : Der o D p A K y) : Der o D p A K (.imp x y) :=
+  fun c ha hs => hO.cl_imp (hx c ha hs) (hy c ha hs)
+
 theorem CallHyp.der_not {x : SmtTerm} (h : Der o D p A K x) : Der o D p A K (.not x) :=
   fun c ha hs => hO.cl_not (h c ha hs)
 
@@ -687,6 +693,46 @@ variable {o : Ops}
 
 /-- The let forms have no calls and the values of the lets are `Bare` (`badLet_iff`). -/
 abbrev LF (o : Ops) (t : SmtTerm) : Prop := Free (BadLet o) t
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (hO : CallHyp o)
+include hO
+
+
+/-- **The case of a call typed by truth knows what the operation does**: the clauses that it adds are of the call
+and of what `rq` makes of its refinements, which have no calls. -/
+theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool}
+    (hop : CKg o D p A K (recOp o r p fs e) (fun _ => True) (fun x u => u = x))
+    (hq : ∀ u pol' {K' : SmtTerm → Prop}, NoCall o u → LF o u →
+      CKg o D p A K' (rq u pol') (fun _ => True) (fun x t => t = x)) :
+    CKg o D p A K (recTruth o r rq p fs e pol) (fun _ => True) (fun x u => u = x) := by
+  unfold recTruth
+  refine ckg_bind hop fun c _ => ?_
+  split
+  · exact ckg_pure trivial fun u hu => hu ▸ Der.of (.inr rfl)
+  · next h fl ht =>
+    have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ ∃ f, CallIn o s f := fun _ h =>
+      h.elim (fun h => .inr h.2) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
+    obtain ⟨hlh, hlf⟩ := free_of_truth hO.toHyp hX ht
+    obtain ⟨hnh, hnf⟩ := free_of_truth hO.toHyp (X := fun s => o.call s = true) (fun _ h => .inr ⟨_, .here h⟩) ht
+    replace hnh := noCall_of_free hnh
+    replace hnf := noCall_of_free hnf
+    split
+    · refine ckg_bind (hq h _ hnh hlh) fun t _ => ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_imp (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl)))) fun _ _ => ?_
+      exact ckg_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
+    · refine ckg_bind (hq fl _ hnf hlf) fun t _ => ?_
+      refine ckg_bind (ckg_guarded (.inl rfl)
+        (hO.der_imp (hO.der_not (Der.of (.inl (.inr rfl)))) (Der.of (.inr rfl)))) fun _ _ => ?_
+      exact ckg_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
+    · refine ckg_bind (hq h _ hnh hlh) fun t _ => ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_imp (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl)))) fun _ _ => ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_imp (hO.der_not (Der.of (.inl (.inl (.inr rfl)))))
+        (hO.der_not (Der.of (.inl (.inr rfl)))))) fun _ _ => ?_
+      exact ckg_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inl (.inr rfl))))
+
+end
 
 theorem LF.arg {t a : SmtTerm} (h : LF o t) (ha : a ∈ argsOf t) : LF o a := Free.arg h ha
 theorem LF.body {t b : SmtTerm} (h : LF o t) (hb : b ∈ bodiesOf t) : LF o b := Free.bodies h b hb
@@ -1972,8 +2018,10 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
   · exact hO.ckg_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
   · split
     · rename_i heq; rw [hO.noQuotEq] at heq; cases heq
-    · rw [recTail_op hO.toHyp]
-      exact hop
+    · rcases recTail_truth hO.toHyp (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs _ pol
+        with h | h <;> rw [h]
+      · exact hop
+      · exact hO.ckg_recTruth hop fun u pol' _ hnc hlf => hL.1 D p A _ fs u pol' (fun _ _ _ => cl_of_noCall hnc) hlf
 
 end
 
