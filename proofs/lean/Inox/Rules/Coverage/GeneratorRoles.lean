@@ -598,6 +598,39 @@ theorem genQuant_genClause {o : Ops} (hM : NoMerge o) (hfr : FreshConst o) {star
     | _ => simp [handled, thenTag, elseTag, andLastTag, andShortTag, orLastTag, orShortTag, letTag] at hd
   · exact genClause_row hv (hF x hx hsx) hd
 
+/-- The rows of a shape are of no tag of the templates' own rows. -/
+theorem Shape.tag_ne {c : Clauses} {x : Row} (h : Shape c x) (t : Tag) (ht : OtherTag t = False)
+    (hh : handled t = false) : x.2.2 ≠ t := by
+  intro he
+  cases h with
+  | other ho => rw [he, ht] at ho; exact ho
+  | _ => rw [← he] at hh; simp [handled, thenTag, elseTag, andLastTag, andShortTag, orLastTag, orShortTag, letTag] at hh
+
+theorem otherTag_instance : OtherTag ("forall", "instance") = False := by
+  simp [OtherTag, otherTags, repTag, meantTag]
+
+/-- **The row of an instance is a definition**: `(=> start (= i body))`, where the view gives the literal `i` of the
+instances the view of the body, as the definitions of the instance state. -/
+theorem genQuant_instance {o : Ops} (hM : NoMerge o) (hfr : FreshConst o) {start e dom i : SmtTerm}
+    {failing : Bool} {next fuel : Nat} {K : List (SmtTerm × Bool)} {v : SmtTerm → SmtTerm}
+    (hv : Expands (genQuant o start e dom (some i) failing next fuel).1 v)
+    {x : Row} (hx : x ∈ (genQuant o start e dom (some i) failing next fuel).1.guarded)
+    (hi : x.2.2 = ("forall", "instance")) (hb : ∀ b, x.2.1 = .eq i b → v i = v b)
+    (hg : __smtx_typeof (v start) = .Bool) (ht : ∀ b, x.2.1 = .eq i b → __smtx_typeof (.eq (v b) (v b)) = .Bool) :
+    GenClause K (v (clause x)) := by
+  have hrow : ∃ b, x = (start, .eq i b, ("forall", "instance")) := by
+    have h := rec_rows hM hfr fuel start [] e none next
+    unfold genQuant at hx
+    generalize (rec o fuel start [] e none).run { next } = r at h hx
+    obtain ⟨p, st⟩ := r
+    simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | rfl
+    · exact absurd hi (((h st.clauses (Grow.refl _)).1 x hx).tag_ne _ otherTag_instance (by decide))
+    · exact ⟨_, rfl⟩
+  obtain ⟨b, rfl⟩ := hrow
+  rw [clause, hv.imp, hv.eq, hb b rfl]
+  exact .define hg (ht b rfl)
+
 end Rows
 
 end Inox.Rules.Coverage.Gen
