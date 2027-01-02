@@ -10350,6 +10350,94 @@ theorem bodyRows_blk {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → 
     ∀ q ∈ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
   bodyRows_blk_at hO hA hR hRp he next hfr _ (fuelOk_plain hP (Nat.le_refl _))
 
+/-- **The calls of the template of an instance of a quantifier are at its sites** (`genQuant`): for a body `c`
+without calls, or tame but for calls in the conditions of assumptions, whose domain `dom` and literal of instances
+`inst` have no calls, the calls of each printed guarded clause of the template, the last one `(=> start (=> dom p))`
+or `(=> start (= inst (=> dom p)))` included, and those of each condition of a path, are at merged sites
+(`MSite`) of `c` under their guards, and the blockers of the paths are fresh. The variables of the quantifier are
+free constants of `c`: an instance puts the arguments of its matcher in their place. -/
+theorem quantRows_msite_budget {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S)
+    (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o) {start c dom : SmtTerm}
+    {inst : Option SmtTerm} (failing : Bool) (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
+    (hdom : NoCall o dom) (hinst : ∀ i, inst = some i → NoCall o i)
+    (next : Nat) (hfr : FreshBelow o next c) {β : SmtTerm → Nat} (hB : Budget o c β) (K : Nat) (hfit : Fits o β K c)
+    (n : Nat) (hn : 3 * termSize c + K < n) :
+    (∀ q ∈ (genQuant o start c dom inst failing next n).1.guarded, hiddenTag q.2.2 = false →
+      CallsM o start c (genQuant o start c dom inst failing next n).1 q.1 q.2.1) ∧
+    (∀ q ∈ (genQuant o start c dom inst failing next n).1.paths,
+      CallsM o start c (genQuant o start c dom inst failing next n).1 q.2.1 q.2.2.1) ∧
+    (∀ q ∈ (genQuant o start c dom inst failing next n).1.paths, Blk o q.1) := by
+  have hspec := (spec_rec (start := start) (e₀ := c) (β := β) hO hA hR hRp hB n).1 K next start [] c none [] true
+    (he.imp id fun h => ⟨h.1, hn, fun L' s hs hw => .inl ⟨_, L', s, fun l hl => ⟨l, by simpa using hl, .refl, rfl⟩, hw, .refl, hs⟩, ⟨.inl hfr, hfit⟩, (fun h => by cases h), .inl h.2⟩)
+  obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq, Nat.le_refl _⟩ .start
+  generalize hr : rec o n start [] c none { next } = r at hinv hres
+  obtain ⟨p, s⟩ := r
+  have hbody : ∀ fi, CallIn o (.imp dom (if failing then orOf [p, o.fresh s.next "fails" .Bool] else p)) fi →
+      SiteD o start c s.clauses.paths start fi := by
+    intro fi h
+    rcases hO.callIn_imp h with h | h
+    · exact (hdom fi h).elim
+    · split at h
+      · have ho : orOf [p, o.fresh s.next "fails" .Bool] = .or p (.or (o.fresh s.next "fails" .Bool) (.Boolean false)) :=
+          rfl
+        rw [ho] at h
+        rcases hO.callIn_or h with h | h
+        · exact hres fi h
+        · rcases hO.callIn_or h with h | h
+          · exact (hO.callIn_fresh h).elim
+          · exact (hO.callIn_bool h).elim
+      · exact hres fi h
+  have hG : CSub s.clauses (genQuant o start c dom inst failing next n).1 ∧
+      (genQuant o start c dom inst failing next n).1.paths = s.clauses.paths ∧
+      ∃ res tag, (genQuant o start c dom inst failing next n).1.guarded = s.clauses.guarded ++ [(start, res, tag)] ∧
+        ∀ fi, CallIn o res fi → SiteD o start c s.clauses.paths start fi := by
+    unfold genQuant
+    simp only [StateT.run, hr]
+    refine ⟨⟨Sub.refl _, fun d hd => by cases failing <;> simp [hd], fun _ h => h⟩, trivial, ?_⟩
+    cases inst with
+    | some i =>
+      refine ⟨_, _, rfl, fun fi h => ?_⟩
+      rcases hO.callIn_eq h with h | h
+      · exact (hinst i rfl fi h).elim
+      · exact hbody fi h
+    | none => exact ⟨_, _, rfl, hbody⟩
+  obtain ⟨hc, hP, res, tag, hgu, hres'⟩ := hG
+  refine ⟨fun q hq ht => ?_, fun q hq fi hfi => (hinv.2.1 q (hP ▸ hq) fi hfi).mono hc,
+    fun q hq => hinv.2.2.1 q (hP ▸ hq)⟩
+  rw [hgu] at hq
+  rcases List.mem_append.mp hq with hq | hq
+  · exact fun fi hfi => (hinv.1 q hq ht fi hfi).mono hc
+  · simp only [List.mem_singleton] at hq
+    subst hq
+    exact fun fi hfi => (SiteD.mSite (c := s.clauses) (hres' fi hfi)).mono hc
+
+/-- Where the refinements have no calls (`Hyp.truthPlain`), at any fuel from the model's. -/
+theorem quantRows_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S)
+    (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o) {start c dom : SmtTerm}
+    {inst : Option SmtTerm} (failing : Bool) (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
+    (hdom : NoCall o dom) (hinst : ∀ i, inst = some i → NoCall o i)
+    (next : Nat) (hfr : FreshBelow o next c) (n : Nat) (hn : genFuel c ≤ n) :
+    (∀ q ∈ (genQuant o start c dom inst failing next n).1.guarded, hiddenTag q.2.2 = false →
+      CallsM o start c (genQuant o start c dom inst failing next n).1 q.1 q.2.1) ∧
+    (∀ q ∈ (genQuant o start c dom inst failing next n).1.paths,
+      CallsM o start c (genQuant o start c dom inst failing next n).1 q.2.1 q.2.2.1) ∧
+    (∀ q ∈ (genQuant o start c dom inst failing next n).1.paths, Blk o q.1) :=
+  quantRows_msite_budget hO hA hR hRp failing he hdom hinst next hfr (budget_zero fun t h f ht =>
+    ⟨(hO.truthPlain t h f ht).1.weaken fun _ h => .inl h, (hO.truthPlain t h f ht).2.weaken fun _ h => .inl h⟩) 0
+    (Fits.zero _) n (Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn)
+
+/-- At the model's fuel. -/
+theorem quantRows_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S)
+    (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o) {start c dom : SmtTerm}
+    {inst : Option SmtTerm} (failing : Bool) (he : (NoCall o c ∧ LetsOk o c) ∨ (TameS o false c ∧ Deep c))
+    (hdom : NoCall o dom) (hinst : ∀ i, inst = some i → NoCall o i) (next : Nat) (hfr : FreshBelow o next c) :
+    (∀ q ∈ (genQuant o start c dom inst failing next).1.guarded, hiddenTag q.2.2 = false →
+      CallsM o start c (genQuant o start c dom inst failing next).1 q.1 q.2.1) ∧
+    (∀ q ∈ (genQuant o start c dom inst failing next).1.paths,
+      CallsM o start c (genQuant o start c dom inst failing next).1 q.2.1 q.2.2.1) ∧
+    (∀ q ∈ (genQuant o start c dom inst failing next).1.paths, Blk o q.1) :=
+  quantRows_msite_at hO hA hR hRp failing he hdom hinst next hfr _ (Nat.le_refl _)
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
