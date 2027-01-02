@@ -73,8 +73,7 @@ hold of it trivially for that reason, not because Inox meets them. The walk of r
 ([`GeneratorCost.lean`](../Inox/Rules/Coverage/GeneratorCost.lean)) gives the budget from a premise on the declarations
 only, `TruthDecl`: the refinements of a call are its function's templates at the call's arguments, and the calls of a
 function's templates are of functions declared before it (`Decls.Lower`). It still takes that the generator's outputs cost
-no more than its inputs (`OutCost`, in progress). Open: giving `inoxOps` its real `truthOf` (`typingByTruth`), and dropping
-`truthPlain`, which the merge reruns (`CallHyp.ckg_recTruth`) and `free_truth` still use.
+no more than its inputs (`OutCost`, in progress). `inoxOps` now takes the refinements of the functions (`Refs`) and its `truthOf` is `typingByTruth`; `inoxOps_hyp` takes `truthPlain` of them as a premise and `inoxOps_replHyp` takes `truthRepl`. Open: dropping `truthPlain`, which the merge reruns (`CallHyp.ckg_recTruth`), `free_truth` and the specs of sources without calls still use; the refinements with binders (`Good.truth`, `Good.truthFree`, `freshenLocals`). **Not modeled**: `exactlyTyped` (`Ops.exactly` stays `false`), so the model has no call typed by truth at no polarity.
 
 No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
 planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
