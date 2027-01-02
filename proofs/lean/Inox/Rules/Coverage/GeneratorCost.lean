@@ -496,10 +496,10 @@ structure TruthDecl (o : Ops) (D : Decls) : Prop where
   shape : ∀ x u, Sites.TruthU o x u → Sites.LetFree u ∧ (¬ Free (fun s => o.call s = true) u →
     Sites.TameS o false u ∧ Sites.DeepR u)
 
-/-- What the generator makes of the arguments of the calls of a refinement, with marked values replaced by
-constants, costs no more than they do. -/
+/-- What the generator makes of the arguments of the tame calls whose lets are `Bare`, with marked values
+replaced by constants, costs no more than they do. -/
 def OutCost (o : Ops) (μ : SmtTerm → Nat) : Prop :=
-  ∀ s s' as, o.call s = true → (∃ v, Sites.TameAt o false v s) → Sites.LetFree s → Sites.Rc o s s' →
+  ∀ s s' as, o.call s = true → (∃ v, Sites.TameAt o false v s) → Sites.LetsOk o s → Sites.Rc o s s' →
     List.Forall₂ (Sites.Out o) (argsOf s') as → μ (withArgsOf s' as) ≤ μ s'
 
 omit hO hC in
@@ -534,8 +534,33 @@ theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost 
     have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
     have hsub := subIn_of_callIn_tame hs hts
     have hcs : o.call s = true := callIn_call hs
-    exact (hout s s' as hcs (tameAt_sub hsub hts) (Sites.LetFree.sub hlf hsub) hr ha).trans
+    have hls : Sites.LetsOk o s := (Sites.LetFree.sub hlf hsub).weaken fun _ ⟨_, _, hx, _⟩ => .inl (by simp [hx])
+    exact (hout s s' as hcs (tameAt_sub hsub hts) hls hr ha).trans
       ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
+
+omit hO hC in
+theorem free_subIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : SubIn t u) : Free P u := by
+  induction hs with
+  | refl => exact h
+  | arg ha _ ih => exact ih (h.args _ ha)
+
+omit hC in
+/-- **The calls of a tame source whose lets are `Bare` fit its own cost.** -/
+theorem fits_cost {D : Decls} (hout : OutCost o (outCost o (D.cost o))) {e : SmtTerm} (ht : Sites.TameS o false e)
+    (hl : Sites.LetsOk o e) : Sites.Fits o (outCost o (D.cost o)) (outCost o (D.cost o) e) e := by
+  intro s hs s' hr as ha
+  have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
+  have hsub := subIn_of_callIn_tame hs ht
+  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub ht) (free_subIn hl hsub) hr ha).trans
+    ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
+
+omit hC in
+/-- **The cost budget makes a fuel enough**: where the declarations are in order, any fuel above
+`3 * termSize e₀ + outCost e₀` is enough for the run of a tame source whose lets are `Bare`. -/
+theorem fuelOk_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost o (D.cost o))) {e₀ : SmtTerm}
+    (ht : Sites.TameS o false e₀) (hl : Sites.LetsOk o e₀) {n : Nat}
+    (hn : 3 * termSize e₀ + outCost o (D.cost o) e₀ < n) : Sites.FuelOk o e₀ n :=
+  ⟨_, _, budget_cost hO hT hout e₀, fits_cost hO hout ht hl, hn⟩
 
 end
 
