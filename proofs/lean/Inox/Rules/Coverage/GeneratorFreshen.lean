@@ -28,10 +28,15 @@ namespace Inox.Rules.Coverage.Gen
 
 open SmtEval Smtm Inox.Fresh
 
+/-- What the renaming `env` (of binders, with their sorts) makes of the variable `x` of sort `T`: its new name where
+a binder of `x` at `T` is in scope, `x` otherwise. -/
+def ren (env : List ((native_String × SmtType) × native_String)) (x : native_String) (T : SmtType) : native_String :=
+  (env.lookup (x, T)).getD x
+
 set_option linter.internalConstructors false in
 /-- `freshenLocals`: the binders renamed by `ρ`, and the variables as the binders that they are in scope of say
 (`env`). -/
-def freshenL (ρ : native_String → native_String) (env : List (native_String × native_String)) : SmtTerm → SmtTerm
+def freshenL (ρ : native_String → native_String) (env : List ((native_String × SmtType) × native_String)) : SmtTerm → SmtTerm
   | .None => .None
   | .Boolean x1 => .Boolean x1
   | .Numeral x1 => .Numeral x1
@@ -39,7 +44,7 @@ def freshenL (ρ : native_String → native_String) (env : List (native_String �
   | .String x1 => .String x1
   | .Binary x1 x2 => .Binary x1 x2
   | .Apply x1 x2 => .Apply (freshenL ρ env x1) (freshenL ρ env x2)
-  | .Var x T => .Var ((env.lookup x).getD x) T
+  | .Var x T => .Var (ren env x T) T
   | .DtCons x1 x2 x3 => .DtCons x1 x2 x3
   | .DtSel x1 x2 x3 x4 => .DtSel x1 x2 x3 x4
   | .DtTester x1 x2 x3 => .DtTester x1 x2 x3
@@ -140,8 +145,7 @@ def freshenL (ρ : native_String → native_String) (env : List (native_String �
   | .str_leq x1 x2 => .str_leq (freshenL ρ env x1) (freshenL ρ env x2)
   | .str_replace_all x1 x2 x3 => .str_replace_all (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
   | .str_replace_re x1 x2 x3 => .str_replace_re (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
-  | .str_replace_re_all x1 x2 x3 =>
-    .str_replace_re_all (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
+  | .str_replace_re_all x1 x2 x3 => .str_replace_re_all (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
   | .str_indexof_re x1 x2 x3 => .str_indexof_re (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
   | .re_allchar => .re_allchar
   | .re_none => .re_none
@@ -161,14 +165,11 @@ def freshenL (ρ : native_String → native_String) (env : List (native_String �
   | .str_in_re x1 x2 => .str_in_re (freshenL ρ env x1) (freshenL ρ env x2)
   | .seq_unit x1 => .seq_unit (freshenL ρ env x1)
   | .seq_nth x1 x2 => .seq_nth (freshenL ρ env x1) (freshenL ρ env x2)
-  | .str_indexof_re_split x1 x2 x3 =>
-    .str_indexof_re_split (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
+  | .str_indexof_re_split x1 x2 x3 => .str_indexof_re_split (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
   | .seq_diff x1 x2 => .seq_diff (freshenL ρ env x1) (freshenL ρ env x2)
-  | ._at_strings_occur_index x1 x2 x3 =>
-    ._at_strings_occur_index (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
-  | ._at_strings_occur_index_re x1 x2 x3 =>
-    ._at_strings_occur_index_re (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
-  | .choice x T b => .choice ((env.lookup x).getD x) T (freshenL ρ env b)
+  | ._at_strings_occur_index x1 x2 x3 => ._at_strings_occur_index (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
+  | ._at_strings_occur_index_re x1 x2 x3 => ._at_strings_occur_index_re (freshenL ρ env x1) (freshenL ρ env x2) (freshenL ρ env x3)
+  | .choice x T b => .choice (ren env x T) T (freshenL ρ env b)
   | .set_empty x1 => .set_empty x1
   | .set_singleton x1 => .set_singleton (freshenL ρ env x1)
   | .set_union x1 x2 => .set_union (freshenL ρ env x1) (freshenL ρ env x2)
@@ -178,35 +179,188 @@ def freshenL (ρ : native_String → native_String) (env : List (native_String �
   | .set_subset x1 x2 => .set_subset (freshenL ρ env x1) (freshenL ρ env x2)
   | .qdiv x1 x2 => .qdiv (freshenL ρ env x1) (freshenL ρ env x2)
   | .qdiv_total x1 x2 => .qdiv_total (freshenL ρ env x1) (freshenL ρ env x2)
-  | .«forall» x T b => .«forall» (ρ x) T (freshenL ρ ((x, ρ x) :: env) b)
-  | .«exists» x T b => .«exists» (ρ x) T (freshenL ρ ((x, ρ x) :: env) b)
-  | .bind x T v b => .bind (ρ x) T (freshenL ρ env v) (freshenL ρ ((x, ρ x) :: env) b)
+  | .«forall» x T b => .«forall» (ρ x) T (freshenL ρ (((x, T), ρ x) :: env) b)
+  | .«exists» x T b => .«exists» (ρ x) T (freshenL ρ (((x, T), ρ x) :: env) b)
+  | .bind x T v b => .bind (ρ x) T (freshenL ρ env v) (freshenL ρ (((x, T), ρ x) :: env) b)
   | .int_to_bv x1 x2 => .int_to_bv (freshenL ρ env x1) (freshenL ρ env x2)
   | .ubv_to_int x1 => .ubv_to_int (freshenL ρ env x1)
   | .sbv_to_int x1 => .sbv_to_int (freshenL ρ env x1)
 
-theorem argsOf_freshenL (ρ : native_String → native_String) (env : List (native_String × native_String)) (t : SmtTerm) :
+set_option linter.internalConstructors false in
+/-- The free variables of a term, with their sorts: the variables (`.Var`) outside of the scope of a binder of
+theirs. -/
+def freeVars : SmtTerm → List (native_String × SmtType)
+  | .None => []
+  | .Boolean _ => []
+  | .Numeral _ => []
+  | .Rational _ => []
+  | .String _ => []
+  | .Binary _ _ => []
+  | .Apply x1 x2 => freeVars x1 ++ freeVars x2
+  | .Var x T => [(x, T)]
+  | .DtCons _ _ _ => []
+  | .DtSel _ _ _ _ => []
+  | .DtTester _ _ _ => []
+  | .UConst _ _ => []
+  | .ite x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .not x1 => freeVars x1
+  | .or x1 x2 => freeVars x1 ++ freeVars x2
+  | .and x1 x2 => freeVars x1 ++ freeVars x2
+  | .imp x1 x2 => freeVars x1 ++ freeVars x2
+  | .xor x1 x2 => freeVars x1 ++ freeVars x2
+  | .eq x1 x2 => freeVars x1 ++ freeVars x2
+  | ._at_purify x1 => freeVars x1
+  | .plus x1 x2 => freeVars x1 ++ freeVars x2
+  | .neg x1 x2 => freeVars x1 ++ freeVars x2
+  | .mult x1 x2 => freeVars x1 ++ freeVars x2
+  | .lt x1 x2 => freeVars x1 ++ freeVars x2
+  | .leq x1 x2 => freeVars x1 ++ freeVars x2
+  | .gt x1 x2 => freeVars x1 ++ freeVars x2
+  | .geq x1 x2 => freeVars x1 ++ freeVars x2
+  | .to_real x1 => freeVars x1
+  | .to_int x1 => freeVars x1
+  | .is_int x1 => freeVars x1
+  | .abs x1 => freeVars x1
+  | .uneg x1 => freeVars x1
+  | .div x1 x2 => freeVars x1 ++ freeVars x2
+  | .mod x1 x2 => freeVars x1 ++ freeVars x2
+  | .divisible x1 x2 => freeVars x1 ++ freeVars x2
+  | .int_pow2 x1 => freeVars x1
+  | .int_log2 x1 => freeVars x1
+  | .div_total x1 x2 => freeVars x1 ++ freeVars x2
+  | .mod_total x1 x2 => freeVars x1 ++ freeVars x2
+  | .select x1 x2 => freeVars x1 ++ freeVars x2
+  | .store x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .map_diff x1 x2 => freeVars x1 ++ freeVars x2
+  | .concat x1 x2 => freeVars x1 ++ freeVars x2
+  | .extract x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .repeat x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvnot x1 => freeVars x1
+  | .bvand x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvor x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvnand x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvnor x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvxor x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvxnor x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvcomp x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvneg x1 => freeVars x1
+  | .bvadd x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvmul x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvudiv x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvurem x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsub x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsdiv x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsrem x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsmod x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvult x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvule x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvugt x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvuge x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvslt x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsle x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsgt x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsge x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvshl x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvlshr x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvashr x1 x2 => freeVars x1 ++ freeVars x2
+  | .zero_extend x1 x2 => freeVars x1 ++ freeVars x2
+  | .sign_extend x1 x2 => freeVars x1 ++ freeVars x2
+  | .rotate_left x1 x2 => freeVars x1 ++ freeVars x2
+  | .rotate_right x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvuaddo x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvnego x1 => freeVars x1
+  | .bvsaddo x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvumulo x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsmulo x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvusubo x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvssubo x1 x2 => freeVars x1 ++ freeVars x2
+  | .bvsdivo x1 x2 => freeVars x1 ++ freeVars x2
+  | .seq_empty _ => []
+  | .str_len x1 => freeVars x1
+  | .str_concat x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_substr x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_contains x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_replace x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_indexof x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_at x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_prefixof x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_suffixof x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_rev x1 => freeVars x1
+  | .str_update x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_to_lower x1 => freeVars x1
+  | .str_to_upper x1 => freeVars x1
+  | .str_to_code x1 => freeVars x1
+  | .str_from_code x1 => freeVars x1
+  | .str_is_digit x1 => freeVars x1
+  | .str_to_int x1 => freeVars x1
+  | .str_from_int x1 => freeVars x1
+  | .str_lt x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_leq x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_replace_all x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_replace_re x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_replace_re_all x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_indexof_re x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .re_allchar => []
+  | .re_none => []
+  | .re_all => []
+  | .str_to_re x1 => freeVars x1
+  | .re_mult x1 => freeVars x1
+  | .re_plus x1 => freeVars x1
+  | .re_exp x1 x2 => freeVars x1 ++ freeVars x2
+  | .re_opt x1 => freeVars x1
+  | .re_comp x1 => freeVars x1
+  | .re_range x1 x2 => freeVars x1 ++ freeVars x2
+  | .re_concat x1 x2 => freeVars x1 ++ freeVars x2
+  | .re_inter x1 x2 => freeVars x1 ++ freeVars x2
+  | .re_union x1 x2 => freeVars x1 ++ freeVars x2
+  | .re_diff x1 x2 => freeVars x1 ++ freeVars x2
+  | .re_loop x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .str_in_re x1 x2 => freeVars x1 ++ freeVars x2
+  | .seq_unit x1 => freeVars x1
+  | .seq_nth x1 x2 => freeVars x1 ++ freeVars x2
+  | .str_indexof_re_split x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .seq_diff x1 x2 => freeVars x1 ++ freeVars x2
+  | ._at_strings_occur_index x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | ._at_strings_occur_index_re x1 x2 x3 => freeVars x1 ++ freeVars x2 ++ freeVars x3
+  | .choice x T b => (freeVars b).filter (· != (x, T))
+  | .set_empty _ => []
+  | .set_singleton x1 => freeVars x1
+  | .set_union x1 x2 => freeVars x1 ++ freeVars x2
+  | .set_inter x1 x2 => freeVars x1 ++ freeVars x2
+  | .set_minus x1 x2 => freeVars x1 ++ freeVars x2
+  | .set_member x1 x2 => freeVars x1 ++ freeVars x2
+  | .set_subset x1 x2 => freeVars x1 ++ freeVars x2
+  | .qdiv x1 x2 => freeVars x1 ++ freeVars x2
+  | .qdiv_total x1 x2 => freeVars x1 ++ freeVars x2
+  | .«forall» x T b => (freeVars b).filter (· != (x, T))
+  | .«exists» x T b => (freeVars b).filter (· != (x, T))
+  | .bind x T v b => freeVars v ++ (freeVars b).filter (· != (x, T))
+  | .int_to_bv x1 x2 => freeVars x1 ++ freeVars x2
+  | .ubv_to_int x1 => freeVars x1
+  | .sbv_to_int x1 => freeVars x1
+
+theorem argsOf_freshenL (ρ : native_String → native_String) (env : List ((native_String × SmtType) × native_String)) (t : SmtTerm) :
     argsOf (freshenL ρ env t) = (argsOf t).map (freshenL ρ env) := by
   cases t <;> simp [freshenL, argsOf]
 
-theorem freshenL_uconst {ρ : native_String → native_String} {env : List (native_String × native_String)} {t : SmtTerm}
+theorem freshenL_uconst {ρ : native_String → native_String} {env : List ((native_String × SmtType) × native_String)} {t : SmtTerm}
     {d : native_String} {T : SmtType} (h : freshenL ρ env t = .UConst d T) : t = .UConst d T := by
   cases t <;> simp [freshenL] at h ⊢; exact h
 
-theorem bodiesOf_freshenL {ρ : native_String → native_String} {env : List (native_String × native_String)} {t b' : SmtTerm}
+theorem bodiesOf_freshenL {ρ : native_String → native_String} {env : List ((native_String × SmtType) × native_String)} {t b' : SmtTerm}
     (h : b' ∈ bodiesOf (freshenL ρ env t)) : ∃ env' b, b ∈ bodiesOf t ∧ b' = freshenL ρ env' b := by
   cases t <;> simp [freshenL, bodiesOf] at h ⊢
   exact ⟨_, h⟩
 
 /-- **The renaming keeps the names of constants that a term mentions.** -/
 theorem mentionsName_freshenL (ρ : native_String → native_String) (d : native_String) :
-    ∀ (env : List (native_String × native_String)) (t : SmtTerm), mentionsName d (freshenL ρ env t) = mentionsName d t := by
+    ∀ (env : List ((native_String × SmtType) × native_String)) (t : SmtTerm), mentionsName d (freshenL ρ env t) = mentionsName d t := by
   intro env t
   fun_induction freshenL ρ env t <;> simp [mentionsName, *]
 
 /-- **The renaming keeps the constants that the generator reads.** -/
 theorem subF_freshenL {ρ : native_String → native_String} {d : native_String} {T : SmtType} {u x : SmtTerm}
-    (hu : SubF u x) : ∀ {env : List (native_String × native_String)} {t : SmtTerm}, x = freshenL ρ env t →
+    (hu : SubF u x) : ∀ {env : List ((native_String × SmtType) × native_String)} {t : SmtTerm}, x = freshenL ρ env t →
       u = .UConst d T → SubF (.UConst d T) t := by
   induction hu with
   | refl => intro env t hx hu; subst hu; exact (freshenL_uconst hx.symm) ▸ .refl
@@ -334,5 +488,445 @@ theorem madeOf_instance (ρ : native_String → native_String) {t τ : SmtTerm} 
     rcases mentionsName_substSmt hd with h | ⟨e, he, h⟩
     · exact .inl h
     · exact .inr (mentionsName_of_subF (hσ e he) h)
+
+/-! ### No capture
+
+The substitution of the parameters goes under binders (`substSmt`). It captures a variable of an argument where the
+argument's parameter occurs in the scope of a binder of that variable: the variable, free in the argument, would be
+bound in the instance. Inox's identifiers are unique, so this never happens there; the model's names aren't, so it is
+a check (`noCaptureB`): no free variable of the argument that replaces a parameter is bound where the parameter occurs.
+Likewise the renaming captures a free variable where a binder is renamed to it (`avoidB`). Where both checks pass, the
+free variables of each argument at an occurrence of its parameter are free in the instance
+(`instance_keeps_freeVars`). An argument without free variables passes the first check (`noCaptureB_of_closed`). -/
+
+set_option linter.internalConstructors false in
+/-- **The substitution `σ` captures no variable** in the scope of the binders `B`: no argument that replaces a
+constant has a free variable that is bound there. -/
+def noCaptureB (B : List (native_String × SmtType)) (σ : List (native_String × SmtType × SmtTerm)) : SmtTerm → Bool
+  | .None => true
+  | .Boolean _ => true
+  | .Numeral _ => true
+  | .Rational _ => true
+  | .String _ => true
+  | .Binary _ _ => true
+  | .Apply x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .Var _ _ => true
+  | .DtCons _ _ _ => true
+  | .DtSel _ _ _ _ => true
+  | .DtTester _ _ _ => true
+  | .UConst s T => (σ.find? fun e => e.1 == s && e.2.1 == T).all fun e => B.all fun q => !(freeVars e.2.2).contains q
+  | .ite x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .not x1 => noCaptureB B σ x1
+  | .or x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .and x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .imp x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .xor x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .eq x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | ._at_purify x1 => noCaptureB B σ x1
+  | .plus x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .neg x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .mult x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .lt x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .leq x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .gt x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .geq x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .to_real x1 => noCaptureB B σ x1
+  | .to_int x1 => noCaptureB B σ x1
+  | .is_int x1 => noCaptureB B σ x1
+  | .abs x1 => noCaptureB B σ x1
+  | .uneg x1 => noCaptureB B σ x1
+  | .div x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .mod x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .divisible x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .int_pow2 x1 => noCaptureB B σ x1
+  | .int_log2 x1 => noCaptureB B σ x1
+  | .div_total x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .mod_total x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .select x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .store x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .map_diff x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .concat x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .extract x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .repeat x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvnot x1 => noCaptureB B σ x1
+  | .bvand x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvor x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvnand x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvnor x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvxor x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvxnor x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvcomp x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvneg x1 => noCaptureB B σ x1
+  | .bvadd x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvmul x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvudiv x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvurem x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsub x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsdiv x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsrem x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsmod x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvult x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvule x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvugt x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvuge x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvslt x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsle x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsgt x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsge x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvshl x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvlshr x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvashr x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .zero_extend x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .sign_extend x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .rotate_left x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .rotate_right x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvuaddo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvnego x1 => noCaptureB B σ x1
+  | .bvsaddo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvumulo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsmulo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvusubo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvssubo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .bvsdivo x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .seq_empty _ => true
+  | .str_len x1 => noCaptureB B σ x1
+  | .str_concat x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_substr x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_contains x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_replace x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_indexof x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_at x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_prefixof x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_suffixof x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_rev x1 => noCaptureB B σ x1
+  | .str_update x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_to_lower x1 => noCaptureB B σ x1
+  | .str_to_upper x1 => noCaptureB B σ x1
+  | .str_to_code x1 => noCaptureB B σ x1
+  | .str_from_code x1 => noCaptureB B σ x1
+  | .str_is_digit x1 => noCaptureB B σ x1
+  | .str_to_int x1 => noCaptureB B σ x1
+  | .str_from_int x1 => noCaptureB B σ x1
+  | .str_lt x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_leq x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_replace_all x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_replace_re x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_replace_re_all x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_indexof_re x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .re_allchar => true
+  | .re_none => true
+  | .re_all => true
+  | .str_to_re x1 => noCaptureB B σ x1
+  | .re_mult x1 => noCaptureB B σ x1
+  | .re_plus x1 => noCaptureB B σ x1
+  | .re_exp x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .re_opt x1 => noCaptureB B σ x1
+  | .re_comp x1 => noCaptureB B σ x1
+  | .re_range x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .re_concat x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .re_inter x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .re_union x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .re_diff x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .re_loop x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .str_in_re x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .seq_unit x1 => noCaptureB B σ x1
+  | .seq_nth x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .str_indexof_re_split x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .seq_diff x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | ._at_strings_occur_index x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | ._at_strings_occur_index_re x1 x2 x3 => noCaptureB B σ x1 && noCaptureB B σ x2 && noCaptureB B σ x3
+  | .choice x T b => noCaptureB ((x, T) :: B) σ b
+  | .set_empty _ => true
+  | .set_singleton x1 => noCaptureB B σ x1
+  | .set_union x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .set_inter x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .set_minus x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .set_member x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .set_subset x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .qdiv x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .qdiv_total x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .«forall» x T b => noCaptureB ((x, T) :: B) σ b
+  | .«exists» x T b => noCaptureB ((x, T) :: B) σ b
+  | .bind x T v b => noCaptureB B σ v && noCaptureB ((x, T) :: B) σ b
+  | .int_to_bv x1 x2 => noCaptureB B σ x1 && noCaptureB B σ x2
+  | .ubv_to_int x1 => noCaptureB B σ x1
+  | .sbv_to_int x1 => noCaptureB B σ x1
+
+set_option linter.internalConstructors false in
+/-- **The renaming `ρ` captures no variable** in the scope of the renamings `env`: no binder is renamed to the name that
+a free variable of its sort in its scope is given. -/
+def avoidB (ρ : native_String → native_String) (env : List ((native_String × SmtType) × native_String)) : SmtTerm → Bool
+  | .None => true
+  | .Boolean _ => true
+  | .Numeral _ => true
+  | .Rational _ => true
+  | .String _ => true
+  | .Binary _ _ => true
+  | .Apply x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .Var _ _ => true
+  | .DtCons _ _ _ => true
+  | .DtSel _ _ _ _ => true
+  | .DtTester _ _ _ => true
+  | .UConst _ _ => true
+  | .ite x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .not x1 => avoidB ρ env x1
+  | .or x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .and x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .imp x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .xor x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .eq x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | ._at_purify x1 => avoidB ρ env x1
+  | .plus x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .neg x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .mult x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .lt x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .leq x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .gt x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .geq x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .to_real x1 => avoidB ρ env x1
+  | .to_int x1 => avoidB ρ env x1
+  | .is_int x1 => avoidB ρ env x1
+  | .abs x1 => avoidB ρ env x1
+  | .uneg x1 => avoidB ρ env x1
+  | .div x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .mod x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .divisible x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .int_pow2 x1 => avoidB ρ env x1
+  | .int_log2 x1 => avoidB ρ env x1
+  | .div_total x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .mod_total x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .select x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .store x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .map_diff x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .concat x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .extract x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .repeat x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvnot x1 => avoidB ρ env x1
+  | .bvand x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvor x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvnand x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvnor x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvxor x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvxnor x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvcomp x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvneg x1 => avoidB ρ env x1
+  | .bvadd x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvmul x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvudiv x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvurem x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsub x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsdiv x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsrem x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsmod x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvult x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvule x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvugt x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvuge x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvslt x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsle x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsgt x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsge x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvshl x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvlshr x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvashr x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .zero_extend x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .sign_extend x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .rotate_left x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .rotate_right x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvuaddo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvnego x1 => avoidB ρ env x1
+  | .bvsaddo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvumulo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsmulo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvusubo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvssubo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .bvsdivo x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .seq_empty _ => true
+  | .str_len x1 => avoidB ρ env x1
+  | .str_concat x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_substr x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_contains x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_replace x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_indexof x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_at x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_prefixof x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_suffixof x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_rev x1 => avoidB ρ env x1
+  | .str_update x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_to_lower x1 => avoidB ρ env x1
+  | .str_to_upper x1 => avoidB ρ env x1
+  | .str_to_code x1 => avoidB ρ env x1
+  | .str_from_code x1 => avoidB ρ env x1
+  | .str_is_digit x1 => avoidB ρ env x1
+  | .str_to_int x1 => avoidB ρ env x1
+  | .str_from_int x1 => avoidB ρ env x1
+  | .str_lt x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_leq x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_replace_all x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_replace_re x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_replace_re_all x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_indexof_re x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .re_allchar => true
+  | .re_none => true
+  | .re_all => true
+  | .str_to_re x1 => avoidB ρ env x1
+  | .re_mult x1 => avoidB ρ env x1
+  | .re_plus x1 => avoidB ρ env x1
+  | .re_exp x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .re_opt x1 => avoidB ρ env x1
+  | .re_comp x1 => avoidB ρ env x1
+  | .re_range x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .re_concat x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .re_inter x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .re_union x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .re_diff x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .re_loop x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .str_in_re x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .seq_unit x1 => avoidB ρ env x1
+  | .seq_nth x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .str_indexof_re_split x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .seq_diff x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | ._at_strings_occur_index x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | ._at_strings_occur_index_re x1 x2 x3 => avoidB ρ env x1 && avoidB ρ env x2 && avoidB ρ env x3
+  | .choice x T b => ((freeVars b).all fun q => q == (x, T) || !(q.2 == T && ren env q.1 q.2 == ren env x T)) &&
+      avoidB ρ env b
+  | .set_empty _ => true
+  | .set_singleton x1 => avoidB ρ env x1
+  | .set_union x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .set_inter x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .set_minus x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .set_member x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .set_subset x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .qdiv x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .qdiv_total x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .«forall» x T b => ((freeVars b).all fun q => q == (x, T) || !(q.2 == T && ren env q.1 q.2 == ρ x)) &&
+      avoidB ρ (((x, T), ρ x) :: env) b
+  | .«exists» x T b => ((freeVars b).all fun q => q == (x, T) || !(q.2 == T && ren env q.1 q.2 == ρ x)) &&
+      avoidB ρ (((x, T), ρ x) :: env) b
+  | .bind x T v b => avoidB ρ env v &&
+      ((freeVars b).all fun q => q == (x, T) || !(q.2 == T && ren env q.1 q.2 == ρ x)) &&
+      avoidB ρ (((x, T), ρ x) :: env) b
+  | .int_to_bv x1 x2 => avoidB ρ env x1 && avoidB ρ env x2
+  | .ubv_to_int x1 => avoidB ρ env x1
+  | .sbv_to_int x1 => avoidB ρ env x1
+
+theorem substConst_of_find {σ : List (native_String × SmtType × SmtTerm)} {s : native_String} {T : SmtType} :
+    (∃ e, σ.find? (fun e => e.1 == s && e.2.1 == T) = some e ∧ substConst σ s T = e.2.2) ∨
+      (σ.find? (fun e => e.1 == s && e.2.1 == T) = none ∧ substConst σ s T = .UConst s T) := by
+  unfold substConst
+  split
+  · next e he => exact .inl ⟨e, he, rfl⟩
+  · next he => exact .inr ⟨he, rfl⟩
+
+/-- Where the substitution captures nothing in the scope of `B`, a variable of `B` is free in no argument at an
+occurrence of its parameter. -/
+theorem noCapture_bound {σ : List (native_String × SmtType × SmtTerm)} {p : native_String} {P : SmtType}
+    {q : native_String × SmtType} : ∀ {B : List (native_String × SmtType)} {τ : SmtTerm},
+    noCaptureB B σ τ = true → Inox.Fresh.mentions p P τ = true → q ∈ B → q ∉ freeVars (substConst σ p P) := by
+  intro B τ
+  fun_induction noCaptureB B σ τ <;> intro h hm hq <;>
+    simp only [Inox.Fresh.mentions, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true] at h hm
+  all_goals first
+    | grind
+    | (obtain ⟨rfl, rfl⟩ : _ ∧ _ := by simpa using hm
+       rcases substConst_of_find (σ := σ) with ⟨e, he, hs⟩ | ⟨he, hs⟩
+       · rw [hs]; rw [he] at h
+         simp at h; exact h q.1 q.2 hq
+       · rw [hs]; simp [freeVars])
+
+/-- **Where the substitution captures nothing, it keeps the free variables of the arguments**: a variable free in the
+argument of a parameter that occurs in the template, and outside the binders `B`, is free in the instance. -/
+theorem noCapture_free {σ : List (native_String × SmtType × SmtTerm)} {p : native_String} {P : SmtType}
+    {q : native_String × SmtType} : ∀ {B : List (native_String × SmtType)} {τ : SmtTerm},
+    noCaptureB B σ τ = true → Inox.Fresh.mentions p P τ = true → q ∉ B → q ∈ freeVars (substConst σ p P) →
+      q ∈ freeVars (substSmt σ τ) := by
+  intro B τ
+  fun_induction noCaptureB B σ τ <;> intro h hm hq hf <;>
+    simp only [Inox.Fresh.mentions, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true] at h hm
+  all_goals first
+    | (simp only [beq_iff_eq] at hm; obtain ⟨rfl, rfl⟩ := hm; simpa [substSmt] using hf)
+    | (rename_i x T b ih
+       have hne : q ≠ (x, T) := fun he => by subst he; exact noCapture_bound h hm List.mem_cons_self hf
+       have := ih h hm (by simp [hq, hne]) hf
+       simp only [substSmt, freeVars]
+       simp [List.mem_filter, hne, this])
+    | (rename_i x T v b ihv ihb
+       rcases hm with hm | hm
+       · have := ihv h.1 hm hq hf
+         simp only [substSmt, freeVars, List.mem_append]; exact .inl this
+       · have hne : q ≠ (x, T) := fun he => by subst he; exact noCapture_bound h.2 hm List.mem_cons_self hf
+         have := ihb h.2 hm (by simp [hq, hne]) hf
+         simp only [substSmt, freeVars, List.mem_append]; right; simp [List.mem_filter, hne, this])
+    | (simp only [substSmt, freeVars, List.mem_append]; grind)
+
+theorem ren_cons_ne {env : List ((native_String × SmtType) × native_String)} {x y : native_String} {T U : SmtType}
+    {z : native_String} (h : (y, U) ≠ (x, T)) : ren (((x, T), z) :: env) y U = ren env y U := by
+  simp only [ren, List.lookup_cons]
+  split
+  · next he => exact absurd (beq_iff_eq.mp he) h
+  · rfl
+
+/-- **Where the renaming captures nothing, it keeps the free variables**, each renamed as the binders in scope say. -/
+theorem avoid_free {ρ : native_String → native_String} {q : native_String × SmtType} :
+    ∀ {env : List ((native_String × SmtType) × native_String)} {t : SmtTerm},
+    avoidB ρ env t = true → q ∈ freeVars t → (ren env q.1 q.2, q.2) ∈ freeVars (freshenL ρ env t) := by
+  intro env t
+  fun_induction freshenL ρ env t <;> intro h hq <;>
+    simp only [avoidB, Bool.and_eq_true] at h
+  all_goals first
+    | (simp only [freeVars, List.mem_singleton] at hq; subst hq; simp [freeVars])
+    | (rename_i x T b ih
+       simp only [freeVars, List.mem_filter, bne_iff_ne, ne_eq] at hq
+       obtain ⟨hq, hne⟩ := hq
+       have hne' : q ≠ (x, T) := by simpa using hne
+       have hc := List.all_eq_true.mp h.1 q hq
+       have := ih h.2 hq
+       rw [ren_cons_ne hne'] at this
+       simp only [freeVars, List.mem_filter]
+       refine ⟨this, ?_⟩
+       simp only [Bool.or_eq_true, beq_iff_eq, hne', false_or, Bool.not_eq_true', Bool.and_eq_false_iff,
+         beq_eq_false_iff_ne] at hc
+       simp only [bne_iff_ne, ne_eq, Prod.mk.injEq, not_and]
+       intro h1 h2; rcases hc with hc | hc
+       · exact hc h2
+       · exact hc h1)
+    | (rename_i x T v b ihv ihb
+       simp only [freeVars, List.mem_append, List.mem_filter, bne_iff_ne, ne_eq] at hq
+       simp only [freeVars, List.mem_append, List.mem_filter]
+       rcases hq with hq | ⟨hq, hne⟩
+       · exact .inl (ihv h.1.1 hq)
+       · have hne' : q ≠ (x, T) := by simpa using hne
+         have hc := List.all_eq_true.mp h.1.2 q hq
+         have := ihb h.2 hq
+         rw [ren_cons_ne hne'] at this
+         refine .inr ⟨this, ?_⟩
+         simp only [Bool.or_eq_true, beq_iff_eq, hne', false_or, Bool.not_eq_true', Bool.and_eq_false_iff,
+           beq_eq_false_iff_ne] at hc
+         simp only [bne_iff_ne, ne_eq, Prod.mk.injEq, not_and]
+         intro h1 h2; rcases hc with hc | hc
+         · exact hc h2
+         · exact hc h1)
+    | (simp only [freeVars, List.mem_append] at hq ⊢; grind)
+
+/-- **An instance whose substitution and renaming capture nothing keeps the free variables of its arguments**: each
+variable free in the argument of a parameter that occurs in the template is free in the instance. -/
+theorem instance_keeps_freeVars {ρ : native_String → native_String} {σ : List (native_String × SmtType × SmtTerm)}
+    {τ : SmtTerm} {p : native_String} {P : SmtType} {q : native_String × SmtType}
+    (hc : noCaptureB [] σ τ = true) (ha : avoidB ρ [] (substSmt σ τ) = true) (hm : Inox.Fresh.mentions p P τ = true)
+    (hq : q ∈ freeVars (substConst σ p P)) : q ∈ freeVars (freshenL ρ [] (substSmt σ τ)) := by
+  have := avoid_free ha (noCapture_free hc hm List.not_mem_nil hq)
+  simpa [ren] using this
+
+/-- **Arguments without free variables are captured nowhere.** -/
+theorem noCaptureB_of_closed {σ : List (native_String × SmtType × SmtTerm)} (hσ : ∀ e ∈ σ, freeVars e.2.2 = []) :
+    ∀ {B : List (native_String × SmtType)} {τ : SmtTerm}, noCaptureB B σ τ = true := by
+  intro B τ
+  fun_induction noCaptureB B σ τ <;> simp_all
+  rename_i s T
+  cases he : σ.find? (fun e => e.1 == s && e.2.1 == T) with
+  | none => simp
+  | some e =>
+    have hm := List.mem_of_find?_eq_some he
+    simp [hσ e.1 e.2.1 e.2.2 hm]
 
 end Inox.Rules.Coverage.Gen

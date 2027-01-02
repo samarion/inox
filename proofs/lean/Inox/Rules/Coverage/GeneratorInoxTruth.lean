@@ -81,6 +81,64 @@ theorem inoxOps_good_truthFree (isC : SmtTerm → Prop) (hrefs : RefsNamed refs)
   have hn := hrefs s r hr d hd
   rw [hC d T hc] at hn; cases hn
 
+/-- The substitution of the parameters `ps` at the arguments of the call `t`. -/
+def argSubst (ps : List (native_String × SmtType)) (t : SmtTerm) : List (native_String × SmtType × SmtTerm) :=
+  (ps.zip (spineOf t).2).map fun q => (q.1.1, q.1.2, q.2)
+
+/-- **The check that the refinements of a call capture no variable**, for the driver to run on each call typed by
+truth: at the call's arguments, neither the substitution of either template (`noCaptureB`) nor the renaming of its
+binders (`avoidB`) captures a variable. -/
+def truthNoCaptureB (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders) (t : SmtTerm) : Bool :=
+  match t with
+  | .Apply f _ => match spine f with
+    | (.UConst s _, k) =>
+      if heads.contains (s, k + 1) && !isFreshName s then
+        match refs s with
+        | some r =>
+          noCaptureB [] (argSubst r.1 t) r.2.1 && noCaptureB [] (argSubst r.1 t) r.2.2 &&
+            avoidB (bnd t) [] (substSmt (argSubst r.1 t) r.2.1) &&
+            avoidB (bnd t) [] (substSmt (argSubst r.1 t) r.2.2)
+        | none => true
+      else true
+    | _ => true
+  | _ => true
+
+/-- **The refinements of a call that passes the check keep the free variables of its arguments**: a variable free in the
+argument of a parameter that a template mentions is free in the refinement of that template. -/
+theorem inoxOps_truth_keeps_freeVars {t h f : SmtTerm} (hc : truthNoCaptureB heads refs bnd t = true)
+    (ht : (inoxOps heads refs bnd).truthOf t = some (h, f)) :
+    ∃ s r, refs s = some r ∧
+      (∀ p P q, Inox.Fresh.mentions p P r.2.1 = true → q ∈ freeVars (substConst (argSubst r.1 t) p P) →
+        q ∈ freeVars h) ∧
+      (∀ p P q, Inox.Fresh.mentions p P r.2.2 = true → q ∈ freeVars (substConst (argSubst r.1 t) p P) →
+        q ∈ freeVars f) := by
+  obtain ⟨⟨g, y, rfl⟩, -⟩ := InoxOps.truthOf_call (heads := heads) (refs := refs) (bnd := bnd) (by rw [ht]; rfl)
+  · rcases hsp : spine g with ⟨hd, k⟩
+    cases hd
+    case UConst s U =>
+      simp only [inoxOps, hsp] at ht
+      simp only [truthNoCaptureB, hsp] at hc
+      by_cases hhd : (heads.contains (s, k + 1) && !isFreshName s) = true
+      · simp only [hhd, ite_true] at ht hc
+        cases hr : refs s with
+        | none => simp [hr] at ht
+        | some r =>
+          simp only [hr, Option.map_some, Option.some.injEq, Prod.mk.injEq] at ht
+          simp only [hr, Bool.and_eq_true] at hc
+          obtain ⟨rfl, rfl⟩ := ht
+          exact ⟨s, r, hr, fun p P q hm hq => instance_keeps_freeVars hc.1.1.1 hc.1.2 hm hq,
+            fun p P q hm hq => instance_keeps_freeVars hc.1.1.2 hc.2 hm hq⟩
+      · rw [Bool.not_eq_true] at hhd
+        simp only [hhd, Bool.false_eq_true, ↓reduceIte] at ht; cases ht
+    all_goals (simp only [inoxOps, hsp] at ht; cases ht)
+
+/-- Arguments without free variables pass the substitution's half of the check. -/
+theorem noCaptureB_argSubst_closed {ps : List (native_String × SmtType)} {t τ : SmtTerm}
+    (ht : ∀ a ∈ (spineOf t).2, freeVars a = []) : noCaptureB [] (argSubst ps t) τ = true :=
+  noCaptureB_of_closed fun e he => by
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp he
+    exact ht _ (List.of_mem_zip hq).2
+
 end
 
 /-! ## A refinement with a quantifier, a call and a literal
@@ -150,6 +208,9 @@ theorem good2_truth : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f
       · simp [ctx, e] at h
       · rfl)
     (fun d T ⟨n, h⟩ => by cases h; exact isFreshName_freshName n "b")
+
+/-- The call passes the check that its refinements capture no variable. -/
+theorem noCapture_call : truthNoCaptureB heads refs bnd call = true := by decide
 
 /-- The refinement at the call mentions the function `g` that it calls, which its declaration brings. -/
 theorem mentions_g : mentionsName (nm "g") (quant (nm "y!1") (.UConst (nm "a") .Int)) = true := by decide
