@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 06:25 (Zurich).
+Last update: January 2, 2027, 06:37 (Zurich).
 
 ## The goal
 
@@ -208,6 +208,9 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 06:37.** Joined the twenty-fifth batch: the proofs for calls typed by truth in the generator's model, whose refinements may have neither calls nor lets yet
+  (`truthPlain`). The one build of the batch has started. Nobody works yet on `STLCTerms-3`, where the checker should take the simplified body of a function
+  for its equation when the certificate marks the lets of its definitions.
 - **January 2, 2027, 06:25.** Found by the thread on the reach of calls: a premise of `CallHyp.enablesSemBP_of_checkOn`, the kept conditions (`KeptConds`), can't hold for a body with a call
   below a true condition, as in a branch of a conditional (`not_keptConds`, on `accepted-premises`). So the theorem is vacuous for most bodies with calls. The
   repair, which has started, records with each group of conjuncts what the generator knew when it made it. Nothing of the soundness theorem depends on this.
