@@ -843,6 +843,13 @@ theorem free_of_truth {o : Ops} (hO : Hyp o) {X : SmtTerm → Prop}
       · exact hn f hf
   exact ⟨key (hO.truthPlain _ _ _ ht).1, key (hO.truthPlain _ _ _ ht).2⟩
 
+/-- **The refinements of a call typed by truth have nothing that a property of lets says**: they have no lets
+(`Hyp.truthLets`). -/
+theorem free_of_truth_lets {o : Ops} (hO : Hyp o) {X : SmtTerm → Prop}
+    (hX : ∀ s, X s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true) {t h f : SmtTerm}
+    (ht : o.truthOf t = some (h, f)) : Free X h ∧ Free X f :=
+  ⟨(hO.truthLets _ _ _ ht).1.weaken hX, (hO.truthLets _ _ _ ht).2.weaken hX⟩
+
 /-- What the generator needs of a property `X` of terms (`Free X`), with the property `isB` that its outputs
 keep where its inputs have it (`Free isB`, the values of lets): `X` only says conditionals (`IteMarks`), `negate`
 keeps it, a fresh symbol has both, the values of the marks of a term of the property have `isB`, replacing a
@@ -863,8 +870,8 @@ structure Kit (o : Ops) (X isB : SmtTerm → Prop) : Type where
   repA : ∀ a b, (∃ s T, b = .UConst s T) → A a → ∀ n t, A t → A (replaceT a b n t)
   replace : ∀ a b, A a → (∃ s T, b = .UConst s T) → Bd b → ∀ t, Free X t → Free X (replaceT a b 1000 t)
   guard : ∀ e g, o.guard e = some g → Free X e → Free X g
-  /-- what the property says is a let or has a call -/
-  plain : ∀ s, X s → (letVarOf s).isSome = true ∨ ∃ f, CallIn o s f
+  /-- what the property says is a let or the mark of one -/
+  plain : ∀ s, X s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true
 
 section
 variable {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X isB)
@@ -1102,7 +1109,7 @@ theorem nok_mergeCalls {r : SmtTerm → SmtTerm → G SmtTerm}
 
 /-- The refinements of a call typed by truth have nothing that the property says. -/
 theorem free_truth {t h f : SmtTerm} (ht : o.truthOf t = some (h, f)) : Free X h ∧ Free X f :=
-  free_of_truth hO hK.plain ht
+  free_of_truth_lets hO hK.plain ht
 
 /-- The case of a call typed by truth keeps what the operation does: the clauses that it adds are of the call and
 of what `rq` makes of its refinements. -/
@@ -1920,7 +1927,7 @@ def kit_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCall
     obtain ⟨h1, h2⟩ := badLet_iff.mp ht
     exact badLet_iff.mpr ⟨letsCallFree_replaceT hO ha hb hbB 1000 h1, letsOk_replaceT hO hb hbB 1000 h2⟩
   guard := hG
-  plain _ h := h.elim (fun h => .inr h.2) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
+  plain _ h := h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
 
 /-- **The let forms that the generator keeps have no calls**: on inputs whose let forms have no calls and whose
 let values are `Bare` (`Free (BadLet o)`, that is `LetsCallFree ∧ LetsOk`, `badLet_iff`), what each case makes is
@@ -2099,7 +2106,7 @@ def kit_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk o V)
     obtain ⟨h1, h2⟩ := callLet_iff.mp ht
     exact callLet_iff.mpr ⟨letsCallFree_replaceT hO ha hb hbB 1000 h1, LetsV.replaceT hb (hV.rep a b ha hb hbB) 1000 h2⟩
   guard := hG
-  plain _ h := h.elim (fun h => .inr h.2) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
+  plain _ h := h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
 
 /-- **The let forms that the generator keeps have no calls, for let values that may have calls**: on inputs
 whose let forms have no calls and whose let values are of `V` (`ValsOk`), what each case makes is so too, and so
