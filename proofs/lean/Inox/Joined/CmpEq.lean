@@ -140,19 +140,6 @@ theorem cfV_map {k t : Ty} {es : List MapEntry} {d : Value} (hk : ∀ e ∈ es, 
 section Ty
 variable {cs : List Constructor} {ss : List ADTSort}
 
-theorem cmpStep_mono {S S' : Ty → Prop} (h : ∀ T, S T → S' T) : ∀ {T : Ty},
-    CmpStep cs ss S T → CmpStep cs ss S' T := by
-  intro T hT
-  cases T <;> simp only [CmpStep] at hT ⊢
-  case TupleType Ts => exact fun U hU => h _ (hT U hU)
-  case SetType U => exact h _ hT
-  case MapType K W => exact ⟨hT.1, hT.2.1, h _ hT.2.2⟩
-  case ADTType s tps => exact ⟨hT.1, fun c Fs hF F hm => h _ (hT.2 c Fs hF F hm)⟩
-  case RefinementType x U p => exact h _ hT
-
-theorem CmpTy.step {T : Ty} : CmpTy cs ss T → CmpStep cs ss (CmpTy cs ss) T :=
-  fun ⟨S, hT, hS⟩ => cmpStep_mono (fun _ hU => ⟨S, hU, hS⟩) (hS T hT)
-
 theorem mem_foTys {E : List Id} : ∀ {Ts : List Ty}, foTys ss E Ts = true → ∀ T ∈ Ts, foTy ss E T = true
   | [], _, _, h => by cases h
   | U :: Us, h, T, hm => by
@@ -199,21 +186,6 @@ theorem cmpTy_of_foK {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : KeyTy
 /-- First-order types that pass the check `foKeys` have comparable values. -/
 theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : foKeys cs ss T = true) :
     CmpTy cs ss T := cmpTy_of_foK h (keyTy_of_foKeys hK)
-
-/-- The maps of the types of `CmpTy` have keys of types that the program counts as infinite: the
-fields of datatypes at their type arguments, whatever the type arguments that no field holds and
-whatever `foKeys` says of the sort for other type arguments. -/
-theorem keyTy_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : KeyTy cs ss T := by
-  refine KeyTy.coind (fun U => CmpTy cs ss U ∨ KeyTy cs ss U) (fun U hU => ?_) (.inl h)
-  rcases hU with hU | hU
-  · have hs := hU.step
-    cases U <;> simp only [CmpStep] at hs <;> simp only [KeyStep]
-    case TupleType Ts => exact fun T hm => .inl (hs T hm)
-    case SetType T => exact .inl hs
-    case MapType K W => exact ⟨hs.2.1.countless, .inr hs.2.1.mapK, .inl hs.2.2⟩
-    case ADTType s tps => exact fun c Fs hF F hm => .inl (hs.2 c Fs hF F hm)
-    case RefinementType x T p => exact .inl hs
-  · exact keyStep_mono (fun _ => .inr) hU.step
 
 end Ty
 
@@ -446,5 +418,148 @@ theorem value_eq_cmp {T : Ty} {a b : Value} (hT : CmpP P T)
   | succ s ih => exact ve_cmp_step hO ih
 
 end Eq
+
+/-! ## `CmpTyInf` and all-types map comparisons with closure-containing values -/
+
+section TyInf
+variable {cs : List Constructor} {ss : List ADTSort}
+
+/-- `CmpStep` generalized from `KeyTy` to `KeyTyInf` (allowing infinite ADTs like `List` and
+`Option Int` as map keys alongside `countless` types). -/
+def CmpStepInf (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _ => True
+  | .TupleType Ts => ∀ T ∈ Ts, S T
+  | .SetType T => S T
+  | .MapType K V => foTy ss (foSorts cs ss) K = true ∧ KeyTyInf cs ss (.MapType K .UnitType) ∧ S V
+  | .ADTType s tps => sortEq ss s = false ∧ ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
+  | .RefinementType _ T _ => S T
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => False
+
+def CmpTyInf (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
+  ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStepInf cs ss S U
+
+theorem cmpStepInf_mono {S S' : Ty → Prop} (h : ∀ T, S T → S' T) : ∀ {T : Ty},
+    CmpStepInf cs ss S T → CmpStepInf cs ss S' T := by
+  intro T hT
+  cases T <;> simp only [CmpStepInf] at hT ⊢
+  case TupleType Ts => exact fun U hU => h _ (hT U hU)
+  case SetType U => exact h _ hT
+  case MapType K W => exact ⟨hT.1, hT.2.1, h _ hT.2.2⟩
+  case ADTType s tps => exact ⟨hT.1, fun c Fs hF F hm => h _ (hT.2 c Fs hF F hm)⟩
+  case RefinementType x U p => exact h _ hT
+
+theorem CmpTyInf.step {T : Ty} : CmpTyInf cs ss T → CmpStepInf cs ss (CmpTyInf cs ss) T :=
+  fun ⟨S, hT, hS⟩ => cmpStepInf_mono (fun _ hU => ⟨S, hU, hS⟩) (hS T hT)
+
+theorem cmpTyInf_of_step {T : Ty} (h : CmpStepInf cs ss (CmpTyInf cs ss) T) : CmpTyInf cs ss T := by
+  have hm : ∀ U, CmpTyInf cs ss U → U = T ∨ CmpTyInf cs ss U := fun _ => .inr
+  refine ⟨fun U => U = T ∨ CmpTyInf cs ss U, .inl rfl, fun U hU => ?_⟩
+  rcases hU with rfl | hU
+  · exact cmpStepInf_mono hm h
+  · exact cmpStepInf_mono hm hU.step
+
+theorem cmpTyInf_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : CmpTyInf cs ss T := by
+  refine ⟨CmpTy cs ss, h, fun U hU => ?_⟩
+  have hs := hU.step
+  cases U <;> simp only [CmpStep] at hs <;> simp only [CmpStepInf]
+  case MapType K W => exact ⟨hs.1, KeyTyInf.of_keyTy hs.2.1, hs.2.2⟩
+  all_goals exact hs
+
+theorem cmpTyInf_set {T : Ty} (h : CmpTyInf cs ss T) : CmpTyInf cs ss (.SetType T) :=
+  cmpTyInf_of_step (by simpa only [CmpStepInf] using h)
+
+theorem cmpTyInf_map {K V : Ty} (hK : foTy ss (foSorts cs ss) K = true)
+    (hKc : KeyTyInf cs ss (.MapType K .UnitType)) (h : CmpTyInf cs ss V) :
+    CmpTyInf cs ss (.MapType K V) :=
+  cmpTyInf_of_step (by simpa only [CmpStepInf] using ⟨hK, hKc, h⟩)
+
+theorem cmpTyInf_of_foK {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : KeyTyInf cs ss T) :
+    CmpTyInf cs ss T := by
+  refine ⟨fun U => foTy ss (foSorts cs ss) U = true ∧ KeyTyInf cs ss U, ⟨h, hK⟩,
+    fun U ⟨hU, hKU⟩ => ?_⟩
+  cases U <;> simp only [CmpStepInf]
+  case TupleType Ts =>
+    exact fun T hT => ⟨mem_foTys (by simpa only [foTy] using hU) T hT, hKU.tuple T hT⟩
+  case SetType U => exact ⟨by simpa only [foTy] using hU, hKU.set⟩
+  case MapType K W =>
+    simp only [foTy, Bool.and_eq_true] at hU
+    exact ⟨hU.1, .map hKU.keysInf hKU.mapK .unit, hU.2, hKU.mapV⟩
+  case ADTType s tps =>
+    refine ⟨?_, fun c Fs hF F hm => ⟨mem_foTys (ctorTys_foTys hF hU) F hm, hKU.ctorTys hF F hm⟩⟩
+    simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hU; exact hU.1.1
+  case RefinementType x U p => exact ⟨by simpa only [foTy] using hU, hKU.refine⟩
+  all_goals simp [foTy] at hU
+
+theorem cmpTyInf_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true)
+    (hK : foKeysInf cs ss T = true) : CmpTyInf cs ss T :=
+  cmpTyInf_of_foK h (keyTyInf_of_foKeysInf hK)
+
+theorem keyTyInf_of_cmpTyInf {T : Ty} (h : CmpTyInf cs ss T) : KeyTyInf cs ss T := by
+  refine KeyTyInf.coind (fun U => CmpTyInf cs ss U ∨ KeyTyInf cs ss U) (fun U hU => ?_) (.inl h)
+  rcases hU with hU | hU
+  · have hs := hU.step
+    cases U <;> simp only [CmpStepInf] at hs <;> simp only [KeyStepInf]
+    case TupleType Ts => exact fun T hm => .inl (hs T hm)
+    case SetType T => exact .inl hs
+    case MapType K W => exact ⟨hs.2.1.keysInf, .inr hs.2.1.mapK, .inl hs.2.2⟩
+    case ADTType s tps => exact fun c Fs hF F hm => .inl (hs.2 c Fs hF F hm)
+    case RefinementType x T p => exact .inl hs
+  · exact keyStepInf_mono (fun _ => .inr) hU.step
+
+end TyInf
+
+section EqInf
+variable {O : Oracle} {P : Program} {n : Int}
+
+/-- `CmpTyInf` for the constructors and sorts of the program `P`. -/
+abbrev CmpPInf (P : Program) (T : Ty) : Prop := CmpTyInf (pCs P) (pSs P) T
+
+variable (hO : O.SoundRest)
+include hO
+
+theorem map_get_fo_keysInf {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hKc : FoKeysInf P K) {k d : Value} (hk : valTy (pCs P) (pSs P) K k = true) :
+    ∀ {es : List MapEntry}, (∀ x ∈ es, valTy (pCs P) (pSs P) K (entryKey x) = true) →
+    O.map_get P n es k d = .Ok (((clsE (eqKey k) es).head?.map entryVal).getD d)
+  | [], _ => by rw [hO.map_get]; rfl
+  | .MapEntry x v :: es, hx => by
+    have hx0 := hx _ List.mem_cons_self
+    simp only [entryKey] at hx0
+    rw [hO.map_get]; dsimp only
+    rw [value_eq_canonD_keysInf hO hK hKc hx0 hk, clsE_cons]
+    dsimp only
+    by_cases h : canonD x = canonD k
+    · rw [dite_eq_left (decide_eq_true h),
+        ite_eq_left (show eqKey (entryKey (MapEntry.MapEntry x v)) = eqKey k from
+          eqKey_eq_iff.mpr h)]
+      rfl
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h),
+        ite_eq_right (show ¬eqKey (entryKey (MapEntry.MapEntry x v)) = eqKey k from
+          fun h' => h (eqKey_eq_iff.mp h'))]
+      exact map_get_fo_keysInf hK hKc hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
+
+theorem se_of_keysInf {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hKc : FoKeysInf P K) {xs ys : List MapEntry} {d e : Value} {m : Int} {B : Int → Bool}
+    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true)
+    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) K (entryKey y) = true) : ∀ {ks : List MapEntry},
+    (∀ k ∈ ks, valTy (pCs P) (pSs P) K (entryKey k) = true) →
+    (∀ k ∈ ks, O.value_eq P m (lookupK (eqKey (entryKey k)) xs d)
+      (lookupK (eqKey (entryKey k)) ys e) = .Ok (B (eqKey (entryKey k)))) →
+    O.same_entries P m ks xs d ys e = .Ok (ks.all fun k => B (eqKey (entryKey k)))
+  | [], _, _ => by rw [hO.same_entries]; rfl
+  | .MapEntry k w :: ks, hk, hv => by
+    have hk0 := hk _ List.mem_cons_self
+    simp only [entryKey] at hk0
+    have hv0 := hv _ List.mem_cons_self
+    simp only [entryKey, lookupK] at hv0
+    rw [hO.same_entries]; dsimp only
+    rw [map_get_fo_keysInf hO hK hKc hk0 hx, map_get_fo_keysInf hO hK hKc hk0 hy]; dsimp only
+    rw [hv0]; dsimp only
+    rw [se_of_keysInf hK hKc hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz))
+      (fun z hz => hv z (List.mem_cons_of_mem _ hz))]
+    simp [List.all_cons, entryKey]
+
+end EqInf
 
 end Inox.Joined
