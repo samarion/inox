@@ -31,3 +31,14 @@
 (assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b c)) c)) (bag.multiplicity x c))))
 (check-sat)
 (pop 1)
+
+; the lambda returns a record with a bag
+(declare-datatypes ((HB 1)) ((par (T) ((MkHB (hb (Bag T)) (hi Int))))))
+(define-fun mk ((x Int)) (HB Int) (MkHB (bag.union (bag.singleton x 2) (bag.difference (bag.singleton 5 1) (bag.singleton 5 3))) 0))
+(define-fun apr ((h (-> Int (HB Int))) (y Int)) (HB Int) (@ h y))
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity 3 (hb (apr (lambda ((z Int)) (mk z)) 3))) 2)))
+(check-sat)
+(pop 1)
