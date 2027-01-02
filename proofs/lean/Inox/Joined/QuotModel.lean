@@ -1365,6 +1365,10 @@ structure QuotCtx (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : T
       -- the values of the variables of the input are of their types
       ∀ x T v, R.vars.lookup x = some T → lookup_var bs x = .Ok v →
         O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true
+  /-- what the parts of the constraints of the input hold as, such as the refinements of its variables, holds -/
+  atoms : ∀ bs', bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs' → ∀ c, holdsAtom R r L [] c = true →
+    ∃ B : Int, ∀ f, B ≤ f → feval (linkGraph E O R r L Q es F) O (linkProgram R r L) f (.Env [] bs') c =
+      .Ok (.BoolV true)
 
 omit [FunTyping] [ByResults] in
 theorem lookup_map_ty {f : Id → Ty → Ty} : ∀ {l : List (Id × Ty)} {x : Id} {T : Ty}, l.lookup x = some T →
@@ -2967,7 +2971,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       L.ld.lookup c = none ∧ CapKinds R L c bs ∧
       CapturesOk E O R L F (L.capCtx R c) ps b bs ∧ ∃ j, lookup_var bs' c = .Ok (.IntV j) ∧
         TakesCode CT C Cd g j (lamClo ps b [] (bs.map (mapBind (linkCap E O R F)))) := fun c ps b g hl => by
-    obtain ⟨gc, ws, v, e1, e2, e3, e4⟩ := h7.2 c ps b g hl
+    obtain ⟨gc, ws, v, e1, e2, e3, e4⟩ := h7.2.2 c ps b g hl
     have hA := (q16 _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl))).2
     rw [ansGraph_none hA, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl))] at e1
     cases e1
@@ -2999,7 +3003,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     rcases hT with h | h
     · exact h.2.1
     · exact h.1
-  exact ⟨vs', { toQuotBase := hBase, vars := ⟨bs, bs', h5, h6, h7.1, h8, hvty⟩ },
+  exact ⟨vs', { toQuotBase := hBase, vars := ⟨bs, bs', h5, h6, h7.1, h8, hvty⟩, atoms := by
+                  intro bs1 hb
+                  rw [show queryVars r = _ from rfl, h5] at hb
+                  cases hb
+                  exact h7.2.1 },
     fun e he => by
       cases h : Q.ans.contains (sigOf e).name with
       | true =>

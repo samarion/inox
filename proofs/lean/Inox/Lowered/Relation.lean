@@ -951,7 +951,7 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
   match e, e' with
   | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a]) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a] || S.partInv c) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
   | .ADT c tps [a], .Assume J e1 => quotInvChk S chk Γ c tps a none J e1 k
@@ -2809,13 +2809,14 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hqf : S.quotf f = false) (he : LowersAt S Θ Γ e e' (.data s)) :
       LowersAt S Θ Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- A construction of a value of a quotient, which is a call of the function that gives the class
-  of the construction of the datatype it is lowered to (`LSig.absf`). -/
+  of the construction of the datatype it is lowered to (`LSig.absf`). Under partial functions, the invariant of
+  the sort holds (`LSig.invTrue`), or the class function gets stuck where it fails (`LSig.partInv`). -/
   | quot {Γ : Id → Option (Expr × LK)} {c c' g s : Id} {k : LK} {tps tps' tps0 : List Ty}
       {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
-      (hni : S.isPartial = true → S.invTrue c [a] = true) :
+      (hni : S.isPartial = true → S.invTrue c [a] = true ∨ S.partInv c = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A construction of a value of a quotient whose sort has an invariant: the call of the class function
   of `quot` under the assumption `J` of the invariant of its value, which is the lowering of a call of

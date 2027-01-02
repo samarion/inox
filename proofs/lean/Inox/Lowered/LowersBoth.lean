@@ -1032,6 +1032,16 @@ theorem repEnv_ok {G : Graph} {O : Oracle} {P : Program} {xs : List Id} {es : Li
     · simp only [feval_listA, e1 f hf]
     · simp [fevalA, env_vars, letEnv, lookup_var]
 
+/-- The call of a class function on a construction gets stuck where its graph does. -/
+theorem classCall_stuck {G : Graph} {O : Oracle} {P : Program} {g c' : Id} {a' : Expr} {ps : List Param}
+    (hP : CtorOf c' ps P) {gg : List Value → Result Value} (hgg : G g = some gg) {x' : Value}
+    (hs : ∀ tps', gg [.ADTV c' tps' [x']] = .Stuck) {f : Int} (hf : 1 ≤ f) {env : Env}
+    (e : feval G O P f env a' = .Ok x') (tps' tps0 : List Ty) :
+    feval G O P f env (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) = .Stuck := by
+  simp only [fevalA, feval_listA, e, construct_of hP]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega : ¬ f ≤ 0)), hgg]
+  simp only [hs]
+
 /-- The assumption of a construction of a quotient gets stuck where its class function does (`invStuckB`). -/
 theorem invJ_stuck {G : Graph} {O : Oracle} {P : Program} {g c' : Id} {b' J : Expr}
     (h : invStuckB g c' b' J = true) {ps : List Param} (hP : CtorOf c' ps P) {gg : List Value → Result Value}

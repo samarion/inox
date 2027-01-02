@@ -295,7 +295,7 @@ def markSafe [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) (bare : Bool
   let equations := r.equations.map fun e =>
     { e with safe := L.quots.isSome || !e.answered, props, bare := !e.refs.isEmpty && bs.contains (sigOf e).name }
   let fs := (freeSigs r).map (·.name)
-  let safe := if L.quots.isSome then fs.filter fun g => L.neverStuck R g || !L.answers g else fs
+  let safe := if L.quots.isSome then fs.filter fun g => L.neverStuck R g || !L.answers g && !L.absFn g else fs
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
 /-- The Boolean constants of the conjunctions and disjunctions of `t`. -/

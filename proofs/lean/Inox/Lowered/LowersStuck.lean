@@ -3373,9 +3373,35 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · cases hs
   case quot c c' g s k0 tps tps' tps0 a a' hq htp hc' ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
+    have hsC := (Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) _ env).stuck hs
     simp only [fevalA] at hs
     split at hs
-    · next hvs => exact absurd hs (construct_unstuck hO hC hSrc hSP hc' (hni hSP) hvs _)
+    · next vs hvs =>
+      rcases hni hSP with hni | hp
+      · exact absurd hs (construct_unstuck hO hC hSrc hSP hc' hni hvs _)
+      generalize hθ : erase_all (tps.map (tyAt _)) = θ at hq hc'
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC Gs O Ps) (fun a _ =>
+        Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
+      simp only [fevalA, hvsC] at hsC
+      simp only [feval_listA] at hvs
+      split at hvs
+      · next x hx =>
+        cases hvs
+        obtain ⟨hkx, x', rx, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn x hx
+        obtain ⟨_, _, _, -, hP, -⟩ := hC.ctor c _ c' hc'
+        obtain ⟨gg, hgg, hst⟩ := hSrc.part c _ g s k0 hq hp
+        have hd : ¬ Cd.data (.ADTV c θ [x]) := fun hd => by
+          obtain ⟨N, hN⟩ := hSrc.partOk c _ g s k0 hq hp _ hd env tps (by rw [resolve_all_tyAt hO hTy htp]; exact hθ)
+          have h2 := construct_mono (A := asmC Gs O Ps) (G := Gs) (P := Ps) hO
+            (Int.le_max_left fuel N) env c tps [x]
+          rw [hN _ (Int.le_max_right _ _)] at h2
+          cases h2.stuck hsC
+        refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
+        simp only [peelK, peel]
+        exact classCall_stuck hP hgg (fun tps' => (hst x x' hkx rx c' tps' hc').resolve_left hd) (by omega)
+          (e1 f' (by omega)) _ _
+      · cases hvs
+      · cases hvs
     · next hsl =>
       simp only [feval_listA] at hsl
       split at hsl

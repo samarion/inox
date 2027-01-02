@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.ElemParts
 public import Inox.Certify.NestClauses
+public import Inox.Certify.NestLink
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -22,16 +23,17 @@ import all Inox.Semantics
 The query guards a quantifier over sets or tuples that hold values of quotients by a call of the typing symbol of the
 type of its parameter (`Link.typSyms`), which holds of what the values of the type are lowered to (`SymHolds`). The
 solver instantiates the quantifier at terms of the sort and unfolds the call into that of an element, and that of the
-set without it. `symX` states where the symbols hold of the terms of the steps: of the variables that those of the input
-are lowered to, of the empty set, of the sets of one such element, of the components of such tuples and the elements of
-such sets, and of such a set without an element, each under the tests that the term is under. `symX_hold` proves that
-the clauses hold.
+set without it. `symX` states where the symbols hold of the terms of the steps: of the variables that those of the
+input are lowered to, of the empty set, of the sets of one such element, of the components of such tuples and the
+elements of such sets, and of such a set without an element, each under the tests that the term is under. The elements
+of these may be calls of the class functions of the quotients, as what the constructions of these are lowered to are,
+and constructions of datatypes that hold them. `symX_hold` proves that the clauses hold.
 -/
 
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge Inox.Joined Inox.Lowered
-open Inox.Quotient (Veq)
+open Inox.Quotient (Veq HasE detB detB_simple sq_closed)
 
 /-- A type of the input, the kind of its values, and the sort that they are lowered to, as in an entry of
 `Link.typSyms`. -/
@@ -39,6 +41,15 @@ abbrev LowTy := Ty × LK × Ty
 
 /-- Whether the types, kinds and sorts are the same. -/
 def lowTyB (a b : LowTy) : Bool := tyBeq a.1 b.1 && a.2.1.eqB b.2.1 && tyBeq a.2.2 b.2.2
+
+theorem lowTyB_eq {a b : LowTy} (h : lowTyB a b = true) : a = b := by
+  simp only [lowTyB, Bool.and_eq_true] at h
+  obtain ⟨T, k, A⟩ := a
+  obtain ⟨T', k', A'⟩ := b
+  obtain rfl := tyBeq_eq _ _ h.1.1
+  obtain rfl := LK.eqB_eq _ _ h.1.2
+  obtain rfl := tyBeq_eq _ _ h.2
+  rfl
 
 section Check
 variable (D : List Data)
@@ -98,10 +109,30 @@ def lowTuple (V : LowTy → SmtTerm → Option (List SmtTerm)) (a : LowTy) (t : 
     | _, _ => none
   | _ => none
 
+/-- A constructor of the query, `i` of the datatype `dd` named `s`, whose constructions are what values of `a` are lowered
+to where its fields, of the sorts `As`, are what values of the types `Ts` and the kinds `ks` are lowered to. -/
+structure CtorLow where
+  a : LowTy
+  s : SmtEval.native_String
+  dd : SmtDatatypeDecl
+  i : Nat
+  Ts : List Ty
+  ks : List LK
+  As : List Ty
+
+/-- The tests under which the term is a construction of one of `cs` that a value of `a` is lowered to, where `V` gives those
+of its fields. -/
+def lowCtor (cs : List CtorLow) (V : LowTy → SmtTerm → Option (List SmtTerm)) (a : LowTy) (t : SmtTerm) :
+    Option (List SmtTerm) :=
+  match smtHead t with
+  | .DtCons s dd i => cs.findSome? fun e =>
+    if lowTyB a e.a = true ∧ s = e.s ∧ i = e.i ∧ dd = e.dd then lowComps V e.Ts e.ks e.As (smtArgs t) else none
+  | _ => none
+
 /-- The tests under which the term is what a value of `a` is lowered to, if it is one: the empty set, the set of one
-element, a union of two sets of elements of a kind that `J` accepts, a symbol that `defs` defines, a tuple, or an
-integer or a Boolean, where `V` gives the tests of its parts and of the definition. -/
-def lowForm (J : LK → Bool) (V : LowTy → SmtTerm → Option (List SmtTerm)) (defs : List (SmtTerm × SmtTerm)) (a : LowTy) (t : SmtTerm) :
+element, a union of two sets of elements of a kind that `J` accepts, a symbol that `defs` defines, a tuple, a
+construction of `cs`, or an integer or a Boolean, where `V` gives the tests of its parts and of the definition. -/
+def lowForm (J : LK → Bool) (cs : List CtorLow) (V : LowTy → SmtTerm → Option (List SmtTerm)) (defs : List (SmtTerm × SmtTerm)) (a : LowTy) (t : SmtTerm) :
     Option (List SmtTerm) :=
   match t, a with
   | .set_empty U, (.SetType T, .mset B _, .SetType A) =>
@@ -115,7 +146,7 @@ def lowForm (J : LK → Bool) (V : LowTy → SmtTerm → Option (List SmtTerm)) 
     else none
   | .UConst s A, a => if lowAtom a (.UConst s A) then some [] else
     defs.findSome? fun (p : SmtTerm × SmtTerm) => if p.1 = .UConst s A then V a p.2 else none
-  | t, a => if lowAtom a t then some [] else lowTuple D V a t
+  | t, a => if lowAtom a t then some [] else (lowTuple D V a t).or (lowCtor cs V a t)
 
 /-- The tests of the term where `V` gives that it is what a value of `a` is lowered to. -/
 def lowIs (V : SmtTerm → Option (List SmtTerm × LowTy)) (a : LowTy) (t : SmtTerm) : Option (List SmtTerm) :=
@@ -125,10 +156,10 @@ def lowIs (V : SmtTerm → Option (List SmtTerm × LowTy)) (a : LowTy) (t : SmtT
 
 /-- The tests under which the term is what a value of `a` is lowered to, if it is one: one that `V` gives the type, or
 one of `lowForm`, at most `n` steps away. -/
-def lowTests (J : LK → Bool) (V : SmtTerm → Option (List SmtTerm × LowTy)) (defs : List (SmtTerm × SmtTerm)) :
+def lowTests (J : LK → Bool) (cs : List CtorLow) (V : SmtTerm → Option (List SmtTerm × LowTy)) (defs : List (SmtTerm × SmtTerm)) :
     Nat → LowTy → SmtTerm → Option (List SmtTerm)
   | 0, a, t => lowIs V a t
-  | n + 1, a, t => (lowIs V a t).or (lowForm D J (lowTests J V defs n) defs a t)
+  | n + 1, a, t => (lowIs V a t).or (lowForm D J cs (lowTests J cs V defs n) defs a t)
 
 end Check
 
@@ -430,12 +461,7 @@ theorem lowIs_sound {V : SmtTerm → Option (List SmtTerm × LowTy)}
     split at h
     · next hb =>
       cases h
-      simp only [lowTyB, Bool.and_eq_true] at hb
-      obtain ⟨T, k, A⟩ := a
-      obtain ⟨T', k', A'⟩ := b
-      obtain rfl := tyBeq_eq _ _ hb.1.1
-      obtain rfl := LK.eqB_eq _ _ hb.1.2
-      obtain rfl := tyBeq_eq _ _ hb.2
+      rw [lowTyB_eq hb]
       exact hV _ _ _ h1
     · cases h
   · cases h
@@ -509,14 +535,45 @@ theorem lowTuple_sound (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D) {V : Lo
   exact ⟨.TupleV us, hasV_tuple_of hF b1, symHolds_tuple hO hTW b3,
     (eval_ctorSpine hD hs b1 b2).trans (trV_tuple hD hd b1).symm⟩
 
+variable (O Ps S C Cd CT D) in
+/-- The constructions of `e` are what values of its type are lowered to where their fields are. -/
+def CtorOk (e : CtorLow) : Prop :=
+  (∀ A ∈ e.As, FragTy D A) ∧ ∀ us vs, List.Forall₂ (HasV D) us e.As → Has S.kinds Cd (.tuple e.ks) (.TupleV vs) →
+    VKs S.cmap C e.ks vs us CT → ∃ v, HasV D v e.a.2.2 ∧ SymHolds O Ps S C Cd CT e.a.1 e.a.2.1 v ∧
+      trV D v = applyVs (.DtCons e.s e.dd e.i) (us.map (trV D))
+
+/-- The constructions of `lowCtor` are such terms where those of `V` are. -/
+theorem lowCtor_sound (hD : DataOk D) {cs : List CtorLow} (hcs : ∀ e ∈ cs, CtorOk O Ps S C Cd CT D e)
+    {V : LowTy → SmtTerm → Option (List SmtTerm)}
+    (hV : ∀ a t gs, FragTy D a.2.2 → V a t = some gs → LowTerm O Ps S C Cd CT D M t gs a) {a : LowTy}
+    {t : SmtTerm} {gs : List SmtTerm} (h : lowCtor cs V a t = some gs) : LowTerm O Ps S C Cd CT D M t gs a := by
+  unfold lowCtor at h
+  split at h
+  swap
+  · cases h
+  next s dd i hs =>
+  obtain ⟨e, he, h1⟩ := List.exists_of_findSome?_eq_some h
+  split at h1
+  swap
+  · cases h1
+  next hc =>
+  obtain ⟨hb, rfl, rfl, rfl⟩ := hc
+  obtain ⟨hF, hok⟩ := hcs e he
+  obtain ⟨a1, a2⟩ := lowComps_sound hV hF h1
+  refine ⟨a1, fun hg => ?_⟩
+  obtain ⟨us, b1, b2, vs, -, b3, b4⟩ := a2 hg
+  obtain ⟨v, c1, c2, c3⟩ := hok us vs b1 b3 b4
+  rw [lowTyB_eq hb]
+  exact ⟨v, c1, c2, (eval_ctorSpine hD hs b1 b2).trans c3.symm⟩
+
 /-- The terms of `lowForm` are such terms where those of `V` are. -/
 theorem lowForm_sound (hO : O.Sound) (hTW : O.Answered) (hc : ∀ xs, Lowered.Dist O Ps xs ↔ Cd.coll xs)
     (hty : LogosTyping) (hDc : dataCheck D = true) (hw : model_wf M) {J : LK → Bool} (hJ : ∀ k, J k = true → EqLow O Ps S C Cd CT k)
-    (hD : DataOk D) {defs : List (SmtTerm × SmtTerm)}
+    (hD : DataOk D) {cs : List CtorLow} (hcs : ∀ e ∈ cs, CtorOk O Ps S C Cd CT D e) {defs : List (SmtTerm × SmtTerm)}
     (hdefs : ∀ p ∈ defs, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true)
     {V : LowTy → SmtTerm → Option (List SmtTerm)}
     (hV : ∀ a t gs, FragTy D a.2.2 → V a t = some gs → LowTerm O Ps S C Cd CT D M t gs a) {a : LowTy} (hF : FragTy D a.2.2)
-    {t : SmtTerm} {gs : List SmtTerm} (h : lowForm D J V defs a t = some gs) : LowTerm O Ps S C Cd CT D M t gs a := by
+    {t : SmtTerm} {gs : List SmtTerm} (h : lowForm D J cs V defs a t = some gs) : LowTerm O Ps S C Cd CT D M t gs a := by
   unfold lowForm at h
   split at h
   · next U T B k A =>
@@ -583,21 +640,23 @@ theorem lowForm_sound (hO : O.Sound) (hTW : O.Answered) (hc : ∀ xs, Lowered.Di
     next he => exact he ▸ (hV _ _ _ hF h).def hdefs hp
   · split at h
     · next ha => cases h; exact lowAtom_sound hO hty hDc hw ha
-    · exact lowTuple_sound hO hTW hD hV hF h
+    · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+      · exact lowTuple_sound hO hTW hD hV hF h
+      · exact lowCtor_sound hD hcs hV h
 
 theorem lowTests_sound (hO : O.Sound) (hTW : O.Answered) (hc : ∀ xs, Lowered.Dist O Ps xs ↔ Cd.coll xs)
     (hty : LogosTyping) (hDc : dataCheck D = true) (hw : model_wf M) {J : LK → Bool} (hJ : ∀ k, J k = true → EqLow O Ps S C Cd CT k)
-    (hD : DataOk D) {defs : List (SmtTerm × SmtTerm)}
+    (hD : DataOk D) {cs : List CtorLow} (hcs : ∀ e ∈ cs, CtorOk O Ps S C Cd CT D e) {defs : List (SmtTerm × SmtTerm)}
     (hdefs : ∀ p ∈ defs, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true)
     {V : SmtTerm → Option (List SmtTerm × LowTy)}
     (hV : ∀ t gs a, V t = some (gs, a) → LowTerm O Ps S C Cd CT D M t gs a) :
-    ∀ (n : Nat) (a : LowTy) (t : SmtTerm) (gs : List SmtTerm), FragTy D a.2.2 → lowTests D J V defs n a t = some gs →
+    ∀ (n : Nat) (a : LowTy) (t : SmtTerm) (gs : List SmtTerm), FragTy D a.2.2 → lowTests D J cs V defs n a t = some gs →
       LowTerm O Ps S C Cd CT D M t gs a
   | 0, a, t, gs, _, h => lowIs_sound hV h
   | n + 1, a, t, gs, hF, h => by
     rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
     · exact lowIs_sound hV h
-    · exact lowForm_sound hO hTW hc hty hDc hw hJ hD hdefs (lowTests_sound hO hTW hc hty hDc hw hJ hD hdefs hV n) hF h
+    · exact lowForm_sound hO hTW hc hty hDc hw hJ hD hcs hdefs (lowTests_sound hO hTW hc hty hDc hw hJ hD hcs hdefs hV n) hF h
 
 end Terms
 
@@ -628,6 +687,204 @@ def symCallees (ts : List SmtTerm) : List (SmtTerm × List SmtTerm × LowTy) :=
         decide (__smtx_typeof a = trT (dataOf r) s.2.2.2)).map fun s => (a, [t], s.2)
     | _ => none
 
+/-- The quotients whose class function has a value at all values of their datatype, with the types of the input that are
+lowered to these. -/
+def classTys (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List (ClassSig × LowTy) :=
+  let D := dataOf r
+  let W := flatInsts R r L (es.length + 1) (typedInsts R L es)
+  let qs := quotClasses R r L Q es
+  let U := nestInsts R r L Q es W qs (es.length + 1) (typedInsts R L es)
+  if W.all (fun s => (typedInsts R L es).contains s && flatInstB R r L W s) && U.all (nestOkB R r L Q es W qs U) &&
+      decide (qs.map (·.c)).Nodup then
+    qs.flatMap fun q => if q.full then U.filterMap fun s =>
+      let T := Ty.ADTType (L.srt s) (L.instTargs R s)
+      if quotData D L s = q.d ∧ detB (Inox.Quotient.inList (quotInsts R L)) T = true ∧ flatTyB R.sorts T = true then
+        some (q, T, .data s, .ADTType q.d []) else none
+    else []
+  else []
+
+/-- The constructors of the query of the instances of datatypes that hold quotients (`nestInsts`), but for those of
+quotients, whose constructions satisfy the invariant of their sort. -/
+def ctorLows (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List CtorLow :=
+  let D := dataOf r
+  let W := flatInsts R r L (es.length + 1) (typedInsts R L es)
+  let U := nestInsts R r L Q es W (quotClasses R r L Q es) (es.length + 1) (typedInsts R L es)
+  let bad := badCtors R L
+  (quotTab R L).filterMap fun (c, θ, s, ks) => match L.ctorAt R c θ with
+    | some c' => match findCtor D c' with
+      | some (d, i, fs) =>
+        let T := Ty.ADTType (L.srt s) θ
+        if U.contains s && (typedInsts R L es).contains s && tysEqB θ (L.instTargs R s) &&
+            (sort_equality R.program c).isNone && Joined.ctorSimple R.program c && !bad.contains c' &&
+            ks.all (repKind (typedInsts R L es).contains) && detB (Inox.Quotient.inList (quotInsts R L)) T &&
+            flatTyB R.sorts T && (fs.map Prod.snd).all (fun A => (kind D A).isSome) then
+          some ⟨(T, .data s, .ADTType d.name []), nm d.name, d.decl, i, ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)), ks,
+            fs.map Prod.snd⟩
+        else none
+      | none => none
+    | none => none
+
+/-- **The constructions of `ctorLows` are what values of their types are lowered to** where their fields are. -/
+theorem ctorLows_ok [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
+    {es : List Id} {F : Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program) (hDc : dataCheck (dataOf r) = true)
+    (hqt : quotTypesCheck R L es = true) (H : QuotBase (cmpSorts R.program) O R r L Q es F) :
+    ∀ e ∈ ctorLows R r L Q es, CtorOk O R.program (L.sig R) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+      (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) (dataOf r) e := by
+  intro e he
+  unfold ctorLows at he
+  dsimp only at he
+  obtain ⟨⟨c, θ, s, ks⟩, hm, he⟩ := List.mem_filterMap.mp he
+  dsimp only at he
+  split at he
+  swap
+  · cases he
+  next c' hc' =>
+  split at he
+  swap
+  · cases he
+  next d i fs hfc =>
+  split at he
+  swap
+  · cases he
+  next hcond =>
+  cases he
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.not_eq_true'] at hcond
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hes⟩, hθ⟩, hnq⟩, hsc⟩, hbad⟩, hrk⟩, hdt⟩, hfl⟩, hA⟩ := hcond
+  obtain rfl : θ = L.instTargs R s := tysEqB_eq hθ
+  have hqt0 := hqt
+  simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hqt0
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hqt0
+  have hks : (L.sig R).cmap.kinds c (L.instTargs R s) = some (s, ks) := quotTab_kinds hm
+  have hg := H.typedTys.tags hks hes
+  have hso := H.hyps.kinds.sort hks
+  refine ⟨fun A h => fragTy_of_kind (foData_of_check hDc) (List.all_eq_true.mp hA A h), fun us vs hus hvs hvk => ?_⟩
+  have h6 := t6 _ hm
+  simp only [hes, Bool.not_true, Bool.false_or, hso, Bool.and_eq_true] at h6
+  have b : ∃ hl : vs.length = (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R))).length,
+      ∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R))), HasE O R.program p.2 p.1 := by
+    have := hasE_of_has (k := .tuple ks) H.typedKinds H.typedTys (fun _ h => h) (repKind_tuple.trans hrk)
+      ((setTagss_all _).trans hg) hvs
+    simp only [Inox.Lowered.kindTy, kindTys_map] at this
+    cases this with
+    | prim h => cases h
+    | tuple a b => exact ⟨a, b⟩
+  obtain ⟨b0, b1⟩ := b
+  have hst := Inox.Lowered.stored_of_hass (O := O) (Ps := R.program) (fun _ h => h) hrk hg hvs
+  have hd : (quotVals (cmpSorts R.program) O R L es F).data (.ADTV c (L.instTargs R s) vs) := by
+    rintro c3 tps3 vs3 s3 ks3 e hc3 -
+    cases e
+    exact ⟨_, _, _, hso, flat_adt t1 hTW hO hso h6.1 h6.2.1 (H.typedTys.fields hks hes) b0 b1 hst
+      (.inr (headInv_holds hO (headInv_of_bad hm hc' (by simpa using hbad))
+        (Inox.Quotient.erase_simpleA _ h6.2.1) _)) hsc⟩
+  have hX : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) (.ADTV c (L.instTargs R s) vs) :=
+    .data hks hvs hd
+  have a1 := hasE_of_has H.typedKinds H.typedTys (fun _ h => h) (k := .data _) hes rfl hX
+  refine ⟨.ADTV c' [] us, hasV_adt hfc hus, ⟨_, fun E hE => ?_, hX, vk_adt_iff.mpr ⟨c', [], L.instTargs R s, ks, us, rfl,
+    hc', hks, by rw [H.hyps.ok.own hnq _ vs]; exact hvk⟩⟩, by simp only [trV, hfc, trVs_eq]⟩
+  simp only [Inox.Lowered.kindTy] at a1
+  have hc := flat_closed t1 hTW hO a1 (.flat rfl) ⟨hdt, hfl⟩
+  obtain ⟨tys, vs⟩ := E
+  cases hE
+  have h8 : Intended.resolveT [] (Ty.ADTType (L.srt s) (L.instTargs R s)) = .ADTType (L.srt s) (L.instTargs R s) :=
+    Inox.QEquiv.resolveT_nil _
+  rw [← h8] at hc
+  exact hTW.detC _ _ (hc.inv hTW.rhs_sq (Inox.QEquiv.sq_equivalence.symm
+    (sq_closed (by rw [h8]; exact detB_simple hdt))))
+
+/-- The calls of the class functions of `classTys` among the terms `ts`, which are what values of the types of the
+quotients are lowered to. -/
+def classCalls (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) (ts : List SmtTerm) :
+    List (SmtTerm × LowTy) :=
+  let D := dataOf r
+  let cs := (classTys R r L Q es).filterMap fun e => (classShape D (sigsR r) e.1).map fun k => (ClassShape.head D k.sg, e.2)
+  if cs.isEmpty then [] else
+  ts.flatMap fun t => match t with
+    | .Apply f a => cs.filterMap fun e =>
+      if f = e.1 ∧ __smtx_typeof a = trT D e.2.2.2 then some (t, e.2) else none
+    | _ => []
+
+/-- **The calls of the class functions are what values of the quotients are lowered to**: the class of a value is its
+own class, which a value of the quotient is lowered to (`nest_up`). -/
+theorem classCalls_low [FunTyping] [ByResults] (hty : LogosTyping) {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
+    {es : List Id} {F : Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hqt : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    {ts : List SmtTerm} : ∀ p ∈ classCalls R r L Q es ts,
+      LowTerm O R.program (L.sig R) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+        (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) (dataOf r) M p.1 [] p.2 := by
+  intro p hp
+  unfold classCalls at hp
+  dsimp only at hp
+  split at hp
+  · cases hp
+  obtain ⟨t, -, hp⟩ := List.mem_flatMap.mp hp
+  split at hp
+  swap
+  · cases hp
+  next f a =>
+  obtain ⟨e, he, hp⟩ := List.mem_filterMap.mp hp
+  split at hp
+  swap
+  · cases hp
+  next hfa =>
+  cases hp
+  obtain ⟨rfl, ha⟩ := hfa
+  obtain ⟨⟨q, T, k, A⟩, he', hk⟩ := List.mem_filterMap.mp he
+  obtain ⟨sh, hsh, rfl⟩ := Option.map_eq_some_iff.mp hk
+  unfold classTys at he'
+  dsimp only at he'
+  split at he'
+  swap
+  · cases he'
+  next hc =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨hW, hU⟩, hnd⟩ := hc
+  obtain ⟨q', hq, h1⟩ := List.mem_flatMap.mp he'
+  split at h1
+  swap
+  · cases h1
+  next hfull =>
+  obtain ⟨s, hs, h2⟩ := List.mem_filterMap.mp h1
+  split at h2
+  swap
+  · cases h2
+  next hT =>
+  cases h2
+  obtain ⟨hd, hdt, hfl⟩ := hT
+  refine ⟨fun _ h => (by cases h), fun _ => ?_⟩
+  obtain ⟨-, -, -, hg, hgn, hgp, hgs, -, -, -, hDc, hA, -⟩ := classShape_spec hsh
+  have hok := quotClasses_ok hO hTW hqt H hh hq
+  obtain ⟨v, hv, hev⟩ := val_of_typed hty hDc hA hw ha
+  obtain ⟨w, ⟨n, w', hn, hwT', ew⟩, hwT, hww⟩ := hok.total hfull v hv
+  have hcall := (hC n).1 sh.sg hg hgp [] [v] w' (by rw [hgs]; exact .cons hv .nil) (by rw [hgn]; exact hn)
+  simp only [List.map_cons, List.map_nil, applyAll] at hcall
+  have hown := own_of_classOf hq (fun q' hq' e => Inox.Joined.eq_of_nodup_map hnd hq' hq e) hok hwT hww
+  have hfn : Fine (quotClasses R r L Q es) (badCtors R L) w := by
+    obtain ⟨x, rfl⟩ := hok.shape w hwT
+    exact .adt (fun h => absurd rfl (h q hq)) fun h => absurd rfl (h q hq)
+  have hs' := List.all_eq_true.mp hU s hs
+  simp only [nestOkB, Bool.and_eq_true] at hs'
+  have hit := hs'.1.1
+  obtain ⟨u, a2, a3, a4⟩ := nest_up hO hTW hqt H
+    (fun s hs => Bool.and_eq_true_iff.mp (List.all_eq_true.mp hW s hs)) hU (k := .data s) (v' := w)
+    (by simp only [nestKind, List.contains_iff_mem.mpr hs, Bool.or_true]) rfl rfl
+    (by simpa only [kindLowTy, hd] using hwT) hown hfn
+  have a1 := hasE_of_has H.typedKinds H.typedTys (fun _ h => h) (k := .data _) hit rfl a2
+  refine ⟨w, hwT, ⟨u, fun E hE => ?_, a2, a3⟩, ?_⟩
+  · simp only [Inox.Lowered.kindTy] at a1 a4
+    have hqt := hqt
+    simp only [quotTypesCheck, Bool.and_eq_true] at hqt
+    have hc := flat_closed hqt.1.1.1.1.1.1.1.1 hTW hO a1 a4 ⟨hdt, hfl⟩
+    obtain ⟨tys, vs⟩ := E
+    cases hE
+    have h8 : Intended.resolveT [] (Ty.ADTType (L.srt s) (L.instTargs R s)) = .ADTType (L.srt s) (L.instTargs R s) :=
+      Inox.QEquiv.resolveT_nil _
+    rw [← h8] at hc
+    exact hTW.detC _ _ (hc.inv hTW.rhs_sq (Inox.QEquiv.sq_equivalence.symm
+      (sq_closed (by rw [h8]; exact detB_simple hdt))))
+  · rw [ClassShape.head, eval_apply_plain M rfl, hev, hcall, ew]
+
 /-- The kinds whose values the query compares as the semantics does (`EqLow`). -/
 def eqLowK (R : InputRead) (L : Link) (es : List Id) (k : LK) : Bool :=
   keysIn (L.sig R).eqSorts k && repKind (comparedSorts es.contains (L.sig R).clSorts) k
@@ -646,28 +903,34 @@ theorem eqLowK_ok [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : Term
   exact ⟨Inox.Quotient.veq_refl H.hyps.sound hL hs, Inox.Quotient.veq_total H.hyps.sound hL hs' hs,
     fun he x' hv => (H.hyps.veq_low hk.1 hk.2 hx hy hv).mp (Inox.Quotient.veq_symm H.hyps.sound hL hs' hs he)⟩
 
-/-- The clauses of the typing symbols of `Link.typSyms`: each holds of the variables of the input and of the terms of
-the steps that `symStep` and `lowForm` build from these and from the arguments of the calls of typing symbols. -/
-def symX (es : List Id) : List SmtTerm :=
-  if L.typSyms.isEmpty then [] else
+/-- The terms of the steps, and the variables of the input, that are what values of the types of the typing symbols of
+`Link.typSyms` are lowered to, with the tests under which they are and the symbol: the variables and the terms that
+`symStep` and `lowForm` build from these, from the calls of class functions, from the constructions of datatypes that hold
+quotients, and from the arguments of the calls of typing symbols. -/
+def symLows (Q : Quots) (es : List Id) : List (Sig × SmtTerm × List SmtTerm × LowTy) :=
   let D := dataOf r
   let ts := stepSubterms r
   let defs := stepDefs r
   let vs := symVars R r L
   let cs := symCallees r L ts
-  let V0 := fun t => vs.findSome? fun p => if p.1 = t then some ([], p.2) else none
+  let V0 := fun t => (vs ++ classCalls R r L Q es ts).findSome? fun p => if p.1 = t then some ([], p.2) else none
   let V := lowTyOf D (fun t => (V0 t).or (cs.findSome? fun p => if p.1 = t then some p.2 else none)) defs 20
   let us := (vs.map (·.1) ++ ts).eraseDups
-  (symSigs r L).flatMap fun (s, a) => us.flatMap fun t =>
+  let cs' := ctorLows R r L Q es
+  (symSigs r L).flatMap fun (s, a) => us.filterMap fun t =>
     if __smtx_typeof t = trT D a.2.2 then
       -- the term itself may be the argument of the call, which then says nothing of it
-      match (lowIs (fun t => (V0 t).or (symStep D V defs t)) a t).or (lowForm D (eqLowK R L es) (lowTests D (eqLowK R L es) V defs 20) defs a t) with
-      | some gs =>
-        let c := .Apply (ClassShape.head D s) t
-        -- also as an equation, for the instances of quantifiers (`fixedCalls`)
-        [impsOf gs c, .imp (gs.foldr .and (.Boolean true)) (.eq c (.Boolean true))]
-      | none => []
-    else []
+      ((lowIs (fun t => (V0 t).or (symStep D V defs t)) a t).or
+        (lowForm D (eqLowK R L es) cs' (lowTests D (eqLowK R L es) cs' V defs 20) defs a t)).map fun gs => (s, t, gs, a)
+    else none
+
+/-- The clauses of the typing symbols of `Link.typSyms`: each holds of the terms of `symLows`. -/
+def symX (Q : Quots) (es : List Id) : List SmtTerm :=
+  if L.typSyms.isEmpty then [] else
+  (symLows R r L Q es).flatMap fun (s, t, gs, _) =>
+    let c := .Apply (ClassShape.head (dataOf r) s) t
+    -- also as an equation, for the instances of quantifiers (`fixedCalls`)
+    [impsOf gs c, .imp (gs.foldr .and (.Boolean true)) (.eq c (.Boolean true))]
 
 /-- The calls of the typing symbols are Booleans, and hold of what values of the types of the symbols are lowered to. -/
 theorem symSigs_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
@@ -724,9 +987,11 @@ theorem symCallees_low [FunTyping] [ByResults] (hty : LogosTyping) {O : Oracle} 
   rw [h1] at this
   exact SmtValue.Boolean.inj this
 
-/-- **The clauses `symX` hold** in the intended models of a solution of the query that a solution of the input gives. -/
-theorem symX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
-    {es : List Id} {F : Value → Prop} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {vs' : List Value}
+/-- The terms `symLows` are what values of their types are lowered to, under their tests, in the intended models of a
+solution of the query that a solution of the input gives. -/
+theorem symLows_low [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
+    {es : List Id} {F : Value → Prop} (hO : O.Sound) (hTW0 : O.TypingWF R.program) (hty : LogosTyping)
+    (hqt : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true) {vs' : List Value}
     {Own : Value → Ty → Prop} (hsrc : sourceCheck r = true)
     (H : QuotCtx (cmpSorts R.program) O R r L Q es F Own vs') {bs : List Binding}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs) {M : SmtModel}
@@ -734,19 +999,20 @@ theorem symX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : Ter
     (hvars : ∀ x T, (queryVars r).lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ HasV (dataOf r) v T)
     (hC : ∀ m, CallsOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs) M) :
-    ∀ c ∈ symX R r L es, __smtx_model_eval M c = .Boolean true := by
-  intro c hc
+    ∀ p ∈ symLows R r L Q es, (p.1, p.2.2.2) ∈ symSigs r L ∧ __smtx_typeof p.2.1 = trT (dataOf r) p.2.2.2.2.2 ∧
+      LowTerm O R.program (L.sig R) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+        (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) (dataOf r) M p.2.1 p.2.2.1 p.2.2.2 := by
+  intro p hp
+  have hTW := hTW0.toAnswered
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hDc := hsrc'.1.1.1.1
   have hD := dataOk_of_check hDc
   have hdefs := stepDefs_hold hsat
-  unfold symX at hc
-  split at hc
-  · cases hc
-  dsimp only at hc
+  unfold symLows at hp
+  dsimp only at hp
   have hG := symSigs_holds hDc H.toQuotBase hC
-  have hV0 : ∀ t gs a, ((symVars R r L).findSome? fun p => if p.1 = t then some ([], p.2) else none) = some (gs, a) →
+  have hV0 : ∀ t gs a, ((symVars R r L ++ classCalls R r L Q es (stepSubterms r)).findSome? fun p => if p.1 = t then some ([], p.2) else none) = some (gs, a) →
       LowTerm O R.program (L.sig R) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
         (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) (dataOf r) M t gs a := by
     intro t gs a h
@@ -757,6 +1023,9 @@ theorem symX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : Ter
     next he =>
     cases h
     subst he
+    rcases List.mem_append.mp hp with hp | hp
+    swap
+    · exact classCalls_low hty hO hTW0 hqt hh H.toQuotBase hsat.1 hC p hp
     obtain ⟨⟨x, T0⟩, -, h⟩ := List.mem_filterMap.mp hp
     dsimp only at h
     split at h
@@ -799,29 +1068,51 @@ theorem symX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : Ter
     exact h0
   have hcl : ∀ xs, Lowered.Dist O R.program xs → (quotVals (cmpSorts R.program) O R L es F).coll xs := fun _ h => h
   have hW := lowTyOf_sound hO hTW hcl hty hDc hsat.1 hdefs (V := fun t =>
-    ((symVars R r L).findSome? fun p => if p.1 = t then some ([], p.2) else none).or
+    ((symVars R r L ++ classCalls R r L Q es (stepSubterms r)).findSome? fun p =>
+      if p.1 = t then some ([], p.2) else none).or
       ((symCallees r L (stepSubterms r)).findSome? fun p => if p.1 = t then some p.2 else none))
     (fun t gs a h => (Option.or_eq_some_iff.mp h).elim (hV0 t gs a) fun h => hV1 t gs a h.2) 20
-  obtain ⟨⟨s, a⟩, hs, hc⟩ := List.mem_flatMap.mp hc
-  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp hc
-  dsimp only at hc
-  split at hc
+  obtain ⟨⟨s, a⟩, hs, hp⟩ := List.mem_flatMap.mp hp
+  obtain ⟨t, -, hp⟩ := List.mem_filterMap.mp hp
+  dsimp only at hp
+  split at hp
   swap
-  · cases hc
+  · cases hp
   next ht =>
+  obtain ⟨gs, hgs, rfl⟩ := Option.map_eq_some_iff.mp hp
+  refine ⟨hs, ht, ?_⟩
+  have hF := (hG _ hs).1
+  rcases Option.or_eq_some_iff.mp hgs with h | ⟨-, h⟩
+  · exact lowIs_sound (fun t gs a h => (Option.or_eq_some_iff.mp h).elim (hV0 t gs a) fun h =>
+      symStep_sound hO hTW hcl hty hDc hsat.1 hdefs hW h.2) h
+  · have hJ := fun k (hk : eqLowK R L es k = true) => eqLowK_ok H.toQuotBase hk
+    have hcs := ctorLows_ok hO hTW0 hDc hqt H.toQuotBase
+    exact lowForm_sound hO hTW (fun _ => .rfl) hty hDc hsat.1 hJ hD hcs hdefs
+      (lowTests_sound hO hTW (fun _ => .rfl) hty hDc hsat.1 hJ hD hcs hdefs hW 20) hF h
+
+/-- **The clauses `symX` hold** in the intended models of a solution of the query that a solution of the input gives. -/
+theorem symX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
+    {es : List Id} {F : Value → Prop} (hO : O.Sound) (hTW0 : O.TypingWF R.program) (hty : LogosTyping)
+    (hqt : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true) {vs' : List Value}
+    {Own : Value → Ty → Prop} (hsrc : sourceCheck r = true)
+    (H : QuotCtx (cmpSorts R.program) O R r L Q es F Own vs') {bs : List Binding}
+    (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs) {M : SmtModel}
+    (hsat : Satisfies M (extend r.base r.fresh))
+    (hvars : ∀ x T, (queryVars r).lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ HasV (dataOf r) v T)
+    (hC : ∀ m, CallsOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs) M) :
+    ∀ c ∈ symX R r L Q es, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  have hDc : dataCheck (dataOf r) = true := by
+    have h := hsrc
+    simp only [sourceCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1
+  unfold symX at hc
   split at hc
-  swap
   · cases hc
-  next gs hgs =>
-  obtain ⟨hF, hA, hG⟩ := hG _ hs
-  obtain ⟨g1, g2⟩ : LowTerm O R.program (L.sig R) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-      (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) (dataOf r) M t gs a := by
-    rcases Option.or_eq_some_iff.mp hgs with h | ⟨-, h⟩
-    · exact lowIs_sound (fun t gs a h => (Option.or_eq_some_iff.mp h).elim (hV0 t gs a) fun h =>
-        symStep_sound hO hTW hcl hty hDc hsat.1 hdefs hW h.2) h
-    · have hJ := fun k (hk : eqLowK R L es k = true) => eqLowK_ok H.toQuotBase hk
-      exact lowForm_sound hO hTW (fun _ => .rfl) hty hDc hsat.1 hJ hD hdefs
-        (lowTests_sound hO hTW (fun _ => .rfl) hty hDc hsat.1 hJ hD hdefs hW 20) hF h
+  obtain ⟨⟨s, t, gs, a⟩, hm, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨hs, ht, g1, g2⟩ := symLows_low hO hTW0 hty hqt hh hsrc H hbs hsat hvars hC hV _ hm
+  obtain ⟨-, hA, hG⟩ := symSigs_holds hDc H.toQuotBase hC _ hs
   obtain ⟨v, hv, he⟩ := val_of_typed hty hDc hA hsat.1 ht
   obtain ⟨b, h1, -⟩ := hG t v hv he
   have key : (∀ g ∈ gs, __smtx_model_eval M g = .Boolean true) →
@@ -856,11 +1147,11 @@ theorem symX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : Ter
     | false => rw [h1]; cases b <;> simp only [__smtx_model_eval] <;> rfl
 
 /-- The clauses of the elements, and of the parts of these, of the terms that typing symbols are called at, where the
-calls hold: those of quotients are their own classes, and those of sorts satisfy the invariants of these. -/
+calls hold, and of the terms `symLows`, under the tests of these: those of quotients are their own classes, and those of sorts satisfy the invariants of these. -/
 def symElemsX (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List SmtTerm :=
   if L.typSyms.isEmpty || !instsApart R L es then [] else
   let ts := stepSubterms r
-  let cs := (symCallees r L ts).filter fun p =>
+  let cs := (symCallees r L ts ++ (symLows R r L Q es).map (·.2)).filter fun p =>
     repKind es.contains p.2.2.2.1 && (wrapsIn p.2.2.2.1).all (tauWrap L)
   elemClausesWith (dataOf r) (sigsR r) (queryVars r) (termTy (cs.map fun p => (p.1, p.2.1, p.2.2.2.2)))
     (quotClasses R r L Q es) (elemInvs R r L es) (stepDefs r) ts
@@ -870,7 +1161,8 @@ gives. -/
 theorem symElemsX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
     {es : List Id} {F : Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hqt : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true) (hsrc : sourceCheck r = true)
-    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {bs : List Binding} {M : SmtModel}
+    {vs' : List Value} {Own : Value → Ty → Prop} (H : QuotCtx (cmpSorts R.program) O R r L Q es F Own vs')
+    {bs : List Binding} (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs) {M : SmtModel}
     (hsat : Satisfies M (extend r.base r.fresh))
     (hvars : ∀ x T, (queryVars r).lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ HasV (dataOf r) v T)
     (hown : ∀ q ∈ quotClasses R r L Q es, ∀ x, (queryVars r).lookup x = some (.ADTType q.d []) →
@@ -888,7 +1180,7 @@ theorem symElemsX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r 
   simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at hap
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-  refine elemClausesWith_hold hty hsat.1 hC hPC hV (fun q hq => quotClasses_ok hO hTW hqt H hh hq) hvars hown
+  refine elemClausesWith_hold hty hsat.1 hC hPC hV (fun q hq => quotClasses_ok hO hTW hqt H.toQuotBase hh hq) hvars hown
     (fun t gs T h => ?_) (stepDefs_hold hsat) c hc
   obtain ⟨p, hp, h⟩ := List.exists_of_findSome?_eq_some h
   split at h
@@ -900,12 +1192,17 @@ theorem symElemsX_holds [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r 
   subst ht
   obtain ⟨hq, hk⟩ := List.mem_filter.mp hq
   simp only [Bool.and_eq_true] at hk
-  obtain ⟨g1, g2⟩ := symCallees_low hty hsrc'.1.1.1.1 H hsat.1 hC q hq
+  obtain ⟨g1, g2⟩ : LowTerm O R.program (L.sig R) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+      (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) (dataOf r) M q.1 q.2.1 q.2.2 := by
+    rcases List.mem_append.mp hq with hq | hq
+    · exact symCallees_low hty hsrc'.1.1.1.1 H.toQuotBase hsat.1 hC q hq
+    · obtain ⟨p1, hp1, rfl⟩ := List.mem_map.mp hq
+      exact (symLows_low hO hTW hty hqt hh hsrc H hbs hsat hvars hC hV p1 hp1).2.2
   refine ⟨g1, fun h => ?_⟩
   obtain ⟨v, hv, ⟨u, -, hu, hvk⟩, he⟩ := g2 h
   refine ⟨v, hv, fun w d hw => ?_, he⟩
-  obtain ⟨a1, a2⟩ := lowOf_inside H ⟨_, u, hk.1, hu, hvk, hk.2⟩ hv hw
-  exact ownOrHeld_low hO hTW hqt hh H hap.2 a1 a2
+  obtain ⟨a1, a2⟩ := lowOf_inside H.toQuotBase ⟨_, u, hk.1, hu, hvk, hk.2⟩ hv hw
+  exact ownOrHeld_low hO hTW hqt hh H.toQuotBase hap.2 a1 a2
 
 end Link
 
