@@ -511,17 +511,99 @@ def enablesB (r : TermSteps) (o : Ops) (Fs : List Found) : Bool :=
         !decide (q.1 = __eo_to_smt c) || siteB r o Fs cyc (r.fresh.take i) i b q
     | _ => true
 
-/-- **The check of `PrintedThroughViews`** on the instances `Fs`. -/
+/-! ## The calls that the generator keeps -/
+
+/-- Whether `t` has no mark (`Unmarked`). -/
+def unmarkedB (t : SmtTerm) : Bool :=
+  (markOf t).isNone && (argsOf t).attach.all fun a => unmarkedB a.1
+termination_by sizeOf t
+decreasing_by exact argsOf_lt a.2
+
+theorem unmarked_of_unmarkedB : ∀ {t : SmtTerm}, unmarkedB t = true → Unmarked t
+  | t, h => by
+    rw [unmarkedB] at h
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.all_eq_true] at h
+    exact .mk h.1 fun a ha => unmarked_of_unmarkedB (h.2 ⟨a, ha⟩ (List.mem_attach _ _))
+termination_by t => sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
+/-- Whether `rec` gives `e` back whatever the facts, as an operation of such arguments or a negation
+(`Keep.op`, `Keep.not`). -/
+def keepOpB (o : Ops) : SmtTerm → Bool
+  | .not x => !o.special (.not x) && keepOpB o x
+  | e => !o.special e && (assumeOf e).isNone && (letOf e).isNone && opCase e && !o.quotEq e &&
+      (o.quotArg e).isNone && (o.classOf e).isNone && !(o.partialFns && o.construction e && (o.guard e).isSome) &&
+      (argsOf e).attach.all fun ⟨a, _⟩ => keepOpB o a
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | exact argsOf_lt ‹_›
+    | exact argsOf_lt (by simp [argsOf])
+
+theorem keep_of_keepOpB {o : Ops} (fs : List SmtTerm) : ∀ {e : SmtTerm}, keepOpB o e = true → Keep o fs e
+  | e, h => by
+    unfold keepOpB at h
+    split at h
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+      exact .not h.1 (keep_of_keepOpB fs h.2)
+    · simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none, List.all_eq_true] at h
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hc⟩, hq⟩, hqa⟩, hcl⟩, hg⟩, hargs⟩ := h
+      exact .op hs ha hl hc ⟨hq, hqa, hcl, hg⟩ fun a h => keep_of_keepOpB fs (hargs ⟨a, h⟩ (List.mem_attach _ _))
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | exact argsOf_lt ‹_›
+    | (subst_vars; exact argsOf_lt (by simp [argsOf]))
+
+theorem markOf_mem_argsOf {t b : SmtTerm} (h : markOf t = some b) : b ∈ argsOf t := by
+  unfold markOf at h
+  split at h
+  · cases h; simp [argsOf]
+  · split at h
+    · cases h; simp [argsOf]
+    · cases h
+  · cases h
+
+/-- The places of a term are among its subterms. -/
+theorem subIn_of_within {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : Within L top e s) :
+    SubIn e s := by
+  induction h with
+  | here => exact .refl
+  | fn _ ih => exact .arg (by simp [argsOf]) ih
+  | arg _ ih => exact .arg (by simp [argsOf]) ih
+  | mark hm _ ih => exact .arg (markOf_mem_argsOf hm) ih
+  | iteCond _ _ ih => exact .arg (by simp [argsOf]) ih
+  | iteThen _ _ _ ih => exact .arg (by simp [argsOf]) ih
+  | iteElse _ _ _ ih => exact .arg (by simp [argsOf]) ih
+  | andL _ ih => exact .arg (by simp [argsOf]) ih
+  | andR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | orL _ ih => exact .arg (by simp [argsOf]) ih
+  | orR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | impL _ ih => exact .arg (by simp [argsOf]) ih
+  | impR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | op ha _ ih => exact .arg (entered_sub_argsOf ha) ih
+
+/-- Whether the calls of `e₀` have their arguments kept whatever the facts, and no marks (`KeptCalls`). -/
+def keptCallsB (o : Ops) (e₀ : SmtTerm) : Bool :=
+  allSub (fun s => !o.call s || ((argsOf s).all (keepOpB o) && unmarkedB s)) e₀
+
+theorem keptCalls_of_keptCallsB {o : Ops} {e₀ : SmtTerm} (h : keptCallsB o e₀ = true) : KeptCalls o e₀ := by
+  intro L s hs hc
+  have := allSub_sound h s (subIn_of_within hs)
+  simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
+  exact ⟨fun a ha fs => keep_of_keepOpB fs (this.1 a ha), unmarked_of_unmarkedB this.2⟩
+
+/-- **The check of `PrintedThroughViews`** on the instances `Fs`, and of the calls that their bodies keep. -/
 def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
     Bool :=
-  Fs.all (okB r o hd nm) && enablesB r o Fs
+  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀)
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
     (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨hok, hen⟩ := h
+  obtain ⟨⟨hok, hen⟩, -⟩ := h
   refine ⟨fun I hI => ?_, fun pre c bs post hfr hc b hb q hq hqc => ?_⟩
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact ok_of_okB hO hhd (hok F hF)
@@ -545,19 +627,22 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 
-/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions and
-calls of the bodies of its instances are kept. -/
+/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions of
+the bodies of its instances are kept (the check reads that their calls are, `keptCallsB`). -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀)
+    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀)
     (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hR : ArgRunHyp o)
     (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
   enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hk F hF) hm (fun I hI => by
+    refine ⟨hk F hF, keptCalls_of_keptCallsB ?_⟩
+    unfold printedCheckOn at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact h.2 F hF) hm (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hR) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
@@ -565,14 +650,14 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact freshBelow_of_okB hnm (h.1 F hF)
+    exact freshBelow_of_okB hnm (h.1.1 F hF)
 
 /-- `enablesSemBP_of_checkOn` for a program of `CallHyp`, whose merged arguments rerun the calls of their
 branches (`CallHyp.argRunHyp`). -/
 theorem CallHyp.enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : CallHyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀)
+    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀)
     (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
