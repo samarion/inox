@@ -94,6 +94,20 @@ theorem noShadow_of_noShadowB {x : native_String} {t : SmtTerm} (h : noShadowB x
   have := this m hm
   simp [hv] at this
 
+/-- `AndKept`, checked. -/
+def andKeptB (q : SmtTerm) : Bool :=
+  !isAndB q || (decide ((andParts q).foldr SmtTerm.and (.Boolean true) = q) && decide (SmtTerm.Boolean true ∉ andParts q))
+
+/-- `OrKept`, checked. -/
+def orKeptB (q : SmtTerm) : Bool :=
+  !isOrB q || (decide ((orParts q).foldr SmtTerm.or (.Boolean false) = q) && decide (SmtTerm.Boolean false ∉ orParts q))
+
+theorem andKept_of_B {q : SmtTerm} (h : andKeptB q = true) : AndKept q := fun hq => by
+  simp only [andKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+
+theorem orKept_of_B {q : SmtTerm} (h : orKeptB q = true) : OrKept q := fun hq => by
+  simp only [orKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+
 /-- The conditions of `Tame` at the root of `e`, where `hd` tells the symbols that may be the functions of calls
 (`hd t = false` only where `t` is `Headless`). -/
 def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
@@ -106,16 +120,16 @@ def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool 
     | none => true) &&
   (match letOf e with
     | some (ms, b) => ms.all fun m => match letVarOf m with
-      | some (x, w) => noShadowB x b && !mayConst w
+      | some (x, _) => noShadowB x b
       | none => true
     | none => true) &&
   (match e with
     | .Apply f _ => !o.call f && (markOf f).isNone
     | _ => true) &&
   (match e with
-    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all fun q => decide (andC [q] = q)
-    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all fun q => decide (orC [q] = q)
-    | .imp _ y => decide (orC [y] = y)
+    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all andKeptB
+    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all orKeptB
+    | .imp _ y => orKeptB y
     | _ => true) &&
   (bodiesOf e).all (fun b => allFree (fun s => !o.call s && (letVarOf s).isNone && !hd s) b) &&
   (argsOf e).all fun a => !hd (spine a).1 || o.call a || (match e with
@@ -151,19 +165,18 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
         simp only [List.all_eq_true] at hns
         have := hns m hm
         rw [hv] at this
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
-        exact ⟨noShadow_of_noShadowB this.1, this.2⟩
+        exact noShadow_of_noShadowB this
       · subst he
         simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hf
         exact hf
       · subst he
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
-        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, fun q hq => andKept_of_B (hshape.2 q hq)⟩
       · subst he
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
-        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, fun q hq => orKept_of_B (hshape.2 q hq)⟩
       · subst he
-        simpa using hshape
+        exact orKept_of_B (by simpa using hshape)
       · refine free_weakenP (fun u hu => ?_) (free_of_allFree b (hbod b hb))
         rcases hu with hu | hu | hu
         · simp [hu]

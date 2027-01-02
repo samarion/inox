@@ -792,4 +792,732 @@ theorem reselect_of_noQuotArg (h : ∀ t, o.quotArg t = none) :
     ∀ e x r w T, o.quotArg e = some x → o.reselect e r ≠ .UConst w T := by
   intro e x r w T hx; rw [h e] at hx; cases hx
 
+/-! ## The constants that the generator gives back, of any term
+
+`rec` gives back a constant of its input only where it reads one out of the input: the body of an assumption or
+of a let, the value of a let variable, an operand of a conjunction, a disjunction or an implication, a conjunct
+of the body of a quantifier. It reads none out of an application, nor out of what it makes of one. So what it
+makes of a term has its constants, in the places that it reads (`ArgC`), among those of the term in these places,
+the symbols that its lets bind, and fresh symbols (`rec_argConsts`), for any property `Q` of constants that the
+fresh symbols have at the level of the run and that holds at higher levels. -/
+
+/-- The operands of a term whose constants `rec` may give back: those of any term but an application. -/
+def valArgs : SmtTerm → List SmtTerm
+  | .Apply _ _ => []
+  | t => argsOf t
+
+theorem valArgs_sub {t a : SmtTerm} (h : a ∈ valArgs t) : a ∈ argsOf t := by
+  unfold valArgs at h
+  split at h
+  · simp at h
+  · exact h
+
+theorem valArgs_of {t : SmtTerm} (h : ∀ f y, t ≠ .Apply f y) : valArgs t = argsOf t := by
+  unfold valArgs
+  split
+  · rename_i f y; exact (h f y rfl).elim
+  · rfl
+
+theorem mem_valArgs {t a : SmtTerm} (hA : ∀ f y, t ≠ .Apply f y) (h : a ∈ argsOf t) : a ∈ valArgs t := by
+  rwa [valArgs_of hA]
+
+/-- The constants of a term, in any place. -/
+inductive ConstIn : SmtTerm → SmtTerm → Prop
+  | here {s : native_String} {T : SmtType} : ConstIn (.UConst s T) (.UConst s T)
+  | arg {t a u : SmtTerm} : a ∈ argsOf t → ConstIn a u → ConstIn t u
+  | body {t b u : SmtTerm} : b ∈ bodiesOf t → ConstIn b u → ConstIn t u
+
+/-- The constants of a term that `rec` may give back: through operands of terms but applications, and any in the
+bodies of quantifiers. -/
+inductive ArgC : SmtTerm → SmtTerm → Prop
+  | here {s : native_String} {T : SmtType} : ArgC (.UConst s T) (.UConst s T)
+  | arg {t a u : SmtTerm} : a ∈ valArgs t → ArgC a u → ArgC t u
+  | body {t b u : SmtTerm} : b ∈ bodiesOf t → ConstIn b u → ArgC t u
+
+theorem ArgC.constIn {t u : SmtTerm} (h : ArgC t u) : ConstIn t u := by
+  induction h with
+  | here => exact .here
+  | arg ha _ ih => exact .arg (valArgs_sub ha) ih
+  | body hb h => exact .body hb h
+
+theorem ArgC.uconst {t u : SmtTerm} (h : ArgC t u) : ∃ s T, u = .UConst s T := by
+  induction h with
+  | here => exact ⟨_, _, rfl⟩
+  | arg _ _ ih => exact ih
+  | body _ h =>
+    clear * - h
+    induction h with
+    | here => exact ⟨_, _, rfl⟩
+    | arg _ _ ih => exact ih
+    | body _ _ ih => exact ih
+
+theorem argC_leaf {t u : SmtTerm} (h : ArgC t u) (ha : argsOf t = []) (hb : bodiesOf t = []) : t = u := by
+  cases h with
+  | here => rfl
+  | arg h' _ => exact absurd (valArgs_sub h') (by rw [ha]; simp)
+  | body h' _ => rw [hb] at h'; cases h'
+
+theorem argC_uconst {s : native_String} {T : SmtType} {u : SmtTerm} (h : ArgC (.UConst s T) u) : u = .UConst s T :=
+  (argC_leaf h rfl rfl).symm
+
+theorem argC_bool {b : Bool} {u : SmtTerm} (h : ArgC (.Boolean b) u) : False := by
+  have := argC_leaf h rfl rfl; subst this; obtain ⟨s, T, h'⟩ := h.uconst; cases h'
+
+theorem argC_arg {t u : SmtTerm} (h : ArgC t u) (hA : ∀ f y, t ≠ .Apply f y) (hb : bodiesOf t = [])
+    (hu : ∀ s T, t ≠ .UConst s T) : ∃ a ∈ argsOf t, ArgC a u := by
+  cases h with
+  | here => exact (hu _ _ rfl).elim
+  | arg h' h => exact ⟨_, valArgs_sub h', h⟩
+  | body h' _ => rw [hb] at h'; cases h'
+
+theorem argC_pair {t : SmtTerm} {u : SmtTerm} (h : ArgC t u) (hA : ∀ f y, t ≠ .Apply f y) (hb : bodiesOf t = [])
+    {x y : SmtTerm} (ht : argsOf t = [x, y]) : ArgC x u ∨ ArgC y u := by
+  obtain ⟨a, ha, h⟩ := argC_arg h hA hb (fun s T h => by subst h; simp [argsOf] at ht)
+  rw [ht] at ha; simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl
+  · exact .inl h
+  · exact .inr h
+
+theorem argC_and {x y u : SmtTerm} (h : ArgC (.and x y) u) : ArgC x u ∨ ArgC y u :=
+  argC_pair h (fun _ _ h => by cases h) rfl rfl
+theorem argC_or {x y u : SmtTerm} (h : ArgC (.or x y) u) : ArgC x u ∨ ArgC y u :=
+  argC_pair h (fun _ _ h => by cases h) rfl rfl
+theorem argC_imp {x y u : SmtTerm} (h : ArgC (.imp x y) u) : ArgC x u ∨ ArgC y u :=
+  argC_pair h (fun _ _ h => by cases h) rfl rfl
+theorem argC_not {x u : SmtTerm} (h : ArgC (.not x) u) : ArgC x u := by
+  obtain ⟨a, ha, h2⟩ := argC_arg h (fun _ _ h => by cases h) rfl (fun _ _ h => by cases h)
+  simp only [argsOf, List.mem_singleton] at ha; subst ha; exact h2
+theorem argC_apply {f y u : SmtTerm} (h : ArgC (.Apply f y) u) : False := by
+  cases h with
+  | arg h' _ => simp [valArgs] at h'
+  | body h' _ => simp [bodiesOf] at h'
+
+theorem andParts_cases' (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
+  cases y
+  case and a b => exact .inr (.inr ⟨a, b, rfl⟩)
+  case Boolean b => cases b <;> simp [andParts]
+  all_goals simp [andParts]
+
+theorem orParts_cases' (y : SmtTerm) : orParts y = [] ∨ orParts y = [y] ∨ ∃ a b, y = .or a b := by
+  cases y
+  case or a b => exact .inr (.inr ⟨a, b, rfl⟩)
+  case Boolean b => cases b <;> simp [orParts]
+  all_goals simp [orParts]
+
+theorem argC_of_andParts {e x u : SmtTerm} (hx : x ∈ andParts e) (h : ArgC x u) : ArgC e u := by
+  rcases andParts_cases' e with he | he | ⟨a, b, rfl⟩
+  · rw [he] at hx; cases hx
+  · rw [he, List.mem_singleton] at hx; subst hx; exact h
+  · have hlt : sizeOf b < sizeOf (SmtTerm.and a b) := by simp
+    simp only [andParts, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact .arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) h
+    · exact .arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) (argC_of_andParts hx h)
+termination_by sizeOf e
+decreasing_by subst_vars; assumption
+
+theorem argC_of_orParts {e x u : SmtTerm} (hx : x ∈ orParts e) (h : ArgC x u) : ArgC e u := by
+  rcases orParts_cases' e with he | he | ⟨a, b, rfl⟩
+  · rw [he] at hx; cases hx
+  · rw [he, List.mem_singleton] at hx; subst hx; exact h
+  · have hlt : sizeOf b < sizeOf (SmtTerm.or a b) := by simp
+    simp only [orParts, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact .arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) h
+    · exact .arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) (argC_of_orParts hx h)
+termination_by sizeOf e
+decreasing_by subst_vars; assumption
+
+theorem argC_foldr_and {u : SmtTerm} : ∀ {xs : List SmtTerm} {z : SmtTerm}, (z = .Boolean true) →
+    ArgC (xs.foldr SmtTerm.and z) u → ∃ x ∈ xs, ArgC x u
+  | [], _, rfl, h => (argC_bool h).elim
+  | x :: xs, z, hz, h => by
+    rcases argC_and h with h | h
+    · exact ⟨x, List.mem_cons_self, h⟩
+    · obtain ⟨y, hy, h⟩ := argC_foldr_and hz h; exact ⟨y, List.mem_cons_of_mem _ hy, h⟩
+
+theorem argC_foldr_or {u : SmtTerm} : ∀ {xs : List SmtTerm} {z : SmtTerm}, (z = .Boolean false) →
+    ArgC (xs.foldr SmtTerm.or z) u → ∃ x ∈ xs, ArgC x u
+  | [], _, rfl, h => (argC_bool h).elim
+  | x :: xs, z, hz, h => by
+    rcases argC_or h with h | h
+    · exact ⟨x, List.mem_cons_self, h⟩
+    · obtain ⟨y, hy, h⟩ := argC_foldr_or hz h; exact ⟨y, List.mem_cons_of_mem _ hy, h⟩
+
+theorem argC_andOf {xs : List SmtTerm} {u : SmtTerm} (h : ArgC (andOf xs) u) : ∃ x ∈ xs, ArgC x u := by
+  cases xs with
+  | nil => exact (argC_bool h).elim
+  | cons x xs => exact argC_foldr_and rfl h
+
+theorem argC_orOf {xs : List SmtTerm} {u : SmtTerm} (h : ArgC (orOf xs) u) : ∃ x ∈ xs, ArgC x u := by
+  cases xs with
+  | nil => exact (argC_bool h).elim
+  | cons x xs => exact argC_foldr_or rfl h
+
+theorem mem_simpler' {u st x : SmtTerm} {es : List SmtTerm} (h : x ∈ simpler u st es) : x ∈ es := by
+  unfold simpler at h
+  simp only [List.mem_eraseDups] at h
+  split at h
+  · exact (List.mem_filter.mp ((List.take_sublist _ _).subset h)).1
+  · exact (List.mem_filter.mp h).1
+
+/-- **`andC` reads its constants out of its operands.** -/
+theorem argC_andC {es : List SmtTerm} {u : SmtTerm} (h : ArgC (andC es) u) : ∃ e ∈ es, ArgC e u := by
+  have key : ∀ x ∈ es.flatMap andFlat, ArgC x u → ∃ e ∈ es, ArgC e u := by
+    intro x hx hxu
+    obtain ⟨e, he, hxe⟩ := List.mem_flatMap.mp hx
+    refine ⟨e, he, ?_⟩
+    unfold andFlat at hxe
+    split at hxe
+    · exact argC_of_andParts hxe hxu
+    · rw [List.mem_singleton] at hxe; subst hxe; exact hxu
+  change ArgC (match simpler (.Boolean true) (.Boolean false) (es.flatMap andFlat) with
+    | [] => .Boolean true
+    | [x] => x
+    | xs => andOf xs) u at h
+  generalize hL : simpler (.Boolean true) (.Boolean false) (es.flatMap andFlat) = L at h
+  have hm : ∀ x ∈ L, x ∈ es.flatMap andFlat := fun x hx => mem_simpler' (hL ▸ hx)
+  rcases L with _ | ⟨x, _ | ⟨y, zs⟩⟩
+  · exact (argC_bool h).elim
+  · exact key x (hm x (by simp)) h
+  · obtain ⟨z, hz, h⟩ := argC_andOf h; exact key z (hm z hz) h
+
+theorem argC_orC {es : List SmtTerm} {u : SmtTerm} (h : ArgC (orC es) u) : ∃ e ∈ es, ArgC e u := by
+  have key : ∀ x ∈ es.flatMap orFlat, ArgC x u → ∃ e ∈ es, ArgC e u := by
+    intro x hx hxu
+    obtain ⟨e, he, hxe⟩ := List.mem_flatMap.mp hx
+    refine ⟨e, he, ?_⟩
+    unfold orFlat at hxe
+    split at hxe
+    · exact argC_of_orParts hxe hxu
+    · rw [List.mem_singleton] at hxe; subst hxe; exact hxu
+  change ArgC (match simpler (.Boolean false) (.Boolean true) (es.flatMap orFlat) with
+    | [] => .Boolean false
+    | [x] => x
+    | xs => orOf xs) u at h
+  generalize hL : simpler (.Boolean false) (.Boolean true) (es.flatMap orFlat) = L at h
+  have hm : ∀ x ∈ L, x ∈ es.flatMap orFlat := fun x hx => mem_simpler' (hL ▸ hx)
+  rcases L with _ | ⟨x, _ | ⟨y, zs⟩⟩
+  · exact (argC_bool h).elim
+  · exact key x (hm x (by simp)) h
+  · obtain ⟨z, hz, h⟩ := argC_orOf h; exact key z (hm z hz) h
+
+theorem argC_impliesC : ∀ (n : Nat) {l r u : SmtTerm}, ArgC (impliesC n l r) u → ArgC l u ∨ ArgC r u
+  | 0, l, r, u, h => argC_imp h
+  | n + 1, l, r, u, h => by
+    unfold impliesC at h
+    split at h
+    · exact (argC_bool h).elim
+    · exact (argC_bool h).elim
+    · exact .inr h
+    · exact .inl (argC_not h)
+    · rcases argC_impliesC n h with h1 | h1
+      · obtain ⟨e, he, h2⟩ := argC_andC h1
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+        rcases he with rfl | rfl
+        · exact .inl h2
+        · exact .inr (.arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) h2)
+      · exact .inr (.arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) h1)
+    · exact argC_imp h
+
+theorem bodiesOf_withArgsOf' {t b : SmtTerm} {as : List SmtTerm} (hl : as.length = (argsOf t).length)
+    (h : b ∈ bodiesOf (withArgsOf t as)) : b ∈ bodiesOf t := by
+  by_cases h0 : argsOf t = []
+  · rwa [withArgsOf_of_nil t as h0] at h
+  · have h1 : argsOf (withArgsOf t as) ≠ [] := by
+      rw [argsOf_withArgsOf t as hl]; intro h; subst h
+      exact h0 (List.eq_nil_of_length_eq_zero (by simpa using hl.symm))
+    rw [bodiesOf_of_args h1] at h; cases h
+
+/-- What `recOp` makes of a term but an application: the term with its operands made, whose constants are those of
+the operands made, or of the term. -/
+theorem argC_withArgsOf {t u : SmtTerm} {as : List SmtTerm} (hl : as.length = (argsOf t).length)
+    (h : ArgC (withArgsOf t as) u) : (∃ a ∈ as, ArgC a u ∧ valArgs t = argsOf t) ∨ ArgC t u := by
+  by_cases hA : ∃ f y, t = .Apply f y
+  · obtain ⟨f, y, rfl⟩ := hA
+    exact (argC_apply (f := as.getD 0 .None) (y := as.getD 1 .None) h).elim
+  have hv : valArgs t = argsOf t := valArgs_of fun f y h => hA ⟨f, y, h⟩
+  generalize hw : withArgsOf t as = w at h
+  cases h with
+  | here => exact .inr (by rw [withArgsOf_uconst _ _ hw]; exact .here)
+  | arg ha h =>
+    refine .inl ⟨_, ?_, h, hv⟩
+    have hA' : ∀ f y, withArgsOf t as ≠ .Apply f y := fun f y he => by
+      cases t <;> simp_all [withArgsOf]
+    rw [← hw, valArgs_of hA', argsOf_withArgsOf t as hl] at ha; exact ha
+  | body hb h => exact .inr (.body (bodiesOf_withArgsOf' hl (hw ▸ hb)) h)
+
+section
+variable {m bd : SmtTerm}
+
+/-- **The constants that a replacement of a mark by a constant makes are the constant and the term's.** -/
+theorem argC_replaceT (hbd : ∃ s T, bd = .UConst s T) : ∀ (k : Nat) {t u : SmtTerm},
+    ArgC (replaceT m bd k t) u → u = bd ∨ ArgC t u
+  | k, t, u, h => by
+    rcases replaceT_cases (k := k) (t := t) (m := m) (bd := bd) with ⟨-, h'⟩ | ⟨k', h'⟩
+    · rw [h'] at h; obtain ⟨s, T, rfl⟩ := hbd; exact .inl (argC_uconst h)
+    · rw [h'] at h
+      rcases argC_withArgsOf (by simp) h with ⟨a', ha', h, hv⟩ | h
+      · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp ha'
+        have : sizeOf a < sizeOf t := argsOf_lt ha
+        rcases argC_replaceT hbd k' h with h | h
+        · exact .inl h
+        · exact .inr (.arg (by rw [hv]; exact ha) h)
+      · exact .inr h
+termination_by _ t => sizeOf t
+end
+
+theorem argC_of_letMarks {c m u : SmtTerm} (hm : m ∈ letMarks c) (h : ArgC m u) : ArgC c u := by
+  unfold letMarks at hm
+  split at hm
+  · simp only [List.mem_singleton] at hm; subst hm; exact .arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) h
+  · obtain ⟨q, hq, hqm⟩ := List.mem_filterMap.mp hm
+    split at hqm
+    · cases hqm; exact argC_of_andParts hq (.arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) h)
+    · cases hqm
+
+theorem constIn_of_andParts {e x u : SmtTerm} (hx : x ∈ andParts e) (h : ConstIn x u) : ConstIn e u := by
+  rcases andParts_cases' e with he | he | ⟨a, b, rfl⟩
+  · rw [he] at hx; cases hx
+  · rw [he, List.mem_singleton] at hx; subst hx; exact h
+  · have hlt : sizeOf b < sizeOf (SmtTerm.and a b) := by simp
+    simp only [andParts, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact .arg (by simp [argsOf]) h
+    · exact .arg (by simp [argsOf]) (constIn_of_andParts hx h)
+termination_by sizeOf e
+decreasing_by subst_vars; assumption
+
+theorem forallVars_cases (t : SmtTerm) : (forallVars t).2 = t ∨ ∃ x T b, t = .forall x T b := by
+  cases t <;> simp [forallVars]
+
+theorem constIn_forallVars {t u : SmtTerm} (h : ConstIn (forallVars t).2 u) : ConstIn t u := by
+  rcases forallVars_cases t with he | ⟨x, T, b, rfl⟩
+  · rwa [he] at h
+  · have he : (forallVars (.forall x T b)).2 = (forallVars b).2 := by simp only [forallVars]
+    have hlt : sizeOf b < sizeOf (SmtTerm.forall x T b) := by simp
+    rw [he] at h
+    exact .body (by simp [bodiesOf]) (constIn_forallVars h)
+termination_by sizeOf t
+decreasing_by subst_vars; assumption
+
+theorem argC_of_constIn_forall {x : native_String} {T : SmtType} {b u : SmtTerm} (h : ConstIn (.forall x T b) u) :
+    ArgC (.forall x T b) u := by
+  cases h with
+  | arg ha _ => simp [argsOf] at ha
+  | body hb h => exact .body hb h
+
+theorem argC_guardedConjs {mf : SmtTerm → Bool} {u : SmtTerm} : ∀ (before ps : List SmtTerm) {c : SmtTerm},
+    c ∈ guardedConjs mf before ps → ArgC c u → ∃ y ∈ before ++ ps, ArgC y u
+  | _, [], c, hc, _ => by simp [guardedConjs] at hc
+  | before, c0 :: cs, c, hc, h => by
+    simp only [guardedConjs, List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · cases hbf : before.filter mf with
+      | nil => simp only [hbf] at h; exact ⟨c0, by simp, h⟩
+      | cons b0 bs =>
+        simp only [hbf] at h
+        rcases argC_imp h with h | h
+        · obtain ⟨y, hy, h⟩ := argC_andC h
+          have : y ∈ before := (List.mem_filter.mp (by rw [hbf]; exact hy)).1
+          exact ⟨y, List.mem_append_left _ this, h⟩
+        · exact ⟨c0, by simp, h⟩
+    · obtain ⟨y, hy, h⟩ := argC_guardedConjs (before ++ [c0]) cs hc h
+      exact ⟨y, by simp only [List.mem_append, List.mem_cons, List.not_mem_nil] at hy ⊢; tauto, h⟩
+
+section
+variable {o : Ops} {Q : Nat → SmtTerm → Prop}
+
+/-- The constants of `t` that `rec` may give back have what `Q` says at the level `N`. -/
+def OQ (Q : Nat → SmtTerm → Prop) (N : Nat) (t : SmtTerm) : Prop := ∀ u, ArgC t u → Q N u
+
+/-- `Q` holds at higher levels. -/
+def QMono (Q : Nat → SmtTerm → Prop) : Prop := ∀ N N' u, N ≤ N' → Q N u → Q N' u
+
+/-- `Q` holds of the fresh symbols below the level. -/
+def QFresh (o : Ops) (Q : Nat → SmtTerm → Prop) : Prop := ∀ j pfx T N, j < N → Q N (o.fresh j pfx T)
+
+/-- From a state of level `L` at least, the runs of `m` make no fewer symbols, and give back what `R` says at the
+level where they end. -/
+def NL {α : Type} (L : Nat) (m : G α) (R : α → Nat → Prop) : Prop :=
+  ∀ s, L ≤ s.next → s.next ≤ (m s).2.next ∧ R (m s).1 (m s).2.next
+
+theorem OQ.mono (hQm : QMono Q) {N N' : Nat} {t : SmtTerm} (h : OQ Q N t) (hN : N ≤ N') : OQ Q N' t :=
+  fun u hu => hQm _ _ _ hN (h u hu)
+
+theorem NL.mono {α : Type} {L L' : Nat} {m : G α} {R : α → Nat → Prop} (h : NL L m R) (hL : L ≤ L') : NL L' m R :=
+  fun s hs => h s (Nat.le_trans hL hs)
+
+theorem nl_of {α : Type} {L : Nat} {m : G α} {P : α → Prop} {R : α → Nat → Prop} (h : NK L m P)
+    (hR : ∀ a N, L ≤ N → P a → R a N) : NL L m R :=
+  fun s hs => ⟨(h s hs).1, hR _ _ (Nat.le_trans hs (h s hs).1) (h s hs).2⟩
+
+theorem NL.and_nk {α : Type} {L : Nat} {m : G α} {R : α → Nat → Prop} {P : α → Prop} (h : NL L m R)
+    (hk : NK L m P) : NL L m (fun r N => R r N ∧ P r) :=
+  fun s hs => ⟨(h s hs).1, (h s hs).2, (hk s hs).2⟩
+
+theorem nl_pure (hQm : QMono Q) {L : Nat} {a : SmtTerm} (h : OQ Q L a) :
+    NL L (pure a : G SmtTerm) (fun r N => OQ Q N r) :=
+  fun _ hs => ⟨Nat.le_refl _, h.mono hQm hs⟩
+
+theorem nl_bind {α β : Type} {L : Nat} {m : G α} {f : α → G β} {R : α → Nat → Prop} {R' : β → Nat → Prop}
+    (hm : NL L m R) (hf : ∀ a L', L ≤ L' → R a L' → NL L' (f a) R') : NL L (m >>= f) R' := fun s hs => by
+  rw [run_bind]
+  obtain ⟨h1, h2⟩ := hm s hs
+  obtain ⟨h3, h4⟩ := hf _ _ (Nat.le_trans hs h1) h2 (m s).2 (Nat.le_refl _)
+  exact ⟨Nat.le_trans h1 h3, h4⟩
+
+theorem nl_bindK {α β : Type} {L : Nat} {m : G α} {f : α → G β} {P : α → Prop} {R' : β → Nat → Prop}
+    (hm : NK L m P) (hf : ∀ a, P a → NL L (f a) R') : NL L (m >>= f) R' := fun s hs => by
+  rw [run_bind]
+  obtain ⟨h1, h2⟩ := hm s hs
+  obtain ⟨h3, h4⟩ := hf _ h2 (m s).2 (Nat.le_trans hs h1)
+  exact ⟨Nat.le_trans h1 h3, h4⟩
+
+theorem oq_fresh (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q) {j N : Nat}
+    {pfx : String} {T : SmtType} (h : j < N) : OQ Q N (o.fresh j pfx T) := by
+  intro u hu
+  obtain ⟨d, hd⟩ := hfresh j pfx T
+  rw [hd] at hu
+  rw [argC_uconst hu, ← hd]; exact hQf _ _ _ _ h
+
+theorem nl_fresh (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q) {L : Nat}
+    {pfx : String} {T : SmtType} : NL L (G.fresh o pfx T) (fun r N => OQ Q N r) := fun s _ => by
+  rw [run_fresh]
+  exact ⟨Nat.le_succ _, oq_fresh hfresh hQf (Nat.lt_succ_self _)⟩
+
+theorem nl_fresh_bind {L : Nat} {pfx : String} {T : SmtType} {f : SmtTerm → G SmtTerm}
+    {R : SmtTerm → Nat → Prop} (hf : ∀ n, L ≤ n → NL (n + 1) (f (o.fresh n pfx T)) R) :
+    NL L (G.fresh o pfx T >>= f) R := fun s hs => by
+  rw [run_bind, run_fresh]
+  obtain ⟨h1, h2⟩ := hf s.next hs { s with next := s.next + 1 } (Nat.le_refl _)
+  exact ⟨by simp at h1 ⊢; omega, h2⟩
+
+theorem nl_fresh_ret (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q) {L : Nat}
+    {pfx : String} {T : SmtType} {f : SmtTerm → G SmtTerm}
+    (hf : ∀ n, L ≤ n → NK (n + 1) (f (o.fresh n pfx T)) (· = o.fresh n pfx T)) :
+    NL L (G.fresh o pfx T >>= f) (fun r N => OQ Q N r) := fun s hs => by
+  rw [run_bind, run_fresh]
+  obtain ⟨h1, h2⟩ := hf s.next hs { s with next := s.next + 1 } (Nat.le_refl _)
+  refine ⟨by simp at h1 ⊢; omega, ?_⟩
+  rw [h2]; exact oq_fresh hfresh hQf (by simp at h1 ⊢; omega)
+
+/-- What `letBound` binds a let variable to, where `rec` made `re` of its value. -/
+theorem nl_letBound (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q)
+    {L : Nat} {p re : SmtTerm} (hre : OQ Q L re) : NL L (letBound o p re) (fun bd N => OQ Q N bd) := by
+  unfold letBound
+  split
+  · exact nl_pure hQm hre
+  · exact nl_fresh_ret hfresh hQf fun n _ => nk_of o (rk_bind (rk_guarded (hiddenTag_false (by decide) (by decide)))
+      fun _ _ => rk_bind (rk_meaning _ trivial) fun _ _ => rk_pure rfl)
+
+/-- A list of runs, each of whose results has what `Q` says where `P` holds. -/
+theorem nl_mapM (hQm : QMono Q) {α : Type} {L : Nat} {f : α → G SmtTerm} {P : Prop} :
+    ∀ {l : List α}, (∀ a ∈ l, NL L (f a) (fun r N => P → OQ Q N r)) →
+      NL L (l.mapM f) (fun rs N => rs.length = l.length ∧ (P → ∀ r ∈ rs, OQ Q N r))
+  | [], _ => fun _ _ => ⟨Nat.le_refl _, rfl, fun _ r hr => by rw [List.mapM_nil, run_pure] at hr; cases hr⟩
+  | a :: l, h => by
+    rw [List.mapM_cons]
+    refine nl_bind (h a (by simp)) fun r L' hL hr => ?_
+    refine nl_bind ((nl_mapM hQm fun a ha => h a (by simp [ha])).mono hL) fun rs L'' hL' hrs => ?_
+    exact fun s hs => ⟨Nat.le_refl _, by rw [run_pure]; simp [hrs.1], fun hp r' hr' => by
+      rw [run_pure] at hr'
+      simp only [List.mem_cons] at hr'
+      rcases hr' with rfl | hr'
+      · exact (hr hp).mono hQm (Nat.le_trans hL' hs)
+      · exact (hrs.2 hp r' hr').mono hQm hs⟩
+
+theorem nl_recOp (hQm : QMono Q) {L : Nat} {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} (he : OQ Q L e)
+    (hr : ∀ a ∈ argsOf e, NL L (r a) (fun x N => valArgs e = argsOf e → OQ Q N x)) :
+    NL L (recOp o r p fs e) (fun x N => OQ Q N x) := by
+  unfold recOp mapArgsM
+  refine nl_bind (R := fun res N => OQ Q N res) (nl_bind (nl_mapM hQm hr) fun as L' hL has => ?_)
+    fun res L' _ hres => ?_
+  · refine fun s hs => ⟨Nat.le_refl _, fun u hu => ?_⟩
+    rcases argC_withArgsOf has.1 hu with ⟨a', ha', h, hv⟩ | h
+    · exact hQm _ _ _ hs (has.2 hv a' ha' u h)
+    · exact hQm _ _ _ (Nat.le_trans hL hs) (he u h)
+  · split
+    · split
+      · exact nl_pure hQm hres
+      · split
+        · exact nl_bindK (nk_of o (rk_failure _ _ _)) fun _ _ => nl_pure hQm hres
+        · exact nl_pure hQm hres
+    · exact nl_pure hQm hres
+
+theorem nl_recCons (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q) {L : Nat}
+    {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
+    (hr : ∀ {I D : SmtTerm → Prop} {L : Nat} a, RK o I D L (r a) (fun _ => True)) :
+    NL L (recCons o r p fs e) (fun x N => OQ Q N x) := by
+  unfold recCons
+  refine nl_bindK (nk_of o (rk_mapArgsM fun a => hr a)) fun res _ => ?_
+  dsimp only
+  generalize (if (o.classOf res).isSome = true then "abs" else "adt") = pfx
+  refine nl_fresh_ret hfresh hQf fun n _ => nk_of o ?_
+  refine rk_bind (rk_guarded (hiddenTag_false (by decide) (by decide))) fun _ _ =>
+    rk_bind (rk_meaning _ trivial) fun _ _ => rk_bind (rk_noteBuild _ _ _) fun _ _ => ?_
+  split
+  · split
+    · exact rk_pure rfl
+    · split
+      · exact rk_bind (hr _) fun c _ => rk_bind (rk_failure _ _ _) fun _ _ => rk_pure rfl
+      · exact rk_pure rfl
+  · exact rk_pure rfl
+
+theorem nl_recForall (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T)
+    (hQf : QFresh o Q) {L : Nat} {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm}
+    {x : native_String} {T : SmtType} {b : SmtTerm} {pol : Option Bool}
+    (hlift : o.liftAsm (.forall x T b) = ([], .forall x T b)) (he : OQ Q L (.forall x T b))
+    (hr : ∀ c pol', OQ Q L c → NL L (r p c pol') (fun y N => OQ Q N y)) :
+    NL L (recForall o r p (.forall x T b) pol) (fun y N => OQ Q N y) := by
+  unfold recForall
+  rw [hlift]
+  simp only [List.mapM_nil, pure_bind]
+  generalize hfv : forallVars (.forall x T b) = vb
+  obtain ⟨vs, b'⟩ := vb
+  dsimp only
+  have hc : ∀ ca ∈ forallConjuncts o vs b', OQ Q L ca.1 := by
+    intro ca hca u hu
+    unfold forallConjuncts at hca
+    obtain ⟨c0, hc0, rfl⟩ := List.mem_map.mp hca
+    obtain ⟨y, hy, h⟩ := argC_guardedConjs [] _ hc0 hu
+    simp only [List.nil_append] at hy
+    have h' : ConstIn (forallVars (.forall x T b)).2 u := by rw [hfv]; exact constIn_of_andParts hy h.constIn
+    exact he u (argC_of_constIn_forall (constIn_forallVars h'))
+  refine nl_bind (nl_mapM (P := True) hQm fun ca hca => ?_) fun res L' _ hres =>
+    nl_pure hQm fun u hu => by obtain ⟨y, hy, h⟩ := argC_andC hu; exact hres.2 trivial y hy u h
+  obtain ⟨c, args⟩ := ca
+  have hcq : OQ Q L c := hc _ hca
+  have hv : ∀ {m : G SmtTerm}, NL L m (fun y N => OQ Q N y) → NL L m (fun y N => True → OQ Q N y) :=
+    fun h s hs => ⟨(h s hs).1, fun _ => (h s hs).2⟩
+  dsimp only
+  split
+  · exact hv (hr c pol hcq)
+  · split
+    · exact hv (nl_bindK (nk_of o (rk_quant _ _ _ _)) fun _ _ => nl_pure hQm fun u hu => (argC_bool hu).elim)
+    · refine hv (nl_fresh_ret hfresh hQf fun n _ => nk_of o ?_)
+      exact rk_hidden trivial (rk_bind (rk_quant _ _ _ _) fun _ _ => rk_pure rfl)
+    · refine hv (nl_fresh_ret hfresh hQf fun n _ => nk_of o ?_)
+      refine rk_hidden trivial ?_
+      exact rk_fresh_bind fun n' _ => rk_bind (rk_defn _ fun _ _ _ _ => .inl trivial) fun _ _ =>
+        rk_bind (rk_quant _ _ _ _) fun _ _ => rk_bind (rk_quant _ _ _ _) fun _ _ => rk_pure rfl
+
+section
+variable (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) (hQf : QFresh o Q)
+  (hinj : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q)
+include hQm hfresh hQf hinj
+
+theorem nl_recAnd {L n : Nat} {p : SmtTerm} {fs ps : List SmtTerm} {pol : Option Bool}
+    (hps : ∀ q ∈ ps, OQ Q L q) : NL L (recAnd o n p fs ps pol) (fun x N => OQ Q N x) := by
+  cases n with
+  | zero =>
+    rw [recAnd]
+    exact nl_bindK (nk_of o (rk_outside _)) fun _ _ => by
+      split
+      · exact nl_pure hQm fun u hu => by obtain ⟨x, hx, h⟩ := argC_andOf hu; exact hps x hx u h
+      · exact nl_fresh hfresh hQf
+  | succ n =>
+    rw [recAnd]
+    split
+    · rename_i x hx
+      have hx' : x ∈ (simpleGroups o fs ps conjunctsF).map andC := by rw [hx]; exact List.mem_singleton_self x
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx'
+      exact nl_pure hQm fun u hu => by
+        obtain ⟨q, hq, h⟩ := argC_andC hu; exact hps q (mem_simpleGroups hg hq) u h
+    · exact nl_fresh_ret hfresh hQf fun n1 _ => nk_of o (rk_bind ((rk_levels hfresh hinj n).2.2.2.1 _ p fs _ pol).gen
+        fun _ _ => rk_bind (rk_meaning _ trivial) fun _ _ => rk_pure rfl)
+
+theorem nl_recOr {L n : Nat} {p : SmtTerm} {fs ps : List SmtTerm} {pol : Option Bool}
+    (hps : ∀ q ∈ ps, OQ Q L q) : NL L (recOr o n p fs ps pol) (fun x N => OQ Q N x) := by
+  cases n with
+  | zero =>
+    rw [recOr]
+    exact nl_bindK (nk_of o (rk_outside _)) fun _ _ => by
+      split
+      · exact nl_pure hQm fun u hu => by obtain ⟨x, hx, h⟩ := argC_orOf hu; exact hps x hx u h
+      · exact nl_fresh hfresh hQf
+  | succ n =>
+    rw [recOr]
+    split
+    · rename_i x hx
+      have hx' : x ∈ (simpleGroups o fs ps negatedF).map orC := by rw [hx]; exact List.mem_singleton_self x
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx'
+      exact nl_pure hQm fun u hu => by
+        obtain ⟨q, hq, h⟩ := argC_orC hu; exact hps q (mem_simpleGroups hg hq) u h
+    · exact nl_fresh_ret hfresh hQf fun n1 _ => nk_of o (rk_bind ((rk_levels hfresh hinj n).2.2.2.2.2 _ p fs _ pol).gen
+        fun _ _ => rk_bind (rk_meaning _ trivial) fun _ _ => rk_pure rfl)
+
+variable (hlift : ∀ e, o.liftAsm e = ([], e)) (hqa : ∀ t, o.quotArg t = none)
+include hlift hqa
+
+set_option maxHeartbeats 1000000 in
+/-- **The constants that `rec` gives back have what `Q` says**, where those of its input that it may give back
+(`ArgC`) do at the level of the run: `Q` holds at higher levels, and of the fresh symbols below the level. So
+`rec` gives back a constant only where it reads it out of the input, binds it to a let variable, or makes it. -/
+theorem rec_argConsts : ∀ n : Nat,
+    (∀ p fs e pol L, OQ Q L e → NL L (rec o n p fs e pol) (fun r N => OQ Q N r)) ∧
+    (∀ p fs ms b pol L, (∀ m ∈ ms, OQ Q L m) → OQ Q L b →
+      NL L (recLets o n p fs ms b pol) (fun r N => OQ Q N r))
+  | 0 => by
+    refine ⟨fun p fs e pol L he => ?_, fun p fs ms b pol L _ hb => ?_⟩
+    · rw [rec]; exact nl_bindK (nk_of o (rk_outside e)) fun _ _ => by
+        split
+        · exact nl_pure hQm he
+        · exact nl_fresh hfresh hQf
+    · rw [recLets]; exact nl_bindK (nk_of o (rk_outside b)) fun _ _ => by
+        split
+        · exact nl_pure hQm hb
+        · exact nl_fresh hfresh hQf
+  | n + 1 => by
+    obtain ⟨ihrec, ihlets⟩ := rec_argConsts n
+    obtain ⟨hrec, -, -, -, -, -⟩ := rk_levels hfresh hinj n
+    have hg : ∀ {cs r : String}, r ≠ "representative" → r ≠ "meaning" → ∀ {I D : SmtTerm → Prop} {L : Nat} {b e : SmtTerm},
+        RK o I D L (G.guarded b e (cs, r)) (fun _ => True) := fun h1 h2 => rk_guarded (hiddenTag_false h1 h2)
+    have harg : ∀ p fs e L, OQ Q L e → ∀ a ∈ argsOf e,
+        NL L (rec o n p fs a none) (fun x N => valArgs e = argsOf e → OQ Q N x) := by
+      intro p fs e L he a ha
+      by_cases hv : valArgs e = argsOf e
+      · exact fun s hs => let h := ihrec p fs a none L (fun u hu => he u (.arg (hv ▸ ha) hu)) s hs; ⟨h.1, fun _ => h.2⟩
+      · exact nl_of (nk_of o (hrec p fs a none).gen) fun _ _ _ _ h => (hv h).elim
+    have hsub : ∀ {e a : SmtTerm}, a ∈ valArgs e → ∀ {L}, OQ Q L e → OQ Q L a :=
+      by intro _ _ ha _ he u hu; exact he u (.arg ha hu)
+    refine ⟨fun p fs e pol L he => ?_, fun p fs ms b pol L hms hb => ?_⟩
+    · unfold rec
+      by_cases hs : o.special e = true
+      · simp only [hs, ↓reduceIte]; exact nl_bindK (nk_of o (rk_outside e)) fun _ _ => nl_pure hQm he
+      simp only [hs, Bool.false_eq_true, ↓reduceIte]
+      cases hab : assumeOf e with
+      | some cb =>
+        obtain ⟨c, b⟩ := cb
+        have hb : OQ Q L b := by
+          unfold assumeOf at hab
+          split at hab
+          · cases hab; exact hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he
+          · cases hab
+        dsimp only
+        by_cases hm : mentions o.special 1000 c = true
+        · simp only [hm, ↓reduceIte]; exact nl_bindK (nk_of o (rk_outside e)) fun _ _ => nl_pure hQm he
+        · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+          split
+          · exact nl_fresh_bind fun n1 hn1 => nl_bindK nk_guarded fun _ _ =>
+              nl_bindK (nk_of o (rk_meaning _ trivial)) fun _ _ =>
+              nl_bindK (nk_of o (rk_noteFailure _)) fun _ _ => nl_bindK (nk_of o (rk_defn_imp _ _ _)) fun _ _ =>
+              nl_fresh_bind fun n2 hn2 => nl_bindK (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
+              nl_bindK (nk_of o (hrec _ fs c _).gen) fun _ _ => nl_bindK nk_guarded fun _ _ =>
+              (ihrec p fs b pol L hb).mono (by omega)
+          · split
+            · exact nl_bindK (nk_of o (hrec p fs c _).gen) fun c' _ => nl_bindK (nk_of o (rk_failure _ _ _)) fun _ _ =>
+                ihrec p fs b pol L hb
+            · exact nl_fresh_bind fun n1 hn1 => nl_bindK nk_guarded fun _ _ =>
+                nl_bindK (nk_of o (rk_meaning _ trivial)) fun _ _ =>
+                nl_bindK (nk_of o (rk_noteFailure _)) fun _ _ => nl_bindK (nk_of o (rk_defn_imp _ _ _)) fun _ _ =>
+                nl_fresh_bind fun n2 hn2 => nl_fresh_bind fun n3 hn3 =>
+                nl_bindK (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
+                nl_bindK (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
+                nl_bindK (nk_of o (hrec _ fs c _).gen) fun _ _ => nl_bindK nk_guarded fun _ _ =>
+                nl_bindK (nk_of o (hrec _ fs c _).gen) fun _ _ => nl_bindK nk_guarded fun _ _ =>
+                (ihrec p fs b pol L hb).mono (by omega)
+      | none =>
+      dsimp only
+      cases hl : letOf e with
+      | some mb =>
+        obtain ⟨marks, b⟩ := mb
+        unfold letOf at hl
+        split at hl
+        · rename_i c b' el
+          split_ifs at hl
+          cases hl
+          have hc : OQ Q L c := fun u hu => he u (.arg (a := .xor c (.Boolean true)) (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) (.arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) hu))
+          exact ihlets p fs _ b pol L (fun m hm u hu => hc u (argC_of_letMarks hm hu))
+            (hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he)
+        · cases hl
+      | none =>
+      dsimp only
+      cases e
+      all_goals dsimp only
+      all_goals try (
+        split
+        · rename_i x hx; rw [hqa] at hx; cases hx
+        · split
+          · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
+          · exact nl_recOp hQm he (harg p fs _ L he))
+      case eq a b =>
+        cases hq : o.quotEq (.eq a b)
+        rotate_left
+        · exact nl_bindK (nk_of o (hrec p fs a none).gen) fun re1 _ => nl_bindK (nk_of o (hrec p fs b none).gen) fun re2 _ =>
+            nl_fresh_ret hfresh hQf fun n1 _ => nk_of o (rk_bind (hg (by decide) (by decide)) fun _ _ =>
+            rk_bind (rk_meaning _ trivial) fun _ _ =>
+            rk_bind (hrec p fs _ none).gen fun r1 _ => rk_bind (hrec p fs _ none).gen fun r2 _ =>
+            rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
+            rk_pure rfl)
+        · dsimp only
+          split
+          · rename_i x hx; rw [hqa] at hx; cases hx
+          · split
+            · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
+            · exact nl_recOp hQm he (harg p fs _ L he)
+      case «forall» x T b =>
+        exact nl_recForall hQm hfresh hQf (hlift _) he fun c pol' hc => ihrec p fs c pol' L hc
+      case not x =>
+        exact nl_bind (ihrec p fs x _ L (hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he)) fun x' L' _ hx' =>
+          nl_pure hQm fun u hu => hx' u (argC_not hu)
+      case imp l r =>
+        split
+        · refine nl_recOr hQm hfresh hQf hinj fun q hq => ?_
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+          rcases hq with rfl | rfl
+          · exact fun u hu => hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he u (argC_not hu)
+          · exact hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he
+        · exact nl_bind (ihrec p fs l none L (hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he)) fun l' L' hL hl' =>
+            nl_bind (ihrec p fs r none L' ((hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he).mono hQm hL)) fun r' L'' hL' hr' =>
+            nl_pure hQm fun u hu => by
+              rcases argC_impliesC 1000 hu with h | h
+              · exact (hl'.mono hQm hL') u h
+              · exact hr' u h
+      case and x y =>
+        exact nl_recAnd hQm hfresh hQf hinj fun q hq u hu => he u (argC_of_andParts hq hu)
+      case or x y =>
+        exact nl_recOr hQm hfresh hQf hinj fun q hq u hu => he u (argC_of_orParts hq hu)
+      case ite c t el =>
+        split
+        · exact nl_pure hQm he
+        · refine nl_fresh_bind fun n1 hn1 => nl_fresh_bind fun n2 hn2 => nl_fresh_ret hfresh hQf fun n3 hn3 => nk_of o ?_
+          refine rk_bind (hrec p fs c none).gen fun c' _ => ?_
+          refine rk_bind (rk_define _ _ _ _ _ trivial) fun _ _ =>
+            rk_bind (rk_define _ _ _ _ _ trivial) fun _ _ => ?_
+          have hlev := keeps_levels o n
+          exact rk_iteTail (fun k0 k1 => G.mergeCalls o (fun q a => rec o n q [] a none) (o.fresh n1 "b" .Bool) k0 k1)
+            (rk_own (hrec _ _ t pol).gen) (fun _ => hg (by decide) (by decide))
+            (rk_own (hrec _ _ el pol).gen) (fun _ => hg (by decide) (by decide))
+            (fun _ _ => rk_bind (rk_meaning _ trivial) fun _ _ => rk_pure rfl)
+            (keeps_own (hlev.1 _ _ t pol)) (fun _ => keeps_guarded _ _ rfl)
+            (keeps_own (hlev.1 _ _ el pol)) (fun _ => keeps_guarded _ _ rfl)
+            (fun k0 k1 s PT PE hPT hPE hdisj h01 h1 hT hE =>
+              mergeCalls_run (fun q a => (hrec q [] a none).gen) _ s hPT hPE hdisj h01 h1 hT hE)
+            hfresh hinj rfl rfl (by omega) (by omega) (by omega)
+    · cases ms with
+      | nil => rw [recLets]; exact ihrec p fs b pol L hb
+      | cons m ms =>
+        rw [recLets]
+        split
+        · exact ihlets p fs ms b pol L (fun m' hm' => hms m' (by simp [hm'])) hb
+        · rename_i x v hv
+          obtain ⟨y, w, rfl⟩ : ∃ y w, m = .ite (.xor (.eq (.String x) (.String y)) (.Boolean true)) v w := by
+            unfold letVarOf at hv; split at hv
+            · cases hv; exact ⟨_, _, rfl⟩
+            · cases hv
+          have hvq : OQ Q L v := fun u hu => hms _ List.mem_cons_self u (.arg (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) hu)
+          refine nl_bind (ihrec p fs v none L hvq) fun re L' hL hre => ?_
+          refine nl_bind ((nl_letBound hQm hfresh hQf (p := p) hre).and_nk (nk_letBound hfresh p re))
+            fun bd L'' hL' hbd => ?_
+          obtain ⟨hbq, hbu⟩ := hbd
+          refine ihlets p fs ms _ pol L'' (fun m' hm' => (hms m' (by simp [hm'])).mono hQm (by omega)) fun u hu => ?_
+          rcases argC_replaceT hbu 1000 hu with rfl | h
+          · obtain ⟨s, T, rfl⟩ := hbu; exact hbq _ .here
+          · exact (hb.mono hQm (by omega)) u h
+
+end
+end
+
 end Inox.Rules.Coverage.Gen
