@@ -44,11 +44,15 @@ theorem mergedSite_of_site {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {
     (hsts : ∀ st ∈ I.sts, st ∈ pre) (hkept : KeptConds I.o I.e₀) (hcalls : KeptCalls I.o I.e₀)
     (hwv : ∀ L s, Within L true I.e₀ s → I.w (plainOf s) = I.v (plainOf s))
     {b : Eo.Term} {q j : SmtTerm × SmtTerm} {g fi : SmtTerm} (hbg : __eo_to_smt b = I.w g)
+    (hj : j ∈ candsOf (startCands r) (semTargets r) pre) (hj1 : j.1 = I.w I.start)
+    (hh : smtHead I.lhs = smtHead j.2) (hpb : paramsB I.e.params (smtArgs j.2) = true)
     (hσ : ∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x))
     (hq : q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi)
     (hs : Site I.o I.start I.e₀ I.run.2.clauses.paths g fi) :
     let p := pathsSemP (pathsOf r) (semTargets r) pre
-    (q.2 = substSmt (I.σ j) fi ∧ Site I.o I.start I.e₀ I.run.2.clauses.paths g fi) ∨
+    (∀ K', (∀ l ∈ p.withNorm (p.under (__eo_to_smt b)), l ∈ K') → clashK K' = false →
+      reachedBy p.eqs p.base p.alls ((candsOf (startCands r) (semTargets r) pre) ++
+        (candsOf (startCands r) (semTargets r) pre).map fun j => (j.1, p.normCall j.2)) K' q.2 = true) ∨
       MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b)))
         q.2 := by
   intro p
@@ -57,13 +61,18 @@ theorem mergedSite_of_site {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {
     unfold MergedAt
     simp only [reachedInCases, hcl, Bool.true_or]
   have hcl : clashK (p.withNorm (p.under (I.w g))) = false := by rw [← hbg]; simpa using hcl
-  refine .inl ⟨?_, hs⟩
-  rcases hq with hq | hq
-  · exact hq
-  rw [hq]
-  exact site_w_eq ok.hyp p ok.homo ok.vstart ok.start hcl
-    (fun b' g' c' t' hr => defs_of_printedExp ok.printed hsts b' g' c' t' (by rw [genBody_paths]; exact hr))
-    (fun b' g' c' t' hr => ok.printed.exp _ (by rw [genBody_paths]; exact hr)) hkept hcalls hwv hσ hs
+  have hrow := fun b' g' c' t' hr =>
+    defs_of_printedExp ok.printed hsts b' g' c' t' (by rw [genBody_paths]; exact hr)
+  have hexp := fun b' g' c' t' hr => ok.printed.exp (b', g', c', t') (by rw [genBody_paths]; exact hr)
+  have hq2 : q.2 = substSmt (I.σ j) fi := by
+    rcases hq with hq | hq
+    · exact hq
+    rw [hq]
+    exact site_w_eq ok.hyp p ok.homo ok.vstart ok.start hcl hrow hexp hkept hcalls hwv hσ hs
+  refine .inl fun K' hK hcl' => ?_
+  rw [hbg] at hK
+  exact reachedBy_of_site_ext ok.hyp p ok.homo ok.vstart ok.start hK hcl' (List.mem_append_left _ hj) hj1 ok.eq
+    ok.term hh hpb hσ hq2 hrow hexp hkept hcalls hs
 
 end Sites
 
