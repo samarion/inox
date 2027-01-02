@@ -291,6 +291,14 @@ theorem rk_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) :
 theorem rk_noteRead (p re rep : SmtTerm) : RK o I D L (G.noteRead p re rep) (fun _ => True) :=
   fun _ _ => ⟨run_of_eq (Nat.le_refl _) rfl rfl rfl, trivial⟩
 
+theorem rk_typing (p re : SmtTerm) (t : QTyping) : RK o I D L (G.typing p re t) (fun _ => True) :=
+  rk_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+
+theorem rk_notePolarized (d : SmtTerm) (k : Option Bool) : RK o I D L (G.notePolarized o d k) (fun _ => True) := by
+  unfold G.notePolarized; split
+  · exact fun _ _ => ⟨run_of_eq (Nat.le_refl _) rfl rfl rfl, trivial⟩
+  · exact rk_pure trivial
+
 /-- A `Run` reads only the numbers of symbols made and the clauses. -/
 theorem Run.congr {s1 s2 t1 t2 : St} (h : Run o I D s1 t1) (hs : s2.next = s1.next ∧ s2.clauses = s1.clauses)
     (ht : t2.next = t1.next ∧ t2.clauses = t1.clauses) : Run o I D s2 t2 := by
@@ -837,7 +845,8 @@ theorem rk_levels : ∀ n : Nat,
             rk_fresh_bind fun n1 _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
             rk_bind (rk_meaning _ (.inr ⟨by decide, rfl⟩)) fun _ _ =>
             rk_bind (hrec p fs _ none).gen fun r1 _ => rk_bind (hrec p fs _ none).gen fun r2 _ =>
-            rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
+            rk_bind (hrec p fs _ _).gen fun d _ => rk_bind (rk_notePolarized _ _) fun _ _ =>
+            rk_bind (hg (by decide) (by decide)) fun _ _ => rk_bind (rk_typing _ _ _) fun _ _ =>
             rk_pure trivial
         · exact rk_recTail (fun a => (hrec p fs a none).gen) (fun a q => (hrec p fs a q).gen)
       case «forall» x T b => exact rk_recForall fun a pol' => (hrec p fs a pol').gen

@@ -765,7 +765,8 @@ theorem ck_levels : ∀ n : Nat,
             ck_fresh_ret fun n1 _ => nk_of o (rk_bind (hg (by decide) (by decide)) fun _ _ =>
             rk_bind (rk_meaning _ trivial) fun _ _ =>
             rk_bind (hrec p fs _ none).gen fun r1 _ => rk_bind (hrec p fs _ none).gen fun r2 _ =>
-            rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
+            rk_bind (hrec p fs _ _).gen fun d _ => rk_bind (rk_notePolarized _ _) fun _ _ =>
+            rk_bind (hg (by decide) (by decide)) fun _ _ => rk_bind (rk_typing _ _ _) fun _ _ =>
             rk_pure rfl)
         · dsimp only
           unfold recTail
@@ -1510,7 +1511,8 @@ theorem rec_argConsts : ∀ n : Nat,
             nl_fresh_ret hfresh hQf fun n1 _ => nk_of o (rk_bind (hg (by decide) (by decide)) fun _ _ =>
             rk_bind (rk_meaning _ trivial) fun _ _ =>
             rk_bind (hrec p fs _ none).gen fun r1 _ => rk_bind (hrec p fs _ none).gen fun r2 _ =>
-            rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
+            rk_bind (hrec p fs _ _).gen fun d _ => rk_bind (rk_notePolarized _ _) fun _ _ =>
+            rk_bind (hg (by decide) (by decide)) fun _ _ => rk_bind (rk_typing _ _ _) fun _ _ =>
             rk_pure rfl)
         · dsimp only
           unfold recTail
