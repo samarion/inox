@@ -2,6 +2,7 @@
 module
 public import Inox.Rules.Coverage.GeneratorCost
 public import Inox.Rules.Coverage.GeneratorFreshenCost
+public import Inox.Rules.Coverage.GeneratorSubstTame
 
 @[expose] public section
 
@@ -174,5 +175,75 @@ theorem fuelOk_inox (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = som
     (outCost_of_repl hO (fun F _ _ h => Decls.cost_mono _ _ F h) hR) ht hq hl hn
 
 end
+
+/-! ## The refinements of Inox's calls, substituted -/
+
+theorem chainB_spine (f : SmtTerm) : InoxOps.chainB f = InoxOps.chainB (spine f).1 := by
+  cases f
+  case Apply g b => simp only [InoxOps.chainB, spine]; exact chainB_spine g
+  all_goals rfl
+termination_by sizeOf f
+
+/-- Whether a term is a binder that Inox's operations call special. -/
+def ecB : SmtTerm → Bool
+  | .exists .. | .choice .. => true
+  | _ => false
+
+theorem inox_special_of_ne {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders} {t : SmtTerm}
+    (hA : ∀ f a, t ≠ .Apply f a) : (inoxOps heads refs bnd).special t = ecB t := by
+  cases t
+  case Apply f a => exact absurd rfl (hA f a)
+  all_goals rfl
+
+theorem inox_call_of_ne {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders} {t : SmtTerm}
+    (hA : ∀ f a, t ≠ .Apply f a) : (inoxOps heads refs bnd).call t = false := by
+  cases t
+  case Apply f a => exact absurd rfl (hA f a)
+  all_goals rfl
+
+theorem ecB_subst {σ : Subst} {t : SmtTerm} (hu : ∀ s T, t ≠ .UConst s T) : ecB (substSmt σ t) = ecB t := by
+  cases t
+  case UConst s T => exact absurd rfl (hu s T)
+  all_goals rfl
+
+theorem inoxOps_opsSubst (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders) (σ : Subst) :
+    OpsSubst (inoxOps heads refs bnd) σ where
+  special t hh hm := by
+    by_cases hA : ∃ f a, t = .Apply f a
+    · obtain ⟨f, a, rfl⟩ := hA
+      have hf := hh _ .refl f a rfl
+      have hs := spine_substSmt σ f hf
+      simp only [substSmt, inoxOps]
+      rw [chainB_spine (substSmt σ f), hs, ← chainB_spine]
+    · by_cases hu : ∃ s T, t = .UConst s T
+      · obtain ⟨s, T, rfl⟩ := hu
+        rw [substSmt, not_moved hm s T rfl]
+      · have hA' : ∀ f a, t ≠ .Apply f a := fun f a h => hA ⟨f, a, h⟩
+        have hA'' : ∀ f a, substSmt σ t ≠ .Apply f a := fun f a h =>
+          let ⟨x, y, hx, _⟩ := inv_apply (fun ⟨s, T, h', _⟩ => hu ⟨s, T, h'⟩) h; hA' x y hx
+        rw [inox_special_of_ne hA', inox_special_of_ne hA'', ecB_subst fun s T h => hu ⟨s, T, h⟩]
+  call t hh hm := by
+    by_cases hA : ∃ f a, t = .Apply f a
+    · obtain ⟨f, a, rfl⟩ := hA
+      have hs := spine_substSmt σ f (hh _ .refl f a rfl)
+      simp only [substSmt, inoxOps, hs]
+    · by_cases hu : ∃ s T, t = .UConst s T
+      · obtain ⟨s, T, rfl⟩ := hu
+        rw [substSmt, not_moved hm s T rfl]
+      · have hA' : ∀ f a, t ≠ .Apply f a := fun f a h => hA ⟨f, a, h⟩
+        have hA'' : ∀ f a, substSmt σ t ≠ .Apply f a := fun f a h =>
+          let ⟨x, y, hx, _⟩ := inv_apply (fun ⟨s, T, h', _⟩ => hu ⟨s, T, h'⟩) h; hA' x y hx
+        rw [inox_call_of_ne hA', inox_call_of_ne hA'']
+  headConst t h := by
+    by_contra hn
+    refine h fun f y hf => ?_
+    simp only [inoxOps]
+    rcases hsp : spine f with ⟨hd, k⟩
+    rw [hsp] at hf
+    simp only at hf
+    subst hf
+    cases hd
+    case UConst s T => exact absurd ⟨s, T, rfl⟩ hn
+    all_goals rfl
 
 end Inox.Rules.Coverage.Gen
