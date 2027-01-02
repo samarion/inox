@@ -310,10 +310,18 @@ def testerOf : Sexp → Option String
 
 /-- The invariant `e`, of the datatype value `x`, with the calls of the functions of `defs`, each with
 its parameters and its body, inlined, `n` deep. It is none unless `e` is then made of literals, the
-operators of arithmetic, comparisons and logic, and selections of `fields` and tests of the constructor of `x`:
+operators of arithmetic, comparisons and logic, selections of `fields` and of the components of the tuples that
+these hold, and tests of the constructor of `x`:
 such an invariant is an expression of the fields of the value. -/
 def invariantForm (defs : String → Option (List String × Sexp)) (fields : List String) (n : Nat)
     (x : String) (e : Sexp) : Option Sexp :=
+  -- a selection of a field of `x`, or of a component of a tuple that one holds, as `go` reads them
+  let rec fieldOf : Sexp → Bool
+    | .expr [.atom f, .atom y] => y == x && fields.contains f
+    | .expr [.expr [.atom "as", .atom f, _], .atom y] => y == x && fields.contains f
+    | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], a]
+    | .expr [.expr [.atom "_", .atom "tuple.select", _], a] => fieldOf a
+    | _ => false
   -- the values of the parameters of the function whose body is read
   let rec go (n : Nat) (σ : List (String × Sexp)) : Nat → Sexp → Option Sexp
     | 0, _ => none
@@ -335,6 +343,10 @@ def invariantForm (defs : String → Option (List String × Sexp)) (fields : Lis
       | _, some (.atom y) =>
         let e := Sexp.expr [h, .atom y]
         if y == x && (testerOf e).isSome then some e else none
+      -- the component of a tuple that a field of `x`, or a component of one, holds
+      | .expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], some a@(.expr [_, _])
+      | .expr [.atom "_", .atom "tuple.select", _], some a@(.expr [_, _]) =>
+        if fieldOf a then some (.expr [h, a]) else none
       | _, _ => none
     | _, _ => none
   termination_by k => (n, k)

@@ -1368,6 +1368,42 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { fns with inner := [], noVals := [], codeFails := fns.codeFails ++ gs.filterMap fun g => (names.lookup g).map fun y =>
       (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
+mutual
+/-- The function types in the type. -/
+def arrowTys : Ty → List Ty
+  | .FunctionType ts u => .FunctionType ts u :: (arrowTysL ts ++ arrowTys u)
+  | .PiType ps u => .PiType ps u :: arrowTys u
+  | .ADTType _ ts | .TupleType ts => arrowTysL ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => arrowTys t
+  | .MapType k v => arrowTys k ++ arrowTys v
+  | _ => []
+/-- The function types in the types. -/
+def arrowTysL : List Ty → List Ty
+  | [] => []
+  | t :: ts => arrowTys t ++ arrowTysL ts
+end
+
+/-- Whether two erased types may have a common instance, as far as their heads tell. -/
+def mayMeet : Ty → Ty → Bool
+  | .ADTType s _, .ADTType s' _ => s == s'
+  | .IntegerType, .ADTType _ _ | .BooleanType, .ADTType _ _ | .ADTType _ _, .IntegerType | .ADTType _ _, .BooleanType
+  | .IntegerType, .BooleanType | .BooleanType, .IntegerType => false
+  | _, _ => true
+
+/-- The link without the dispatchers of `Link.wa` of types that no function value of the input has: no lambda that the link
+names, and no variable, field, parameter or result of a function is of such a type. The solver applies its ranks of the
+recursive functions by them, whose arguments may be of any types. -/
+def _root_.Inox.Joined.Link.withoutRanks (L : Link) (R : InputRead) : Link :=
+  let Ts := ((R.vars.map Prod.snd ++ (R.ctors.flatMap fun (Constructor.Constructor _ _ fs) => fs.map fun (Param.Param _ T) => T) ++
+    R.funs.flatMap fun (FunDef.FunDef _ _ _ ts u _) => u :: ts).flatMap arrowTys).map erase
+  let Ls := R.codedLams.map fun q => erase_all (param_types q.1)
+  let meets (ts us : List Ty) := ts.length == us.length && (ts.zip us).all fun p => mayMeet p.1 p.2
+  { L with wa := L.wa.filter fun (g, T) => (L.lc ++ L.lf).any (·.2.2.2 == g) || match erase T with
+      | .FunctionType ts _ => Ls.any (meets ts) || Ts.any fun
+        | .FunctionType us _ => meets ts us
+        | _ => true
+      | _ => true }
+
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients
 (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
 rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
@@ -1383,7 +1419,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   let r := (sharedDefs r).getD r
   (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls (eqvs := true) R r
-      (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
+      ((((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R).withoutRanks R)
       fun r L => match L.withQuots R r with
   | some (L, es) => (L.quotRefs R r).findSome? fun L => match L.quots with
     | some Q =>

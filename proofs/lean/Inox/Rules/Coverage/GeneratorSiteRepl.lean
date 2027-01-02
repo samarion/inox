@@ -12,6 +12,7 @@ import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
+@[expose] public section
 
 /-!
 # Sites below replaced lets
@@ -123,6 +124,48 @@ theorem SiteA.site_of_kept {o : Ops} {start e₀ : SmtTerm} {P : List PathRow} {
     subst this hb
     exact hl'
   exact ⟨L', s, hL, hwu.within.mono hUL', hc, as, has, hfi⟩
+
+/-- **Through a view that maps what the generator binds each let variable to to the view of its plain value,
+the replaced term has the plain form of the source** (`plain_rt` at each step of `Repl`). -/
+theorem Repl.plain_view {o : Ops} (hO : Hyp o) {σ : List (native_String × SmtType × SmtTerm)}
+    (hv : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd →
+      substSmt σ bd = substSmt σ (plainOf m))
+    {x y : SmtTerm} (h : Repl o x y) : substSmt σ (plainOf y) = substSmt σ (plainOf x) := by
+  induction h with
+  | refl => rfl
+  | @step y m v re bd nm k _ hm hre hbd hns ih =>
+    have hbc : ∃ s T, bd = .UConst s T := by
+      rcases hbd with ⟨rfl, h⟩ | ⟨n, rfl⟩
+      · exact h
+      · exact hO.freshLeaf n "lt" _
+    rw [plain_rt hm hbc (hv m nm v re bd hm hre hbd) k y hns, ih]
+
+/-- **A site of `SiteA`, through a view that maps what the generator binds each let variable to to the view of
+its plain value**: a call of the source under the literals of the path, whose replaced call `s'` has the view of
+its plain form, and so, where the arguments of `s'` are kept and `s'` has no marks, the call that the site gives
+has it. So a call whose arguments are let variables, with calls in their values, is at such a site: the
+generator replaces the marks of the variables by the symbols that it binds them to. -/
+theorem SiteA.view_of_kept {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : List PathRow} {g fi : SmtTerm}
+    (hA : AsmFree o e₀) (hkept : KeptConds o e₀) {σ : List (native_String × SmtType × SmtTerm)}
+    (hv : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd →
+      substSmt σ bd = substSmt σ (plainOf m))
+    (h : SiteA o start e₀ P g fi) :
+    ∃ L' s s', PathLits o start P g L' ∧ Within L' true e₀ s ∧ o.call s = true ∧ Repl o s s' ∧
+      substSmt σ (plainOf s') = substSmt σ (plainOf s) ∧
+      ((∀ a ∈ argsOf s', ∀ fs, Keep o fs a) → Unmarked s' → substSmt σ fi = substSmt σ (plainOf s)) := by
+  obtain ⟨L, L', s, s', hL, hr, hw, hs, hc, -, as, has, hfi⟩ := h.site hA
+  obtain ⟨U, hU, hwu⟩ := Within.used hw
+  have hUL' : ∀ l ∈ U, l ∈ L' := fun l hl => by
+    obtain ⟨l', hl', hrl, hb⟩ := hr l (hU l hl)
+    have := hrl.eq_of_unmarked (hkept U s hwu l hl).2.1
+    obtain ⟨x, b⟩ := l
+    obtain ⟨x', b'⟩ := l'
+    simp only at this hb
+    subst this hb
+    exact hl'
+  have hpv := hs.plain_view hO hv
+  refine ⟨L', s, s', hL, hwu.within.mono hUL', hc, hs, hpv, fun hk hu => ?_⟩
+  rw [hfi, site_call_keep has hk, ← hpv, plainOf_unmarked hu]
 
 end Sites
 

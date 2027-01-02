@@ -6119,8 +6119,10 @@ def readVarFunTys (c : Ctx) (extEqs : Bool) (intVars : List Id) (funTys : List (
     (declared : List (String × Sexp)) : List (Id × Ty) :=
   declared.filterMap (readVarFunTy c extEqs intVars funTys)
 
-/-- A variable of a refined sort, of the type that the checker reads it at, and its refinements as a constraint. -/
-def readRefinedVar (c : Ctx) (t : Table) (extEqs : Bool) (p : String × Sexp) :
+/-- A variable of a refined sort, of the type that the checker reads it at, and its refinements as a constraint,
+whose predicates may also mention the other variables `outs` of the input, which the constraint reads as it reads
+them elsewhere. -/
+def readRefinedVar (c : Ctx) (t : Table) (extEqs : Bool) (outs : List Id) (p : String × Sexp) :
     Option (String × Ty × Expr) :=
   match p with
   | (x, s) => do
@@ -6152,17 +6154,17 @@ def readRefinedVar (c : Ctx) (t : Table) (extEqs : Bool) (p : String × Sexp) :
       | _ => [y]
     let es : List Expr ← rs.zipIdx.mapM fun ((y, p), i) => do
       let e ← (readExpr c 1000 p).toOption
-      if ownOnly (scope i y) e then some e else none
+      if ownOnly (scope i y ++ outs) e then some e else none
     -- but a set of no elements, whose predicate is `false`, which `neEmpty` reads as the empty set
     match s, es with
     | .expr [.atom "Set", .expr (.atom "!" :: _)], [.BooleanLiteral false] => none
     | _, _ => some (x, T, mk es)
 
 /-- The variables of refined sorts that are read as variables of the sorts, with their refinements as
-constraints (`refinedVars` of `readInputKindsRaw`). -/
+constraints (`refinedVars` of `readInputKindsRaw`), which may mention the other variables that the input declares. -/
 def readRefinedVars (c : Ctx) (t : Table) (extEqs : Bool) (declared : List (String × Sexp)) :
     List (String × Ty × Expr) :=
-  declared.filterMap (readRefinedVar c t extEqs)
+  declared.filterMap (readRefinedVar c t extEqs (declared.map Prod.fst))
 
 /-- The type at which the checker reads a variable of the input. -/
 def readVar (c : Ctx) (t : Table) (refinedVars : List (String × Ty × Expr)) (p : String × Sexp) :
@@ -6464,9 +6466,9 @@ def readInputKindsRaw (certificate0 : Sexp) :
     | _ => none
   let extEqs := Inox.PropRead.extensional (sectionOf certificate "simplifications")
   let varFunTys := readVarFunTys c extEqs intVars funTys declared
-  -- a variable of a refined sort whose predicates mention their own variables only, or also those of
-  -- the components before them in a tuple, is read as a variable of the sort, and its refinements as
-  -- a constraint of the input (`varRefs`)
+  -- a variable of a refined sort whose predicates mention their own variables and the variables of the
+  -- input only, or also those of the components before them in a tuple, is read as a variable of the sort,
+  -- and its refinements as a constraint of the input (`varRefs`)
   let refinedVars := readRefinedVars c t extEqs declared
   let vars ← readVars c t refinedVars (declared ++ unintVars)
   -- the variables of dependent tuples, of their types, which `vars` reads as tuples (`sigComp`), also

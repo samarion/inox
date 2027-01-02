@@ -61,11 +61,34 @@ def invSrc (σ : Id → Option ISrc) : Expr → Option ISrc
   | .Variable x => σ x
   | _ => none
 
+/-- The selection `ix.foldl .TupleSelect (.ADTSelector (.Variable x) f)` of components of tuples
+from a field `f` of the value of `x`, as `(x, f, ix)`. -/
+def selOf : Expr → Option (Id × Id × List Int)
+  | .ADTSelector (.Variable x) f => some (x, f, [])
+  | .TupleSelect a i => (selOf a).map fun (x, f, ix) => (x, f, ix ++ [i])
+  | _ => none
+
+theorem selOf_eq (a : Expr) {x f : Id} {ix : List Int} (h : selOf a = some (x, f, ix)) :
+    a = ix.foldl .TupleSelect (.ADTSelector (.Variable x) f) := by
+  cases a
+  case ADTSelector b g =>
+    cases b <;> simp only [selOf, reduceCtorEq] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h; rfl
+  case TupleSelect b i =>
+    simp only [selOf, Option.map_eq_some_iff] at h
+    obtain ⟨⟨x', f', ix'⟩, h1, h2⟩ := h
+    simp only [Prod.mk.injEq] at h2
+    obtain ⟨rfl, rfl, rfl⟩ := h2
+    rw [selOf_eq b h1, List.foldl_append]; rfl
+  all_goals simp [selOf] at h
+termination_by sizeOf a
+
 mutual
 /-- The expression of the query for the expression `e` of an invariant and its kind: its variables are
 those of `σ`, `fl` gives the selections of the value of the datatype and `ts` whether it is of a constructor. The
 calls of functions of `fs` are inlined, `n` deep. The operands that a literal decides aren't read. -/
-def invGen (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → Bool) :
+def invGen (fs : List FunDef) (fl : Id → List Int → Option (Expr × ValK)) (ts : Id → Bool) :
     Nat → (Id → Option ISrc) → Expr → Option (Expr × ValK)
   | _, σ, .Variable x => match σ x with
     | some (.prim e k) => some (e, k)
@@ -73,8 +96,13 @@ def invGen (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → B
   | _, _, .IntegerLiteral i => some (.IntegerLiteral i, .int)
   | _, _, .BooleanLiteral b => some (.BooleanLiteral b, .bool)
   | _, σ, .ADTSelector (.Variable x) f => match σ x with
-    | some .self => fl f
+    | some .self => fl f []
     | _ => none
+  | _, σ, .TupleSelect a i => match selOf a with
+    | some (x, f, ix) => match σ x with
+      | some .self => fl f (ix ++ [i])
+      | _ => none
+    | none => none
   | _, σ, .IsConstructor (.Variable x) d => match σ x with
     | some .self => some (.BooleanLiteral (ts d), .bool)
     | _ => none
@@ -135,7 +163,7 @@ def invGen (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → B
 termination_by n _ e => (n, sizeOf e)
 
 /-- The conjuncts of the query for the conjuncts `es` (`invGen`), up to one that is `false`. -/
-def invAnd (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → Bool) :
+def invAnd (fs : List FunDef) (fl : Id → List Int → Option (Expr × ValK)) (ts : Id → Bool) :
     Nat → (Id → Option ISrc) → List Expr → Option (List Expr)
   | _, _, [] => some []
   | n, σ, e :: es => match invGen fs fl ts n σ e with
@@ -146,7 +174,7 @@ def invAnd (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → B
 termination_by n _ es => (n, sizeOf es)
 
 /-- The disjuncts of the query for the disjuncts `es` (`invGen`), up to one that is `true`. -/
-def invOr (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → Bool) :
+def invOr (fs : List FunDef) (fl : Id → List Int → Option (Expr × ValK)) (ts : Id → Bool) :
     Nat → (Id → Option ISrc) → List Expr → Option (List Expr)
   | _, _, [] => some []
   | n, σ, e :: es => match invGen fs fl ts n σ e with
@@ -157,7 +185,7 @@ def invOr (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → Bo
 termination_by n _ es => (n, sizeOf es)
 
 /-- What the arguments `es` of a call stand for. -/
-def invArgs (fs : List FunDef) (fl : Id → Option (Expr × ValK)) (ts : Id → Bool) :
+def invArgs (fs : List FunDef) (fl : Id → List Int → Option (Expr × ValK)) (ts : Id → Bool) :
     Nat → (Id → Option ISrc) → List Expr → Option (List ISrc)
   | _, _, [] => some []
   | n, σ, e :: es =>
@@ -172,7 +200,7 @@ end
 
 section Eval
 variable {A : Asm} {G : Graph} {O : Oracle} {Q Ps : Program} {fs : List FunDef}
-  {fl : Id → Option (Expr × ValK)} {ts : Id → Bool} {env : Env} {v : Value}
+  {fl : Id → List Int → Option (Expr × ValK)} {ts : Id → Bool} {env : Env} {v : Value}
 
 /-- The expression `e'` of the query gives `w`, of the kind `k`, whatever the fuel. -/
 def LowV (A : Asm) (G : Graph) (O : Oracle) (Q : Program) (env : Env) (e' : Expr) (k : ValK)
@@ -294,9 +322,10 @@ mutual
 fuel, where the variables of the input have the values that `σ` says. -/
 theorem invGen_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hfl : ∀ f e k, fl f = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
+    (hfl : ∀ f ix e k, fl f ix = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
       ∀ (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
-        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.ADTSelector (.Variable x) f) = .Ok w)
+        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E
+          (ix.foldl .TupleSelect (.ADTSelector (.Variable x) f)) = .Ok w)
     (hts : ∀ d (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
       eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.IsConstructor (.Variable x) d) =
         .Ok (.BoolV (ts d))) :
@@ -331,8 +360,21 @@ theorem invGen_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
       split at h
       · next hs =>
         obtain ⟨w, hw, rfl⟩ := hE _ _ hs
-        obtain ⟨w', hl, he⟩ := hfl _ _ _ h
+        obtain ⟨w', hl, he⟩ := hfl _ _ _ _ h
         exact ⟨w', hl, 0, fun qa f _ => he qa f E _ hw⟩
+      · cases h
+    case TupleSelect a i =>
+      simp only [invGen] at h
+      split at h
+      · next x f ix hsel =>
+        split at h
+        · next hs =>
+          obtain ⟨w, hw, rfl⟩ := hE _ _ hs
+          obtain ⟨w', hl, he⟩ := hfl _ _ _ _ h
+          refine ⟨w', hl, 0, fun qa fuel _ => ?_⟩
+          have := he qa fuel E _ hw
+          rwa [List.foldl_append, ← selOf_eq _ hsel] at this
+        · cases h
       · cases h
     case IsConstructor a d =>
       cases a <;> simp only [invGen, reduceCtorEq] at h
@@ -538,9 +580,10 @@ termination_by n _ e => (n, sizeOf e)
 
 theorem invAnd_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hfl : ∀ f e k, fl f = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
+    (hfl : ∀ f ix e k, fl f ix = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
       ∀ (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
-        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.ADTSelector (.Variable x) f) = .Ok w)
+        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E
+          (ix.foldl .TupleSelect (.ADTSelector (.Variable x) f)) = .Ok w)
     (hts : ∀ d (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
       eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.IsConstructor (.Variable x) d) =
         .Ok (.BoolV (ts d))) :
@@ -582,9 +625,10 @@ termination_by n _ es => (n, sizeOf es)
 
 theorem invOr_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hfl : ∀ f e k, fl f = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
+    (hfl : ∀ f ix e k, fl f ix = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
       ∀ (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
-        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.ADTSelector (.Variable x) f) = .Ok w)
+        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E
+          (ix.foldl .TupleSelect (.ADTSelector (.Variable x) f)) = .Ok w)
     (hts : ∀ d (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
       eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.IsConstructor (.Variable x) d) =
         .Ok (.BoolV (ts d))) :
@@ -626,9 +670,10 @@ termination_by n _ es => (n, sizeOf es)
 
 theorem invArgs_eval (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hfl : ∀ f e k, fl f = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
+    (hfl : ∀ f ix e k, fl f ix = some (e, k) → ∃ w, LowV A G O Q env e k w ∧
       ∀ (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
-        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.ADTSelector (.Variable x) f) = .Ok w)
+        eval_with O qa (.Program fs cs ss is eqm ft) true fuel E
+          (ix.foldl .TupleSelect (.ADTSelector (.Variable x) f)) = .Ok w)
     (hts : ∀ d (qa : Question → Bool) fuel E x, lookup_var (env_vars E) x = .Ok v →
       eval_with O qa (.Program fs cs ss is eqm ft) true fuel E (.IsConstructor (.Variable x) d) =
         .Ok (.BoolV (ts d))) :

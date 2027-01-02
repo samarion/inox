@@ -639,17 +639,12 @@ the bodies of its instances are kept (the check reads that their calls are, `kep
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀)
+    (h : printedCheckOn r o hd nm Fs = true)
     (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hR : ArgRunHyp o)
     (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
-  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) (fun I hI => by
-    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    refine ⟨hk F hF, keptCalls_of_keptCallsB ?_⟩
-    unfold printedCheckOn at h
-    simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact h.1.2 F hF) hm (fun I hI => by
+  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) hm (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hR) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
@@ -668,11 +663,11 @@ branches (`CallHyp.argRunHyp`). -/
 theorem CallHyp.enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : CallHyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀)
+    (h : printedCheckOn r o hd nm Fs = true)
     (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
-  Sites.enablesSemBP_of_checkOn hO.toHyp hhd hnm h hk hm (hO.argRunHyp hRp) hRp
+  Sites.enablesSemBP_of_checkOn hO.toHyp hhd hnm h hm (hO.argRunHyp hRp) hRp
 
 /-! ## The search for the instances
 

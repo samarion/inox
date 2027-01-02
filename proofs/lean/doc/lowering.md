@@ -410,6 +410,12 @@ input without quotients or without variables of functions. The arguments and res
 scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`dispatchTys`,
 `Joined/QuotTypes.lean`).
 
+A variable of a datatype with fields of function types may have values that hold function values
+(`InputRead.holdsFns`, `Link.heldVar`). Each function value in such a value is congruent and has a code at each
+dispatcher of its type. The datatypes of these variables hold integers, Booleans, function values
+of first-order types and other such datatypes, and no values of quotients outside of function values, so a
+value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
+
 A function of the input that reads the representations of its arguments may be unfolded by the solver at a
 value of a quotient that the input constructs, with the representation that it constructs it from. The graph
 of the query answers the calls of such a function by their results in the input (`Quots.ans`,
@@ -619,11 +625,20 @@ with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`)
 with functions of quotients, it has the same value with any members of the classes of the arguments, as the function
 values are congruent. The clause of the application is then with the members that the certificate has
 (`lamReadsX`, `Certify/LamReads.lean`, `quotLamReads_runs`, `Certify/LamReadsLink.lean`), so that a construction in
-the body is one of these. The simplified body of a
+the body is one of these. The same holds of the reads of captured values of quotients: the closure of other values that
+the query passes the same values for has the same code (`Recap`). Such a body may also apply
+the function values that the lambda captures to what it reads (`heldA_graph`, `Joined/HeldApps.lean`), and the calls in
+what the clauses say that an application gives are calls of the query where the application has a value (`lamCands`,
+`Rules/LamReach.lean`), so a lambda may be applied to its own result. The link has no dispatchers of types that
+no function value of the input has (`Link.withoutRanks`), which the solver applies for its ranks of recursive functions. A body that builds values of quotients, for which the
+query has variables, has a clause with these constructions. Two lambdas that are the same up to the names of their
+variables are equal where the values that they capture are equal (`quotLamEqX`, `Certify/QuotLamPairs.lean`); equal
+values of a quotient can have different representations, and the function values agree with both. The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 
 - those with lets around a lambda that the query lifts to a function,
+- those that need two lambdas to be equal since the values of quotients that their bodies build are,
 - those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),

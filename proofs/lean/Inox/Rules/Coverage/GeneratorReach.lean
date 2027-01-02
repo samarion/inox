@@ -9578,6 +9578,7 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
       case «forall» x T b' =>
         exact absurd (noCall_forall hO (noCall_of_free (ht.bodies b' (by simp [bodiesOf])))) hnc
       case Apply f a =>
+        have hD := hdr.deep (fun _ _ h => by cases h) (fun _ _ h => by cases h)
         try dsimp only
         try simp only [hq]
         try dsimp only

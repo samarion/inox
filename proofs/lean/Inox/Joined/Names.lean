@@ -3342,18 +3342,33 @@ theorem fnSorts_ok (L : Link) (R : InputRead) :
 of such instances: it is one of `fnSorts`. -/
 def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool := (L.fnSorts R).contains i
 
-/-- The type `T` of a variable is that of no instance of `fnSorts`. -/
+/-- The type `T` of a variable is that of no instance of `fnSorts`, or of one whose values hold no function values
+(`Link.dataKind`). -/
 def Link.noFnVarTy (L : Link) (R : InputRead) : Ty → Bool
-  | .ADTType s Us => !(L.fnSorts R).any fun i => L.instIs R i s Us
+  | .ADTType s Us => !(L.fnSorts R).any fun i => L.instIs R i s Us && !L.dataKind R i
   | _ => true
 
-/-- A variable of a type of `noFnVarTy` is of no instance of `fnSorts`. -/
+/-- A variable of a type of `noFnVarTy` is of no instance of `fnSorts` but those of `dataKind`. -/
 theorem noFnVarTy_fnSort {L : Link} {R : InputRead} {s : Id} {Us : List Ty} {i : Id}
-    (h : L.noFnVarTy R (.ADTType s Us) = true) (hi : L.instIs R i s Us = true) : L.fnSort R i = false := by
+    (h : L.noFnVarTy R (.ADTType s Us) = true) (hi : L.instIs R i s Us = true) (hk : L.dataKind R i = false) :
+    L.fnSort R i = false := by
   simp only [Link.noFnVarTy, Bool.not_eq_true', List.any_eq_false] at h
   cases hf : L.fnSort R i with
   | false => rfl
-  | true => exact absurd hi (h i (List.contains_iff_mem.mp hf))
+  | true => exact absurd (by simp [hi, hk]) (h i (List.contains_iff_mem.mp hf))
+
+/-- The instance of a type that isn't of `noFnVarTy`. -/
+theorem fnSort_of_var {L : Link} {R : InputRead} {T : Ty} (h : L.noFnVarTy R T = false) :
+    ∃ s Us, T = .ADTType s Us ∧ L.instIs R (L.nm s (erase_all Us)) s Us = true ∧
+      L.fnSort R (L.nm s (erase_all Us)) = true := by
+  unfold Link.noFnVarTy at h
+  split at h
+  · next s Us =>
+    simp only [Bool.not_eq_false', List.any_eq_true, Bool.and_eq_true] at h
+    obtain ⟨i, hi, h1, -⟩ := h
+    obtain rfl := (instIs_spec h1).1
+    exact ⟨s, Us, rfl, h1, List.contains_iff_mem.mpr hi⟩
+  · cases h
 
 theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i = true) :
     L.dataSortsOk R (L.dataSorts R) = true := by
