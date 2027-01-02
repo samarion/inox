@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 02:59 (Zurich).
+Last update: January 2, 2027, 03:02 (Zurich).
 
 ## The goal
 
@@ -207,6 +207,10 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 03:02.** Joined the twenty-fourth batch: nested and sibling quantifiers around function values, with 20 more inputs of its thread's suites accepted
+  (`function-value-witnesses-eleventh`); results with an invariant for functions that take bags, and invariants of constructions decided by linear arithmetic
+  (`functions-on-bags`); instances at counterexamples that agree up to true and false operands (`bst-certificate`); and in the generator's model, lets bound to existing
+  symbols (`lets-bound-symbols`, `lets-callfree`) and the check of merged calls with their meanings (`merge-reach-sites`, `merge-site-accept`). Not built together yet.
 - **January 2, 2027, 02:59.** The twenty-third batch is built and measured (`3a8b6a428`): see [Checks](#checks). The 12 inputs with nested quantifiers that the twenty-second lost are back,
   and nothing else is lost. The twenty-fourth batch starts.
 - **January 2, 2027, 01:41.** Joined the twenty-third batch while it builds: lets in the generator's model (`lets-tame-accept`, through `merge-reach-sites`), with calls in let values, sites in
