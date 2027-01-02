@@ -5960,13 +5960,14 @@ does as the functions of `ψ` do (`appCheck`), of parameters of `Link.graphTy` a
 type of the query or of function values whose codes a function applies (`Link.resTo`): it
 is a function of the query whose parameters are the code of the function value and its
 arguments, and no function that the link names otherwise. Where `Link.na` has it, it is of any type
-of function values and no function of the query. -/
+of function values and no function of the query. Next to quotients the link checks the arguments of each
+dispatcher itself (`Inox.Joined.dispArgOk`). -/
 def waCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
   match p.2 with
   | .FunctionType Ts U =>
     (if L.na.contains p.1 then (freeSigs r).all (·.name != p.1) else
-      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      (L.quots.isSome || (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
+        Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T)) &&
       (.IntegerType :: resTys (dataOf r) L.μ L.τs U).any (L.resTo R r p.1 U) &&
       (freeSigs r).all (waFree R r L Ts U p.1)) &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
@@ -5980,8 +5981,8 @@ def waCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (p : Id 
   match p.2 with
   | .FunctionType Ts U =>
     (if L.na.contains p.1 then O.free.all (·.name != p.1) else
-      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      (L.quots.isSome || (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
+        Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T)) &&
       (.IntegerType :: resTys O.data L.μ L.τs U).any (L.resToO O R p.1 U) &&
       O.free.all (waFreeO O R L Ts U p.1)) &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
@@ -6001,13 +6002,14 @@ omit [Inox.Bridge.FunTyping] in
 `argL`, or function values that graphs of `gt` apply, and of a result that `resOk` reads as a type
 of the query, or function values that a graph of `gt` applies, unless `Link.na` has it: `fnT` gives
 it the number of parameters of the type, and it is no function of Logos and no function that the link names
-otherwise, but for the function variables of the type, whose applications it may be too. -/
+otherwise, but for the function variables of the type, whose applications it may be too. Next to quotients the
+link checks the arguments of each dispatcher itself (`Inox.Joined.dispArgOk`). -/
 def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
   match p.2 with
   | .FunctionType Ts U =>
     let S := L.plainSorts R
-    (L.na.contains p.1 || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T) &&
+    (L.na.contains p.1 || (L.quots.isSome || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+      Ts.all (fun T => L.argC R T || fnArg L.fg T)) &&
       ((fnRes L.fg U).isSome ||
         (resTys (dataOf r) L.μ L.τs U).any
           (resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U))) &&
@@ -6025,8 +6027,8 @@ def gtCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (p : Id 
   match p.2 with
   | .FunctionType Ts U =>
     let S := L.plainSorts R
-    (L.na.contains p.1 || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T) &&
+    (L.na.contains p.1 || (L.quots.isSome || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+      Ts.all (fun T => L.argC R T || fnArg L.fg T)) &&
       ((fnRes L.fg U).isSome ||
         (resTys O.data L.μ L.τs U).any
           (resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U))) &&
@@ -7125,7 +7127,7 @@ theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U
 
 theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : gtCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
-    (L.na.contains p.1 = false →
+    (L.na.contains p.1 = false → L.quots = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
       (∀ T ∈ Ts, L.argC R T = true ∨ fnArg L.fg T = true) ∧
       ((fnRes L.fg U).isSome = true ∨
@@ -7144,9 +7146,10 @@ theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
       ne_eq, beq_iff_eq, Option.isNone_iff_eq_none] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hna, hfn⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩, hf⟩,
       hlm⟩, hu⟩ := h
-    exact ⟨Ts, U, hp, fun hn => by
-        obtain ⟨⟨hS, hTs⟩, hres⟩ := hna.resolve_left (by rw [hn]; decide)
-        exact ⟨List.all_eq_true.mpr hS, fun T hT => (Bool.or_eq_true_iff.mp (hTs T hT)),
+    exact ⟨Ts, U, hp, fun hn hq => by
+        obtain ⟨hST, hres⟩ := hna.resolve_left (by rw [hn]; decide)
+        obtain ⟨hS, hTs⟩ := (Bool.or_eq_true _ _ ▸ hST).resolve_left (by simp [hq]) |> Bool.and_eq_true_iff.mp
+        exact ⟨hS, fun T hT => (Bool.or_eq_true_iff.mp (List.all_eq_true.mp hTs T hT)),
           (Bool.or_eq_true_iff.mp hres).imp id fun h =>
             let ⟨s, _, hs⟩ := List.any_eq_true.mp h; ⟨s, hs⟩⟩,
       hfn,
@@ -7208,7 +7211,7 @@ theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
 
 theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : waCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
-    (L.na.contains p.1 = false →
+    (L.na.contains p.1 = false → L.quots = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
       (∀ T ∈ Ts, L.argC R T = true ∨ fnArg L.fg T = true ∨
         fnArg (L.cg R) T = true) ∧
@@ -7226,7 +7229,7 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hna, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩, hlm⟩, hgt⟩, hfn⟩ := h
     have all {α : Type} {l : List α} {f : α → Id} (h : l.all (fun q => f q != p.1) = true) :
         ∀ q ∈ l, f q ≠ p.1 := fun q hq => bne_iff_ne.mp (List.all_eq_true.mp h q hq)
-    refine ⟨Ts, U, hp, fun hn => ?_, fun s hs hsn => ?_,
+    refine ⟨Ts, U, hp, fun hn hnq => ?_, fun s hs hsn => ?_,
       all hψ, all hψr, all hυ, fun m hm => ?_, all hcs, all hφ, all he,
       Option.isNone_iff_eq_none.mp hlm, Option.isNone_iff_eq_none.mp hgt,
       Option.isNone_iff_eq_none.mp hfn⟩
@@ -7238,7 +7241,7 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
       · next hn =>
         exact ⟨by simpa using hn, List.all_eq_true.mp (Bool.and_eq_true_iff.mp hna).2 s hs⟩
     rw [hn] at hna
-    simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true] at hna
+    simp only [hnq, Option.isSome_none, Bool.false_or, Bool.false_eq_true, ite_false, Bool.and_eq_true] at hna
     obtain ⟨⟨⟨hS, hTs⟩, hres⟩, -⟩ := hna
     replace hTs := List.all_eq_true.mp hTs
     obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres

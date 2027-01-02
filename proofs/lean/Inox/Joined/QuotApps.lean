@@ -102,23 +102,45 @@ theorem plain_of_hasE {O : Oracle} {P : Program} {W : List (Id × List Ty)}
     simp only [Inox.Quotient.fieldTysB_eq, hf] at h
     exact plains_of_zip hl fun p hp => ih p hp (plainTysB_mem h _ (List.of_mem_zip hp).2)
 
-/-- The value `v` is of the erased type `t`, its collections are stored, and it is of `t` (`TCV`) where this is one of functions, or one of
-datatypes whose values the program doesn't compare (`adtsCmpT`), which may hold function values. -/
+/-- The value `v` is of the erased type `t`, and its collections are stored, where the program compares the datatypes of `t`; where it
+doesn't (`adtsCmpT`), so that the values may hold function values, or `t` is a type of functions, `v` is of `t` as `TCV` says. -/
 def ArgTyped (O : Oracle) (P : Program) (t : Ty) (v : Value) : Prop :=
-  HasE O P t v ∧ Inox.Quotient.Stored O P t v ∧ (dataT t = false ∨ Inox.Quotient.adtsCmpT P t = false → TCV O P t v)
+  (dataT t = true → Inox.Quotient.adtsCmpT P t = true → HasE O P t v ∧ Inox.Quotient.Stored O P t v) ∧
+    (dataT t = false ∨ Inox.Quotient.adtsCmpT P t = false → TCV O P t v)
 
 /-- The results of the function value on values of the types `ts` are of the type `u`, and their collections
-are stored. -/
+are stored, where the results hold no function values: `u` has no types of functions, and the program compares
+its datatypes. -/
 def FnTyped (O : Oracle) (P : Program) (ts : List Ty) (u : Ty) (w : Value) : Prop :=
-  ∀ vs, vs.length = ts.length → (∀ p ∈ vs.zip ts, ArgTyped O P p.2 p.1) →
+  Inox.Quotient.fnFreeT u = true → Inox.Quotient.adtsCmpT P u = true → ∀ vs, vs.length = ts.length → (∀ p ∈ vs.zip ts, ArgTyped O P p.2 p.1) →
     ∀ n r, fapply noGraph O P n w vs = .Ok r → HasE O P u r ∧ Inox.Quotient.Stored O P u r
 
 /-- The values of the types `ts` that no functions are of are typed at these, where these are types of data. -/
 theorem argTyped_det {O : Oracle} {P P0 : Program} (hO : O.Sound) (hT : O.TypingWF P0)
     {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W) (hI : Inox.Quotient.InvDet O P W) {t : Ty}
-    (ht : Inox.Quotient.detB W t = true) {v : Value}
+    (ht : Inox.Quotient.detB W t = true) (hc : Inox.Quotient.adtsCmpT P t = true) {v : Value}
     (hv : ArgTyped O P t v) : O.has_type P (.Env [] []) v t = true :=
-  hT.detC _ _ (Inox.Quotient.hasE_closed hT hO hW hI hv.1 ht hv.2.1)
+  have hd : dataT t = true := by cases t <;> first | rfl | (simp [Inox.Quotient.detB] at ht)
+  hT.detC _ _ (Inox.Quotient.hasE_closed hT hO hW hI (hv.1 hd hc).1 ht (hv.1 hd hc).2)
+
+/-- The result of the application of a function value of a function type to values of the types of its
+arguments is of the type of its results. -/
+theorem app_typed {O : Oracle} {P P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hT : O.TypingWF P0)
+    {ts : List Ty} {u : Ty} {w : Value} (hw : O.has_type P (.Env [] []) w (.FunctionType ts u) = true) {vs : List Value}
+    (hl : vs.length = ts.length) (hvs : ∀ p ∈ vs.zip ts, O.has_type P (.Env [] []) p.1 p.2 = true) {n : Int} {r : Value}
+    (hr : fapply noGraph O P n w vs = .Ok r) : O.has_type P (.Env [] []) r u = true := by
+  have hA := hTW.toAnswered
+  have ha : O.have_types P (.Env [] []) vs ts = true := hT.detC _ _ (Inox.Quotient.det_types hT hl
+    fun p m => hTW.toAnswered.det hO (hvs p m))
+  have h := Inox.Truth.fapply_sound_guarded hO hTW hr
+  rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hw
+  cases w <;> simp only [Bool.and_eq_true, reduceCtorEq] at hw
+  have hw := hw.1.2
+  rw [(hTW.so hO).function_has_type _ _ _ _ _ (by twf)] at hw
+  simp only [decide_eq_true_eq] at hw
+  have hw := hw vs n r
+  simp only [h, decide_true, Bool.not_true, Bool.false_or, ha, Bool.and_eq_true] at hw
+  exact hw.2
 
 /-- A function value of a function type has results of its type on values of the erased types of the
 arguments, where these are typed at them. -/
@@ -127,20 +149,8 @@ theorem fnTyped_of_type {O : Oracle} {P P0 : Program} (hO : O.Sound) (hTW : O.Ty
     (hts : ∀ t ∈ ts, ∀ v, ArgTyped O P t v → O.has_type P (.Env [] []) v t = true)
     (hu : Inox.Quotient.simpleT u = true) {w : Value}
     (hw : O.has_type P (.Env [] []) w (.FunctionType ts u) = true) : FnTyped O P ts u w := by
-  intro vs hl hvs n r hr
-  have ha : O.have_types P (.Env [] []) vs ts = true := hT.detC _ _ (Inox.Quotient.det_types hT hl
-    fun p m => hTW.toAnswered.det hO (hts _ (List.of_mem_zip (a := p.1) m).2 _ (hvs p m)))
-  have hA := hTW.toAnswered
-  have ht : O.has_type P (.Env [] []) r u = true := by
-    have h := Inox.Truth.fapply_sound_guarded hO hTW hr
-    rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hw
-    cases w <;> simp only [Bool.and_eq_true, reduceCtorEq] at hw
-    have hw := hw.1.2
-    rw [(hTW.so hO).function_has_type _ _ _ _ _ (by twf)] at hw
-    simp only [decide_eq_true_eq] at hw
-    have hw := hw vs n r
-    simp only [h, decide_true, Bool.not_true, Bool.false_or, ha, Bool.and_eq_true] at hw
-    exact hw.2
+  intro _ _ vs hl hvs n r hr
+  have ht := app_typed hO hTW hT hw hl (fun p m => hts _ (List.of_mem_zip (a := p.1) m).2 _ (hvs p m)) hr
   have h := Inox.Quotient.hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
   refine ⟨?_, Inox.Quotient.stored_of_closed hT hO hu ht⟩
   rwa [show env_types (.Env [] []) = [] from rfl, Inox.QEquiv.resolveT_nil,
@@ -231,7 +241,9 @@ theorem dataT_kindTy {σ : Id → Id} {D : Id → List Ty} (k : LK) : dataT (Ino
 
 /-- What is needed of the kind `i` of an argument of a dispatcher: it is one over the datatypes of `Eb`
 whose equality is kept, or one of the function values of a dispatcher, which are congruent functions of
-its type `τc`, and of one class where they have one code. -/
+its type `τc`, and of one class where they have one code, or one of datatypes that the program doesn't compare, as
+those that hold both function values and values of quotients (`Inox/Joined/HoldArgs.lean`): their values are good arguments,
+and those of one lowering are related by way of another one. -/
 inductive ArgKind [ByResults] (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (Rep : Id → List Ty → Value → Prop) (Eb E' : Id → Bool) (D : Id → List Ty) (σ : Id → Id) (N : Ty → Prop)
     (τc : Id → Ty) : LK → Prop where
@@ -241,6 +253,12 @@ inductive ArgKind [ByResults] (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
       (∀ v, Cd.code g v → HasE O Ps (τc g) v ∧ TCV O Ps (τc g) v ∧ CongruentT O Ps Rep ts u v) →
       (∀ v w v', Cd.code g v → Cd.code g w → VK S.cmap C (.code g) v v' CT → VK S.cmap C (.code g) w v' CT →
         CSame O Ps (τc g) v w) → ArgKind O Ps S C Cd CT Rep Eb E' D σ N τc (.code g)
+  | hold {i : LK} : dataT (dispArgTy σ D τc i) = true →
+      Inox.Quotient.adtsCmpT Ps (dispArgTy σ D τc i) = false →
+      (∀ v, Has S.kinds Cd i v → TCV O Ps (dispArgTy σ D τc i) v ∧ GoodArg O Ps Rep (dispArgTy σ D τc i) v) →
+      (∀ a b v', Has S.kinds Cd i a → Has S.kinds Cd i b → VK S.cmap C i a v' CT → VK S.cmap C i b v' CT →
+        ∃ c, ArgRel O Ps Rep (dispArgTy σ D τc i) a c ∧ CSame O Ps (dispArgTy σ D τc i) c b) →
+      ArgKind O Ps S C Cd CT Rep Eb E' D σ N τc i
 
 /-- The kinds of the arguments of a dispatcher of a link that are of the function values of a dispatcher: these
 are of its type, and congruent, and those of one code are of one class. -/
@@ -298,7 +316,7 @@ theorem goodArgs [ByResults] {P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P0)
         rw [dispArgTy_rep k1]
         have z := hasE_of_has hQ hKT (fun v => (hd v).1) k1' k3 hx
         have hac := Inox.Quotient.adtCmp_of_cmpT (hEC ▸ cmpT_kindTy hcmp _ k1')
-        refine ⟨⟨z, stored_of_has (fun xs => (hcl xs).1) k1' k3 hx, fun h => by
+        refine ⟨⟨fun _ _ => ⟨z, stored_of_has (fun xs => (hcl xs).1) k1' k3 hx⟩, fun h => by
           rcases h with h | h
           · rw [dataT_kindTy] at h; cases h
           · exact absurd hac (by simp [Inox.Quotient.AdtCmp, h])⟩, (goodArg_data (dataT_kindTy k) hac).2 ⟨?_,
@@ -309,9 +327,11 @@ theorem goodArgs [ByResults] {P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P0)
       | @fn g ts u e hv _ =>
         cases hx with | code hx =>
         obtain ⟨a1, a2, a3⟩ := hv x hx
-        refine ⟨⟨a1, .flat (by show Inox.Quotient.flatB (τc g) = true; rw [e]; rfl), fun _ => a2⟩, ?_⟩
+        refine ⟨⟨fun h => (by rw [show dispArgTy σ D τc (.code g) = τc g from rfl, e] at h; cases h), fun _ => a2⟩, ?_⟩
         show GoodArg O Ps _ (τc g) x
         rw [e]; exact a3
+      | hold _ hnc hv _ =>
+        exact ⟨⟨fun _ h => (by rw [hnc] at h; cases h), fun _ => (hv x hx).1⟩, (hv x hx).2⟩
     refine ⟨by simpa using h1, forall_zip_cons hh.1 h2, fun i t a e1 e2 => ?_⟩
     cases i with
     | zero => cases e1; cases e2; exact hh.2
@@ -327,8 +347,14 @@ theorem selfTs_args [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO 
   refine ⟨tcvl_of_zip hl fun p hp => ?_, fun on => absurd on off⟩
   obtain ⟨i, hi, e⟩ := List.mem_map.mp (List.of_mem_zip (a := p.1) hp).2
   cases hk i hi with
-  | data k1 k2 k3 k4 => exact tcv_of_hasE hO hTW hN (hz p hp).1 (hz p hp).2.1 (e ▸ dispArgTy_rep k1 ▸ k4)
-  | fn e' _ _ => exact (hz p hp).2.2 (.inl (by rw [← e]; show dataT (τc _) = _; rw [e']; rfl))
+  | data k1 k2 k3 k4 =>
+    cases hc : Inox.Quotient.adtsCmpT Ps p.2 with
+    | false => exact (hz p hp).2 (.inr hc)
+    | true =>
+      obtain ⟨z1, z2⟩ := (hz p hp).1 (by rw [← e, dispArgTy_rep k1]; exact dataT_kindTy i) hc
+      exact tcv_of_hasE hO hTW hN z1 z2 (e ▸ dispArgTy_rep k1 ▸ k4)
+  | fn e' _ _ => exact (hz p hp).2 (.inl (by rw [← e]; show dataT (τc _) = _; rw [e']; rfl))
+  | hold _ hnc _ _ => exact (hz p hp).2 (.inr (by rw [← e]; exact hnc))
 
 /-- Arguments of the kinds of a dispatcher that are of one lowering are related by way of others, which
 are equal to the first ones, and are the same where these are functions, and of one class with the
@@ -1180,10 +1206,13 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   obtain ⟨l1, z1, -⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hka hvs
   obtain ⟨l2, z2, -⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hka hus
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
-  have tr := hf.typed vs l1 z1 m r hm
+  have hkf := fnFree_kindTy (σ := σ) (D := D) k
+  have hkc : Inox.Quotient.adtsCmpT Ps (Inox.Lowered.kindTy σ D k) = true :=
+    Inox.Quotient.adtCmp_of_cmpT (hEC ▸ cmpT_kindTy hcmp _ k2)
+  have tr := hf.typed hkf hkc vs l1 z1 m r hm
   refine ⟨hhas tr, fun m' => ⟨classGraph_not_stuck hf'.ans, fun u hu0 => ?_⟩⟩
   obtain ⟨-, m1, hu'⟩ := (Inox.Quotient.classGraph_applied hO hf'.ans).1 hu0
-  have tu0 := hf'.typed us l2 z2 m1 u hu'
+  have tu0 := hf'.typed hkf hkc us l2 z2 m1 u hu'
   have tu := hhas tu0
   -- the arguments are related by way of others, where those that are functions are the same
   obtain ⟨cs, hc1, hc2⟩ := argsRel_mid (O := O) (Ps := Ps) (Rep := TypedRep (CmpArgs EC) O Ps) (K := S.cmap)
@@ -1198,7 +1227,8 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
           ((g1 (.tupleCons ha .tupleNil)).2.2 0 _ a rfl rfl)
         obtain ⟨-, b1, b2⟩ := g1 (.tupleCons hb .tupleNil)
         have gb := (goodArg_data (by rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac).1 (b2 0 _ b rfl rfl)
-        have tb := tcv_of_hasE hO hTW hN (b1 (b, _) (.head _)).1 (b1 (b, _) (.head _)).2.1 (dispArgTy_rep k1 ▸ k4)
+        obtain ⟨z1, z2⟩ := (b1 (b, _) (.head _)).1 (by show dataT (dispArgTy σ D τc i) = true; rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac
+        have tb := tcv_of_hasE hO hTW hN z1 z2 (dispArgTy_rep k1 ▸ k4)
         exact ⟨b, (Inox.Quotient.argRel_data (by rw [dispArgTy_rep k1]; exact dataT_kindTy i) hac).2 ⟨ga, gb,
           (veq_low (K := S.cmap) hO hQ hS hL hB hT hK hI hrep hR hq k2 k1 ha hb h1).2 h2⟩,
           .step (cstep_self ⟨tb, fun on => absurd on off⟩)⟩
@@ -1208,7 +1238,8 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
         refine ⟨a, ?_, hc a b v' ha hb h1 h2⟩
         show ArgRel O Ps _ (τc g) a a
         rw [e]
-        exact Inox.Quotient.argRel_fn.2 ⟨rfl, (hv a ha).2.2⟩) hvs hus hv hu
+        exact Inox.Quotient.argRel_fn.2 ⟨rfl, (hv a ha).2.2⟩
+      | hold _ _ _ hm => exact hm a b v' ha hb h1 h2) hvs hus hv hu
   -- the function value has equal results on these
   obtain ⟨m2, u0, h1, h2⟩ := hf.congr vs cs hc1 m r hm
   replace h2 := (Inox.Quotient.resRel_data (fnFree_kindTy k)
@@ -1437,12 +1468,28 @@ theorem vk_cls_unique {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} {Dc : Id 
     (h2 : VK K C k v w' CT) (t1 : HasV D v' U) (t2 : HasV D w' U) : v' = w' :=
   (vk_cls_unique_all hCD hu hv).1 hk h1 h2 t1 t2
 
+/-- The values of the kind `k` that are lowered to `y'` are lowered to `x'`, where both are of one type that the query
+compares (`qArgF`) and the same SMT value, and each is what some value is lowered to. -/
+def LowMove (K : CMap) (C : Codes) (Cd : Vals) (CT : DCodes) (D : List Data) (S : List Id) (k : LK) : Prop :=
+  ∀ {a b c x' y' : Value} {U : Ty}, Has K.kinds Cd k a → Has K.kinds Cd k b → Has K.kinds Cd k c →
+    VK K C k a x' CT → VK K C k b y' CT → HasV D x' U → HasV D y' U → qArgF D S U = true →
+      trV D x' = trV D y' → VK K C k c y' CT → VK K C k c x' CT
+
+theorem ClassHyps.lowMove (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S) {k : LK}
+    (m1 : keysIn E' k = true) (k1 : repKind (comparedSorts E E'') k = true) : LowMove K C Cd CT D S k := by
+  intro x y z x' y' U a b c hx hy t1 t2 hU he hz
+  have h1 := (H.veq_iff m1 k1 a b hx hy (qArgF_spec hU).1 (qArgF_spec hU).2 t1 t2).2 he
+  have h2 := (H.veq_low m1 k1 b c hy).2 hz
+  have hs := fun {v} (h : Has K.kinds Cd k v) => H.bools k1 h
+  exact (H.veq_low m1 k1 a c hx).1
+    (Inox.Quotient.veq_trans H.sound H.laws.bool (hs a) (hs b) (hs c) h1 h2)
+
 /-- The lists that are lowered to `ys'` are lowered to `xs'`, where both are of types without function
 values, or codes, and the same SMT values, and each is what some list is lowered to. -/
 theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S) {Dc : Id → Bool}
     {dc : List Id} (hCD : ClsData K C Dc dc) :
     ∀ {ks : List LK} {xs ys zs xs' ys' : List Value} {Us : List Ty},
-      (∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsLK Dc i = true) →
+      (∀ i ∈ ks, LowMove K C Cd CT D S i ∨ clsLK Dc i = true) →
         Has K.kinds Cd (.tuple ks) (.TupleV xs) →
         Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         Has K.kinds Cd (.tuple ks) (.TupleV zs) → VKs K C ks xs xs' CT → VKs K C ks ys ys' CT →
@@ -1459,13 +1506,8 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
       simp only [List.map_cons, List.cons.injEq] at he
       refine ⟨?_, H.vks_move hCD (fun i h => hk i (.tail _ h)) as bs cs hx.2 hy.2 ts1 ts2
         (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
-      rcases hk k (.head _) with ⟨m1, k1⟩ | hc
-      · have h1 := (H.veq_iff m1 k1 a b hx.1 hy.1 (qArgF_spec (hU _ (.head _))).1
-          (qArgF_spec (hU _ (.head _))).2 t1 t2).2 he.1
-        have h2 := (H.veq_low m1 k1 b c hy.1).2 hz.1
-        have hs := fun {v} (h : Has K.kinds Cd k v) => H.bools k1 h
-        exact (H.veq_low m1 k1 a c hx.1).1
-          (Inox.Quotient.veq_trans H.sound H.laws.bool (hs a) (hs b) (hs c) h1 h2)
+      rcases hk k (.head _) with hm | hc
+      · exact hm a b c hx.1 hy.1 t1 t2 (hU _ (.head _)) he.1 hz.1
       · rw [vk_cls_inj H.dataOk hCD hc a b hx.1 hy.1 t1 t2 he.1]
         exact hz.1
 
@@ -1482,7 +1524,7 @@ the same one for arguments that are the same SMT value. -/
 theorem graphTy_apps {G : Graph}
     (H : ClassHyps O Ps P Cd L.cmap C CT E E' E'' T σ nm F Rep D S) {g : Sig} {ks : List LK} {k : LK}
     {Dc : Id → Bool} {dc : List Id} (hCD : ClsData L.cmap C Dc dc)
-    (hks : ∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsLK Dc i = true)
+    (hks : ∀ i ∈ ks, LowMove L.cmap C Cd CT D S i ∨ clsLK Dc i = true)
     (hG : G g.name = some (appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k))
     (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArgF D S p.2 = true) : GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩

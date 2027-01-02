@@ -299,14 +299,14 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     ⟨hf0, hfr0, hgt0, hwl⟩
   rotate_right
   · obtain ⟨Ts, U, hpT, hL, -⟩ := waCheck_spec (hwa _ (Inox.Lowered.mem_of_lookup hwl))
-    obtain ⟨hS, hTs, hU⟩ := hL hna
+    obtain ⟨hS, hTs, hU⟩ := hL hna hnq
     simp only at hpT
     subst hpT
     obtain ⟨s, hU⟩ := hU
     exact clsTo Ts U s rfl hU hS hTs hf0 hgt0
   rotate_right
   · obtain ⟨Ts, U, hpT, hL, -⟩ := gtCheck_spec (hgt _ (Inox.Lowered.mem_of_lookup hgl))
-    obtain ⟨hS, hTs, hU⟩ := hL hna
+    obtain ⟨hS, hTs, hU⟩ := hL hna hnq
     simp only at hpT
     subst hpT
     exact clsR Ts U rfl (by simp [Link.resCode, hf0, hgl]) hS (fun T h => (hTs T h).imp id .inl) hU
@@ -443,10 +443,10 @@ theorem appTy_args {R : InputRead} {r : TermSteps} {L : Link}
     cases hT
     exact ⟨Ts1, U1, rfl, hS, fun T h => (hc1 T h).imp id .inr⟩
   · obtain ⟨Ts, U, hpT, hL, -⟩ := gtCheck_spec (hgt _ (Inox.Lowered.mem_of_lookup hgl))
-    obtain ⟨hS, hTs, -⟩ := hL hna
+    obtain ⟨hS, hTs, -⟩ := hL hna hnq
     exact ⟨Ts, U, hpT, hS, fun T h => (hTs T h).imp id .inl⟩
   · obtain ⟨Ts, U, hpT, hL, -⟩ := waCheck_spec (hwa _ (Inox.Lowered.mem_of_lookup hwl))
-    obtain ⟨hS, hTs, -⟩ := hL hna
+    obtain ⟨hS, hTs, -⟩ := hL hna hnq
     exact ⟨Ts, U, hpT, hS, hTs⟩
 
 /-- An application of the closure of an interpretation to arguments that its parameters don't

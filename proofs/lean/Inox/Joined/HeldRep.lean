@@ -76,14 +76,14 @@ theorem repVE_self {rep : Id → List Ty → List Value → List Value} : ∀ {x
     obtain ⟨h1, h2⟩ := h a b List.mem_cons_self
     rw [h1 _ ha, h2 _ hb, repVE_self (fun a b hu => h a b (List.mem_cons_of_mem _ hu)) hrs]
 
-/-- The type is one of scalars, of sets or maps of these (`plainElTy`), or of function values, or one of tuples or of a
+/-- The type is one of scalars, or of function values, or one of sets, maps or tuples or of a
 datatype whose components and fields are of types of `S`. The datatype has no invariant, and is one of `M` where it has an equality of its own. -/
 def heldTyOk (cs : List Constructor) (ss : List ADTSort) (M S : List Ty) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .BVType _ _ | .UnitType | .FPType _ _ |
     .RoundingModeType => true
   | .FunctionType _ _ | .PiType _ _ => true
-  | .SetType T => plainElTy T
-  | .MapType K T => plainElTy K && plainElTy T
+  | .SetType T => S.any (tyEq 100 · T)
+  | .MapType K T => S.any (tyEq 100 · K) && S.any (tyEq 100 · T)
   | .TupleType Ts => Ts.all fun T => S.any (tyEq 100 · T)
   | .ADTType s Us => match lookup_sort ss s with
     | .Ok (.Sort s' tparams none eq) => s' == s && Us.all (closedIn 100 []) && (eq.isNone || M.any (tyEq 100 · (.ADTType s Us))) &&
@@ -91,6 +91,9 @@ def heldTyOk (cs : List Constructor) (ss : List ADTSort) (M S : List Ty) : Ty �
         S.any (tyEq 100 · (dsubst (bindS noS (bind_types tparams Us [])) T))
     | _ => false
   | _ => false
+
+/-- The sets of `S`, or the maps, are of elements, or keys, of the type `T`. -/
+def ElTyOf (S : List Ty) (T : Ty) : Prop := .SetType T ∈ S ∨ ∃ U, .MapType T U ∈ S
 
 section
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
@@ -132,7 +135,11 @@ theorem params_repVs (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm
 theorem typed_repV (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
     (hRT : RepsTyped O (.Program fns cs ss is eqm ft) M rep) (hRs : RepsSmaller rep)
     (hown : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → ∀ tps inv, lookup_sort ss s = .Ok (.Sort s tps inv none) →
-      ∀ θ vs, rep c θ vs = vs) {S : List Ty} (hS : S.all (heldTyOk cs ss (M.map Prod.fst) S) = true) :
+      ∀ θ vs, rep c θ vs = vs) {S : List Ty} (hS : S.all (heldTyOk cs ss (M.map Prod.fst) S) = true)
+    (hel : ∀ T, ElTyOf S T → plainElTy T = false → ∀ {vs ws : List Value}, RepVs rep vs ws →
+      (∀ v ∈ vs, O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) v T = true) →
+      (∀ w ∈ ws, O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) w T = true) →
+        Inox.Lowered.Dist O (.Program fns cs ss is eqm ft) vs → Inox.Lowered.Dist O (.Program fns cs ss is eqm ft) ws) :
     ∀ (n : Nat) {v w : Value} {T : Ty}, sizeOf v < n → T ∈ S → RepV rep v w →
       O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) v T = true →
       O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) w T = true := by
@@ -147,6 +154,14 @@ theorem typed_repV (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm f
   have hok := List.all_eq_true.mp hS T hT
   have leaf : isLeaf v = true → O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) w T = true := fun h => by
     rw [repV_leaf hr h]; exact ht
+  have dist : ∀ {U : Ty}, ElTyOf S U → ∀ {vs ws : List Value}, RepVs rep vs ws →
+      (∀ v ∈ vs, O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) v U = true) →
+      (∀ w ∈ ws, O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) w U = true) →
+        Inox.Lowered.Dist O (.Program fns cs ss is eqm ft) vs → Inox.Lowered.Dist O (.Program fns cs ss is eqm ft) ws := by
+    intro U hU vs ws hr h1 h2 hd
+    cases hp : plainElTy U with
+    | true => rwa [repVs_self (fun v hv w hr => plainEl_repV hO hTW hp (h1 v hv) hr) hr]
+    | false => exact hel U hU hp hr h1 h2 hd
   cases T <;> simp only [heldTyOk, Bool.false_eq_true] at hok
   case TupleType Ts =>
     obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp ht
@@ -205,18 +220,34 @@ theorem typed_repV (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm f
     simp only [hc, hs, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨trivial, hvt⟩, hws, trivial⟩
   case SetType T =>
-    obtain ⟨b, xs, rfl, -, hx, -⟩ := (has_type_set hO hTW).mp ht
+    obtain ⟨b, xs, rfl, hb, hx, hd⟩ := (has_type_set hO hTW).mp ht
     cases hr with
     | leaf => exact ht
-    | set hr => rwa [repVs_self (fun v hv w hr => plainEl_repV hO hTW hok (hx v hv) hr) hr]
+    | @set _ _ ys hr =>
+    have hy : ∀ y ∈ ys, O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) y T = true := fun y hy => by
+      obtain ⟨x, hm, h⟩ := (repVs_mem hr).2 y hy
+      have := List.sizeOf_lt_of_mem hm
+      simp only [Value.SetV.sizeOf_spec] at hn
+      exact ih (by omega) (hmem hok) h (hx x hm)
+    exact (has_type_set hO hTW).mpr ⟨_, _, rfl, hb, hy, dist (.inl hT) hr hx hy hd⟩
   case MapType K T =>
     simp only [Bool.and_eq_true] at hok
-    obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hx, -⟩ := (has_type_map hO hTW).mp ht
+    obtain ⟨kt, vt, xs, d, rfl, h1, h2, hd, hx, hds⟩ := (has_type_map hO hTW).mp ht
     cases hr with
     | leaf => exact ht
-    | map hr hrd =>
-      rwa [repVE_self (fun a b hm => ⟨fun _ h => plainEl_repV hO hTW hok.1 (hx a b hm).1 h,
-        fun _ h => plainEl_repV hO hTW hok.2 (hx a b hm).2 h⟩) hr, plainEl_repV hO hTW hok.2 hd hrd]
+    | @map _ _ _ ys _ e hr hrd =>
+    simp only [Value.MapV.sizeOf_spec] at hn
+    have hy : ∀ a b, MapEntry.MapEntry a b ∈ ys → O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) a K = true ∧
+        O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) b T = true := fun a' b' hy => by
+      obtain ⟨a, b, hm, ha, hb⟩ := repVE_mem hr hy
+      have := Inox.Lowered.size_entry hm
+      exact ⟨ih (by omega) (hmem hok.1) ha (hx a b hm).1, ih (by omega) (hmem hok.2) hb (hx a b hm).2⟩
+    have hk : ∀ {P : Value → Prop} {zs : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ zs → P a) → ∀ v ∈ map_keys zs, P v := by
+      intro P zs h v hv
+      obtain ⟨b, hm⟩ := Inox.Bridge.mem_map_keys hv
+      exact h v b hm
+    exact (has_type_map hO hTW).mpr ⟨_, _, _, _, rfl, h1, h2, ih (by omega) (hmem hok.2) hrd hd, hy,
+      dist (.inr ⟨_, hT⟩) (Inox.Lowered.repVE_keys hr) (hk fun a b h => (hx a b h).1) (hk fun a b h => (hy a b h).1) hds⟩
   all_goals
     refine leaf ?_
     (rw [(hTW.so hO).has_type] at ht <;> try twf)
@@ -229,6 +260,8 @@ def heldTyList (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty →
   | n + 1, S =>
     let S' := S.foldl (fun S T => (match T with
       | .TupleType Ts => Ts
+      | .SetType T => [T]
+      | .MapType K T => [K, T]
       | .ADTType s Us => match lookup_sort ss s with
         | .Ok (.Sort _ tparams _ _) => cs.flatMap fun (Constructor.Constructor _ s' fs) => if s' == s then
             fs.map fun (Param.Param _ T) => dsubst (bindS noS (bind_types tparams Us [])) T else []
@@ -263,20 +296,25 @@ theorem heldTyList_sub (cs : List Constructor) (ss : List ADTSort) : ∀ (n : Na
     · exact heldTyList_sub cs ss n _ T (all _ _ _ h)
 
 mutual
-/-- The kind is one of scalars, or one of tuples of these. -/
-def plainElK : LK → Bool
+/-- The kind is one of scalars, or of values of the datatypes of `nc`, which hold no function values, or one of tuples,
+sets or maps of these. -/
+def staticK (nc : Id → Bool) : LK → Bool
   | .int | .bool | .prim | .real | .str | .bv _ _ | .char | .unit | .sbv _ | .fp _ _ | .rm | .wrap _ => true
-  | .tuple ks => plainElKs ks
+  | .data s => nc s
+  | .tuple ks => staticKs nc ks
+  | .mset _ k => staticK nc k
+  | .mmap _ _ k w => staticK nc k && staticK nc w
   | _ => false
-/-- `plainElK` of each kind. -/
-def plainElKs : List LK → Bool
+/-- `staticK` of each kind. -/
+def staticKs (nc : Id → Bool) : List LK → Bool
   | [] => true
-  | k :: ks => plainElK k && plainElKs ks
+  | k :: ks => staticK nc k && staticKs nc ks
 end
 
-/-- The values of a kind of `plainElK` are of it whatever the function values and datatypes. -/
-theorem has_plainElK {T T' : Id → List Ty → Option (Id × List LK)} {Cd0 Cd : Vals} {k : LK} {v : Value} (h : Has T Cd0 k v) :
-    plainElK k = true → Has T' Cd k v := by
+/-- The values of a kind of `staticK` are of it whatever the function values. -/
+theorem has_staticK {T : Id → List Ty → Option (Id × List LK)} {Cd0 Cd : Vals} {nc : Id → Bool}
+    (hnc : ∀ s v, nc s = true → Has T Cd0 (.data s) v → Has T Cd (.data s) v) (hcl : ∀ xs, Cd0.coll xs → Cd.coll xs)
+    {k : LK} {v : Value} (h : Has T Cd0 k v) : staticK nc k = true → Has T Cd k v := by
   induction h with
   | int n => exact fun _ => .int n
   | bool b => exact fun _ => .bool b
@@ -293,9 +331,54 @@ theorem has_plainElK {T T' : Id → List Ty → Option (Id × List LK)} {Cd0 Cd 
   | tupleNil => exact fun _ => .tupleNil
   | tupleCons _ _ ih ihr =>
     intro hk
-    simp only [plainElK, plainElKs, Bool.and_eq_true] at hk
-    exact .tupleCons (ih hk.1) (ihr (by simpa only [plainElK] using hk.2))
-  | _ => intro hk; simp [plainElK] at hk
+    simp only [staticK, staticKs, Bool.and_eq_true] at hk
+    exact .tupleCons (ih hk.1) (ihr (by simpa only [staticK] using hk.2))
+  | data hT hv hd _ => exact fun hk => hnc _ _ hk (.data hT hv hd)
+  | mset _ hA hn hc ih => exact fun hk => .mset (fun x hx => ih x hx hk) hA hn (hcl _ hc)
+  | mmap _ _ _ hA hB hn hc ihk ihw ihd =>
+    intro hk
+    simp only [staticK, Bool.and_eq_true] at hk
+    exact .mmap (fun a b hm => ihk a b hm hk.1) (fun a b hm => ihw a b hm hk.2) (ihd hk.2) hA hB hn (hcl _ hc)
+  | _ => intro hk; simp [staticK] at hk
+
+/-- The values of a kind of `staticK` hold no function values. -/
+theorem static_noClo {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {nc : Id → Bool}
+    (hnc : ∀ s v, nc s = true → Has T Cd (.data s) v → contains_function v = false)
+    {k : LK} {v : Value} (h : Has T Cd k v) : staticK nc k = true → contains_function v = false := by
+  have elems : ∀ xs : List Value, (∀ x ∈ xs, contains_function x = false) → any_contains_function xs = false := by
+    intro xs
+    induction xs with
+    | nil => intro _; simp [any_contains_function]
+    | cons x xs ih =>
+      intro h
+      simp [any_contains_function, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+  have entries : ∀ xs : List MapEntry, (∀ a b, MapEntry.MapEntry a b ∈ xs → contains_function a = false ∧
+      contains_function b = false) → any_contains_function_map xs = false := by
+    intro xs
+    induction xs with
+    | nil => intro _; simp [any_contains_function_map]
+    | cons x xs ih =>
+      intro h
+      obtain ⟨a, b⟩ := x
+      obtain ⟨h1, h2⟩ := h a b List.mem_cons_self
+      simp [any_contains_function_map, h1, h2, ih fun a b hm => h a b (List.mem_cons_of_mem _ hm)]
+  induction h with
+  | @prim w hp => intro _; cases w <;> simp_all [Inox.Encoded.IsPrim, contains_function]
+  | tupleNil => intro _; simp [contains_function, any_contains_function]
+  | tupleCons _ _ ih ihr =>
+    intro hk
+    simp only [staticK, staticKs, Bool.and_eq_true] at hk
+    have h1 := ih hk.1
+    have h2 := ihr (by simpa only [staticK] using hk.2)
+    simp only [contains_function, any_contains_function] at h2 ⊢
+    simp [h1, h2]
+  | data hT hv hd _ => exact fun hk => hnc _ _ hk (.data hT hv hd)
+  | mset _ _ _ _ ih => exact fun hk => by simp only [contains_function]; exact elems _ fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
+    intro hk
+    simp only [staticK, Bool.and_eq_true] at hk
+    simp [contains_function, entries _ fun a b hm => ⟨ihk a b hm hk.1, ihw a b hm hk.2⟩, ihd hk.2]
+  | _ => intro hk; first | (simp [staticK] at hk; done) | simp [contains_function]
 
 mutual
 /-- The kind is one of scalars, one that is of every value, of function values of the dispatchers `dc`, of values of the
@@ -305,8 +388,8 @@ def heldK (Ds dc : List Id) (nc : Id → Bool) : LK → Bool
   | .code g => dc.contains g
   | .data s => nc s || Ds.contains s
   | .tuple ks => heldKs Ds dc nc ks
-  | .mset _ k => plainElK k
-  | .mmap _ _ k w => plainElK k && plainElK w
+  | .mset _ k => staticK nc k
+  | .mmap _ _ k w => staticK nc k && staticK nc w
   | .fn _ _ | .tupd _ _ => false
   | _ => true
 /-- `heldK` of each kind. -/
@@ -376,12 +459,12 @@ theorem has_heldK {T : Id → List Ty → Option (Id × List LK)} {Cd0 Cd : Vals
   | mset h hA hn hc _ =>
     intro hk _
     simp only [heldK] at hk
-    exact .mset (fun x hx => has_plainElK (h x hx) hk) hA hn (hcl _ hc)
+    exact .mset (fun x hx => has_staticK hnc hcl (h x hx) hk) hA hn (hcl _ hc)
   | mmap hk hw hd hA hB hn hc _ _ _ =>
     intro hk' _
     simp only [heldK, Bool.and_eq_true] at hk'
-    exact .mmap (fun a b hm => has_plainElK (hk a b hm) hk'.1) (fun a b hm => has_plainElK (hw a b hm) hk'.2)
-      (has_plainElK hd hk'.2) hA hB hn (hcl _ hc)
+    exact .mmap (fun a b hm => has_staticK hnc hcl (hk a b hm) hk'.1) (fun a b hm => has_staticK hnc hcl (hw a b hm) hk'.2)
+      (has_staticK hnc hcl hd hk'.2) hA hB hn (hcl _ hc)
   | _ => intro hk; simp [heldK] at hk
 
 end Inox.Joined

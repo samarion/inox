@@ -80,6 +80,7 @@ these has no other function values. The types of its variables are ones whose co
 their simplifications (`final_of_solution`). -/
 def negCheck [ByResults] (R : InputRead) : Bool :=
   R.negated.vars.length != R.vars.length && R.funTysOk && (!R.negated.hasFns || R.hasFns) &&
+    (!R.negated.cmpVars (cmpSorts R.program) || R.cmpVars (cmpSorts R.program)) &&
     R.vars.all (fun p => isFoTy p.2 || isFunArrow p.2 && !R.loose p.2) && cmpSortsB R.program &&
     (Inox.Quotient.ctors R.program).any fun k => (sort_equality R.program (Inox.Quotient.ctorId k)).isSome
 
@@ -307,7 +308,7 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
     (hC : HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) (hsol : InputSolution O R vs) :
     R.negated.program = R.program ∧ ∃ vs', InputSolution O R.negated vs' ∧ ∀ v ∈ vs', R.negated.Congruent O v := by
   simp only [negCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨-, hft⟩, hfn⟩, hvT⟩, hcmp⟩, hq⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨-, hft⟩, hfn⟩, hcv⟩, hvT⟩, hcmp⟩, hq⟩ := h
   have hHQ : HasQuotients R.program := by
     obtain ⟨k, -, h⟩ := List.any_eq_true.mp hq
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
@@ -328,7 +329,9 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
   have hP : R.negated.program = R.program := hP
   rw [hP]
   rcases List.mem_append.mp hv with hv | hv
-  · exact hC hHQ v hv f hf (hfn.resolve_left (by rw [hF]; decide))
+  · have h := hC hHQ v hv f hf (hfn.resolve_left
+      (by rw [show R.negated.hasFns = true from hF]; decide))
+    exact ⟨h.1, fun hc => h.2 (hcv.resolve_left (by rw [hc]; decide))⟩
   · exact (noFn_holds hf (hn rfl v hv)).elim
 
 /-! ## The kinds of the functions and the interpretations

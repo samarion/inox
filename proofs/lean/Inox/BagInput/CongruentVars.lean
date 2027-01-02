@@ -1578,7 +1578,8 @@ theorem congruentValues_of_solution (hO : O.Sound) (hR : O.Respects) {R : Inox.J
   obtain ⟨T, hT, hvT⟩ := forall₂_mem_left hs.1 v hv
   have hty : O.has_type R.program (.Env [] (R.bindsOf vs)) v T = true := by
     rcases hvT with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h
-  exact congruent_of_typed hO hR hTW hC hRC.closed hRC.laws (hck.2 T hT) hty g hg
+  have h := congruent_of_typed hO hR hTW hC hRC.closed hRC.laws (hck.2 T hT) hty g hg
+  exact ⟨h.args, fun _ => h⟩
 
 /-! ## The interpretations of uninterpreted functions -/
 

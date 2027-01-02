@@ -760,11 +760,13 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
 /-- The type is one of functions whose type-checked closures have results of the erased type of the result on all
 values of the erased types of the parameters: the values of its parameters are of type-checked closures as Inox types
 them (`tcvTy`, or types whose data types have the typing of their equalities), and its results are of `typedTy` where
-functions are partial, or of `totalTy`. Where functions are total, the query reads function values of such a type as
+functions are partial, or of `totalTy`. Where functions are partial, its results may also hold function values, which are
+type-checked closures then. Where functions are total, the query reads function values of such a type as
 functions of the erased types even if the semantics needn't give them results outside the refinements of their
 parameters (`InputRead.loose`). -/
 def resFnTy (R : InputRead) (T : Ty) : Bool := match erase T with
-  | .FunctionType ts u => (!R.total && typedTy R.ctors R.sorts u || totalTy R.ctors R.sorts u) && ts.all fun t =>
+  | .FunctionType ts u => (!R.total && (typedTy R.ctors R.sorts u ||
+        !(Inox.Quotient.fnFreeT u && Inox.Quotient.adtsCmpT R.program u)) || totalTy R.ctors R.sorts u) && ts.all fun t =>
       tcvTy R.sorts (tcvSorts R.ctors R.sorts) t ||
         hasTyFieldsB R.program && (HasTyOk R.sorts t && eqCovB R.program t)
   | _ => false
