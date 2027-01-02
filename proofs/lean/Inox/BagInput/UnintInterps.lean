@@ -1114,9 +1114,12 @@ theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respect
   obtain ⟨ws, hw, hwe⟩ := relE_tuple hv
   have hwe' := (Inox.Semantics.apply_with_answer' Re.program true m f' xs').trans e
   have htu : Tidy (varOracle O C R0 Re Ls) Re.program C.names (keptAt C.names (sigOf C)) (resTyOf T) r' := by
+    have hta' : ∀ ts, erase_all ts = erase_all (paramTysOf T) → TArgs (varOracle O C R0 Re Ls) Re.program C.names ts xs' :=
+      fun ts e => ⟨[], .inl ⟨_, by rw [erase_all_enc, erase_all_erase_all, e], tv⟩⟩
     cases T <;> simp only [isArrow, Bool.false_eq_true] at hA
-    · exact htf.results _ hT1.consistentC _ _ _ hwe'
-    · exact htf.pi_results _ hT1.consistentC _ _ _ hwe'
+    · exact htf.results _ hT1.consistentC _ _ _ (hta' _ rfl) hwe'
+    · exact htf.pi_results _ hT1.consistentC _ _ _ (hta' _ (by
+        rw [paramTysOf, ← Inox.QEquiv.erase_params_eq_all, erase_all_erase_params])) hwe'
   cases T <;> cases T' <;> simp only [resScope, reduceCtorEq, Option.some.injEq] at hΓ
   · subst hΓ
     exact enc.2 [] [] r r' (varsRel_nil _ _) hrr htu (by rw [hty1]; exact hres)
