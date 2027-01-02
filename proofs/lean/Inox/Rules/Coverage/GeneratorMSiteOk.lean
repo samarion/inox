@@ -245,6 +245,59 @@ theorem reachedMergedN_of_merge (s : CondSrc) (p : Paths) (md : MergeDefs) (nm :
       (mergeLeaf_of_clash s p md J c (hexcl b hb hx _ hsub (holds_case p nm K (v b))))
   · exact hch b hb hx _ _ (holds_case p nm K (v b)) hsub
 
+/-- **The merged blockers above a call, as deep as `n`**: the guard `g` is at a leaf (a site, or what the check
+accepts without splitting, `Leaf`), or it goes through a merged blocker each of whose blockers that `g` doesn't
+exclude is, a merge less deep. -/
+inductive MergeTree (o : Ops) (c : Clauses) (Leaf : SmtTerm → Prop) : Nat → SmtTerm → Prop
+  | leaf {n : Nat} {g : SmtTerm} : Leaf g → MergeTree o c Leaf n g
+  | merge {n : Nat} {g bm : SmtTerm} {bl : List SmtTerm} {t : Tag} : (.eq (orC bl) bm, t) ∈ c.defs →
+      Through c bm g → (∀ b ∈ bl, ¬ Excl o c g b → MergeTree o c Leaf n b) → MergeTree o c Leaf (n + 1) g
+
+theorem MergeTree.succ {o : Ops} {c : Clauses} {Leaf : SmtTerm → Prop} {n : Nat} {g : SmtTerm}
+    (h : MergeTree o c Leaf n g) : MergeTree o c Leaf (n + 1) g := by
+  induction h with
+  | leaf h => exact .leaf h
+  | merge hd ht _ ih => exact .merge hd ht ih
+
+theorem MergeTree.mono {o : Ops} {c : Clauses} {Leaf : SmtTerm → Prop} {n m : Nat} (hnm : n ≤ m) {g : SmtTerm}
+    (h : MergeTree o c Leaf n g) : MergeTree o c Leaf m g := by
+  induction hnm with
+  | refl => exact h
+  | step _ ih => exact ih.succ
+
+/-- **The check of nested merged calls accepts a call as deep as its merged blockers are**: where the leaf check
+(`mergeLeaf`) accepts under any literals that make a leaf guard hold (`hleaf`), the literals that a case adds make
+the disjunction of each merged blocker that the guard goes through true, with the blockers, seen through `v`, as its
+cases (`hM`), and a blocker that the guard excludes makes them clash (`hX`, `clashK_of_excl`). `R` is what holds of
+the literals and the added literals where the check gets (`hR`: it holds of those of a case). -/
+theorem reachedMergedN_of_tree (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (c : SmtTerm) {o : Ops} {cl : Clauses} {Leaf : SmtTerm → Prop}
+    {v : SmtTerm → SmtTerm} {R : List (SmtTerm × Bool) → List (SmtTerm × Bool) → Prop}
+    (hR : ∀ K new u, R K new →
+      R (K ++ p.under u ++ (p.under u).map fun k => (nm k.1, k.2))
+        ((p.under u ++ (p.under u).map fun k => (nm k.1, k.2)).filter fun l => !K.contains l))
+    (hleaf : ∀ g, Leaf g → ∀ K new, R K new → Holds K (v g) → mergeLeaf s p md J K c = true)
+    (hM : ∀ g bm bl t, (.eq (orC bl) bm, t) ∈ cl.defs → Through cl bm g → ∀ K new, R K new → Holds K (v g) →
+      ∃ x y, (.or x y, true) ∈ new ∧ ∀ u ∈ orLeaves (.or x y), ∃ b ∈ bl, u = v b)
+    (hX : ∀ g b, Excl o cl g b → ∀ K, Holds K (v g) → Holds K (v b) → clashK K = true) :
+    ∀ {n g}, MergeTree o cl Leaf n g → ∀ K new, R K new → Holds K (v g) →
+      reachedMergedN s p md nm J c n K new = true := by
+  intro n g h
+  induction h with
+  | leaf hl => exact fun K new hK hg => reachedMergedN_of_leaf s p md nm J c _ new (hleaf _ hl K new hK hg)
+  | @merge n g bm bl t hd ht _ ih =>
+    intro K new hK hg
+    obtain ⟨x, y, hor, hlv⟩ := hM g bm bl t hd ht K new hK hg
+    refine reachedMergedN_of_cases s p md nm J c n hor fun u hu => ?_
+    obtain ⟨b, hb, rfl⟩ := hlv u hu
+    have hR' := hR K new (v b) hK
+    have hgu : Holds (K ++ p.under (v b) ++ (p.under (v b)).map fun k => (nm k.1, k.2)) (v g) :=
+      holds_mono (fun l hl => List.mem_append_left _ (List.mem_append_left _ hl)) hg
+    by_cases hx : Excl o cl g b
+    · exact reachedMergedN_of_leaf s p md nm J c n _
+        (mergeLeaf_of_clash s p md J c (hX g b hx _ hgu (holds_case p nm K (v b))))
+    · exact ih b hb hx _ _ hR' (holds_case p nm K (v b))
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
