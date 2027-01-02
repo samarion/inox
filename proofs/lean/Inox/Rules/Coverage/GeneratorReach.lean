@@ -1439,9 +1439,11 @@ arguments it is given; the function of an application that isn't special is a ch
 aren't special (`Chain`), which the generator keeps; the fresh symbols are constants that aren't calls, nor
 the functions of calls; the definedness condition of an
 operation mentions only its calls; the negation of a term is not a construct that the model doesn't cover.
-And the program has no quotients and no constructions with an invariant: their clauses call the equivalence of
-the quotient or the invariant, which are calls that the source doesn't have, or read representatives stored in
-the state (`quotRep`), so the sites of their bodies are not those of the source (a gap). -/
+An equality of values of quotients reads their representatives, an application of a term without operands, and
+calls the equivalence on these, an application of such a term to both, which is no call that the generator
+unfolds. The program reads no representatives of quotients from the source and has no constructions of quotients
+or with an invariant: these read representatives stored in the state (`quotRep`) or call the invariant, which is a
+call that the source doesn't have (a gap). -/
 structure Hyp (o : Ops) : Prop where
   callApp : ∀ t, o.call t = true → ∃ f a, t = .Apply f a ∧ isCall f = true
   callHead : ∀ f a g b, spine f = spine g → o.call (.Apply f a) = o.call (.Apply g b)
@@ -1454,7 +1456,16 @@ structure Hyp (o : Ops) : Prop where
   specialAnd : ∀ x y, o.special (.and x y) = false
   specialOr : ∀ x y, o.special (.or x y) = false
   specialBool : ∀ b, o.special (.Boolean b) = false
-  noQuotEq : ∀ t, o.quotEq t = false
+  /-- an equality of values of quotients is an equation -/
+  quotEqEq : ∀ t, o.quotEq t = true → ∃ a b, t = .eq a b
+  /-- where an equality is of values of quotients, the read of a representative applies a term without operands
+  (the selector) to the value, and is no call -/
+  repSelApp : ∀ a b, o.quotEq (.eq a b) = true → ∀ re, ∃ f, o.repSel re = .Apply f re ∧ argsOf f = [] ∧
+    bodiesOf f = [] ∧ o.call (o.repSel re) = false
+  /-- the call of the equivalence applies a term without operands to the two representatives, and is no call that
+  the generator unfolds: the equivalences of quotients aren't unfolded -/
+  eqvApp : ∀ a b, o.quotEq (.eq a b) = true → ∀ r1 r2, ∃ f, o.eqvCall (.eq a b) r1 r2 = .Apply (.Apply f r1) r2 ∧
+    argsOf f = [] ∧ bodiesOf f = [] ∧ o.call (.Apply f r1) = false ∧ o.call (o.eqvCall (.eq a b) r1 r2) = false
   /-- a term typed by truth is an application (a call, or the call of a quotient's equivalence, which isn't
   unfolded) -/
   truthApp : ∀ t, (o.truthOf t).isSome = true → ∃ f a, t = .Apply f a
@@ -2851,7 +2862,12 @@ the last cases of `rec` are the operation's. -/
 theorem recTail_op (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
     (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) (ht : o.truthOf e = none) :
     recTail o r rq p fs e pol = recOp o r p fs e :=
-  recTail_plain ⟨hO.noQuotEq e, hO.noQuotArg e, hO.noClass e, hO.noInv e, ht⟩ r rq p fs pol
+  by
+    have hk := hO.noInv e
+    unfold recTail
+    simp only [hO.noQuotArg e, ht, hO.noClass e, Option.isSome_none, Bool.and_false, Bool.false_or, Bool.false_eq_true,
+      ↓reduceIte]
+    simp only [hk, Bool.false_eq_true, ↓reduceIte]
 
 /-- The last cases of `rec` are the operation's, or the case of a call typed by truth. -/
 theorem recTail_truth (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
@@ -2909,7 +2925,11 @@ makes of the operands. -/
 theorem rec_op_fst (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) (st : St)
     (hs : o.special e = false) (he : (∃ g b, e = .Apply g b) ∨ (argsOf e = [] ∧ bodiesOf e = [])) :
     (rec o (n + 1) p fs e pol st).1 = (mapArgsM (fun a => rec o n p fs a none) e st).1 := by
-  have hq := hO.noQuotEq e
+  have hq : o.quotEq e = false := by
+    cases h : o.quotEq e
+    · rfl
+    · obtain ⟨a, b, rfl⟩ := hO.quotEqEq e h
+      rcases he with ⟨_, _, he⟩ | ⟨he, _⟩ <;> simp [argsOf] at he
   have hqa := hO.noQuotArg e
   have hcl := hO.noClass e
   have hk := hO.noInv e
@@ -3459,6 +3479,41 @@ theorem RerunAt.mono {c c' : Clauses} (hc : CSub c c') {q b1 ta ea g fi : SmtTer
 theorem Reruns.mono {c c' : Clauses} (hc : CSub c c') {q g b1 ta ea t : SmtTerm} (h : Reruns o c q g b1 ta ea t) :
     Reruns o c' q g b1 ta ea t := fun fi hfi => (h fi hfi).mono hc
 
+/-- A term whose calls are calls of `ta` reruns them, under any guard. -/
+theorem reruns_of_calls {c : Clauses} {q g b1 ta u : SmtTerm} (h : ∀ fi, CallIn o u fi → CallIn o ta fi) :
+    Reruns o c q g b1 ta ta u := fun fi hfi => .taken (fun _ => .refl) (.inl ⟨h fi hfi, .inl rfl⟩)
+
+/-- **What `rec` gives when it runs again on terms that it made** (an equality of values of quotients reads their
+representatives and calls the equivalence on these, `r q fs u pol`): from a state where each call of `u` reruns a
+call of `ifC b1 ta ea` under `q`, more clauses, whose guarded clauses and paths added are under guards through `q`
+and rerun calls of `ifC b1 ta ea` there, and so does the result, which has the property `A` of `u`. -/
+def RunHyp (o : Ops) (A : SmtTerm → Prop) (r : SmtTerm → List SmtTerm → SmtTerm → Option Bool → G SmtTerm) : Prop :=
+  ∀ (q b1 ta ea : SmtTerm) (fs : List SmtTerm) (u : SmtTerm) (pol : Option Bool) (s : St), A u →
+    Reruns o s.clauses q q b1 ta ea u →
+    let s' := (r q fs u pol s).2
+    CSub s.clauses s'.clauses ∧ (∀ x ∈ s.clauses.guarded, x ∈ s'.clauses.guarded) ∧
+    (∀ x ∈ s'.clauses.guarded, x ∉ s.clauses.guarded → hiddenTag x.2.2 = false →
+      Through s'.clauses q x.1 ∧ Reruns o s'.clauses q x.1 b1 ta ea x.2.1) ∧
+    (∀ y ∈ s'.clauses.paths, y ∉ s.clauses.paths →
+      Blk o y.1 ∧ Through s'.clauses q y.2.1 ∧ Reruns o s'.clauses q y.2.1 b1 ta ea y.2.2.1) ∧
+    Reruns o s'.clauses q q b1 ta ea (r q fs u pol s).1 ∧ A (r q fs u pol s).1 ∧ s.next ≤ s'.next
+
+/-- **Calls that rerun those of a term at sites under `q` are at merged sites** under any guard through `q`. -/
+theorem Reruns.callsM_of_sites {c : Clauses} {q g b1 ta t : SmtTerm} (hta : CallsA o start e₀ c.paths q ta)
+    (hg : Through c q g) (hr : Reruns o c q g b1 ta ta t) : CallsM o start e₀ c g t := by
+  intro fi hfi
+  have key : ∀ {g fi : SmtTerm}, RerunAt o c q b1 ta ta g fi → Through c q g → MSite o start e₀ c g fi := by
+    intro g fi hr hg
+    induction hr with
+    | taken hp hk =>
+      rename_i fi₀
+      have hi : CallIn o ta fi₀ := by rcases hk with ⟨hi, _⟩ | ⟨hi, _⟩ <;> exact hi
+      exact .pick (.desc hg (hta _ hi)) (hp _)
+    | pick _ hp ih => exact .pick (ih hg) hp
+    | merge f hd hg' hq hp _ ih =>
+      exact .merge f hd hg' (fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))) hp
+  exact key (hr fi hfi) hg
+
 /-- **What `rec` gives on a merged argument** (`mergedArg`), the conditional `ifC b1 ta ea` of the arguments
 of the calls of the branches, under the merged blocker `q`, from any state where `b1` is a blocker: more
 clauses, where the guarded clauses added and their calls are under `q` and rerun calls of the branch that
@@ -3529,6 +3584,12 @@ structure ArgPred (o : Ops) (A : SmtTerm → Prop) (S : Nat → SmtTerm → Prop
   srcMono : ∀ N N' e, N ≤ N' → S N e → S N' e
   tame : ∀ N e, TameS o false e → FreshBelow o N e → S N e
   free : ∀ e, NoCall o e → LetsOk o e → A e
+  /-- terms without operands have the property, and applications of terms of the property (the reads of
+  representatives and the calls of equivalences of quotients) -/
+  leaf : ∀ f, argsOf f = [] → bodiesOf f = [] → A f
+  app : ∀ f x, A f → A x → A (.Apply f x)
+  /-- `rec` runs again on terms of the property as `RunHyp` says -/
+  reruns : ∀ n, RunHyp o A (fun q fs u pol => rec o n q fs u pol)
 
 theorem ArgPred.spine {o : Ops} {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (t : SmtTerm) :
     ∀ {a : SmtTerm}, A t → a ∈ (spineOf t).2 → A a := by
@@ -4652,6 +4713,124 @@ theorem spec_letBoundA {p re : SmtTerm} {pre : List PathRow → Prop} (hmono : M
     obtain ⟨s, T, h⟩ := hO.freshLeaf k "lt" (o.sortOf re)
     exact spec_pure fun _ _ => ⟨.inr ⟨k, rfl⟩, s, T, h⟩
 
+omit hO in
+/-- What `rec` makes of a source term of `S` has the property `A`. -/
+theorem spec_recA {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) {n : Nat} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {pre : List PathRow → Prop} {Q : List PathRow → SmtTerm → Prop}
+    (hS : S N e) (hm : Spec o start e₀ N (rec o n p fs e pol) pre Q) :
+    Spec o start e₀ N (rec o n p fs e pol) pre (fun P r => Q P r ∧ A r) := fun st hs hp => by
+  obtain ⟨h1, h2, h3⟩ := hm st hs hp
+  exact ⟨h1, h2, h3, (hA.adds n p fs e pol st (hA.srcMono _ _ _ hs.2.2.2 hS)).2⟩
+
+omit hO in
+/-- **A run again of `rec` keeps the invariant**, on a term whose calls rerun those of `ta`, whose calls are at sites
+under `q`: the result reruns them too. -/
+theorem rerun_run {A : SmtTerm → Prop} {r : SmtTerm → List SmtTerm → SmtTerm → Option Bool → G SmtTerm}
+    (hr : RunHyp o A r) {s : St} (hs : Inv o start e₀ N s) {q b1 ta : SmtTerm} {fs : List SmtTerm} {u : SmtTerm}
+    {pol : Option Bool} (hta : CallsA o start e₀ s.clauses.paths q ta) (hu : A u) (hru : Reruns o s.clauses q q b1 ta ta u) :
+    Inv o start e₀ N (r q fs u pol s).2 ∧ CSub s.clauses (r q fs u pol s).2.clauses ∧
+      Reruns o (r q fs u pol s).2.clauses q q b1 ta ta (r q fs u pol s).1 ∧ A (r q fs u pol s).1 := by
+  obtain ⟨hc1, _, hnew, hpaths, hres, hA1, hnx1⟩ := hr q b1 ta ta fs u pol s hu hru
+  have hta1 : CallsA o start e₀ (r q fs u pol s).2.clauses.paths q ta := hta.mono hc1.paths
+  refine ⟨⟨fun x hx ht => ?_, fun y hy => ?_, fun y hy => ?_, Nat.le_trans hs.2.2.2 hnx1⟩, hc1, hres, hA1⟩
+  · by_cases hxo : x ∈ s.clauses.guarded
+    · exact (hs.1 x hxo ht).mono hc1
+    · obtain ⟨hth, hre⟩ := hnew x hx hxo ht
+      exact Reruns.callsM_of_sites hta1 hth hre
+  · by_cases hyo : y ∈ s.clauses.paths
+    · exact (hs.2.1 y hyo).mono hc1
+    · obtain ⟨_, hth, hre⟩ := hpaths y hy hyo
+      exact Reruns.callsM_of_sites hta1 hth hre
+  · by_cases hyo : y ∈ s.clauses.paths
+    · exact hs.2.2.1 y hyo
+    · exact (hpaths y hy hyo).1
+
+/-- The calls of an application of a term without operands, which is no call, are those of the operand. -/
+theorem callIn_app_leaf {f x fi : SmtTerm} (hc : o.call (.Apply f x) = false) (hfa : argsOf f = [])
+    (hfb : bodiesOf f = []) (h : CallIn o (.Apply f x) fi) : CallIn o x fi := by
+  cases h with
+  | here h => rw [hc] at h; cases h
+  | arg hm h =>
+    simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl
+    · cases h with
+      | here hf => obtain ⟨_, _, rfl, _⟩ := hO.callApp _ hf; simp [argsOf] at hfa
+      | arg ha _ => simp [hfa] at ha
+      | body hb _ => simp [hfb] at hb
+    · exact h
+  | body hb _ => simp [bodiesOf] at hb
+
+/-- **The tail of an equality of values of quotients keeps the invariant**: the representatives `re1`, `re2` of
+the values, with calls at sites under `p`, are read again and the equivalence is called on the reads, whose calls
+rerun theirs; the result is the fresh symbol `qe` of the equality. -/
+theorem spec_quotTail {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) {n : Nat}
+    {a b p re1 re2 qe : SmtTerm} {fs : List SmtTerm} {pl k : Option Bool} {t : Tag} {ty : QTyping}
+    (hq : o.quotEq (.eq a b) = true) :
+    Spec o start e₀ N (do
+      let r1 ← rec o n p fs (o.repSel re1) none
+      let r2 ← rec o n p fs (o.repSel re2) none
+      let d ← rec o n p fs (o.eqvCall (.eq a b) r1 r2) pl
+      G.notePolarized o d k
+      G.guarded p (.eq qe d) t
+      G.typing p re1 ty
+      pure qe)
+      (fun P => (CallsA o start e₀ P p re1 ∧ CallsA o start e₀ P p re2) ∧ A re1 ∧ A re2 ∧ NoCall o qe)
+      (fun _ r => r = qe ∧ NoCall o r) := by
+  intro st hs ⟨⟨hc1, hc2⟩, hA1, hA2, hqe⟩
+  have hta : CallsA o start e₀ st.clauses.paths p (.eq re1 re2) := fun fi hfi =>
+    (hO.callIn_eq hfi).elim (hc1 fi) (hc2 fi)
+  have hsel : ∀ re, A re → A (o.repSel re) ∧ ∀ fi, CallIn o (o.repSel re) fi → CallIn o re fi := fun re h => by
+    obtain ⟨f, hf, hfa, hfb, hc⟩ := hO.repSelApp a b hq re
+    rw [hf] at hc ⊢
+    exact ⟨hA.app _ _ (hA.leaf f hfa hfb) h, fun fi hfi => callIn_app_leaf hO hc hfa hfb hfi⟩
+  simp only [bind_run']
+  obtain ⟨hs1, hcs1, hr1, hA1'⟩ := rerun_run (hA.reruns n) (fs := fs) (pol := none) (b1 := p) hs hta (hsel re1 hA1).1
+    (reruns_of_calls fun fi h => .arg (by simp [argsOf]) ((hsel re1 hA1).2 fi h))
+  generalize hR1 : rec o n p fs (o.repSel re1) none st = R1 at *
+  obtain ⟨r1, s1⟩ := R1
+  dsimp only at *
+  obtain ⟨hs2, hcs2, hr2, hA2'⟩ := rerun_run (hA.reruns n) (fs := fs) (pol := none) (b1 := p) hs1 (hta.mono hcs1.paths)
+    (hsel re2 hA2).1 (reruns_of_calls fun fi h => .arg (by simp [argsOf]) ((hsel re2 hA2).2 fi h))
+  generalize hR2 : rec o n p fs (o.repSel re2) none s1 = R2 at *
+  obtain ⟨r2, s2⟩ := R2
+  dsimp only at *
+  obtain ⟨f, hf, hfa, hfb, hcf, hce⟩ := hO.eqvApp a b hq r1 r2
+  have hre : Reruns o s2.clauses p p p (.eq re1 re2) (.eq re1 re2) (o.eqvCall (.eq a b) r1 r2) := fun fi hfi => by
+    rw [hf] at hce hfi
+    cases hfi with
+    | here h => rw [hce] at h; cases h
+    | arg hm h =>
+      simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl
+      · exact (hr1.mono hcs2) fi (callIn_app_leaf hO hcf hfa hfb h)
+      · exact hr2 fi h
+    | body hb _ => simp [bodiesOf] at hb
+  have hAe : A (o.eqvCall (.eq a b) r1 r2) := by
+    rw [hf]; exact hA.app _ _ (hA.app _ _ (hA.leaf f hfa hfb) hA1') hA2'
+  obtain ⟨hs3, hcs3, hr3, -⟩ := rerun_run (hA.reruns n) (fs := fs) (pol := pl) hs2
+    ((hta.mono hcs1.paths).mono hcs2.paths) hAe hre
+  generalize hR3 : rec o n p fs (o.eqvCall (.eq a b) r1 r2) pl s2 = R3 at *
+  obtain ⟨d, s3⟩ := R3
+  dsimp only at *
+  have hnp : (G.notePolarized o d k s3).2.clauses = s3.clauses ∧ (G.notePolarized o d k s3).2.next = s3.next := by
+    unfold G.notePolarized; split <;> exact ⟨rfl, rfl⟩
+  have hs4 : Inv o start e₀ N (G.notePolarized o d k s3).2 :=
+    Inv.grow hs3 (by rw [hnp.1]) (by rw [hnp.1]) (by rw [hnp.1]; exact CSub.refl _) (by rw [hnp.2])
+  generalize hR4 : G.notePolarized o d k s3 = R4 at *
+  obtain ⟨_, s4⟩ := R4
+  dsimp only at *
+  have htaf : CallsA o start e₀ s4.clauses.paths p (.eq re1 re2) := by
+    rw [hnp.1]; exact ((hta.mono hcs1.paths).mono hcs2.paths).mono hcs3.paths
+  have hc4 : CSub s4.clauses { s4.clauses with guarded := s4.clauses.guarded ++ [(p, .eq qe d, t)] } :=
+    ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
+  have hs5 := Inv.guard (b := p) (e := .eq qe d) (t := t) hs4 fun _ fi hfi =>
+    (hO.callIn_eq hfi).elim (fun h => (hqe _ h).elim) fun h =>
+      Reruns.callsM_of_sites (htaf.mono hc4.paths) .here ((hnp.1 ▸ hr3).mono hc4) fi h
+  simp only [guarded_run', G.typing, modifyC_run', pure_run']
+  refine ⟨Inv.grow hs5 rfl rfl ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩, ?_, by simp [hqe]⟩
+  show Sub st.clauses.paths s4.clauses.paths
+  rw [hnp.1]; exact (hcs1.paths.trans hcs2.paths).trans hcs3.paths
+
 set_option linter.unusedTactic false in
 /-- **What the generator makes of a term without calls has none**, and the clauses that it adds mention
 none, where the values of its lets are `Bare`; and what it makes of a `Bare` term is `Bare`. -/
@@ -4732,7 +4911,24 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
           (noCall_of_free hb) hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_letOf hl hbe).1 (free_letOf hl hbe).2⟩
       | none =>
       dsimp only
-      have hq := hO.noQuotEq e
+      by_cases hqe : o.quotEq e = true
+      · obtain ⟨a, b, rfl⟩ := hO.quotEqEq e hqe
+        simp only [hqe]
+        have ha : NoCall o a := he.arg (by simp [argsOf])
+        have hb : NoCall o b := he.arg (by simp [argsOf])
+        have hla : LetsOk o a := hle.arg (by simp [argsOf])
+        have hlb : LetsOk o b := hle.arg (by simp [argsOf])
+        refine spec_bindT (Q := fun r => (NoCall o r ∧ (Bare o a → Bare o r)) ∧ A r)
+          (spec_recA hA (hA.src _ _ (hA.free _ ha hla)) (hrec p fs a none ha hla)) fun re1 hre1 => ?_
+        refine spec_bindT (Q := fun r => (NoCall o r ∧ (Bare o b → Bare o r)) ∧ A r)
+          (spec_recA hA (hA.src _ _ (hA.free _ hb hlb)) (hrec p fs b none hb hlb)) fun re2 hre2 => ?_
+        refine spec_bindT (spec_fresh_bare hO _ _) fun qe hq => ?_
+        refine spec_bindT (spec_guardedT _ (noCall_eq hO hq.1 (noCall_eq hO hre1.1.1 hre2.1.1))) fun _ _ => ?_
+        refine spec_bindT (Q := fun _ => True) (spec_meaning _ _) fun _ _ => ?_
+        exact spec_post (spec_pre (spec_quotTail hO hA hqe) fun _ _ =>
+          ⟨⟨calls_of_noCall hre1.1.1, calls_of_noCall hre2.1.1⟩, hre1.2, hre2.2, hq.1⟩) fun _ r hr =>
+            hr.1 ▸ ⟨hq.1, fun _ => hq.2.1⟩
+      have hq : o.quotEq e = false := by simpa using hqe
       have hqa := hO.noQuotArg e
       have hcl := hO.noClass e
       have hk := hO.noInv e
@@ -7188,19 +7384,28 @@ theorem call_rt {o : Ops} (hO : Hyp o) (hbd : ∃ s T, bd = .UConst s T) (hbh : 
 include hbd in
 /-- A replaced condition is polarized only where the condition is. -/
 theorem polarized_rt {o : Ops} (hO : Hyp o)
-    (htr : ∀ n t, (o.truthOf t).isSome = false → (o.truthOf (replaceT m bd n t)).isSome = false) {j : Nat} {c : SmtTerm}
+    (htr : ∀ n t, (o.truthOf t).isSome = false → (o.truthOf (replaceT m bd n t)).isSome = false)
+    (hqr : ∀ n t, o.quotEq t = false → o.quotEq (replaceT m bd n t) = false) {j : Nat} {c : SmtTerm}
     (h : polarized o (replaceT m bd j c) = true) : polarized o c = true := by
   refine mentions_rt_true hbd (q := fun t => isForall t || o.quotEq t || (o.truthOf t).isSome) (fun i u hu => ?_) ?_ 1000 j c h
-  · simp only [Bool.or_eq_true, hO.noQuotEq, Bool.false_eq_true, or_false] at hu ⊢
-    rcases hu with hu | hu
-    · exact .inl (rt_forall hbd hu)
+  · simp only [Bool.or_eq_true] at hu ⊢
+    rcases hu with (hu | hu) | hu
+    · exact .inl (.inl (rt_forall hbd hu))
+    · left; right
+      cases hq : o.quotEq u
+      · rw [hqr i u hq] at hu; cases hu
+      · rfl
     · right
       cases ht : (o.truthOf u).isSome
       · rw [htr i u ht] at hu; cases hu
       · rfl
   · obtain ⟨s, T, rfl⟩ := hbd
     have ht : o.truthOf (.UConst s T) = none := hO.truth_of_app fun _ _ h => by cases h
-    simp [isForall, hO.noQuotEq, ht]
+    have hq : o.quotEq (.UConst s T) = false := by
+      cases h : o.quotEq (.UConst s T)
+      · rfl
+      · obtain ⟨_, _, h'⟩ := hO.quotEqEq _ h; cases h'
+    simp [isForall, hq, ht]
 
 theorem sum_map_le {l : List SmtTerm} {f g : SmtTerm → Nat} (h : ∀ a ∈ l, f a ≤ g a) :
     (l.map f).sum ≤ (l.map g).sum := by
@@ -7232,6 +7437,9 @@ by a constant to keep the terms that aren't. -/
 structure ReplHyp (o : Ops) : Prop where
   specialRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
     (∃ s U, bd = .UConst s U) → o.special t = false → o.special (replaceT m bd n t) = false
+  /-- nor an equality of values of quotients -/
+  quotRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
+    (∃ s U, bd = .UConst s U) → o.quotEq t = false → o.quotEq (replaceT m bd n t) = false
   /-- nor does it make a call typed by truth -/
   truthRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
     (∃ s U, bd = .UConst s U) → (o.truthOf t).isSome = false → (o.truthOf (replaceT m bd n t)).isSome = false
@@ -7826,7 +8034,7 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
         simp only [Bool.or_eq_true, Bool.and_eq_true] at hpol ⊢
         rcases hpol with h | ⟨h, hp⟩
         · exact .inl h
-        · exact .inr ⟨h, polarized_rt hbd hO (fun n t => hR.truthRepl m bd n t hmv hbd) hp⟩
+        · exact .inr ⟨h, polarized_rt hbd hO (fun n t => hR.truthRepl m bd n t hmv hbd) (fun n t => hR.quotRepl m bd n t hmv hbd) hp⟩
       exact free_of_noCall (noCall_replaceT hO hbl hbh hbc i (noCall_of_free (hfree this)))
     · rw [rt_free i c (hmk.weaken fun u hu => by subst hu; exact hmv)]; exact hmk
   · -- the marks of let variables
@@ -8449,7 +8657,24 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
         | true => exact hlets N p fs ms b pol L (letsHyp_of_letOf hO ht hl hfuel hctx hfr)
       | none =>
       dsimp only
-      have hq := hO.noQuotEq e
+      by_cases hqe : o.quotEq e = true
+      · obtain ⟨a, b, rfl⟩ := hO.quotEqEq e hqe
+        simp only [hqe]
+        have hS : ∀ x ∈ argsOf (SmtTerm.eq a b), S N x := fun x hx =>
+          hA.tame N x (ht.arg hx (visited_of_ownRule rfl hx)) (hfr.arg hx)
+        refine spec_bind mono_pathLits (spec_recA hA (hS a (by simp [argsOf])) (hargs rfl a (by simp [argsOf])))
+          fun re1 => ?_
+        refine spec_bind (by mono) (spec_pre (spec_recA hA (hS b (by simp [argsOf])) (hargs rfl b (by simp [argsOf])))
+          fun _ h => h.1) fun re2 => ?_
+        refine spec_bind (by mono) (spec_fresh_noCall hO _ _) fun qe => ?_
+        refine spec_bind (by mono) (spec_guarded _ _ _ fun P h => fun fi hfi =>
+          (hO.callIn_eq hfi).elim (fun h' => (h.2 _ h').elim) fun h' =>
+            (hO.callIn_eq h').elim (h.1.1.2.1 fi) (h.1.2.1 fi)) fun _ => ?_
+        refine spec_bind (by mono) (spec_meaning _ _) fun _ => ?_
+        exact spec_post (spec_pre (spec_quotTail hO hA hqe) fun P h =>
+          ⟨⟨h.1.1.1.1.2.1, h.1.1.1.2.1⟩, h.1.1.1.1.2.2, h.1.1.1.2.2, h.1.1.2⟩) fun P r hr =>
+            calls_of_noCall hr.2
+      have hq : o.quotEq e = false := by simpa using hqe
       have hqa := hO.noQuotArg e
       have hcl := hO.noClass e
       have hk := hO.noInv e
