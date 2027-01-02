@@ -1652,6 +1652,18 @@ theorem okAt_noteRead {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) {rep :
   · exact hs.reads x hx
   · exact hr
 
+theorem okAt_notePolarized {k : Nat} {s : St} (hs : Inv2 X s) (o : Ops) (d : SmtTerm) (kn : Option Bool) :
+    OkAt X k s (G.notePolarized o d kn) (fun _ _ => True) := by
+  unfold G.notePolarized
+  split
+  · exact ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, hs.builds, hs.reads, hs.young, hs.calls, hs.heads, hs.pathsLt,
+      hs.defsLt, hs.guards⟩, grows_of_clauses (Nat.le_refl _) rfl, trivial⟩
+  · exact okAt_pure hs trivial
+
+theorem okAt_typing {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) (t : QTyping) :
+    OkAt X k s (G.typing p re t) (fun _ _ => True) :=
+  okAt_modifyC hs rfl rfl rfl (fun _ h => .inl h)
+
 theorem okAt_get {k : Nat} {s : St} (hs : Inv2 X s) : OkAt X k s (get : G St) (fun s' st => st = s') :=
   ⟨hs, Grows.refl k s, rfl⟩
 
