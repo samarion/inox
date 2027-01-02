@@ -749,6 +749,15 @@ theorem nok_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.gua
 
 theorem nok_get : NOk X pre (get : G St) (NInv X pre) := fun _ hs => ⟨hs, hs⟩
 
+theorem nok_typing (p re : SmtTerm) (t : QTyping) : NOk X pre (G.typing p re t) (fun _ => True) := nok_modifyC
+
+theorem nok_notePolarized (o : Ops) (d : SmtTerm) (known : Option Bool) :
+    NOk X pre (G.notePolarized o d known) (fun _ => True) := by
+  unfold G.notePolarized
+  split
+  · exact fun _ hs => ⟨trivial, hs⟩
+  · exact nok_pure trivial
+
 /-- A fresh symbol is a constant, and has the properties that `Kit.fresh` gives. -/
 theorem nok_fresh {o : Ops} (hO : Hyp o) (pfx : String) (T : SmtType) :
     NOk X pre (G.fresh o pfx T) (fun r => (∃ n, r = o.fresh n pfx T) ∧ ∃ s U, r = .UConst s U) :=
@@ -1350,7 +1359,31 @@ theorem gen_kitIn : ∀ n : Nat,
       | none =>
       dsimp only
       have hP : Plain o e := ⟨hs', hab, hl⟩
-      have hq := hO.noQuotEq e
+      by_cases hqe : o.quotEq e = true
+      · obtain ⟨a, b, rfl⟩ := hO.quotEqEq e hqe
+        simp only [hqe]
+        have ha : In pre.2 a := hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) (by simp [argsOf])
+        have hb : In pre.2 b := hI.arg _ b he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) (by simp [argsOf])
+        have hleaf : ∀ f : SmtTerm, argsOf f = [] → bodiesOf f = [] → Free X f := fun f hfa hfb =>
+          freeX_of_args hM (fun _ _ _ h => by subst h; simp [argsOf] at hfa) hfb (by simp [hfa])
+        have hsel : ∀ re, Free X re → Free X (o.repSel re) := fun re h => by
+          obtain ⟨f, hf, hfa, hfb, -⟩ := hO.repSelApp a b hqe re
+          rw [hf]; exact freeX_apply hM (hleaf f hfa hfb) h
+        refine nok_bind (hrec _ p fs a none ha pre rfl) fun re1 hre1 => ?_
+        refine nok_bind (hrec _ p fs b none hb pre rfl) fun re2 hre2 => ?_
+        refine nok_bind (nok_freshK hO hK _ _) fun qe hq => ?_
+        refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hq.1 (freeX_eq hM hre1.1 hre2.1)) fun _ _ => ?_
+        refine nok_bind (nok_meaning _ _) fun _ _ => ?_
+        refine nok_bind (hrec _ p fs _ none (hI.ofX _ (hsel _ hre1.1)) pre rfl) fun r1 hr1 => ?_
+        refine nok_bind (hrec _ p fs _ none (hI.ofX _ (hsel _ hre2.1)) pre rfl) fun r2 hr2 => ?_
+        have heqv : Free X (o.eqvCall (.eq a b) r1 r2) := by
+          obtain ⟨f, hf, hfa, hfb, -⟩ := hO.eqvApp a b hqe r1 r2
+          rw [hf]; exact freeX_apply hM (freeX_apply hM (hleaf f hfa hfb) hr1.1) hr2.1
+        refine nok_bind (hrec _ p fs _ _ (hI.ofX _ heqv) pre rfl) fun d hd => ?_
+        refine nok_bind (nok_notePolarized o d _) fun _ _ => ?_
+        refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hq.1 hd.1) fun _ _ => ?_
+        exact nok_bind (nok_typing _ _ _) fun _ _ => nok_pure ⟨hq.1, fun _ => hq.2.1⟩
+      have hq : o.quotEq e = false := by simpa using hqe
       cases e
       case «forall» x T b' =>
         exact nok_recForall hO hK (fun p' a pol' ha => hrec _ p' fs a pol' (hI.ofX a ha) pre rfl) (hI.quant _ _ _ he hP)

@@ -1455,6 +1455,16 @@ structure Hyp (o : Ops) : Prop where
   specialOr : ∀ x y, o.special (.or x y) = false
   specialBool : ∀ b, o.special (.Boolean b) = false
   noQuotEq : ∀ t, o.quotEq t = false
+  /-- an equality of values of quotients is an equation -/
+  quotEqEq : ∀ t, o.quotEq t = true → ∃ a b, t = .eq a b
+  /-- where an equality is of values of quotients, the read of a representative applies a term without operands
+  (the selector) to the value, and is no call -/
+  repSelApp : ∀ a b, o.quotEq (.eq a b) = true → ∀ re, ∃ f, o.repSel re = .Apply f re ∧ argsOf f = [] ∧
+    bodiesOf f = [] ∧ o.call (o.repSel re) = false
+  /-- the call of the equivalence applies a term without operands to the two representatives, and is no call that
+  the generator unfolds: the equivalences of quotients aren't unfolded -/
+  eqvApp : ∀ a b, o.quotEq (.eq a b) = true → ∀ r1 r2, ∃ f, o.eqvCall (.eq a b) r1 r2 = .Apply (.Apply f r1) r2 ∧
+    argsOf f = [] ∧ bodiesOf f = [] ∧ o.call (.Apply f r1) = false ∧ o.call (o.eqvCall (.eq a b) r1 r2) = false
   /-- a term typed by truth is an application (a call, or the call of a quotient's equivalence, which isn't
   unfolded) -/
   truthApp : ∀ t, (o.truthOf t).isSome = true → ∃ f a, t = .Apply f a
