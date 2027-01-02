@@ -189,7 +189,11 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
               refine okAt_bind (okAt_failure hG hs1 g1.next _ (free_unclosed_grows g1 hp) hc') fun s2 _ hs2 g2 _ => ?_
               have g12 := g1.trans g2
               exact sub (hrec p fs b pol s2 hs2 (free_unclosed_grows g12 hp) (Known.grows g12 hb)) g12.next
-            · refine okAt_freeFail hG hs hp hc fun s3 f hs3 g3 hf => ?_
+            · refine okAt_bind (okAt_freshFail hG hs .Bool) fun s1 f hs1 g1 ⟨hfk, _, _, df, hfe, hmkf, _⟩ => ?_
+              refine okAt_bind (okAt_modifyC hs1 rfl rfl rfl (fun _ h => .inl h)) fun s2 _ hs2 g2 _ => ?_
+              refine okAt_bind (okAt_defn hs2 _ _ fun _ _ _ h => by cases h) fun s3 _ hs3 g3' _ => ?_
+              have g3 := (g1.trans g2).trans g3'
+              have hf : Known X s3 f := hfk s3
               refine okAt_bind (okAt_fresh hG hs3 "b" .Bool) fun s4 h hs4 g4 ⟨d, fh, nh, ch, eh⟩ => ?_
               refine okAt_bind (okAt_fresh hG hs4 "b" .Bool) fun s4' l hs4' g4' ⟨d', fl, nl, cl, el⟩ => ?_
               have g34 := g4.trans g4'
@@ -218,7 +222,21 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
               refine okAt_bind (okAt_guarded hG hs9 _ (free_unclosed_grows ((g7.trans g8).trans g9) hl)
                 (.inl (free_not (hL s9) he')) (fun _ => CallsKnown.of_known (free_not (hL s9) he')) (.of_known hs9 (free_not (hL s9) he'))) fun s10 _ hs10 g10 _ => ?_
               have g010 := (g08.trans g9).trans g10
-              exact sub (hrec p fs b pol s10 hs10 (free_unclosed_grows g010 hp) (Known.grows g010 hb)) g010.next
+              have g010' := (g08.trans g9).trans g10
+              have hm10 : Free (Unclosed X s10) (andC [p, .not e']) := free_andC (unclosed_leaf s10) (by
+                intro x hx
+                simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+                rcases hx with rfl | rfl
+                · exact free_unclosed_grows g010' hp
+                · exact free_not (unclosed_leaf s10) ((he'.grows g10).unclosed))
+              have hnot : ¬ EqForm X (.eq f (andC [p, .not e'])) := fun ⟨c', T', rhs, e, hm⟩ => by
+                rw [hfe] at e; cases e; rw [hmkf] at hm; cases hm
+              refine okAt_bind (okAt_guarded hG hs10 _ (free_unclosed_grows g010' hp) (.inr (.inr hnot))
+                (fun h => by cases h) (.of_not hnot)) fun s11 _ hs11 g11 _ => ?_
+              refine okAt_bind (okAt_meaning hs11 f _ (fun d' T' e hm => by rw [hfe] at e; cases e; rw [hmkf] at hm; cases hm)
+                (free_unclosed_grows g11 hm10)) fun s12 _ hs12 g12 _ => ?_
+              have g012 := (g010'.trans g11).trans g12
+              exact sub (hrec p fs b pol s12 hs12 (free_unclosed_grows g012 hp) (Known.grows g012 hb)) g012.next
       | none =>
       dsimp only
       cases hl : letOf e with

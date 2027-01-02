@@ -838,10 +838,12 @@ theorem acyclic_of_views {mk : native_String → Bool} (V : View mk) (r : native
       ∀ d, mk d = true → d ≠ s → Occurs d u → r d < r s) : Acyclic sts :=
   ⟨V.rank r, views_ranked V r h⟩
 
-/-- A printed step of an instance: a step of the model (a guarded one or the definition of a path)
-whose clause is the view of the model's, or the definition of a symbol of one meaning. -/
+/-- A printed step of an instance: a step of the model (a guarded one or the definition of a path) of a symbol of no
+meaning, whose clause is the view of the model's, or the definition of a symbol of one meaning. The checker defines a
+symbol of a meaning by its meaning (`e!12` of MergeSort2-0 is defined by its meaning, not by its clause under the
+blocker of the failing branch). -/
 def PrintedStep {mk : native_String → Bool} (V : View mk) (c : Clauses) (st : Step) : Prop :=
-  (∃ p ∈ c.steps mk, mk p.1 = true ∧ symName st = some (V.name p.1) ∧
+  (∃ p ∈ c.steps mk, p.1 ∉ c.closed ∧ mk p.1 = true ∧ symName st = some (V.name p.1) ∧
     ∃ t, st.clauses = [t] ∧ __eo_to_smt t = V.w p.2) ∨ PrintedMeaningStep V c st
 
 theorem firstMeaning_le (c : Clauses) (d : native_String) : firstMeaning c d ≤ c.meanings.length :=
@@ -854,7 +856,7 @@ theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ran
     ∃ r B, (∀ st ∈ sts, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r sts := by
   obtain ⟨ρ, B, hρ⟩ := hr
   have hac := views_ranked V ρ (sts := sts) fun st hst => by
-    rcases hs st hst with ⟨p, hp, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
+    rcases hs st hst with ⟨p, hp, -, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
     · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp rfl d hd hne ho⟩
       rw [ht, List.mem_singleton] at ht'
       rw [ht', htr] at hma
