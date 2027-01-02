@@ -411,10 +411,14 @@ scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`
 `Joined/QuotTypes.lean`).
 
 A variable of a datatype with fields of function types may have values that hold function values
-(`InputRead.holdsFns`, `Link.heldVar`). Each function value in such a value is congruent and has a code at each
-dispatcher of its type. The datatypes of these variables hold integers, Booleans, function values
-of first-order types and other such datatypes, and no values of quotients outside of function values, so a
-value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
+(`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes as components, at any
+nesting (`HeldAt`, `Joined/HeldAt.lean`). Each function value in such a value is congruent and has a code at each
+dispatcher of its type. Where the datatypes of these variables hold integers, Booleans, function values
+of first-order types and other such datatypes, a value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
+They may also hold other scalars, sets and maps of scalars, tuples and values of quotients (`Link.heldMix`). The
+representatives of their values then have the same types (`typed_repV`, `Joined/HeldRep.lean`), and hold the same
+function values. The link lowers such a datatype along the types of its fields where these are tuples, or datatypes that
+hold some (`richVarTy`, `Link.heldComp`).
 
 A function of the input that reads the representations of its arguments may be unfolded by the solver at a
 value of a quotient that the input constructs, with the representation that it constructs it from. The graph
@@ -640,8 +644,10 @@ from a construction of a quotient. The certificates of these are refused too:
 - those with lets around a lambda that the query lifts to a function,
 - those that need two lambdas to be equal since the values of quotients that their bodies build are,
 - those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
-- those that unfold a function whose results are function values, and that the query defines
-  by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
+- those that unfold a function whose results are function values of a type that the query quantifies over, and that the
+  query defines by an equation, at a value of a quotient that the input constructs (`ansEqOk`, `oneVal`),
+- those with variables of datatypes that hold function values next to bags, sets or maps of values of quotients, or whose
+  sorts have an invariant (`heldTyOk`),
 - those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,

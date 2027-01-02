@@ -101,10 +101,12 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     rw [hv] at hv'; cases hv'
     exact hasColls_of_has_type hO hTW.toAnswered ht
   have hEnv := noInput_env (G := appGraph cd O R L (codesT O R.program cd) (dataOf r))
-    (P0 := linkProgram R r L0) (fun _ h => h) linkCT_takes hC hlinkL hLp0 hFb0 hbs (hff.imp fun _ _ => .inl) hg hl' hDH hpd hO hTW
+    (P0 := linkProgram R r L0) (fun _ h => h) linkCT_takes hC hlinkL hLp0 hFb0 hbs (hff.imp fun _ _ => .inl)
+    ((heldAt_vars hO hTW hft R.vars vs (fun _ h => h) hvsO).imp fun _ _ h _ _ _ => h) hg hl' hDH hpd hO hTW
       (fun x T k v h1 h2 h3 => (hfkT x T k v h1 h2 h3).2) hvC
   have hEnvO := noInput_env (G := appGraph cd O R L (codesT O R.program cd) (dataOf r))
-    (P0 := linkProgram R r L0) (fun _ h => h) ownCT_takes hC hlinkL hLp0 hFb0 hbs (hff.imp fun _ _ => .inl) hg hl' (dataHas_link hC.ctorInj hdm)
+    (P0 := linkProgram R r L0) (fun _ h => h) ownCT_takes hC hlinkL hLp0 hFb0 hbs (hff.imp fun _ _ => .inl)
+    ((heldAt_vars hO hTW hft R.vars vs (fun _ h => h) hvsO).imp fun _ _ h _ _ _ => h) hg hl' (dataHas_link hC.ctorInj hdm)
     hpd hO hTW (fun x T k v h1 h2 h3 => (hfkT x T k v h1 h2 h3).2) hvC
   -- an uninterpreted function that has an interpretation at the type arguments that the link
   -- gives it is answered by the code of that interpretation
