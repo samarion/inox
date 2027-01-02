@@ -19,14 +19,14 @@ class BagEncoder private
     sourceProgram,
     bagEnc(sourceProgram)(theory)(evaluator).asInstanceOf,
     bagDec(sourceProgram)(theory)(evaluator).asInstanceOf,
-    theory.extraFunctions,
+    theory.extraFunctions ++ theory.tidyFunctions,
     theory.extraSorts) {
   override def encoders: Seq[(String, Seq[Identifier])] =
-    Seq("bags" -> Seq(theory.BagID, theory.TreeID, theory.NodeID, theory.ElemID, theory.LeafID,
-      theory.GetID, theory.TreeGetID, theory.EqualsID, theory.InvID, theory.SameID))
+    Seq("bags" -> (Seq(theory.BagID, theory.TreeID, theory.NodeID, theory.ElemID, theory.LeafID,
+      theory.GetID, theory.TreeGetID, theory.EqualsID, theory.InvID, theory.SameID) ++ theory.tidyIds))
 }
 
-private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
+private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Symbols) {
   import trees._
   import trees.dsl._
 
@@ -167,6 +167,145 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
     )
   }
 
+  // Tidy bags in records. Where functions of the program give datatypes with bag fields, the
+  // encoded trees of these fields may hold keys of multiplicity 0 that aren't values of the
+  // element type. For the sorts of `tidy`, every construction drops these keys from its bag
+  // fields (`drop`), and the encoded sort gets an invariant that its bag fields have none (`pos`). The shapes are those that the certificate checker reads
+  // (`posBody`, `invChecks` and `Encodes.drop` of `proofs/lean`).
+
+  /** The encoding of a type, as `bagEnc` gives it. */
+  def encodedType(tpe: Type): Type = typeOps.postMap {
+    case BagType(base) => Some(Bag(base))
+    case _ => None
+  } (tpe)
+
+  /** A sort whose bag fields are kept tidy: for each field of a constructor whose type is a
+    * bag, the constructor, the field and the type of the elements, in the type parameters of the
+    * sort. */
+  case class TidySort(id: Identifier, tparams: Seq[TypeParameterDef], checks: Seq[(Identifier, Identifier, Type)])
+
+  /** The sorts whose bag fields are kept tidy: those without an invariant that have fields whose
+    * types are bags, and that the result of a function type of the program reaches, through the
+    * types of the fields of sorts. Function types are those of the parameters and results of the
+    * functions and of the variables, lambdas and quantifiers of their bodies. */
+  val tidy: Seq[TidySort] = {
+    given symbols.type = symbols
+
+    val candidates = symbols.sorts.values.toSeq.filter(!_.hasInvariant).flatMap { sort =>
+      val checks = for {
+        cons <- sort.constructors
+        vd <- cons.fields
+        case BagType(base) <- Seq(vd.tpe)
+      } yield (cons.id, vd.id, base)
+      if (checks.isEmpty) None else Some(TidySort(sort.id, sort.tparams, checks))
+    }
+
+    def sortsOf(tpe: Type): OrderedSet[Identifier] = typeOps.collect[Identifier] {
+      case ADTType(id, _) => OrderedSet(id)
+      case _ => OrderedSet()
+    } (tpe).toOrderedSet
+
+    val results = scala.collection.mutable.LinkedHashSet[Type]()
+    object finder extends ConcreteSelfTreeTraverser {
+      override def traverse(tpe: Type): Unit = {
+        tpe match {
+          case FunctionType(_, to) => results += to
+          case PiType(_, to) => results += to
+          case _ =>
+        }
+        super.traverse(tpe)
+      }
+      override def traverse(e: Expr): Unit = {
+        e match {
+          case l: Lambda => traverse(l.getType)
+          case _ =>
+        }
+        super.traverse(e)
+      }
+    }
+    // the functions are only looked at where some sort may be kept tidy
+    if (candidates.nonEmpty) for (fd <- symbols.functions.values) finder.traverse(fd)
+
+    // the sorts that the results reach through the fields of sorts
+    var reached = results.toSeq.flatMap(sortsOf).toOrderedSet
+    var frontier = reached
+    while (frontier.nonEmpty) {
+      val next = frontier.flatMap(id => symbols.lookupSort(id).toSeq.flatMap(_.constructors.flatMap(_.fields.map(_.tpe))))
+        .flatMap(sortsOf) -- reached
+      reached ++= next
+      frontier = next
+    }
+
+    candidates.filter(ts => reached(ts.id))
+  }
+
+  /** The constructors of the sorts of `tidy`, with their bag fields. */
+  lazy val tidyConstructors: OrderedMap[Identifier, OrderedSet[Identifier]] =
+    tidy.flatMap(_.checks).orderedGroupBy(_._1).map { case (c, fs) => c -> fs.map(_._2).toOrderedSet }
+
+  // lazy, as the other queries' identifiers are numbered as they were without them
+  lazy val PosID  = FreshIdentifier("$pos")
+  lazy val DropID = FreshIdentifier("$drop")
+
+  /** `$pos[T](t)`: whether the tree `t` is made of unions only and gives each of its keys a
+    * positive multiplicity. It has the type parameter and the tree parameter of `treeGet`, whose
+    * names the checker reads. */
+  lazy val Pos: FunDef = {
+    val aT = TreeGet.tparams.head.tp
+    val param = TreeGet.params(1)
+    val b = param.toVariable
+    new FunDef(PosID, TreeGet.tparams, Seq(param), BooleanType(),
+      IfExpr(IsConstructor(b, NodeID),
+        IfExpr(Equals(ADTSelector(b, op), IntegerLiteral(UnionOp)),
+          IfExpr(FunctionInvocation(PosID, Seq(aT), Seq(ADTSelector(b, left))),
+            FunctionInvocation(PosID, Seq(aT), Seq(ADTSelector(b, right))),
+            BooleanLiteral(false)),
+          BooleanLiteral(false)),
+        IfExpr(IsConstructor(b, ElemID),
+          LessThan(IntegerLiteral(0), ADTSelector(b, value)),
+          BooleanLiteral(true))), Seq())
+  }
+
+  // `$drop` is an uninterpreted function, which the checker interprets as a walk of the tree that
+  // keeps its keys of positive multiplicities. The solver knows it through the type of its
+  // result: a tree that `$pos` accepts, with the multiplicities of its argument.
+  private lazy val dropT = TypeParameter.fresh("T")
+  private lazy val dropParam = ValDef.fresh("b", Bag(dropT))
+  private lazy val dropResult = ValDef.fresh("r", Bag(dropT))
+  private lazy val dropType = PiType(Seq(dropParam), RefinementType(dropResult, And(
+    FunctionInvocation(PosID, Seq(dropT), Seq(ADTSelector(dropResult.toVariable, tree))),
+    FunctionInvocation(EqualsID, Seq(dropT), Seq(ADTSelector(dropResult.toVariable, tree), ADTSelector(dropParam.toVariable, tree))))))
+
+  /** `$drop[aT](b)`: the bag `b`, without the keys of multiplicity 0 of its tree. */
+  def drop(aT: Type)(b: Expr): Expr =
+    UninterpretedCall(DropID, Seq(aT), Seq(b), typeOps.instantiateType(dropType, OrderedMap(dropT -> aT)))
+
+  /** The invariants of the sorts of `tidy`, by sort. */
+  lazy val tidyInvariants: OrderedMap[Identifier, FunDef] =
+    tidy.map(ts => ts.id -> tidyInvariant(ts)).toOrderedMap
+
+  /** The invariant of the encoded sort `sortId`, whose value `x` gives `true` at `$pos` on the
+    * tree of each of its bag fields. */
+  private def tidyInvariant(ts: TidySort): FunDef = {
+    val tps = ts.tparams.map(_.tp)
+    val x = Variable.fresh("x", ADTType(ts.id, tps))
+    val body = ts.checks.foldRight(BooleanLiteral(true): Expr) { case ((c, f, elemTpe), rest) =>
+      IfExpr(IsConstructor(x, c),
+        IfExpr(FunctionInvocation(PosID, Seq(encodedType(elemTpe)), Seq(ADTSelector(ADTSelector(x, f), tree))),
+          rest, BooleanLiteral(false)),
+        rest)
+    }
+    new FunDef(FreshIdentifier(s"${ts.id.name}Tidy"), ts.tparams, Seq(x.toVal), BooleanType(), body, Seq())
+  }
+
+  /** The functions of tidy bags, where there are sorts to keep tidy. */
+  def tidyFunctions: Seq[FunDef] =
+    if (tidy.isEmpty) Seq() else Pos +: tidy.map(ts => tidyInvariants(ts.id))
+
+  /** The identifiers of the functions of tidy bags. */
+  def tidyIds: Seq[Identifier] =
+    if (tidy.isEmpty) Seq() else PosID +: tidy.map(ts => tidyInvariants(ts.id).id)
+
   val extraFunctions =
     Seq(Get, TreeGet, Same, BagEquals, BagInvariant)
 
@@ -235,12 +374,41 @@ def bagEnc(sourceProgram: Program)
         val BagType(base) = b1.getType: @unchecked
         Difference(transform(base))(transform(b1), transform(b2)).copiedFrom(e)
 
+      // the constructions of the sorts whose bag fields are kept tidy drop the keys of
+      // multiplicity 0 of these fields, at the encoded type of their elements without refinements
+      case ADT(id, tps, args) if tidyConstructors.contains(id) =>
+        val bagFields = tidyConstructors(id)
+        val fields = getConstructor(id, tps).fields
+        ADT(id, tps.map(transform), args.zip(fields).map { case (arg, vd) =>
+          vd.tpe match {
+            case BagType(base) if bagFields(vd.id) =>
+              drop(transform(erased(base)))(transform(arg))
+            case _ => transform(arg)
+          }
+        }).copiedFrom(e)
+
       case _ => super.transform(e)
     }
+
+    // without refinements, as the types of the elements that `$drop` takes
+    private def erased(tpe: Type): Type = typeOps.postMap {
+      case RefinementType(vd, _) => Some(vd.tpe)
+      case PiType(params, to) => Some(FunctionType(params.map(_.tpe), to))
+      case SigmaType(params, to) => Some(TupleType(params.map(_.tpe) :+ to))
+      case _ => None
+    } (tpe)
 
     override def transform(tpe: Type): Type = tpe match {
       case BagType(base) => Bag(transform(base)).copiedFrom(tpe)
       case _ => super.transform(tpe)
+    }
+
+    override def transform(sort: ADTSort): ADTSort = {
+      val newSort = super.transform(sort)
+      tidyInvariants.get(sort.id) match {
+        case Some(inv) => newSort.copy(flags = newSort.flags :+ HasADTInvariant(inv.id))
+        case None => newSort
+      }
     }
   }
   new BagEnc
@@ -301,11 +469,19 @@ def bagDec(sourceProgram: Program)
       case FunctionInvocation(GetID | TreeGetID, _, Seq(elem, bag)) =>
         MultiplicityInBag(transform(elem), transform(bag)).copiedFrom(e)
 
+      // dropping the keys of multiplicity 0 keeps the bag
+      case UninterpretedCall(id, _, Seq(bag), _) if tidy.nonEmpty && id == DropID =>
+        transform(bag)
+
       case _ => super.transform(e)
     }
 
     override def transform(tpe: Type): Type = tpe match {
       case ADTType(BagID | TreeID | NodeID | ElemID | LeafID, Seq(base)) => BagType(transform(base)).copiedFrom(tpe)
+      // the type of `$drop`, which the input has no `$pos` to state: a function on bags
+      case PiType(Seq(param), RefinementType(res, And(Seq(FunctionInvocation(id, _, _), _))))
+          if tidy.nonEmpty && id == PosID =>
+        FunctionType(Seq(transform(param.tpe)), transform(res.tpe)).copiedFrom(tpe)
       case _ => super.transform(tpe)
     }
   }
@@ -316,6 +492,6 @@ object BagEncoder {
   def apply(encc: transformers.ProgramTransformer)
            (ev: DeterministicEvaluator { val program: encc.sourceProgram.type }):
            BagEncoder { val sourceProgram: encc.targetProgram.type } =
-    new BagEncoder(encc)(encc.targetProgram)(ReverseEvaluator(encc)(ev))(new BagTheory[encc.targetProgram.trees.type](encc.targetProgram.trees))
+    new BagEncoder(encc)(encc.targetProgram)(ReverseEvaluator(encc)(ev))(new BagTheory[encc.targetProgram.trees.type](encc.targetProgram.trees)(encc.targetProgram.symbols))
       .asInstanceOf
 }

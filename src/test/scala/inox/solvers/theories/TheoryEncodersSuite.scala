@@ -99,7 +99,7 @@ class TheoryEncodersSuite extends AnyFunSuite {
   }
 
   test("Bag decoder with symbolic keys") {
-    val theory = new BagTheory[inox.trees.type](inox.trees)
+    val theory = new BagTheory[inox.trees.type](inox.trees)(symbols)
     val ev = program.getEvaluator(ctx)
     val dec = bagDec(program)(theory.asInstanceOf)(ev.asInstanceOf)
     import theory.{Sum, Elem, Leaf}
@@ -124,6 +124,75 @@ class TheoryEncodersSuite extends AnyFunSuite {
       val exp = evalIn(program, bind(expected))
       assert(got == exp, s"\n  encoded:  ${encoded.asString}\n  decoded:  ${decoded.asString}\n  x = $vx, y = $vy\n  expected: ${exp.asString}\n  got:      ${got.asString}")
     }
+  }
+
+  test("Bag encoder keeps the bag fields of returned records tidy") {
+    val hbID = FreshIdentifier("HB")
+    val mkID = FreshIdentifier("MkHB")
+    val hb = FreshIdentifier("hb")
+    val hi = FreshIdentifier("hi")
+    val hbSort = mkSort(hbID)("T") { case Seq(aT) => Seq((mkID, Seq(ValDef(hb, BagType(aT)), ValDef(hi, IntegerType())))) }
+    val apID = FreshIdentifier("ap")
+    val ap = mkFunDef(apID)() { _ => (
+      Seq("h" :: FunctionType(Seq(IntegerType()), T(hbID)(IntegerType()))), T(hbID)(IntegerType()), {
+      case Seq(h) => Application(h, Seq(IntegerLiteral(0)))
+    })
+    }
+
+    def encoderOf(syms: Symbols): Encoder = {
+      val p = InoxProgram(syms)
+      BagEncoder(transformers.ProgramEncoder.empty(p))(p.getEvaluator(ctx)).asInstanceOf[Encoder]
+    }
+
+    // without a function that gives an `HB`, the sort is encoded as before
+    val plain = encoderOf(NoSymbols.withSorts(Seq(hbSort)))
+    val plainSort = plain.targetProgram.symbols.sorts(hbID).asInstanceOf[ADTSort]
+    assert(plainSort.flags.isEmpty)
+    assert(!plain.targetProgram.symbols.functions.keys.exists(_.name == "$drop"))
+
+    val enc = encoderOf(NoSymbols.withSorts(Seq(hbSort)).withFunctions(Seq(ap)))
+    val tsyms = enc.targetProgram.symbols.asInstanceOf[Symbols]
+    val inv = tsyms.sorts(hbID).invariant(using tsyms).getOrElse(fail("the encoded sort has no invariant"))
+
+    // the invariant checks the bag field with `$pos`
+    val pos = tsyms.functions.values.find(_.id.name == "$pos").getOrElse(fail("no $pos"))
+    inv.fullBody match {
+      case IfExpr(IsConstructor(x, `mkID`), IfExpr(FunctionInvocation(pos.id, Seq(IntegerType()) | Seq(_), Seq(ADTSelector(ADTSelector(x2, `hb`), _))),
+          BooleanLiteral(true), BooleanLiteral(false)), BooleanLiteral(true)) if x == x2 =>
+      case body => fail(s"unexpected invariant ${body.asString}")
+    }
+
+    // the constructions drop the keys of multiplicity 0 of their bag fields only, and decoding
+    // keeps their values
+    val records = bagExprs.filter(_.getType.isInstanceOf[BagType]).map(b => ADT(mkID, Seq(IntegerType()), Seq(b, IntegerLiteral(1))))
+    for (r <- records) {
+      val encoded = enc.encode(r.asInstanceOf[enc.sourceProgram.trees.Expr]).asInstanceOf[Expr]
+      encoded match {
+        case ADT(`mkID`, Seq(IntegerType()), Seq(UninterpretedCall(id, Seq(IntegerType()), Seq(_), _), IntegerLiteral(one))) if id.name == "$drop" && one == 1 =>
+        case _ => fail(s"unexpected encoding ${encoded.asString}")
+      }
+      val decoded = enc.decode(encoded.asInstanceOf[enc.targetProgram.trees.Expr]).asInstanceOf[Expr]
+      assert(evalIn(enc.sourceProgram, decoded) == evalIn(enc.sourceProgram, r))
+    }
+
+    // the encodings are well typed
+    for (r <- records) {
+      val z = Variable.fresh("z", IntegerType())
+      val lam = enc.encode(Lambda(Seq(z.toVal), r).asInstanceOf[enc.sourceProgram.trees.Expr]).asInstanceOf[Expr]
+      assert(lam.getType(using tsyms).isInstanceOf[FunctionType], s"${lam.asString(using PrinterOptions(symbols = Some(tsyms)))} is ill-typed")
+    }
+
+    // `$pos` accepts the trees of unions of positive multiplicities only
+    val tree = tsyms.sorts.values.find(_.id.name == "Bag").get.constructors.head.fields.head.id
+    val tpe = IntegerType()
+    def i(n: Int) = IntegerLiteral(n)
+    def posOf(b: Expr) = {
+      val encoded = enc.encode(b.asInstanceOf[enc.sourceProgram.trees.Expr]).asInstanceOf[Expr]
+      evalIn(enc.targetProgram, FunctionInvocation(pos.id, Seq(tpe), Seq(ADTSelector(encoded, tree))))
+    }
+    assert(posOf(FiniteBag(Seq(i(1) -> i(2), i(2) -> i(1)), tpe)) == BooleanLiteral(true))
+    assert(posOf(FiniteBag(Seq(i(1) -> i(0)), tpe)) == BooleanLiteral(false))
+    assert(posOf(BagDifference(FiniteBag(Seq(i(1) -> i(2)), tpe), FiniteBag(Seq(i(1) -> i(1)), tpe))) == BooleanLiteral(false))
   }
 
   def setExprs: Seq[Expr] = {
