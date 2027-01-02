@@ -244,6 +244,24 @@ theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) (s : 
        · cases h; exact .arg (by simp [argsOf]) (hdiv _ hs))
     | cases h
 
+theorem guard_atom (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) : Atom g := by
+  unfold inoxOps at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+    · split at h
+      · split at h
+        · cases h
+        · cases h; exact ⟨rfl, (fun c hc => by cases hc), nofun⟩
+      · cases h; exact ⟨rfl, (fun c hc => by cases hc), nofun⟩
+  all_goals first
+    | (split at h
+       · cases h; exact ⟨rfl, (fun c hc => by cases hc), nofun⟩
+       · cases h
+       · cases h; exact ⟨rfl, (fun c hc => by cases hc; rfl), nofun⟩)
+    | cases h
+
 /-- **Inox's operations meet what the proofs that the calls are reached need.** -/
 theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) where
   callApp t h := by
@@ -278,6 +296,7 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
     rw [hsp]
     simp [isFreshName_freshName]
   guardCalls := guard_calls
+  guardAtom := guard_atom
   specialNot x := rfl
   specialAnd x y := rfl
   specialOr x y := rfl
