@@ -1875,6 +1875,21 @@ inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → 
 def Excl (o : Ops) (c : Clauses) (g b : SmtTerm) : Prop :=
   ∃ b1, (Side o c g b1 true ∧ Side o c b b1 false) ∨ (Side o c g b1 false ∧ Side o c b b1 true)
 
+/-- **The terms that a template takes from a declaration** rather than from the body, at the term `x` that the
+generator made, each with the value `b` of `x` under which the clause that holds it reaches it (none for both):
+the refinements of the result type of a call typed by truth (`recTruth`: `holds` where the call is true, `fails`
+where it is false, or `holds` at no polarity), and the call of the equivalence of a quotient at two
+representatives, for a quotient equality. -/
+def DeclOf (o : Ops) (x u : SmtTerm) (b : Option Bool) : Prop :=
+  (∃ h f, o.truthOf x = some (h, f) ∧ ((u = h ∧ b = some true) ∨ (u = f ∧ b = some false) ∨ (u = h ∧ b = none))) ∨
+    (o.quotEq x = true ∧ b = none ∧ ∃ r1 r2, u = o.eqvCall x r1 r2)
+
+/-- `x` is what the generator made of a term at a place of `e₀` that evaluation reaches under the literals of the
+path of `g` (as `SiteA`, for any term). -/
+def PlaceA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g x : SmtTerm) : Prop :=
+  ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧
+    ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ x = withArgsOf s' as
+
 /-- A merged site: a site, a call that gives one under the same guard once the merged symbols are in place
 (`Picks`), or a call whose guard goes through a merged blocker `bm`, which gives one under each blocker of `bm`
 that the guard doesn't exclude. -/
@@ -1888,6 +1903,17 @@ inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
   /-- a call at a site under `g` is at a merged site under each guard `b` that goes through `g`, which implies `g`:
   the clauses that `rec` adds when it runs again on what it made of a term are under blockers below its path -/
   | desc {g b fi : SmtTerm} : Through c g b → SiteA o start e₀ c.paths g fi → MSite o start e₀ c b fi
+  /-- a term in a term `u` that the template takes from a declaration at what the generator made `x` (`DeclOf`),
+  with the arguments that the generator made, where `x` is at a merged site under `g` (a call, or such a term
+  itself; `declAt`: at a place of `e₀` that the path of `g` reaches). It is reached under the literals of the path of `g`, then `(x, b)`
+  where `b` is a value, then the literals `L` within `u`. -/
+  | decl {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      MSite o start e₀ c g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → MSite o start e₀ c g fi
+  /-- `decl`, at a term `x` at a place of `e₀` that the path of `g` reaches -/
+  | declAt {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      PlaceA o start e₀ c.paths g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → MSite o start e₀ c g fi
 
 /-- Each call of `t` is at a merged site under `g`. -/
 def CallsM (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (g t : SmtTerm) : Prop :=
@@ -1953,6 +1979,10 @@ theorem MSite.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub 
     exact .merge f (hc.defs _ hd) (ht.mono hc) (fun b hb hx => ih b hb fun h => hx (h.mono hc)) fun b hb hx =>
       (hp b hb fun h => hx (h.mono hc)).mono hc
   | desc ht h => exact .desc (ht.mono hc) (h.mono hc.paths)
+  | decl _ hd hw has ih => exact .decl ih hd hw has
+  | declAt hx hd hw has =>
+    obtain ⟨L, L', s, s', k, hL, hr, hw', hs, has'⟩ := hx
+    exact .declAt ⟨L, L', s, s', k, hL.mono hc.paths, hr, hw', hs, has'⟩ hd hw has
 
 theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g t : SmtTerm}
     (h : CallsM o start e₀ c g t) : CallsM o start e₀ c' g t := fun fi hfi => (h fi hfi).mono hc
