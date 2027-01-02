@@ -172,7 +172,7 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
           exact okAt_bind (okAt_outside hs e) fun s1 _ hs1 g1 _ => okAt_pure hs1 (he.grows g1)
         · simp only [hm, Bool.false_eq_true, ↓reduceIte]
           split
-          · refine okAt_freeFail hG hs hp hc fun s3 f hs3 g3 hf => ?_
+          · refine okAt_freeFail hG hs hp (free_absQ (bad_leaf hG s) (fun e he => (hG.lift _ (bad_leaf hG s) e he).2) true c hc) fun s3 f hs3 g3 hf => ?_
             refine okAt_bind (okAt_fresh hG hs3 "b" .Bool) fun s4 h hs4 g4 ⟨d, fh, nh, ch, eh⟩ => ?_
             refine okAt_bind (okAt_define hs4 _ _ fh.eq fh.made (by rw [ch]; exact fh.notClosed)
               (fun n' hn => by rw [fh.idx] at hn; cases hn; have := g3.next; exact ⟨by omega, by omega⟩)

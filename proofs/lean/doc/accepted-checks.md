@@ -87,6 +87,22 @@ goes through the calls on its path. The premise is that the call's result is kno
 typing or the typing of calls), so that `holds` is asked at all. The argument works for either value of a Boolean result, and it
 works the same way for the call of a quotient's equivalence.
 
+## Bodies with quantifiers
+
+**No body with a quantifier is covered by the site theorems unless it has no call at all.** `TameAt` asks
+`o.special e = false` at every node, and `Hyp.specialExists` makes every `.exists` special. The forall form that the
+checker reads, `(not (exists x T … (not P)))`, has the `.exists` as its operand, so no term with a quantifier is
+`Tame`. Such a body is then covered only through the other disjunct, `NoCall o e₀ ∧ LetsOk o e₀`, and `NoCall` goes
+into the bodies of quantifiers. A call anywhere in a body with a quantifier, inside or outside the quantifier,
+therefore puts the whole body outside `bodySites_msite` and `bodyRows_blk`. The `bodiesOf` clause of `TameAt` is
+never used on a quantifier for the same reason.
+
+The plan to close this is in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
+function's template, a forall node of `TameAt` asks for its lifted assumptions and closed conjuncts what it asks
+of operands, and for each conjunct that keeps variables only what its own template needs, so that a body whose
+quantifiers have no calls is `Tame` with no other premise. In the quantifier's template (`genQuant`), the calls of
+each conjunct are at sites under the blocker of the instance, whose variables the instance substitutes.
+
 ## The `Enables` steps of targets that mean their calls
 
 For an `Enables` step of a target that means the calls of a template (`isCyc`), the checker asks `enablesSemBP`
