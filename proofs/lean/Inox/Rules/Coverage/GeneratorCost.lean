@@ -229,6 +229,43 @@ theorem costW_subst {σ : List (native_String × SmtType × SmtTerm)} {m : Nat}
 termination_by t => sizeOf t
 decreasing_by exact argsOf_lt ‹_›
 
+/-- **Replacing a subterm by a constant that heads no call doesn't raise the cost.** -/
+theorem costW_replaceT {a b : SmtTerm} (hbl : argsOf b = []) (hbh : Headless o b) (hbc : o.call b = false) :
+    ∀ (n : Nat) (t : SmtTerm), costW o C (replaceT a b n t) ≤ costW o C t
+  | 0, _ => Nat.le_refl _
+  | n + 1, t => by
+    unfold replaceT
+    split
+    · have h1 := costW_eq o C b
+      rw [hbl, hbc] at h1
+      have h2 := costW_eq o C t
+      simp at h1
+      omega
+    · rw [run_mapArgsM_pure]
+      have hl : ((argsOf t).map (replaceT a b n)).length = (argsOf t).length := by simp
+      have hsum : (((argsOf t).map (replaceT a b n)).map (costW o C)).sum ≤ ((argsOf t).map (costW o C)).sum := by
+        rw [List.map_map]; exact Sites.LetsTame.sum_map_le fun x _ => costW_replaceT hbl hbh hbc n x
+      have hcall : o.call (withArgsOf t ((argsOf t).map (replaceT a b n))) = true →
+          o.call t = true ∧ (spine (withArgsOf t ((argsOf t).map (replaceT a b n)))).1 = (spine t).1 := by
+        intro hc
+        by_cases hA : ∃ g c, t = .Apply g c
+        · obtain ⟨g, c, rfl⟩ := hA
+          simp only [argsOf, List.map_cons, List.map_nil, withArgsOf, List.getD_cons_zero, List.getD_cons_succ] at hc ⊢
+          rcases Sites.spine_replaceT hbl n g with h' | h' | h'
+          · rw [hO.callHead _ _ g c h'] at hc; exact ⟨hc, by simp [spine, h']⟩
+          · rw [hbh _ _ h'] at hc; cases hc
+          · rw [Sites.headless_of_ne hO h' _ _ rfl] at hc; cases hc
+        · rw [hO.not_call fun g c hw => by obtain ⟨g', c', h'⟩ := Sites.withArgsOf_apply hw; exact hA ⟨g', c', h'⟩] at hc
+          cases hc
+      rw [costW_eq o C (withArgsOf t _), argsOf_withArgsOf t _ hl, costW_eq o C t]
+      split
+      · next hc =>
+        obtain ⟨hc', hs⟩ := hcall hc
+        simp only [hc', ↓reduceIte, hs]
+        have := hC (spine t).1 _ _ hsum
+        omega
+      · split <;> omega
+
 omit hC in
 /-- **A refinement costs less than a quarter of its call**: the refinement of a call of `F` is an instance of the
 template of `F`, whose parameters are bound to subterms of the call's arguments and are not applied. -/
