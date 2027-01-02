@@ -988,7 +988,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     hFc0 hFn0 hRI
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN.cov ?_ ?_ ?_
     (constructsTyped_flat (B := fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f)
-      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ tRd ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
+      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ tRd ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
     (fun H => refsHold_of_reps hO hTW (by rw [linkCodes_of_eq hHQ]; exact hRT) hSol H) hUp
   · intro g ks k hg hdd hcg i hi hdt
     have hx := Link.apps_disp hFO hg
@@ -1103,7 +1103,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   · intro x T g v hx hf hg hv hfp ht hlo hcd
     have hnv : R.takesFns = true := by
       simp only [InputRead.takesFns, Bool.or_eq_true]
-      exact .inl (List.any_eq_true.mpr ⟨_, Inox.Lowered.mem_of_lookup hx, hf⟩)
+      exact .inl (List.any_eq_true.mpr ⟨_, Inox.Lowered.mem_of_lookup hx, by simp [hf]⟩)
     have hn : R.hasFns = true := by simp [InputRead.hasFns, hnv]
     obtain ⟨bs, hbs, -⟩ := hSol.2
     obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
@@ -1168,6 +1168,30 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · next h => exact ⟨_, _, h⟩
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
+  · -- the function values that the values of other variables hold
+    intro v hv g w hq hnv hdisp hlc hcd
+    have hn : R.hasFns = true := by simp [InputRead.hasFns, hnv]
+    obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
+    have hc := hI _ hv _ hq hn
+    have h8 := t8 _ hdisp
+    obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
+      split at h8
+      · next h => exact ⟨_, _, h⟩
+      · cases h8
+    have hdd : L.deadDisp R g = false := by
+      have h : L.ψ.isEmpty = false := by simpa [hnv] using t9
+      simp only [Link.deadDisp, h, Bool.false_and]
+    have htcv : TCV O R.program (.FunctionType ts u) (.ClosureV ps b e) := he ▸ (codeTy_val hcd).1
+    have c2 : CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) := by
+      obtain ⟨c1, c3, c2⟩ := hc _ _ _ he (admitted_of_tcv hTF.noOpaque he htcv)
+      have c0 := (Inox.Quotient.cmpArgs_of_cmpA c1).2
+      exact (Inox.Quotient.congruentT_iff
+        (fun t ht => ⟨(c0 t ht).1, Inox.Quotient.adtCmp_of_cmpT (c0 t ht).2⟩)
+        (Inox.Quotient.fnFree_of_cmpT c3) (Inox.Quotient.adtCmp_of_cmpT c3)).2 c2
+    refine ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, c2⟩⟩, fun ts' u' he' => ?_⟩
+    rw [he] at he'
+    cases he'
+    exact ⟨c2, fnT g ts u hdisp he hdd hlc _ htcv⟩
   · -- the interpretations of the uninterpreted functions
     intro p hp
     have h := tU p hp

@@ -485,7 +485,7 @@ theorem quotDivs_up {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : V
   replace hy : lookup_var vars' q.2 = .Ok w := by
     refine Eq.trans hy (Eq.trans ?_ hw)
     exact Inox.SameUpTo.lookup_append_bind xs us bs vs hb q.2 hxs
-  obtain ⟨gg, -, hL⟩ := H.lifts c q.1.1 q.1.2 g hlf
+  obtain ⟨gg, -, hL⟩ := H.lifts c q.1.1 q.1.2 g (H.lf_some hlf)
   obtain ⟨-, -, j, -, hT⟩ := hL [v] vars' (by
     rw [hla]
     exact .cons ⟨w, by rw [hp]; exact hy, by rw [hp]; exact ⟨hk ▸ hH, hk ▸ hv⟩⟩ .nil)
@@ -677,7 +677,7 @@ theorem quotLam_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
     · cases hc
   obtain ⟨bs, bs1, hb1, hE, -, hlam⟩ := H.vars
   cases hb1.symm.trans hbs
-  obtain ⟨-, hld, hkd, hcap, j, hcj, hj⟩ := hlam.1 c ps b h hlc
+  obtain ⟨-, hld, hkd, hcap, j, hcj, hj, -⟩ := hlam.1 c ps b h hlc
   intro _
   refine ⟨[], bs', ⟨hEnv, fun z T hz => ?_⟩, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP he
     (c1 := c) (by rw [hlc]; rfl) (by rw [hld]; rfl) hEnv hE hkd hcap
@@ -708,22 +708,34 @@ theorem quotCall_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
         (quotVals E O R L es F) g j (letsFn O R.program ((L.ld.lookup s.name).getD []) ps b
           ((Inox.Classes.zipBind (as.map src) (as.map wf)).map (mapBind (linkCap E O R F)))) ∧
       __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (as.map tm)) =
-        .Numeral j := by
+        .Numeral j ∧
+      List.Forall₂ (fun p w' => ∃ w, lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) p.1 = .Ok w ∧
+        LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+          (quotVals E O R L es F) s.name p.1 w w') ((L.la.lookup s.name).getD []) (as.map f) ∧
+      -- and for its closure in any other values that are lowered to the same ones
+      ∀ vs, List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
+        LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+          (quotVals E O R L es F) s.name p.1 w w') ((L.la.lookup s.name).getD []) (as.map f) →
+        CapturesOk E O R L F (L.capCtx R s.name) ps (letsE ((L.ld.lookup s.name).getD []) b) vs ∧
+        TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
+          (quotVals E O R L es F) g j (letsFn O R.program ((L.ld.lookup s.name).getD []) ps b
+            (vs.map (mapBind (linkCap E O R F)))) := by
   have hb : ∀ a ∈ as,
       lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) (src a) = .Ok (wf a) := by
     intro a ha
     obtain ⟨w, h1, rfl⟩ := exists_of_forall₂ (lookups_zipBind src hn
       (Inox.Joined.forall₂_of_map (P := fun a v => v = wf a) wf as fun _ _ => rfl)) a ha
     exact h1
-  obtain ⟨gg, hgg, hL⟩ := H.lifts _ ps b g hlf
+  obtain ⟨gg, hgg, hL⟩ := H.lifts _ ps b g (H.lf_some hlf)
   have hargs : List.Forall₂ (fun x v => ∃ w,
       lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) x = .Ok w ∧
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
         (quotVals E O R L es F) s.name x w v) (as.map src) (as.map f) :=
     List.forall₂_map_left_iff.mpr (Inox.Joined.forall₂_of_map f as fun a ha =>
       ⟨wf a, hb a ha, hwf a ha⟩)
-  obtain ⟨hkd, hcap, j, hgv, hj⟩ := hL _ _ (List.forall₂_map_left_iff.mp
-    (Eq.subst (motive := fun l => List.Forall₂ _ l (as.map f)) hsrc.symm hargs))
+  have hlow := List.forall₂_map_left_iff.mp
+    (Eq.subst (motive := fun l => List.Forall₂ _ l (as.map f)) hsrc.symm hargs)
+  obtain ⟨hkd, hcap, j, hgv, hj⟩ := hL _ _ hlow
   have hvs : List.Forall₂ (HasV (dataOf r)) (as.map f) (s.params.map Prod.snd) := by
     rw [hst]
     exact List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr
@@ -734,9 +746,12 @@ theorem quotCall_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
   have hfe' : (as.map tm).map (__smtx_model_eval M) = (as.map f).map (trV (dataOf r)) := by
     simp only [List.map_map]
     exact List.map_congr_left hfe
-  refine ⟨hb, hkd, hcap, j, hj, ?_⟩
-  rw [eval_spine _ _ _ rfl, hfe', Inox.Rules.eval_of_sres hcalls hs hvs hsr]
-  rfl
+  refine ⟨hb, hkd, hcap, j, hj, ?_, hlow, fun vs hvs => ?_⟩
+  · rw [eval_spine _ _ _ rfl, hfe', Inox.Rules.eval_of_sres hcalls hs hvs hsr]
+    rfl
+  · obtain ⟨-, hcap', j', hgv', hj'⟩ := hL _ vs hvs
+    cases hgv.symm.trans hgv'
+    exact ⟨hcap', hj'⟩
 
 omit [FunTyping] [ByResults] in
 /-- Lets around a lambda give a closure where they have values. -/
@@ -910,7 +925,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
           next ps b g' hlc =>
           simp only [beq_iff_eq] at h
           subst h
-          obtain ⟨-, -, -, -, j, hj1, hj2⟩ := hlam.1 _ _ _ _ hlc
+          obtain ⟨-, -, -, -, j, hj1, hj2, -⟩ := hlam.1 _ _ _ _ hlc
           obtain ⟨a1, a2⟩ := takesCode_low hj2
           exact ⟨_, _, hEnv _ _ hz _ hj1, hV _ _ hz _ hj1, a1, a2⟩
       · next k _ =>
@@ -973,7 +988,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
       have : Nonempty Value := ⟨.UnitV⟩
       have hv := fun a ha => quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV hΔ (hargs a ha)
       choose! q w hq hqe hwh hwk using hv
-      obtain ⟨-, -, -, j, hj, hve⟩ := quotCall_spec H.toQuotBase hcalls hs hsp hlf hsrc hst (hsrc ▸ hnd) hq hqe
+      obtain ⟨-, -, -, j, hj, hve, -⟩ := quotCall_spec H.toQuotBase hcalls hs hsp hlf hsrc hst (hsrc ▸ hnd) hq hqe
         fun a ha => ⟨hwh a ha, hwk a ha⟩
       obtain ⟨_, _, _, he⟩ := letsFn_clo (O := O) (P := R.program) (ds := (L.ld.lookup s.name).getD [])
         (ps := ps) (b := b) (vs := (Inox.Classes.zipBind (l.map (·.2.1.1)) (l.map w)).map (mapBind (linkCap E O R F)))
@@ -1128,7 +1143,21 @@ theorem quotLift_env {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         ∃ j, TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
             (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup l.sig.name).getD []) ps b
               (vs.map (mapBind (linkCap E O R F)))) ∧
-          __smtx_model_eval M (l.code (dataOf r) []).code = .Numeral j) := by
+          __smtx_model_eval M (l.code (dataOf r) []).code = .Numeral j ∧
+          -- the values of the query of the captured variables, whose closures all have this code
+          ∃ ws, List.Forall₂ (fun p w' => ∀ z k, lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars p.1 =
+                some (.Variable z, k) → k = (L.sig R).lamKind l.sig.name p.1 ∧ lookup_var vars z = .Ok w')
+              ((L.la.lookup l.sig.name).getD []) ws ∧
+            List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
+              LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+                (quotVals E O R L es F) l.sig.name p.1 w w') ((L.la.lookup l.sig.name).getD []) ws ∧
+            ∀ vs, List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
+              LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+                (quotVals E O R L es F) l.sig.name p.1 w w') ((L.la.lookup l.sig.name).getD []) ws →
+              CapturesOk E O R L F (L.capCtx R l.sig.name) ps (letsE ((L.ld.lookup l.sig.name).getD []) b) vs ∧
+              TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
+                (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup l.sig.name).getD []) ps b
+                  (vs.map (mapBind (linkCap E O R F))))) := by
   unfold quotLiftOk at he
   split at he
   swap
@@ -1166,7 +1195,7 @@ theorem quotLift_env {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
   have hf := fun p hp => (hlow p hp).1
   have hfe : ∀ p ∈ l.caps, __smtx_model_eval M p.tm = trV (dataOf r) (f p) := fun p hp =>
     (hfe0 p hp).trans (hlow p hp).2.1.symm
-  obtain ⟨hbI, hkd, hcap, j, hj, hcode⟩ := quotCall_spec H.toQuotBase hcalls hs hsp (hsn ▸ hlf) (hsn ▸ hla) hst hns
+  obtain ⟨hbI, hkd, hcap, j, hj, hcode, hws, hall⟩ := quotCall_spec H.toQuotBase hcalls hs hsp (hsn ▸ hlf) (hsn ▸ hla) hst hns
     hf hfe fun p hp => (hlow p hp).2.2
   rw [hsd, hsn] at hcode
   obtain ⟨hEv0, hbQ⟩ := capEnv_ok (r := r) hni hf hfe
@@ -1180,7 +1209,20 @@ theorem quotLift_env {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
       (Inox.Joined.forall₂_of_map f l.caps fun p hp => ?_))
     obtain ⟨-, -, h1, h2⟩ := hlow p hp
     exact ⟨wf p, hbI p hp, hbQ p hp, hsn ▸ h1, hsn ▸ h2⟩
-  exact ⟨ps, b, h, _, hlf, hlc, hbody, hEv0, .inr ⟨_, hEv, hsn ▸ hkd, hsn ▸ hcap, j, hsn ▸ hj, hcode⟩⟩
+  refine ⟨ps, b, h, _, hlf, hlc, hbody, hEv0, .inr ⟨_, hEv, hsn ▸ hkd, hsn ▸ hcap, j, hsn ▸ hj, hcode, l.caps.map f,
+    ?_, hsn ▸ hws, hsn ▸ hall⟩⟩
+  have hF : List.Forall₂ (fun x w' => ∀ z k, lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars x =
+      some (.Variable z, k) → k = (L.sig R).lamKind l.sig.name x ∧
+        lookup_var (Inox.Classes.zipBind (l.caps.map LiftCap.id) (l.caps.map f)) z = .Ok w')
+      (l.caps.map LiftCap.src) (l.caps.map f) := by
+    refine List.forall₂_map_left_iff.mpr (Inox.Joined.forall₂_of_map f l.caps fun p hp z k hz => ?_)
+    have hl : l.vars.lookup p.src = some p.id := Inox.Joined.lookup_nodup (l := l.vars) (p := (p.src, p.id))
+      (by simpa only [LiftLam.vars, List.map_map, Function.comp_def] using hns)
+      (List.mem_map_of_mem (f := fun p : LiftCap => (p.src, p.id)) hp)
+    simp only [lamCapCtx, hl, Option.map_some, Option.some.injEq, Prod.mk.injEq, Expr.Variable.injEq] at hz
+    obtain ⟨rfl, rfl⟩ := hz
+    exact ⟨rfl, hbQ p hp⟩
+  exact List.forall₂_map_left_iff.mp (Eq.subst (motive := fun l' => List.Forall₂ _ l' (l.caps.map f)) hla.symm hF)
 
 /-- **The applications of a lambda that `quotLiftOk` accepts run its body**, in the graph of the query of
 an input with quotients. -/
@@ -1195,7 +1237,7 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs') M) {l : LiftLam} (he : quotLiftOk R r L es l = true) :
     (l.code (dataOf r) []).Runs (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) M := by
   intro hg
-  obtain ⟨ps, b, h, vars, -, hlc, hbody, hE, hcode | ⟨vs, hEv, hkd, hcap, j, hj, hcode⟩⟩ :=
+  obtain ⟨ps, b, h, vars, -, hlc, hbody, hE, hcode | ⟨vs, hEv, hkd, hcap, j, hj, hcode, -⟩⟩ :=
     quotLift_env H hO hTW hqt hty hsrc hS hbs hEnv hw hcalls hV he hg
   · exact ⟨[], vars, hE, quotCode_dead H.toQuotBase hbody hcode⟩
   · exact ⟨[], vars, hE, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP hbody hlc rfl hE.ty hEv hkd hcap hj hcode⟩
