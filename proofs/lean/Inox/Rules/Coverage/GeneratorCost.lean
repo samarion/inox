@@ -147,14 +147,16 @@ theorem subIn_of_callIn_tame {o : Ops} {st : Bool} {t s : SmtTerm} (hs : CallIn 
     ∀ {v : Bool}, Sites.TameAt o st v t → SubIn t s := by
   induction hs with
   | here => exact fun _ => .refl
-  | arg ha _ ih =>
+  | arg ha hs ih =>
     intro _ ht
     cases ht with
     | mk _ _ _ _ _ _ _ _ _ _ hargs => exact .arg ha (ih (hargs _ ha))
+    | closedQ _ _ _ hc => exact (not_callIn_of_free (fun _ h => h) hs (hc.args _ ha)).elim
   | body hb hs _ =>
     intro _ ht
     cases ht with
     | mk _ _ _ _ _ _ _ _ hbody _ _ => exact (not_callIn_of_free (fun _ h => .inl h) hs (hbody _ hb)).elim
+    | closedQ _ _ _ hc => exact (not_callIn_of_free (fun _ h => h) hs (hc.bodies _ hb)).elim
 
 /-! ## The declarations: templates of refinements in a declaration order -/
 

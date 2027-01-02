@@ -2230,8 +2230,12 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
       .inl (Classical.byContradiction fun hn => Free.not ((free_letOf hl he).1 m hm) (.inr ⟨x, v, hv, hn⟩))⟩,
       (free_letOf hl he).2⟩)
     fun ht => .inr (tameLets_of_letOf hO ht.1 hl ht.2)
-  arg e a h _ hna hno ha := h.elim (fun hf => .inl (hf.arg ha)) fun ht => .inr ⟨ht.1.arg ha (by
-    rw [visited_eq (by cases e <;> simp_all [isAndB]) (by cases e <;> simp_all [isOrB])]; exact ha), ht.2.arg ha⟩
+  arg e a h _ hna hno ha := h.elim (fun hf => .inl (hf.arg ha)) fun ht => by
+    cases hq : isForall e
+    · exact .inr ⟨ht.1.arg ha (by
+        rw [visited_eq (by cases e <;> simp_all [isAndB]) (by cases e <;> simp_all [isOrB])]; exact ha) hq, ht.2.arg ha⟩
+    · obtain ⟨hc, hb⟩ := ht.1.closed_of_forall hO hq
+      exact .inl (badLet_of_noCall (noCall_of_free (hc.args _ ha)) (letsOk_of_bare (hb.args _ ha)))
   andParts x y h _ := h.elim
     (fun he => ⟨.inr (free_andParts he), fun q hq => ⟨.inl (free_andParts he q hq),
       .inl (freeX_andC iteMarks_badLet fun z hz => (by simp at hz; rw [hz]; exact free_andParts he q hq))⟩⟩)
@@ -2264,24 +2268,8 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
       · exact ⟨.inr ⟨hn, hfl⟩, by rw [orC_not]; exact .inr ⟨hn, hfl⟩⟩
       · exact ⟨.inr ⟨hr, hfr⟩, .inr ⟨(orC_tame hO hr (TameS.imp ht.1)).1, (orC_tame hO hr (TameS.imp ht.1)).2.2.1 _ hfr⟩⟩
   quant e hfa h _ := h.elim id fun ht => by
-    obtain ⟨⟨vs, P⟩, hq⟩ := Option.isSome_iff_exists.mp hfa
-    obtain ⟨rfl, hne⟩ := asForall_eq hq
-    match vs, hne with
-    | (y, U) :: vs, _ =>
-      change Free _ (.not (.exists y U (existsOf vs (.not P))))
-      change TameS o _ (.not (.exists y U (existsOf vs (.not P)))) ∧ _ at ht
-      cases ht.1.arg (a := .exists y U (existsOf vs (.not P))) (by simp [argsOf]) (by simp [visited, argsOf]) with
-      | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 =>
-        have hb := hq (existsOf vs (.not P)) (by simp [bodiesOf])
-        have hnc : NoCall o (existsOf vs (.not P)) := noCall_of_free (free_weakenP (fun _ h => .inl h) hb)
-        have hlo : LetsOk o (existsOf vs (.not P)) := free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) hb
-        have hex : Free _ (.exists y U (existsOf vs (.not P))) := ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h),
-          fun a ha => (by simp [argsOf] at ha), fun b' hb' => by
-            simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'
-            exact badLet_of_noCall hnc hlo⟩
-        refine ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h), fun a ha => ?_,
-          fun b' hb' => by simp [bodiesOf] at hb'⟩
-        simp only [argsOf, List.mem_singleton] at ha; subst ha; exact hex
+    obtain ⟨hc, hb⟩ := ht.1.closed_of_forall hO hfa
+    exact badLet_of_noCall (noCall_of_free hc) (letsOk_of_bare hb)
   lNil b h := h.elim (fun h => .inl h.2) fun h => .inr h.2
   lSkip m ms b h _ := h.elim (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩)
     fun h => .inr ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
