@@ -863,11 +863,14 @@ theorem called_of_mergeLeaf {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : 
   · exact hc.mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK' h)
   · exact hc.mp (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK' (hp ▸ h))
 
-/-- A call that evaluation goes through in each case of a disjunction that holds (`mergeCases`) gives a value. -/
-theorem called_of_mergeCases {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm} (t : SmtTerm)
+/-- A call that the leaf reaches in each case of a disjunction that holds (`mergeCasesL`) gives a value, where the
+leaf gives one under literals that hold. -/
+theorem called_of_mergeCasesL {leaf : List (SmtTerm × Bool) → List (SmtTerm × Bool) → Bool} {c : SmtTerm}
+    (hleaf : ∀ K N, KSound M K → (∀ l ∈ N, l ∈ K) → leaf K N = true → Called G O P D S M c)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm)
     (ht : __smtx_model_eval M t = SmtValue.Boolean true)
-    (h : mergeCases (condSrcOf r) p p.mergeDefs p.norm J K c t = true) : Called G O P D S M c := by
-  fun_induction mergeCases (condSrcOf r) p p.mergeDefs p.norm J K c t with
+    (h : mergeCasesL p.under p.norm leaf K t = true) : Called G O P D S M c := by
+  fun_induction mergeCasesL p.under p.norm leaf K t with
   | case1 x y ihx ihy =>
     simp only [Bool.and_eq_true] at h
     exact (eval_or_cases ht).elim (fun hx => ihx hx h.1) fun hy => ihy hy h.2
@@ -875,22 +878,37 @@ theorem called_of_mergeCases {K : List (SmtTerm × Bool)} (hK : KSound M K) {c :
   | case3 t _ _ K' =>
     have h1 := kSound_under hty hM.wf (kSound_append (kSound_closeK hM.close
       (p.defs.length + p.ones.length) (lits_sound _ true ht)) hM.known)
-    refine called_of_mergeLeaf hO hTW hty hS hP hEnv hcs hp hM hJ (kSound_append (kSound_append hK h1)
-      fun k hk => ?_) h
-    obtain ⟨k', hk', rfl⟩ := List.mem_map.mp hk
-    exact (eval_norm hM hty k'.1).trans (h1 k' hk')
+    refine hleaf _ _ (kSound_append (kSound_append hK h1) fun k hk => ?_) (fun l hl => ?_) h
+    · obtain ⟨k', hk', rfl⟩ := List.mem_map.mp hk
+      exact (eval_norm hM hty k'.1).trans (h1 k' hk')
+    · rw [List.append_assoc]
+      exact List.mem_append_right _ (List.mem_filter.mp hl).1
+
+/-- A call that Inox merged, which evaluation goes through with the conditionals that the literals decide taken to
+their branch, or in each case of a disjunction of the literals `new` among `K`, as deep as `n` merges
+(`reachedMergedN`), gives a value. -/
+theorem called_of_reachedMergedN {c : SmtTerm} : ∀ (n : Nat) {K new : List (SmtTerm × Bool)}, KSound M K →
+    (∀ l ∈ new, l ∈ K) → reachedMergedN (condSrcOf r) p p.mergeDefs p.norm J c n K new = true →
+      Called G O P D S M c
+  | 0, K, _, hK, _, h => by
+    rw [reachedMergedN] at h
+    exact called_of_mergeLeaf hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+  | n + 1, K, new, hK, hnew, h => by
+    rw [reachedMergedN, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact called_of_mergeLeaf hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+    obtain ⟨k, hk, hc⟩ := List.any_eq_true.mp h
+    split at hc
+    · next x y =>
+      exact called_of_mergeCasesL hO hTW hty hS hP hEnv hcs hp hM hJ
+        (fun K' N hK' hN h' => called_of_reachedMergedN n hK' hN h') hK _ (hK _ (hnew _ hk)) hc
+    · cases hc
 
 /-- A call that Inox merged, which evaluation goes through with the conditionals that the literals decide taken to
 their branch, or in each case of a disjunction that they make true (`reachedMerged`), gives a value. -/
 theorem called_of_reachedMerged {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : reachedMerged (condSrcOf r) p p.mergeDefs p.norm J K c = true) : Called G O P D S M c := by
-  rw [reachedMerged, Bool.or_eq_true] at h
-  rcases h with h | h
-  · exact called_of_mergeLeaf hO hTW hty hS hP hEnv hcs hp hM hJ hK h
-  obtain ⟨k, hk, hc⟩ := List.any_eq_true.mp h
-  split at hc
-  · next x y => exact called_of_mergeCases hO hTW hty hS hP hEnv hcs hp hM hJ hK _ (hK _ hk) hc
-  · cases hc
+    (h : reachedMerged (condSrcOf r) p p.mergeDefs p.norm J K c = true) : Called G O P D S M c :=
+  called_of_reachedMergedN hO hTW hty hS hP hEnv hcs hp hM hJ _ hK (fun _ h => h) h
 
 /-- Where a blocker holds from which evaluation goes through the calls that the target `c` starts (`enablesSemBQ`), each of
 these calls gives a value. -/
