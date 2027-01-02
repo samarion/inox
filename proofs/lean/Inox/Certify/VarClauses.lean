@@ -440,10 +440,11 @@ theorem varX_hold (hty : LogosTyping) {Own : Value → Ty → Prop} {vs' : List 
 
 end Link
 
-/-- What the constraints of the input and their conjuncts are lowered to (`lower`, as `holdsAtom` checks), where
-these are Booleans of the query. -/
+/-- What the constraints of the input and their conjuncts, and the refinements of the results of the applications
+of its variables of functions (`appRefs`), are lowered to (`lower`, as `holdsAtom` checks), where these are
+Booleans of the query. -/
 def inputAtoms (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
-  (R.final.flatMap finalParts).filterMap fun e => match e with
+  (R.final.flatMap finalParts ++ appRefs R (L.sig R) (codeVarB R L)).filterMap fun e => match e with
     -- the conjuncts are parts of their own
     | .And _ => none
     | e => match lower (L.sig R) (fun _ _ => none) 1000 (L.ctx R) e with

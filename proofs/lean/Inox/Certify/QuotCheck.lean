@@ -905,6 +905,13 @@ theorem heldVar_interps : L.heldVar { R with interps := is } = L.heldVar R := by
   simp only [clsSortL_interps, clsCodes_interps]
   rfl
 
+theorem appRefs_interps (S : Inox.Lowered.LSig) (okv : Id → Bool) :
+    appRefs { R with interps := is } S okv = appRefs R S okv := rfl
+
+theorem codeVarB_interps : codeVarB { R with interps := is } L = codeVarB R L := by
+  funext x
+  simp only [codeVarB, ctx_interps]
+
 unseal Inox.Joined.Link.rtypSym in
 theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
     (M : List (Id × List Ty × Id)) :
@@ -1276,7 +1283,10 @@ theorem varX_interps [ByResults] (xq : Lowered.LK → Bool) :
     varX { R with interps := is } r L xq = varX R r L xq := rfl
 
 unseal Inox.Joined.Link.rtypSym in
-theorem atomX_interps : atomX { R with interps := is } r L = atomX R r L := rfl
+theorem atomX_interps : atomX { R with interps := is } r L = atomX R r L := by
+  unfold atomX inputAtoms
+  simp only [sig_interps, ctx_interps, final_interps, appRefs_interps, codeVarB_interps]
+  rfl
 
 unseal Link.rtypSym in
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by

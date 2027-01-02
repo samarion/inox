@@ -10,6 +10,7 @@ public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
 public import Inox.Joined.RefParts
 public import Inox.Joined.RefHolds
+public import Inox.Joined.AppRefs
 public import Inox.Joined.TypedCalls
 public import Inox.Joined.QuantTypings
 public import Inox.Joined.ElemRep
@@ -404,10 +405,19 @@ def finalParts : Expr → List Expr
   | .And es => .And es :: es
   | q => [q]
 
+/-- The variable `x` of the input is one of functions that the link lowers to a code. -/
+def codeVarB (R : InputRead) (L : Link) (x : Id) : Bool :=
+  match L.ctx R x with
+  | some (.Variable _, .code _) => true
+  | _ => false
+
 /-- The atom `c` of a typing of the query is one that a part of a constraint of the input (`finalParts`) holds
-as (`holdsQ`), such as a refinement of a variable of the input that the input reads as a constraint. -/
+as (`holdsQ`), such as a refinement of a variable of the input that the input reads as a constraint, or the
+refinement of the result of an application of a variable of functions that the link lowers to a code
+(`appRefs`), where the functions of the input are total. -/
 def holdsAtom (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (c : Expr) : Bool :=
-  R.final.any fun q => (finalParts q).any fun e => holdsQ R r L M (L.ctx R) e c
+  (R.final.any fun q => (finalParts q).any fun e => holdsQ R r L M (L.ctx R) e c) ||
+    (appRefs R (L.sig R) (codeVarB R L)).any fun e => holdsQ R r L M (L.ctx R) e c
 
 /-- The atom `c` of a typing of the query, where `K` holds, is what the refinement of the type of the input at
 a part of a variable that the link matches with one of the query is lowered to where it holds (`holdsQ`): the
@@ -2798,6 +2808,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws →
       ∃ j, gc ws = .Ok (.IntV j))
     (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true)
+    (hCdA : ∀ g v, Cd.code g v → AnswersApps Gs O R.program v)
     (hUp : ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) up M ∧
       TypFnsUp G O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) up)
@@ -3606,6 +3617,23 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       ∀ c, holdsAtom R r L M' c = true → ∃ B : Int, ∀ f, B ≤ f →
         feval G O (linkProgram R r L) f (.Env [] bs') c = .Ok (.BoolV true) := by
     intro M' hH c h
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    swap
+    · -- the refinements of the results of the applications of the variables of functions
+      obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
+      refine (fun ⟨n, hn⟩ => hH n e c h hn) (appRefs_hold hO hTW (decides hO _hRsp hTW.toAnswered R.program)
+        hIn.refs (fun y T hy => ?_) (fun y T v hy hc hv => ?_) e he)
+      · obtain ⟨v, hv, h⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsT y T hy
+        rw [bindsOf_eq hbs] at h
+        exact ⟨v, hv, by rcases h with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h⟩
+      · unfold codeVarB at hc
+        split at hc
+        · next y' g hctx =>
+          obtain ⟨u, hu, hh, -⟩ := hEnv y _ _ hctx
+          cases hu.symm.trans hv
+          cases hh with
+          | code h => exact hCdA _ _ h
+        · cases hc
     obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
     obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
     obtain ⟨n, hn⟩ := hsol q hq
