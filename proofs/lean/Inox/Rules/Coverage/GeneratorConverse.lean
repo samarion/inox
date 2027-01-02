@@ -57,6 +57,29 @@ structure RulesGiven (r' : TermSteps) : Prop where
   names : ∀ st ∈ r'.fresh, ∀ s T, asConst (__eo_to_smt st.const) = some (s, T) →
     (∀ g ∈ sigsR r', nm g.name ≠ s) ∧ ∀ p ∈ varsOf r'.tuples (fnVars r'.tuples r'.fns) (sigsR r') r'.query, nm p.1 ≠ s
 
+/-- **The symbols have names of their own**, where the certificate names each of its symbols with a leading `@` (as Logos
+does, `@u.i` and `@c.i`) and no function or variable of the program has such a name. -/
+theorem names_of_at {r' : TermSteps}
+    (hf : ∀ st ∈ r'.fresh, ∀ s T, asConst (__eo_to_smt st.const) = some (s, T) → s.head? = some '@'.toNat)
+    (hsig : ∀ g ∈ sigsR r', g.name.toList.head? ≠ some '@')
+    (hvar : ∀ p ∈ varsOf r'.tuples (fnVars r'.tuples r'.fns) (sigsR r') r'.query, p.1.toList.head? ≠ some '@') :
+    ∀ st ∈ r'.fresh, ∀ s T, asConst (__eo_to_smt st.const) = some (s, T) →
+      (∀ g ∈ sigsR r', nm g.name ≠ s) ∧ ∀ p ∈ varsOf r'.tuples (fnVars r'.tuples r'.fns) (sigsR r') r'.query, nm p.1 ≠ s := by
+  have key : ∀ (x : String) (s : SmtEval.native_String), s.head? = some '@'.toNat → x.toList.head? ≠ some '@' →
+      nm x ≠ s := by
+    intro x s hs hx e
+    subst e
+    apply hx
+    unfold nm at hs
+    cases h : x.toList with
+    | nil => rw [h] at hs; simp at hs
+    | cons c cs =>
+      rw [h] at hs
+      simp only [List.map_cons, List.head?_cons, Option.some.injEq] at hs
+      simp [Char.toNat_inj.mp hs]
+  intro st hst s T hc
+  exact ⟨fun g hg => key _ _ (hf st hst s T hc) (hsig g hg), fun p hp => key _ _ (hf st hst s T hc) (hvar p hp)⟩
+
 /-- A fact of `r'` is a clause of an instance, which `GenClause` says the generator made, with the meanings in place. -/
 def GenFact (r' : TermSteps) (t : Term) : Prop :=
   ∃ defs cs, (defs, cs) ∈ r'.instances ∧ t ∈ cs ∧
