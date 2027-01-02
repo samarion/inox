@@ -91,6 +91,16 @@ def kindClass (R : InputRead) (L : Link) : Nat → LK → ValClass
     | _ => .adt
   | _, k => .ofKind k
 
+/-- The expression `e` has a value wherever its variables have ones of the classes `Γ`: one that `classOf` accepts, or a
+conditional or a construction of such expressions, where the arguments tell that the invariant of the datatype, if it has
+one, holds (`ctorInvB`). -/
+def valuedE (R : InputRead) (Γ : List (Id × ValClass)) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => (classOf (srcFun R) (srcCtor R) 1000 Γ e).isSome || match e with
+    | .IfExpr c a b => classOf (srcFun R) (srcCtor R) 1000 Γ c == some .bool && valuedE R Γ n a && valuedE R Γ n b
+    | .ADT c _ es => es.all (valuedE R Γ n) && ((srcCtor R c).isSome || ctorInvB R.funs R.ctors R.sorts c es)
+    | _ => false
+
 /-- `exprTerm?`, for the candidate whose literals of bit-vectors are signed if `sg` holds. -/
 def exprTermAt? (sg : Bool) (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (k : LK) (T : Ty) (u : SmtTerm) : Option Expr :=
@@ -100,12 +110,11 @@ def exprTermAt? (sg : Bool) (R : InputRead) (L : Link) (D : List Data) (S : List
     (match infer D S Γ e' with
       | some k' => tyBeq k'.ty T
       | none => false) &&
-    (classOf (srcFun R) (srcCtor R) 1000 (((fvE e).eraseDups.filterMap fun x =>
-      (ctx x).map fun a => (x, kindClass R L 5 a.2))) e).isSome &&
+    valuedE R (((fvE e).eraseDups.filterMap fun x => (ctx x).map fun a => (x, kindClass R L 5 a.2))) 10 e &&
     lamLowersB (L.sig R) ctx e e' k then some e else none
 
 /-- The expression of the input that is lowered at the kind `k` to an expression of the query whose term
-is `u`, of the type `T`, and that always has a value (`classOf`), if there is one: its variables are those
+is `u`, of the type `T`, and that always has a value (`valuedE`), if there is one: its variables are those
 of `ctx`, and `pre` gives the candidates (`unlink`). -/
 def exprTerm? (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (k : LK) (T : Ty) (u : SmtTerm) : Option Expr :=
@@ -917,6 +926,46 @@ theorem hasCtors_srcCtor (R : InputRead) : HasCtors R.program (srcCtor R) := by
     · cases h
   · cases h
 
+/-- The expressions that `valuedE` accepts have values. -/
+theorem valuedE_val {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id × ValClass)} {env : Env} (hE : ClassEnv Γ env) :
+    ∀ {n : Nat} {e : Expr}, valuedE R Γ n e = true → HasVal noGraph O R.program env e := by
+  have cls : ∀ {e : Expr} {c : ValClass}, classOf (srcFun R) (srcCtor R) 1000 Γ e = some c →
+      HasClass noGraph O R.program env e c := fun h =>
+    classOf_val hO (defines_srcFun R) (hasCtors_srcCtor R) h hE
+  intro n
+  induction n with
+  | zero => intro e h; cases h
+  | succ n ih =>
+    intro e h
+    unfold valuedE at h
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp h
+      obtain ⟨m, v, hv, -⟩ := cls hc
+      exact ⟨m, v, hv⟩
+    split at h
+    · next c a b =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨m, _, hc, t, rfl⟩ := cls h.1.1
+      obtain ⟨m1, v1, h1⟩ := ih h.1.2
+      obtain ⟨m2, v2, h2⟩ := ih h.2
+      cases t
+      · have hc := (Inox.FMono.feval_mono_all hO (Int.le_max_left m m2) c env).ok hc
+        have h2 := (Inox.FMono.feval_mono_all hO (Int.le_max_right m m2) b env).ok h2
+        exact ⟨max m m2, v2, by rw [fevalA, feval_boolA, hc]; exact h2⟩
+      · have hc := (Inox.FMono.feval_mono_all hO (Int.le_max_left m m1) c env).ok hc
+        have h1 := (Inox.FMono.feval_mono_all hO (Int.le_max_right m m1) a env).ok h1
+        exact ⟨max m m1, v1, by rw [fevalA, feval_boolA, hc]; exact h1⟩
+    · next c As es =>
+      rw [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h
+      obtain ⟨m, vs, hvs⟩ := list_total hO fun a ha => ih (h.1 a ha)
+      rcases h.2 with hk | hi
+      · obtain ⟨fs, hk⟩ := Option.isSome_iff_exists.mp hk
+        obtain ⟨c0, s, ps, s0, Ts, eq, h1, h2, -⟩ := hasCtors_srcCtor R c fs hk
+        exact ⟨m, _, by rw [fevalA, hvs]; simp only [InputRead.program, fconstructA, h1, h2]; rfl⟩
+      · exact ctorInv_val hO rfl hi hvs
+    · cases h
+
 /-- The values of a kind are of its class. -/
 theorem kindClass_is {R : InputRead} {L : Link} {Cd : Vals} : ∀ {n : Nat} {k : LK} {v : Value},
     Has (L.sig R).kinds Cd k v → (kindClass R L n k).Is v
@@ -986,15 +1035,14 @@ theorem exprTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
   · cases hT
   next k' hk' =>
   cases tyBeq_eq _ _ hT
-  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hval
   -- the variables of the input have values of the classes of their kinds
-  obtain ⟨m, w, hwv, -⟩ := classOf_val hO (defines_srcFun R) (hasCtors_srcCtor R) hc (env := .Env [] bsI) (by
+  obtain ⟨m, w, hwv⟩ := valuedE_val hO (env := .Env [] bsI) (by
     intro x d hx
     obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup hx)
     obtain ⟨⟨a, k0⟩, hctx, he⟩ := Option.map_eq_some_iff.mp hy
     cases he
     obtain ⟨w, h1, h2, -⟩ := hE _ _ _ hctx
-    exact ⟨w, h1, kindClass_is h2⟩)
+    exact ⟨w, h1, kindClass_is h2⟩) hval
   obtain ⟨hHas, v, hVK, B, hB⟩ := (lamLowersB_sound hlow).elim (fun h => hL.sim.low h hE rfl m w hwv)
     (fun h => hL.sim.low h (envOk_sbvView hE) rfl m w hwv)
   obtain ⟨hvT, hve⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP B)
@@ -1433,6 +1481,61 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
 
 /-- The call `u` of the function that lifts a lambda of the body of a function has the value of the
 code of the function value of the lambda (`letsFn`) in values of the variables that it captures, of
+their kinds, where its arguments have values of the input, of which `Q` holds. -/
+theorem liftTerm_specQ {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {M : SmtModel}
+    (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
+    {s : Sig} (hs : s ∈ sigsR r) (hsp : s.prop = false) {u : SmtTerm}
+    (hu : u = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs u))
+    {ps : List Param} {b : Expr} {k : LK} (hlk : (L.sig R).lams s.name = some (ps, b, k))
+    (hla : ((L.sig R).lamArgs s.name).length = s.params.length)
+    (hlu : (smtArgs u).length = s.params.length)
+    (hnd : (((L.sig R).lamArgs s.name).map Prod.fst).Nodup)
+    {Q : SmtTerm × (Id × Id) × (Id × Ty) → Value → Prop}
+    (hargs : ∀ a ∈ (smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params),
+      ∃ v w, HasV (dataOf r) v a.2.2.2 ∧ __smtx_model_eval M a.1 = trV (dataOf r) v ∧
+        Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind s.name a.2.1.1) w ∧
+        VK (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+          ((L.sig R).lamKind s.name a.2.1.1) w v (linkCT O (linkCd O R.program) R L) ∧ Q a w) :
+    ∃ vs v', (∀ a ∈ (smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params), ∃ w,
+        lookup_var vs a.2.1.1 = .Ok w ∧ Q a w) ∧
+      (∀ p ∈ (L.sig R).lamArgs s.name, ∃ w, lookup_var vs p.1 = .Ok w ∧
+        Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind s.name p.1) w) ∧
+      HasV (dataOf r) v' s.ret ∧ __smtx_model_eval M u = trV (dataOf r) v' ∧
+      Has (L.sig R).kinds (CodeTy O R L) k (letsFn O R.program ((L.sig R).lamDefs s.name) ps b vs) ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k
+        (letsFn O R.program ((L.sig R).lamDefs s.name) ps b vs) v'
+        (linkCT O (linkCd O R.program) R L) ∧
+      Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M u := by
+  generalize hl : (smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params) = l at hargs ⊢
+  have hl1 : l.map (·.1) = smtArgs u := by
+    rw [← hl]; exact List.map_fst_zip (by simp; omega)
+  have hl2 : l.map (·.2) = ((L.sig R).lamArgs s.name).zip s.params := by
+    rw [← hl]; exact List.map_snd_zip (by simp; omega)
+  have hl3 : (L.sig R).lamArgs s.name = l.map (·.2.1) := by
+    rw [show l.map (·.2.1) = (l.map (·.2)).map (·.1) by simp only [List.map_map]; rfl, hl2,
+      List.map_fst_zip (by omega)]
+  have hsrc : ((L.sig R).lamArgs s.name).map Prod.fst = l.map (·.2.1.1) := by
+    rw [hl3, List.map_map]; rfl
+  have hst : s.params.map Prod.snd = l.map (·.2.2.2) := by
+    rw [show l.map (·.2.2.2) = ((l.map (·.2)).map (·.2)).map (·.2) by
+      simp only [List.map_map]; rfl, hl2, List.map_snd_zip (by omega)]
+  have : Nonempty Value := ⟨.UnitV⟩
+  choose! q w hq hqe hwh hwk hwQ using hargs
+  obtain ⟨-, hb, hh, v', hvk, hvT, hve, hcd⟩ := liftCall_spec hO hL hty hS hP hcalls hs hsp hlk
+    hsrc hst (hsrc ▸ hnd) hq hqe hwh hwk
+  refine ⟨_, v', fun a ha => ⟨_, hb a ha, hwQ a ha⟩, fun p hp => ?_, hvT, ?_, hh, hvk, ?_⟩
+  · rw [hl3] at hp
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
+    exact ⟨_, hb a ha, hwh a ha⟩
+  · rw [hu, ← hve, hl1]
+  · rw [hu, ← hl1]
+    exact hcd
+
+/-- The call `u` of the function that lifts a lambda of the body of a function has the value of the
+code of the function value of the lambda (`letsFn`) in values of the variables that it captures, of
 their kinds, where its arguments have values of the input. -/
 theorem liftTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
@@ -1458,30 +1561,9 @@ theorem liftTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
         (letsFn O R.program ((L.sig R).lamDefs s.name) ps b vs) v'
         (linkCT O (linkCd O R.program) R L) ∧
       Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M u := by
-  generalize hl : (smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params) = l at hargs
-  have hl1 : l.map (·.1) = smtArgs u := by
-    rw [← hl]; exact List.map_fst_zip (by simp; omega)
-  have hl2 : l.map (·.2) = ((L.sig R).lamArgs s.name).zip s.params := by
-    rw [← hl]; exact List.map_snd_zip (by simp; omega)
-  have hl3 : (L.sig R).lamArgs s.name = l.map (·.2.1) := by
-    rw [show l.map (·.2.1) = (l.map (·.2)).map (·.1) by simp only [List.map_map]; rfl, hl2,
-      List.map_fst_zip (by omega)]
-  have hsrc : ((L.sig R).lamArgs s.name).map Prod.fst = l.map (·.2.1.1) := by
-    rw [hl3, List.map_map]; rfl
-  have hst : s.params.map Prod.snd = l.map (·.2.2.2) := by
-    rw [show l.map (·.2.2.2) = ((l.map (·.2)).map (·.2)).map (·.2) by
-      simp only [List.map_map]; rfl, hl2, List.map_snd_zip (by omega)]
-  have : Nonempty Value := ⟨.UnitV⟩
-  choose! q w hq hqe hwh hwk using hargs
-  obtain ⟨-, hb, hh, v', hvk, hvT, hve, hcd⟩ := liftCall_spec hO hL hty hS hP hcalls hs hsp hlk
-    hsrc hst (hsrc ▸ hnd) hq hqe hwh hwk
-  refine ⟨_, v', fun p hp => ?_, hvT, ?_, hh, hvk, ?_⟩
-  · rw [hl3] at hp
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
-    exact ⟨_, hb a ha, hwh a ha⟩
-  · rw [hu, ← hve, hl1]
-  · rw [hu, ← hl1]
-    exact hcd
+  obtain ⟨vs, v', -, h⟩ := liftTerm_specQ hO hL hty hS hP hcalls hs hsp hu hlk hla hlu hnd (Q := fun _ _ => True)
+    fun a ha => let ⟨v, w, h1, h2, h3, h4⟩ := hargs a ha; ⟨v, w, h1, h2, h3, h4, trivial⟩
+  exact ⟨vs, v', h⟩
 
 /-- The applications of codes of function values, by the functions `s` of the query that `appRes` accepts,
 have in the model the value of the lowering of a result of a function value `f` at some arguments: that which

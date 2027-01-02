@@ -52,9 +52,18 @@ def guardApps (r : TermSteps) : List SmtTerm :=
     | some (prem, _) => (appTerms prem).filter fun c => !(smtArgs c).isEmpty
     | none => []).uniqT
 
+/-- The applications in the terms `ts` and in the definitions of the constants in these, up to `n` definitions
+deep: an argument of a constructor may be a constant that the application of a lambda defines. -/
+def appsThrough (p : Paths) : Nat → List SmtTerm → List SmtTerm
+  | 0, ts => ts.flatMap appTerms
+  | n + 1, ts =>
+    let us := ts.flatMap subterms
+    let ds := (p.defs.filter fun d => us.contains d.1).map (·.2)
+    ts.flatMap appTerms ++ if ds.isEmpty then [] else appsThrough p n ds
+
 /-- What the bodies of the lambdas `qs` are at the applications that a fact of `r` unfolds to a term that
-isn't the body (`lamUnfoldAtB`), at the applications in this term, such as that of the lambda that Inox makes of a
-part of the body, and at those of `guardApps`. -/
+isn't the body (`lamUnfoldAtB`), at the applications in this term and in the definitions of its constants, such as
+that of the lambda that Inox makes of a part of the body, and at those of `guardApps`. -/
 def lamBodyClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
     (S : List Sig) (qs : List LamCode) : List SmtTerm :=
   if qs.isEmpty || !dataCheck D then [] else
@@ -62,7 +71,7 @@ def lamBodyClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (
     | some (prem, conc) => match unfoldConc conc with
       | some (lhs, rhs) =>
         if qs.any (lamUnfoldAtB p J D S prem lhs rhs) then [] else
-          (lhs :: (appTerms rhs).filter fun c => !(smtArgs c).isEmpty).flatMap fun lhs =>
+          (lhs :: (appsThrough p 8 [rhs]).uniqT.filter fun c => !(smtArgs c).isEmpty).flatMap fun lhs =>
             qs.filterMap (lamBodyClause? p J D S prem lhs)
       | none => []
     | none => []).uniqT ++

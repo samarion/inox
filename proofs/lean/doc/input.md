@@ -586,6 +586,9 @@ with the query then uses only what holds of this oracle:
   that it captures (`lamAdm`, `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)). Inox simplifies
   the encoded input, which makes `b => P(3, Bag(..))` of the encoding of `b => { val d = b ++ c; P(3, d) }`. This lambda is
   no encoding, and nothing is known of its closures: a quantifier is instantiated with the lambda that it comes from;
+- a lambda in the body of a function captures the arguments of a call of that function. These have their types where
+  they are variables of the input, or expressions of such variables whose values are data (`termTy`, `termTy_spec` in
+  [`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean));
 - the checks that would need any other closure to be admitted, such as a default value of a type of functions, are off.
 
 Functions have to be total there, as partial functions leave open whether an admissible closure is typed, and the
