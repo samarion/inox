@@ -145,11 +145,10 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
 
 /-- **The merged sites of the instances are accepted**: for each `Enables` step of a target that means its calls,
 each blocker `b`, each candidate call `q` and each site of the instance that the blocker and the call print
-(`PrintedThroughViews`), the merged site (`MSite`, what
-`bodySites_msite` gives) is a site of the paths (`Site`), or the check of merged calls accepts `q` under the
-literals of `b` (`MergedAt`). What is left on the check's side: that the check of merged calls (`reachedMerged`)
-follows the merged sites that the generator makes, and that a site through let values (`SiteA`, up to `Repl`) is
-one of the paths (`Site`, `SiteA.site` where no let value is replaced). -/
+(`PrintedThroughViews`), at the merged site (`MSite`, what
+`bodySites_msite` gives), `reachedBy` finds `q` under any literals that extend those of `b` without a clash (as at a
+site of the paths, `reachedBy_of_site_ext`; a guard below the site's keeps it, `MSite.desc`), or the check of merged
+calls accepts `q` under the literals of `b` (`MergedAt`). `mergedSite_of_site` gives the sites of the paths. -/
 def MergedSiteOk (r : TermSteps) (I : PrintedInstance) : Prop :=
   ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
     ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ g fi, (g, fi) ∈ I.sites →
@@ -160,7 +159,9 @@ def MergedSiteOk (r : TermSteps) (I : PrintedInstance) : Prop :=
         (q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi) →
       let p := pathsSemP (pathsOf r) (semTargets r) pre
       MSite I.o I.start I.e₀ I.run.2.clauses g fi →
-        (q.2 = substSmt (I.σ j) fi ∧ Site I.o I.start I.e₀ I.run.2.clauses.paths g fi) ∨
+        (∀ K', (∀ l ∈ p.withNorm (p.under (__eo_to_smt b)), l ∈ K') → clashK K' = false →
+          reachedBy p.eqs p.base p.alls ((candsOf (startCands r) (semTargets r) pre) ++
+            (candsOf (startCands r) (semTargets r) pre).map fun j => (j.1, p.normCall j.2)) K' q.2 = true) ∨
         MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b))) q.2
 
 /-- `MergedSiteOk` of each instance that is printed (`PrintedInstance.Ok`). -/
@@ -169,7 +170,7 @@ def MergedSitesOk (r : TermSteps) (Is : List PrintedInstance) : Prop := ∀ I �
 /-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates**, where
 the conditions and calls of the bodies of its instances are kept, and their merged sites accepted. -/
 theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp : PrintedThroughViews r Is)
-    (hk : ∀ I ∈ Is, KeptConds I.o I.e₀ ∧ KeptCalls I.o I.e₀) (hm : MergedSitesOk r Is)
+    (hm : MergedSitesOk r Is)
     (hR : ∀ I ∈ Is, ArgRunHyp I.o)
     (hRp : ∀ I ∈ Is, LetsTame.ReplHyp I.o) (hfr : ∀ I ∈ Is, FreshBelow I.o I.next I.e₀)
     (hD : ∀ I ∈ Is, Tame I.o I.e₀ → Deep I.e₀) :
@@ -177,20 +178,19 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true := by
   intro pre c bs post he hc
   unfold enablesSemBP
-  refine enablesSemBQ_of_body_exp _ _ _ _ _ _ c bs fun b hb q hq hqc => ?_
+  refine enablesSemBQ_of_reached _ _ _ _ c bs fun b hb q hq hqc => ?_
   rcases hp.2 pre c bs post he hc b hb q hq hqc with h | ⟨I, hI, g, fi, hs, hsts, hbg, j, hj, hj1, hh, hpb, hσ, hq2⟩
   · exact .inl h
   have ok := hp.1 I hI
   have hms : MSite I.o I.start I.e₀ I.run.2.clauses g fi :=
     bodySites_msite ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
       (ok.tame.imp id fun h => ⟨h.relax, hD I hI h⟩) I.next (hfr I hI) _ hs
-  rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with
-    ⟨hq2, hsite⟩ | hM
-  swap
+  rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with hr | hM
+  · by_cases hcl : clashK ((pathsSemP (pathsOf r) (semTargets r) pre).withNorm
+        ((pathsSemP (pathsOf r) (semTargets r) pre).under (__eo_to_smt b))) = true
+    · exact .inl hcl
+    · exact .inr (.inr (hr _ (fun _ h => h) (by simpa using hcl)))
   · exact .inr (.inl hM)
-  exact .inr (.inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
-    hR I hI, hRp I hI, hfr I hI, ok.tame.imp id (fun h => ⟨h, hD I hI h⟩), ok.printed, hsts, hs, fun _ => .inl hsite, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
-    (hk I hI).1, (hk I hI).2⟩)
 
 end Sites
 

@@ -16,6 +16,7 @@ public import Inox.Certify.ProgCalls
 public import Inox.Certify.QuotientRules
 public import Inox.Certify.QuotFails
 public import Inox.Certify.QuotLams
+public import Inox.Certify.QuotLamPairs
 public import Inox.Certify.LamReadsLink
 public import Inox.Certify.ReadForm
 public import Inox.Certify.SetClauses
@@ -82,7 +83,7 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
      let N0' := calledV R r L Q es
      let N1' := failV r L
      let N' := fun J => N0' J ++ N1' J
-     let A := atomX R r L
+     let A := atomX R r L ++ quotLamEqX R r L es
      queryRulesCheck R r L
       (fun J => (X J ++ (varX R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) ++ A)) ++
         (Y J ++ (Z J ++ (W J ++ (U ++ N J))))) (fun J => V J ++ N' J)
@@ -647,11 +648,17 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
           (fun _ h => bagSigs_ok hO (hTX _) H.toQuotBase hh h)
           (repFns_ok hO hty (hTX _) hqt (hA (hasQuotients_of_check hqt)) hQ H.toQuotBase)
             hS hP M hM hsat hctx hR hEB J hJ
+      have hEnvT : EnvTy (dataOf r) (queryVars r) (.Env [] bs) := fun x T hT v hv => by
+        obtain ⟨v', h, hv'⟩ := bind_lookup_typed _ vs' bs hbs h4.1 x T hT
+        cases hv.symm.trans h
+        exact hv'
       refine ⟨fun c hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim (hx.1 c) fun hc =>
         (List.mem_append.mp hc).elim (varX_hold hty H hQ (invsHold_of_check hO (hTX _) hQ hqt hh hinv H.toQuotBase)
           (fun s h => (Bool.or_eq_true _ _).mp h |>.elim
             (fun h => by simp only [quotXq, Bool.and_eq_true] at h; exact h.1) fun h => by simp [fnXq] at h)
-          h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c) (atomX_hold hO hty H hsrc hS hP h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c)) fun hc => ?_,
+          h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c) fun hc =>
+          (List.mem_append.mp hc).elim (atomX_hold hO hty H hsrc hS hP h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c)
+            (quotLamEqX_hold H hO (hTX _) hqt hty hsrc hS hbs hEnvT hsat.1 hM.1.1 hM.1.2.1 c)) fun hc => ?_,
         fun q hq => (List.mem_append.mp hq).elim (hx.2 q) fun hq => (List.mem_append.mp hq).elim
           (calledV_ok hO (hTX _) hty hqt hh H.toQuotBase hS hP hsat.1 hctx hEB
           (fun x T hx => bind_lookup_typed _ vs' bs hbs h4.1 x T hx)
@@ -879,21 +886,6 @@ theorem trueSyms_interps : trueSyms { R with interps := is } L = trueSyms R L :=
   | zero => rfl
   | succ n ih => funext e; simp only [trueSyms, h, ih]
 
-unseal Inox.Joined.Link.rtypSym in
-theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
-    (M : List (Id × List Ty × Id)) :
-    firstOrderCheck { R with interps := is } r L xq M = firstOrderCheck R r L xq M := by
-  unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropTyp linkCheckOn matchedVar typedCheckW
-  simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
-    final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
-    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps, ownInvFn_interps, trueSyms_interps]
-  rfl
-
-theorem negCheck_interps [ByResults] : negCheck { R with interps := is } = negCheck R := by
-  unfold negCheck cmpSortsB
-  simp only [negated_interps, funTysOk_interps, cmpDecls_interps]
-  rfl
-
 theorem clsSortL_interps : L.clsSortL { R with interps := is } = L.clsSortL R := by
   have h1 : Inox.Quotient.cmpSorts ({ R with interps := is } : InputRead).program =
       Inox.Quotient.cmpSorts R.program := by unfold Inox.Quotient.cmpSorts; rw [cmpDecls_interps]
@@ -905,6 +897,27 @@ theorem clsSortL_interps : L.clsSortL { R with interps := is } = L.clsSortL R :=
 theorem clsCodes_interps : L.clsCodes { R with interps := is } = L.clsCodes R := by
   unfold Link.clsCodes
   rw [clsSortL_interps]
+  rfl
+
+theorem heldVar_interps : L.heldVar { R with interps := is } = L.heldVar R := by
+  funext T
+  unfold Link.heldVar Link.clsSorts
+  simp only [clsSortL_interps, clsCodes_interps]
+  rfl
+
+unseal Inox.Joined.Link.rtypSym in
+theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
+    (M : List (Id × List Ty × Id)) :
+    firstOrderCheck { R with interps := is } r L xq M = firstOrderCheck R r L xq M := by
+  unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropTyp linkCheckOn matchedVar typedCheckW
+  simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
+    final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
+    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps, ownInvFn_interps, trueSyms_interps, heldVar_interps]
+  rfl
+
+theorem negCheck_interps [ByResults] : negCheck { R with interps := is } = negCheck R := by
+  unfold negCheck cmpSortsB
+  simp only [negated_interps, funTysOk_interps, cmpDecls_interps]
   rfl
 
 theorem clsSorts_interps : L.clsSorts { R with interps := is } = L.clsSorts R := by
@@ -1227,6 +1240,18 @@ theorem quotLiftOk_interps :
   funext l
   simp only [quotLiftOk, quotBodyOk_interps, sig_interps, quotCapB_interps]
 
+theorem quotLamEqX_interps [ByResults] :
+    quotLamEqX { R with interps := is } r L es = quotLamEqX R r L es := by
+  have h1 : quotCallRef { R with interps := is } r L es = quotCallRef R r L es := by
+    funext l; simp only [quotCallRef, sig_interps, quotCapB_interps]
+  have h2 : quotRefPairs { R with interps := is } L = quotRefPairs R L := by
+    have hdt : L.dTy { R with interps := is } = L.dTy R := rfl
+    have h : quotCapPair { R with interps := is } L = quotCapPair R L := by
+      funext s1 s2 p; cases p; simp only [quotCapPair, sig_interps]; rfl
+    funext s1 s2
+    simp only [quotRefPairs, h, hdt]
+  simp only [quotLamEqX, quotLamNames, h1, h2]
+
 theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
   have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
     funext e
@@ -1449,13 +1474,20 @@ theorem quotLamReads_interps :
     readNamed_congr fun _ => rfl
   have h7 : ∀ T b, readTerm ({ R with interps := is } : InputRead).program T b = readTerm R.program T b := fun _ _ => rfl
   have h3 : lamReadsOf { R with interps := is } r L Q es = lamReadsOf R r L Q es := by
-    funext q h ps b Γ
+    funext q h ps b Γ X
     have ha : L.dTy { R with interps := is } = L.dTy R := rfl
+    have h5 : ∀ W, capReads { R with interps := is } r L Q es W = capReads R r L Q es W := fun W => by
+      funext calls Γ xs n
+      simp only [capReads, h1]
     unfold lamReadsOf
-    simp only [ha, h1, h2, h6, h7, sig_interps, runsB_interps, typedInsts_interps, flatInsts_interps, adtsCmpT_interps]
+    simp only [ha, h1, h5, h2, h6, h7, sig_interps, runsB_interps, typedInsts_interps, flatInsts_interps, adtsCmpT_interps]
   have h4 : quotLiftOk { R with interps := is } r L es = quotLiftOk R r L es := quotLiftOk_interps R is r L es
+  have h8 : passedCaps { R with interps := is } L = passedCaps R L := by
+    funext c
+    simp only [passedCaps, ctx_interps, sig_interps]
+    rfl
   unfold quotLamReads quotLamReadsL quotLamReadsF
-  simp only [quotClasses_interps, h3, h4, ctx_interps, sig_interps]
+  simp only [quotClasses_interps, h3, h4, h8, ctx_interps, sig_interps]
 
 theorem quotBuilts_interps :
     quotBuilts { R with interps := is } r L Q es = quotBuilts R r L Q es := by
@@ -1596,7 +1628,7 @@ theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTer
   have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
       fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
   rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps, typFnsQuotCheck_interps,
-    quotLamTab_interps, quotLamReads_interps, varX_interps, atomX_interps, predTot_interps,
+    quotLamTab_interps, quotLamReads_interps, varX_interps, atomX_interps, quotLamEqX_interps, predTot_interps,
     queryRulesCheck_interps, funTysOk_interps,
     codedLamsB_interps hK]
 

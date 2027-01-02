@@ -231,18 +231,9 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
       cases e
       all_goals try dsimp only
       all_goals first
-        | exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
-            sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next
-        | (split
-           · next x hx =>
-             exact okAt_bind (hrec p fs x none s hs hp (hG.quotArg _ (bad_leaf hG s) _ _ hx he))
-               fun s1 x' hs1 g1 hx' => okAt_bind (okAt_quotRep hG hs1 g1.next (free_unclosed_grows g1 hp) hx')
-               fun s2 r hs2 g2 hr => okAt_pure hs2 (hG.reselect _ (bad_leaf hG s2) _ _ (Known.grows (g1.trans g2) he) hr)
-           · split
-             · exact okAt_recCons hG hs hp he fun a s' hs' g' ha =>
-                 sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next
-             · exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
-                 sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next)
+        | exact okAt_recTail hG hs hp he
+            (fun a s' hs' g' ha => sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next)
+            (fun a q s' hs' g' ha => sub (hrec p fs a q s' hs' (free_unclosed_grows g' hp) ha) g'.next)
         | skip
       case eq a b =>
         have ha : Known X s a := he.arg (by simp [argsOf])
@@ -263,25 +254,21 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
           refine okAt_bind (sub (hrec p fs _ none s4 hs4 (free_unclosed_grows g14 hp)
             (hG.repSel _ (bad_leaf hG s4) _ (Known.grows (g3.trans g4) h2))) g14.next) fun s5 r2 hs5 g5 hr2 => ?_
           have g15 := g14.trans g5
-          refine okAt_bind (sub (hrec p fs _ none s5 hs5 (free_unclosed_grows g15 hp)
+          refine okAt_bind (sub (hrec p fs _ _ s5 hs5 (free_unclosed_grows g15 hp)
             (hG.eqv _ (bad_leaf hG s5) _ _ _ (Known.grows g15 he) (Known.grows g5 hr1) hr2)) g15.next)
-            fun s6 d hs6 g6 hd => ?_
+            fun s6' d hs6' g6' hd' => ?_
+          refine okAt_bind (okAt_notePolarized hs6' _ _ _) fun s6 _ hs6 g6'' _ => ?_
+          have g6 := g6'.trans g6''
+          have hd := Known.grows g6'' hd'
           have g16 := g15.trans g6
           have g36 := (g4.trans g5).trans g6
           exact okAt_bind (okAt_guarded hG hs6 _ (free_unclosed_grows g16 hp)
             (.inl (free_eq (bad_leaf hG s6) (Known.grows g36 hqe) hd)) (fun _ => CallsKnown.of_known (free_eq (bad_leaf hG s6) (Known.grows g36 hqe) hd)) (.of_known hs6 (free_eq (bad_leaf hG s6) (Known.grows g36 hqe) hd))) fun s7 _ hs7 g7 _ =>
-            okAt_pure hs7 (Known.grows (g36.trans g7) hqe)
-        · dsimp only
-          split
-          · next x hx =>
-            exact okAt_bind (hrec p fs x none s hs hp (hG.quotArg _ (bad_leaf hG s) _ _ hx he))
-              fun s1 x' hs1 g1 hx' => okAt_bind (okAt_quotRep hG hs1 g1.next (free_unclosed_grows g1 hp) hx')
-              fun s2 r hs2 g2 hr => okAt_pure hs2 (hG.reselect _ (bad_leaf hG s2) _ _ (Known.grows (g1.trans g2) he) hr)
-          · split
-            · exact okAt_recCons hG hs hp he fun a s' hs' g' ha =>
-                sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next
-            · exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
-                sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next
+            okAt_bind (okAt_typing hs7 _ _ _) fun s8 _ hs8 g8 _ =>
+            okAt_pure hs8 (Known.grows ((g36.trans g7).trans g8) hqe)
+        · exact okAt_recTail hG hs hp he
+            (fun a s' hs' g' ha => sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next)
+            (fun a q s' hs' g' ha => sub (hrec p fs a q s' hs' (free_unclosed_grows g' hp) ha) g'.next)
       case not x =>
         exact okAt_bind (hrec p fs x _ s hs hp (he.arg (by simp [argsOf]))) fun s1 x' hs1 _ hx' =>
           okAt_pure hs1 (free_not (hL s1) hx')

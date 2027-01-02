@@ -37,6 +37,9 @@ translates any such predicate, as the translation of the rest of the input does:
 - the predicate, a Boolean or a proposition, is lowered (`lower`) at the types that the type
   environment gives to its type parameters, with its calls, those of its functions and those of
   uninterpreted functions, as in the query;
+- also the other forms of what it is lowered to that `alts` proposes, where `lowersCheck` relates the
+  predicate to them, such as the lowering with the datatypes of the query in the types of the elements of
+  its finite sets, where the lowering keeps those of the input (`linkPred`);
 - what it is lowered to is translated (`tr`), and the terms of `ctx` replace the fresh variables in
   it, which are any terms without binders and variables: selections, elements that Logos chooses, …
 
@@ -88,6 +91,10 @@ structure PredSig where
   /-- the datatypes that quantifiers may range over where it has some: those that reach no refined
   field -/
   plainNs : List Id := []
+  /-- other forms of what a part of a predicate is lowered to, such as with the types of the query in
+  those of the elements of its literals, which the lowering keeps of the input: hints only, each of
+  which `lowersCheck` decides -/
+  alts : Expr → List Expr := fun _ => []
 
 /-- The fresh variable of the query for the variable `i` of a context. -/
 def ctxName (i : Nat) : Id := "inox.ctx." ++ toString i
@@ -153,7 +160,7 @@ def lowPreds (c : PredSig) (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × L
     List Expr :=
   (conjs c.depth p).flatMap fun e =>
     match atK (lower (c.low.at Θ) c.lams c.fuel Γ e) (propK e) with
-    | some e' => [e']
+    | some e' => e' :: (c.alts e').filter fun e'' => lowersCheck (c.low.at Θ) c.fuel Γ e e'' (propK e)
     | none => match e with
       | .FunctionInvocation f tps es => match c.low.inl f, c.low.inlT f with
         | some (ps, b), some tparams =>
@@ -436,9 +443,9 @@ theorem lowPreds_true (hO : O.Sound) (hL : LowerTruth Gs G O Ps P C Cd c.low CT)
   obtain ⟨m, hm⟩ := conjs_true hO _ h e he
   split at hp'
   · next e' hl =>
-    simp only [List.mem_singleton] at hp'
-    subst hp'
-    exact hL.truth _ _ _ _ (atK_lowers (fun _ _ hr => lower_lowers _ hr) hl) B env env' hE hT m hm
+    rcases List.mem_cons.mp hp' with rfl | hp'
+    · exact hL.truth _ _ _ _ (atK_lowers (fun _ _ hr => lower_lowers _ hr) hl) B env env' hE hT m hm
+    · exact hL.truth _ _ _ _ ((lowers_sound _ c.fuel).1 _ _ _ _ (List.mem_filter.mp hp').2) B env env' hE hT m hm
   · split at hp'
     · next f tps es _ =>
       split at hp'

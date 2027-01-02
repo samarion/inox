@@ -421,15 +421,16 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
             · rw [hlv' rfl]; exact ⟨_, rfl, rfl⟩
       · rw [he] at hyk
         cases hyk
-        rcases Bool.or_eq_true_iff.mp hdk with hdk | hfn
-        swap
-        · -- a variable of a sort with fields of function values
+        cases hdk0 : L.dataKind R i with
+        | false =>
+          -- a variable of a sort with fields of function values
+          have hfn := (Bool.or_eq_true_iff.mp hdk).resolve_left (by simp [hdk0])
           obtain ⟨v', hv1', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff x _ h2
           rw [hv1] at hv1'
           cases hv1'
           obtain ⟨hfn, hUs⟩ := Bool.and_eq_true_iff.mp hfn
           obtain ⟨hcl, E, ht⟩ := fieldFns_adt (hF.resolve_right fun h => by
-            simp [noFnVarTy_fnSort h.2 hi] at hfn)
+            simp [noFnVarTy_fnSort h.2 hi hdk0] at hfn)
           have h := fnSort_of_has_type hO hTW hψ hfn hi hcl
             (fun ht ha => tysEqB_eq (by simpa [ht, ha] using hUs)) ht
           have hh := has_cd_mono CodeTyE.codeTy (fun _ h => h) (fun _ h => h) h.1
@@ -437,12 +438,14 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
             vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R)
               (fun _ _ h => codeTy_clo h) (fnSort_notRich hfn) (hvr rfl rfl) hh (h.2 cd CT hCT _ rfl),
             fun _ _ => by simp only [fevalA, hlv]⟩
-        have hd := has_dataKind (Cd := CodeTy O R L) hdk hi (fun _ _ _ _ _ _ => trivial) hv2
-        exact ⟨(has_cd_mono (Cd1 := CodeTy O R L) (Cd2 := { CodeTy O R L with coll := Cl }) (fun _ _ h => h) (fun _ h => h) hCl hd), lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
-          vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R)
-              (fun _ _ h => codeTy_clo h) (dataKind_notRich hdk) (hvr rfl rfl) hd
-            (.noClo (dataKind_noClo hdk hd)),
-          fun _ _ => by simp only [fevalA, hlv]⟩
+        | true =>
+          have hdk := hdk0
+          have hd := has_dataKind (Cd := CodeTy O R L) hdk hi (fun _ _ _ _ _ _ => trivial) hv2
+          exact ⟨(has_cd_mono (Cd1 := CodeTy O R L) (Cd2 := { CodeTy O R L with coll := Cl }) (fun _ _ h => h) (fun _ h => h) hCl hd), lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
+            vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R)
+                (fun _ _ h => codeTy_clo h) (dataKind_notRich hdk) (hvr rfl rfl) hd
+              (.noClo (dataKind_noClo hdk hd)),
+            fun _ _ => by simp only [fevalA, hlv]⟩
       · -- a variable of a type of tuples, of the kinds of its components
         rw [he] at hyk
         cases hyk

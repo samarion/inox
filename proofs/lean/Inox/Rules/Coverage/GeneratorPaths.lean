@@ -520,6 +520,8 @@ structure Good (o : Ops) (isB isC : SmtTerm → Prop) : Prop where
   eqvFree : ∀ e r1 r2, Free isC e → Free isC r1 → Free isC r2 → Free isC (o.eqvCall e r1 r2)
   /-- the assumptions lifted out of a quantifier, and what is left of it, are parts of it -/
   liftFree : ∀ e, Free isC e → (∀ a ∈ (o.liftAsm e).1, Free isC a) ∧ Free isC (o.liftAsm e).2
+  /-- what the refinement of a call typed by truth says mentions only what the call does -/
+  truthFree : ∀ t h f, o.truthOf t = some (h, f) → Free isC t → Free isC h ∧ Free isC f
 
 theorem ok_fresh_b {o : Ops} (hG : Good o isB isC) : Ok isB isC (G.fresh o "b" .Bool) isB :=
   ok_mono (ok_fresh o "b" .Bool) fun _ ⟨n, h⟩ => h ▸ hG.freshB n
@@ -605,6 +607,28 @@ theorem ok_quotRep {o : Ops} (hG : Good o isB isC) {p re : SmtTerm} (hre : Free 
       · exact ok_bind (ok_fresh_free hG _) fun q hq =>
           ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hq hre) fun _ _ => ok_meaning _ _
 
+
+/-- The call typed by truth and the clauses of its refinement mention only what the term does. -/
+theorem ok_recTruth {o : Ops} (hG : Good o isB isC) {r : SmtTerm → G SmtTerm}
+    {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hL : Leafy isC) (hr : ∀ a ∈ argsOf e, Ok isB isC (r a) (Free isC))
+    (hq : ∀ a q, Free isC a → Ok isB isC (rq a q) (Free isC)) (he : Free isC e) :
+    Ok isB isC (recTruth o r rq p fs e pol) (Free isC) := by
+  unfold recTruth
+  refine ok_bind (ok_recOp hG hL hr he) fun call hc => ?_
+  split
+  · exact ok_pure hc
+  · next h fl ht =>
+    obtain ⟨hh, hf⟩ := hG.truthFree _ _ _ ht hc
+    split
+    · exact ok_bind (hq _ _ hh) fun t htt =>
+        ok_bind (ok_guarded _ _ _ fun _ => free_imp hL hc htt) fun _ _ => ok_pure hc
+    · exact ok_bind (hq _ _ hf) fun t htt =>
+        ok_bind (ok_guarded _ _ _ fun _ => free_imp hL (free_not hL hc) htt) fun _ _ => ok_pure hc
+    · exact ok_bind (hq _ _ hh) fun t htt =>
+        ok_bind (ok_guarded _ _ _ fun _ => free_imp hL hc htt) fun _ _ =>
+        ok_bind (ok_guarded _ _ _ fun _ => free_imp hL (free_not hL hc) (free_not hL htt)) fun _ _ => ok_pure hc
+
 theorem ok_own {α : Type} {m : G α} {Q : α → Prop} (hm : Ok isB isC m Q) : Ok isB isC (G.own m) Q := by
   unfold G.own
   refine ok_bind ok_get fun st hst => ?_
@@ -612,6 +636,7 @@ theorem ok_own {α : Type} {m : G α} {Q : α → Prop} (hm : Ok isB isC m Q) : 
     (fun _ h => by cases h), hst.guarded⟩⟩) fun _ _ => ?_
   exact ok_bind hm fun a ha => ok_bind (Q := fun _ => True)
     (fun _ hs => ⟨trivial, ⟨hs.paths, hst.builds, hst.reads, hs.guarded⟩⟩) fun _ _ => ok_pure ha
+
 
 theorem ok_recCons {o : Ops} (hG : Good o isB isC) {r : SmtTerm → G SmtTerm} {p : SmtTerm}
     {fs : List SmtTerm} {e : SmtTerm}
@@ -639,6 +664,23 @@ theorem ok_recCons {o : Ops} (hG : Good o isB isC) {r : SmtTerm → G SmtTerm} {
       · exact ok_pure hv
   · exact ok_pure hv
 
+/-- The last cases of `rec` make terms that mention only what the term does. -/
+theorem ok_recTail {o : Ops} (hG : Good o isB isC) {r : SmtTerm → G SmtTerm}
+    {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hL : Leafy isC) (hr : ∀ a, Free isC a → Ok isB isC (r a) (Free isC))
+    (hq : ∀ a q, Free isC a → Ok isB isC (rq a q) (Free isC)) (he : Free isC e) :
+    Ok isB isC (recTail o r rq p fs e pol) (Free isC) := by
+  unfold recTail
+  split
+  · next x hx =>
+    exact ok_bind (hr x (hG.quotArgFree _ _ hx he)) fun x' hx' =>
+      ok_bind (ok_quotRep hG hx') fun r hr => ok_pure (hG.reselectFree _ _ he hr)
+  · split
+    · exact ok_recTruth hG hL (fun a ha => hr a (he.arg ha)) hq he
+    · split
+      · exact ok_recCons hG hL hr he
+      · exact ok_recOp hG hL (fun a ha => hr a (he.arg ha)) he
+
 theorem ok_mapM' {α : Type} {f : α → G SmtTerm} {Q : SmtTerm → Prop} :
     ∀ {l : List α}, (∀ a ∈ l, Ok isB isC (f a) Q) → Ok isB isC (l.mapM f) (fun rs => ∀ r ∈ rs, Q r)
   | [], _ => ok_pure (by simp)
@@ -658,6 +700,15 @@ theorem ok_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm
 
 theorem ok_noteFailure (f : SmtTerm) : Ok isB isC (G.noteFailure f) (fun _ => True) :=
   ok_modifyC fun _ => rfl
+
+theorem ok_typing (p re : SmtTerm) (t : QTyping) : Ok isB isC (G.typing p re t) (fun _ => True) :=
+  ok_modifyC fun _ => rfl
+
+theorem ok_notePolarized (o : Ops) (d : SmtTerm) (k : Option Bool) :
+    Ok isB isC (G.notePolarized o d k) (fun _ => True) := by
+  unfold G.notePolarized; split
+  · exact fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, hs.reads, hs.guarded⟩⟩
+  · exact ok_pure trivial
 
 theorem free_forallVars : (q : SmtTerm) → Free isC q → Free isC (forallVars q).2
   | q, h => by
@@ -1021,14 +1072,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
       cases e
       all_goals try dsimp only
       all_goals first
-        | exact ok_recOp hG hL (fun a ha => hrec p fs a none hp (he.arg ha)) he
-        | (split
-           · next x hx =>
-             exact ok_bind (hrec p fs x none hp (hG.quotArgFree _ _ hx he)) fun x' hx' =>
-               ok_bind (ok_quotRep hG hx') fun r hr => ok_pure (hG.reselectFree _ _ he hr)
-           · split
-             · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
-             · exact ok_recOp hG hL (fun a ha => hrec p fs a none hp (he.arg ha)) he)
+        | exact ok_recTail hG hL (fun a ha => hrec p fs a none hp ha) (fun a q ha => hrec p fs a q hp ha) he
         | skip
       case eq a b =>
         have ha : Free isC a := he.arg (by simp [argsOf])
@@ -1041,16 +1085,11 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
             ok_bind (ok_meaning _ _) fun _ _ =>
             ok_bind (hrec p fs _ none hp (hG.repSelFree _ h1)) fun r1 hr1 =>
             ok_bind (hrec p fs _ none hp (hG.repSelFree _ h2)) fun r2 hr2 =>
-            ok_bind (hrec p fs _ none hp (hG.eqvFree _ _ _ he hr1 hr2)) fun d hd =>
-            ok_bind (ok_guarded _ _ _ fun _ => free_eq hL hqe hd) fun _ _ => ok_pure hqe
-        · dsimp only
-          split
-          · next x hx =>
-            exact ok_bind (hrec p fs x none hp (hG.quotArgFree _ _ hx he)) fun x' hx' =>
-              ok_bind (ok_quotRep hG hx') fun r hr => ok_pure (hG.reselectFree _ _ he hr)
-          · split
-            · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
-            · exact ok_recOp hG hL (fun a ha => hrec p fs a none hp (he.arg ha)) he
+            ok_bind (hrec p fs _ _ hp (hG.eqvFree _ _ _ he hr1 hr2)) fun d hd =>
+            ok_bind (ok_notePolarized _ _ _) fun _ _ =>
+            ok_bind (ok_guarded _ _ _ fun _ => free_eq hL hqe hd) fun _ _ =>
+            ok_bind (ok_typing _ _ _) fun _ _ => ok_pure hqe
+        · exact ok_recTail hG hL (fun a ha => hrec p fs a none hp ha) (fun a q ha => hrec p fs a q hp ha) he
       case «forall» x T b =>
         exact ok_recForall hL hG hp (fun p' a pol' hp' ha => hrec p' fs a pol' hp' ha) he
       case not x =>

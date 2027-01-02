@@ -43,20 +43,34 @@ uninterpreted sort. With `g : () → U`, where `U` is an uninterpreted sort, and
 the outer lambda with `U` bound to `Int` is admitted, but what it returns isn't: it captures a value of the sort `U`, where the type of `y` resolves to `Int`. So evaluation leaves the admitted values,
 and the check can't ask less (`opsClosed`) unless the semantics lets a closure only bind type parameters that no uninterpreted sort is named as.
 
-## The `Enables` steps of targets that mean their calls
+## Calls in terms that a template takes from a declaration
 
-For an `Enables` step of a target that means the calls of a template (`isCyc`), the checker asks `enablesSemBP`
-([`EnablesCheck.lean`](../Inox/Rules/EnablesCheck.lean)): under each blocker, each call that the target guards
-is reached. `CallHyp.enablesSemBP_of_checkOn` ([`GeneratorCheck.lean`](../Inox/Rules/Coverage/GeneratorCheck.lean))
-proves that it accepts, for the generator's model of Inox's templates (`CallHyp`, which `inoxOps` meets), under
-these premises:
+Inox's generator takes some terms from declarations rather than from the body it encodes. One is the refinement of a callee's
+result type, for a call typed by truth (`typing-by-truth`: `call => holds`, `!call => fails`, or at no polarity
+`call => typing`, `!call => !typing`). The other is the equivalence of a quotient sort, at the representatives of an equality.
+The model's site kind for their calls is `MSite.decl`. Its anchor is a call at a site under `g`, or what `rec` made of a term at a
+place that the path of `g` reaches, in the source or in a declaration term of another anchor, so nested ones come for free. The
+call is listed with its declaration term `u` in `Ops.declOf x`, together with the value `b` of `x` under which the clause holding
+`u` reaches it. It sits within `u` under the literals `L`, and it is reached under the literals of the path of `g`, then `(x, b)`
+where `b` is some value, then `L`.
 
-| Premise | What it says | Status |
-|---|---|---|
-| `printedCheckOn r o hd nm Fs` | The certificate prints each instance found by the search (`findAll`) through its views (`okB`: the rows and the meanings that the checker defines, `mergedMeanings`, are `define` steps, the start is a constant, the body is tame and mentions no fresh name, and the two views agree on it, `PrintedInstance.Ok.wv`), and each blocker of an `Enables` step of a target that means its calls is the image of a site of an instance before it (`siteB`). It gives `PrintedThroughViews` (`printedThroughViews_of_checkOn`) | **Checked, not proved**: it's a check on one certificate. On the regression certificates regenerated with the current Inox, every instance found passes, and every merged instance that the model covers is found: Formulas-1 12/12, flatmap-is-associative 2/2, BinarySearchTreeQuant2-1 1/1. Those of STLCTerms-3 (calls typed by truth) and MergeSort2 (quotient equalities) use parts of the generator that the model doesn't have yet; for STLCTerms-3, the checker's equation of the function is the body before simplification, and Inox's template is of the simplified one (`source-definitions`). The calls below the lets that Inox keeps name them (`(mergeSort (_1 lt!0))`), which the naming view gives where a `define` prints the let. Open: that it holds of every certificate that the model prints, from how the instances are made (the image of the template under its substitution), without the search |
-| `KeptCalls o F.e₀` | The calls of a body have their arguments kept (`Keep`) and no marks | **Check** (`keptCallsB`, in `printedCheckOn`; `keptCalls_of_keptCallsB`): the arguments are operations and negations of such (`keepOpB`, `Keep.op`, `Keep.not`) and unmarked. It holds of 31/31 instances of flatmap, 2/2 of lambdas, 13/19 of Formulas-1 and 2/3 of BST-1: the others have calls whose argument is the value of a `let` that has calls (`(f (ite ? …))`), which the replacement view of `SiteA` (`site-repl`, `plain_rt`) is for |
-| `KeptConds o F.e₀` | The conditions on the way to each call of a body, and the arguments of its calls, are what the generator keeps of them (`Keep`, no mark), and so are the conjunctions and disjunctions that the generator's conditions come from (`Origin.andG`, `orG`) | **Premise, and `KeptConds` can't hold as stated** where a call of the body is under a condition that is true (the branch of an `ite`, the right of an `and` or `=>`): it asks that every group `g` of conjuncts with that condition be kept, whatever its other conjuncts, and a group with a call isn't (`not_keptConds`, `not_keptCondsNeg`). The groups that it should be about are those that the run makes of the conditions of the body with the facts of the run (`Origin.andG` at `GeneratorReach` `recAnd`); `Keep` also asks for every set of facts, where the run has one. What is needed: `Origin.andG`/`orG` carry the source conjunction and the facts, and `KeptConds` is about those only; then it is a check on the body |
-| `MergedSitesOk r Is` | Each merged site of a printed instance is a site of the paths, or the check of merged calls accepts it (`MergedAt`) | **Premise**, being proved: L2 (`site_red_ext`, `reachedBy_of_site_ext`) and L3 (`side_val`, `clashK_of_excl`, [`GeneratorSides.lean`](../Inox/Rules/Coverage/GeneratorSides.lean)) are theorems; L1 (`mergedAt_of_leaves`, the gate of the check of merged calls), L4 (the picks of the merged arguments) and L5 (the induction on merged sites) are in progress |
-| `hhd`, `hnm` | The symbols that `hd` refuses have no head, and `nm` tells every fresh name | Theorems for `inoxOps`: `inoxHd_headless`, `inoxOps_freshName` ([`GeneratorInoxOps.lean`](../Inox/Rules/Coverage/GeneratorInoxOps.lean)) |
-| `LetsTame.ReplHyp o` | The generator's replacement of let values keeps what the proof asks | Theorem for `inoxOps`: `inoxOps_replHyp` |
-| `ArgRunHyp o` | The merged arguments rerun the calls of the branches | Theorem (`CallHyp.argRunHyp`, [`GeneratorMergedSites.lean`](../Inox/Rules/Coverage/GeneratorMergedSites.lean)), no longer a premise |
+The checker already reaches these calls, through `reachedBy0`'s base disjunct. The clause that holds `u` is a clause of the
+template's instance, such as `(=> start!0 (=> (big!0 c!0) (> (sq!0 c!0) 10)))`, so it is a base clause, and `reaches K c true`
+walks it through the implication into `u`. Two inputs check this, both accepted by the checker of twenty-fifth-batch 20040ca7c
+(`generator-reach/decl-inputs/` in the project files). In `refcall`, the result refinement of `big` calls `sq` at an argument
+that the query never evaluates. In `refnested`, the refinement of `bigNext` is a call `big (x+1)` typed by truth, whose own
+refinement calls `sq (x+1)`. Of the six certificates with typing-by-truth clauses, five hold no call in those clauses other
+than the typed call. Their refinements are quantifiers, which become `true` or `inst!k`. The model leaves these out for the
+same reason that it leaves out calls in the bodies of source quantifiers (`TameAt`). In matchers-of-callees, the base
+disjunct reaches `content!0 l!0`.
+
+No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
+planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
+below in case a refinement ever stops appearing among the clauses.
+Soundness: the refinement is not run by `feval`. `has_type` on `RefinementType x u prop` asks the oracle
+`holds P (env_bind env x v) prop`. The right side of `holds` in `Oracle.rhsWith` (Semantics.lean, `Question.holds`) is
+`∃ fuel v, eval_with O qa P true fuel env prop = Ok v ∧ value_holds_with O qa P v`. So with `O.Sound`, on a well-founded question
+(`Oracle.Sound.det`, `Answered.holds_up`), a true `holds` gives a run of the prop with `x` bound to the call's value, and that run
+goes through the calls on its path. The premise is that the call's result is known to have its declared type (from the program's
+typing or the typing of calls), so that `holds` is asked at all. The argument works for either value of a Boolean result, and it
+works the same way for the call of a quotient's equivalence.

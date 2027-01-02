@@ -134,9 +134,10 @@ theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte, ha, hl]
-      obtain ⟨hq, hqa, hcl, hk⟩ := hpl
+      have hq := hpl.1
       split
-      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      all_goals try simp only [hq]
+      all_goals try rw [recTail_plain hpl]
       all_goals first
         | (simp [opCase] at hc; done)
         | exact ret_recOp fun a h => ih a h n p none (hf.arg h)
@@ -313,8 +314,14 @@ def KeptLit (o : Ops) (neg : SmtTerm → Bool) (l : SmtTerm × Bool) : Prop :=
     (l.2 = false → neg l.1 = true ∧ (∀ x ∈ orFlat l.1, NegOk x ∧ ∀ z ∈ orFlat x, NegOk z) ∧
       ∀ fs, Keep o fs (orC [l.1]))
 
+theorem plainly_bool (hO : Hyp o) (b : Bool) : Plainly o (.Boolean b) := by
+  refine ⟨?_, hO.noQuotArg _, hO.noClass _, hO.noInv _, hO.truth_of_app fun _ _ h => by cases h⟩
+  cases h : o.quotEq (.Boolean b)
+  · rfl
+  · obtain ⟨_, _, h'⟩ := hO.quotEqEq _ h; cases h'
+
 theorem keep_bool (hO : Hyp o) (b : Bool) (fs : List SmtTerm) : Keep o fs (.Boolean b) :=
-  .op (hO.specialBool b) rfl rfl rfl (hO.plainly _) (by simp [argsOf])
+  .op (hO.specialBool b) rfl rfl rfl (plainly_bool hO b) (by simp [argsOf])
 
 theorem orC_not (y : SmtTerm) : orC [.not y] = .not y := by
   rw [orC_eq]
