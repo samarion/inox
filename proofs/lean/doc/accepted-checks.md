@@ -54,22 +54,19 @@ call is listed with its declaration term `u` in `Ops.declOf x`, together with th
 `u` reaches it. It sits within `u` under the literals `L`, and it is reached under the literals of the path of `g`, then `(x, b)`
 where `b` is some value, then `L`.
 
-No certificate needs a new checker rule for these yet. Of the six certificates with typing-by-truth clauses, five
-(exactly-typed-unfolded, refined-boolean-results, split-preserves-content, MergeSort2-0 and -1) hold no call in those clauses
-besides the typed call itself. Their refinements are quantifiers, which the clause encodes as `true` or `inst!k`, and the
-quantifier's own template holds their calls. In matchers-of-callees, the one such call, `content!0 l!0` from the result
-refinement of `contains`, is reached by `reachedBy0`'s base disjunct, because the query evaluates `(content l)` at the same
-arguments.
+The checker already reaches these calls, through `reachedBy0`'s base disjunct. The clause that holds `u` is a clause of the
+template's instance, such as `(=> start!0 (=> (big!0 c!0) (> (sq!0 c!0) 10)))`, so it is a base clause, and `reaches K c true`
+walks it through the implication into `u`. Two inputs check this, both accepted by the checker of twenty-fifth-batch 20040ca7c
+(`generator-reach/decl-inputs/` in the project files). In `refcall`, the result refinement of `big` calls `sq` at an argument
+that the query never evaluates. In `refnested`, the refinement of `bigNext` is a call `big (x+1)` typed by truth, whose own
+refinement calls `sq (x+1)`. Of the six certificates with typing-by-truth clauses, five hold no call in those clauses other
+than the typed call. Their refinements are quantifiers, which become `true` or `inst!k`. The model leaves these out for the
+same reason that it leaves out calls in the bodies of source quantifiers (`TameAt`). In matchers-of-callees, the base
+disjunct reaches `content!0 l!0`.
 
-When a certificate does need it, the planned checker side is:
-- A certificate field for the result refinement of a function, such as `Sig.retProp : Option (Id × SmtTerm)`, holding the bound
-  variable and the translated prop. It is linked to the program by a premise, or checked against the source read back
-  (Sources/ReadBack), saying that it is `tr` of the prop of the `RefinementType` that the program declares as the result.
-- A fourth disjunct of `reachedBy0`: a call `p.2` of `J` whose guard `K` makes true, whose result refinement, substituted at
-  `p.2`'s arguments, reaches `c` under `K ++ [(p.2, b)]` (`reachesW`).
-- For quotients, the quotient table already names the equivalence function, so the equivalence call at the representatives
-  needs no new data.
-
+No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
+planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
+below in case a refinement ever stops appearing among the clauses.
 Soundness: the refinement is not run by `feval`. `has_type` on `RefinementType x u prop` asks the oracle
 `holds P (env_bind env x v) prop`. The right side of `holds` in `Oracle.rhsWith` (Semantics.lean, `Question.holds`) is
 `∃ fuel v, eval_with O qa P true fuel env prop = Ok v ∧ value_holds_with O qa P v`. So with `O.Sound`, on a well-founded question
