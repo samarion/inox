@@ -1220,6 +1220,28 @@ def genQuant (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing 
             defs := if failing then c.defs else
               c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next + 1)
 
+/-- `genQuant` where the domain is what `dom` makes on the path `start`, after the body: the typings of the
+quantified values where their types unroll, whose clauses and blockers Inox's type generator adds to the
+template (`quantDomain` of `GeneratorTypes.lean`, the `type-adttype` and `type-set-type` rows of the instances
+at counterexamples). At `pure dom`, it is `genQuant` (`genQuantWith_pure`). -/
+def genQuantWith (o : Ops) (start e : SmtTerm) (dom : G SmtTerm) (inst : Option SmtTerm) (failing : Bool)
+    (next : Nat := 0) (fuel : Nat := genFuel e) : Clauses × Nat :=
+  let ((p, d), s) := (do let p ← rec o fuel start [] e none; let d ← dom; pure (p, d)).run { next }
+  let c := s.clauses
+  let fails := o.fresh s.next "fails" .Bool
+  let body := SmtTerm.imp d (if failing then orOf [p, fails] else p)
+  let (res, tag) : SmtTerm × Tag := match inst with
+    | some i => (.eq i body, ("forall", "instance"))
+    | none => (body, ("forall", "body"))
+  ({ c with guarded := c.guarded ++ [(start, res, tag)],
+            defs := if failing then c.defs else
+              c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next + 1)
+
+theorem genQuantWith_pure (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (next fuel : Nat) :
+    genQuantWith o start e (pure dom) inst failing next fuel = genQuant o start e dom inst failing next fuel := by
+  simp only [genQuantWith, genQuant, StateT.run, bind, StateT.bind, pure, StateT.pure]
+  rfl
+
 /-! ## The ranks of the calls that may recurse -/
 
 /-- The calls that evaluating a body reaches, with the blockers of their paths (`bodySites` of
