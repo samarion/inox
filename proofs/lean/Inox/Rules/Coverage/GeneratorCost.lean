@@ -496,14 +496,21 @@ def OutCost (o : Ops) (μ : SmtTerm → Nat) : Prop :=
     List.Forall₂ (Sites.Out o) (argsOf s') as → μ (withArgsOf s' as) ≤ μ s'
 
 omit hO hC in
-theorem tameAt_sub {o : Ops} {st : Bool} {t u : SmtTerm} (h : SubIn t u) :
+theorem free_subIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : SubIn t u) : Free P u := by
+  induction hs with
+  | refl => exact h
+  | arg ha _ ih => exact ih (h.args _ ha)
+
+omit hO hC in
+theorem tameAt_sub {o : Ops} {st : Bool} {t u : SmtTerm} (h : SubIn t u) (hc : o.call u = true) :
     ∀ {v : Bool}, Sites.TameAt o st v t → ∃ v', Sites.TameAt o st v' u := by
   induction h with
   | refl => exact fun h => ⟨_, h⟩
-  | arg ha _ ih =>
+  | arg ha hs ih =>
     intro _ ht
     cases ht with
-    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih (hargs _ ha)
+    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih hc (hargs _ ha)
+    | closedQ _ _ _ hf _ => exact absurd hc ((free_subIn hf (.arg ha hs)).not)
 
 /-- `OutCost` from the output-size lemma (`outCost_withArgsOf_out`), where the calls of the refinements with their
 marked values replaced keep chains of applications as functions, and have operands whose lets are `Bare`. -/
@@ -576,6 +583,7 @@ theorem outCost_of_repl (hR : Sites.LetsTame.ReplHyp o) : OutCost o (outCost o C
       obtain ⟨v, ht⟩ := ht
       cases ht with
       | mk hsp _ _ _ _ _ _ _ _ _ _ => exact hsp
+      | closedQ _ hsp _ _ _ => exact hsp
     obtain ⟨hsh, hl'⟩ := rc_shape hO hR ⟨g, b, rfl, hsp⟩ hl hr
     refine ⟨fun g' b' he => ?_, fun a ha => hl'.args a ha⟩
     rcases hsh with ⟨g'', b'', he', hsp'⟩ | ⟨w, U, he'⟩
@@ -609,14 +617,8 @@ theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost 
     have hsub := subIn_of_callIn_tame hs hts
     have hcs : o.call s = true := callIn_call hs
     have hls : Sites.LetsOk o s := (Sites.LetFree.sub hlf hsub).weaken fun _ ⟨_, _, hx, _⟩ => .inl (by simp [hx])
-    exact (hout s s' as hcs (tameAt_sub hsub hts) hls hr ha).trans
+    exact (hout s s' as hcs (tameAt_sub hsub hcs hts) hls hr ha).trans
       ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
-
-omit hO hC in
-theorem free_subIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : SubIn t u) : Free P u := by
-  induction hs with
-  | refl => exact h
-  | arg ha _ ih => exact ih (h.args _ ha)
 
 omit hC in
 /-- **The calls of a tame source whose lets are `Bare` fit its own cost.** -/
@@ -625,7 +627,7 @@ theorem fits_cost {D : Decls} (hout : OutCost o (outCost o (D.cost o))) {e : Smt
   intro s hs s' hr as ha
   have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
   have hsub := subIn_of_callIn_tame hs ht
-  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub ht) (free_subIn hl hsub) hr ha).trans
+  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub (callIn_call hs) ht) (free_subIn hl hsub) hr ha).trans
     ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
 
 omit hC in
