@@ -202,12 +202,14 @@ theorem envR_of_lamEnv {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts :
   rcases hv x v hf h1 with ⟨h, -⟩ | ⟨T', hT', h⟩
   · rw [hT] at h; cases h
   rw [hT] at hT'; cases hT'
-  rcases h with ⟨h1, h2, -⟩ | ⟨ts', u', he, h1, -, h3⟩
+  rcases h with ⟨h1, h2, -⟩ | ⟨ts', u', he, h1, -, h3⟩ | ⟨h1, h2, -⟩
   · rw [stT_cmp h2]
     exact .sh (Inox.Quotient.alike_refl hO hL (good_of_type hO hTW hS hL h1 h2))
   · rw [he] at hc ⊢
     simp only [cmpT, Bool.false_eq_true, false_or, Bool.and_eq_true] at hc
     exact .opq (.inr ⟨h3, _, _, stA_cmp hc.1, stT_cmp hc.2, (congruentFn_of_T hc.1 hc.2).1 h1⟩)
+  · rw [h1] at hc
+    cases he : erase T <;> simp [he, isArrow] at hc h2
 
 omit hO hTW hS hL in
 /-- The body of a lambda of the check has the type of its results. -/
