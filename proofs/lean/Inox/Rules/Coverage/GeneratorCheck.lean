@@ -188,22 +188,31 @@ theorem tame_of_tameB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = fal
   tameAt_of_tameAtB hhd true e h
 
 /-- The rows of the paths of `c` are printed by `define` steps of `sts` through `w` and `v`, and `v` expands
-each blocker to its row. -/
+each blocker to its row; so are the meanings of the symbols, which `v` expands to them. -/
 def printedB (w v : SmtTerm → SmtTerm) (c : Clauses) (sts : List Extend.Step) : Bool :=
-  c.paths.all fun x =>
+  (c.paths.all fun x =>
     decide (v x.1 = v (andC [x.2.1, x.2.2.1])) &&
     sts.any fun st => match st with
       | .define B R => decide (__eo_to_smt B = w x.1) && decide (__eo_to_smt R = v (andC [x.2.1, x.2.2.1]))
+      | _ => false) &&
+  c.meanings.all fun x =>
+    decide (v x.1 = v x.2) &&
+    sts.any fun st => match st with
+      | .define B R => decide (__eo_to_smt B = w x.1) && decide (__eo_to_smt R = v x.2)
       | _ => false
 
 theorem printedExp_of_printedB {w v : SmtTerm → SmtTerm} {c : Clauses} {sts : List Extend.Step}
     (h : printedB w v c sts = true) : PrintedExp w v c sts := by
   unfold printedB at h
   simp only [List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-  refine ⟨fun x hx => ?_, fun x hx => (h x hx).1⟩
-  obtain ⟨st, hst, hm⟩ := (h x hx).2
-  cases st <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hm
-  exact ⟨_, _, hst, hm.1, hm.2⟩
+  obtain ⟨hp, hm⟩ := h
+  refine ⟨fun x hx => ?_, fun x hx => (hp x hx).1, fun x hx => ?_, fun x hx => (hm x hx).1⟩
+  · obtain ⟨st, hst, hm⟩ := (hp x hx).2
+    cases st <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hm
+    exact ⟨_, _, hst, hm.1, hm.2⟩
+  · obtain ⟨st, hst, hm⟩ := (hm x hx).2
+    cases st <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hm
+    exact ⟨_, _, hst, hm.1, hm.2⟩
 
 /-! ## The instances -/
 
