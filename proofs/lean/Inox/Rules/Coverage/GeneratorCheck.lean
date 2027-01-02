@@ -475,7 +475,7 @@ theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩, hwv⟩ := h
   refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
     meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb),
-    fun x hx => of_decide_eq_true (allSub_sound hwv x hx)⟩
+    fun x hx => of_decide_eq_true (allSub_sound hwv x hx), Nat.le_refl _⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs

@@ -77,6 +77,7 @@ theorem PrintedInstance.Ok.image {r : TermSteps} {I : PrintedInstance} (h : I.Ok
   term := h.term
   means := hm
   wv x hx := by simp only [PrintedInstance.image, Function.comp, h.wv x hx]
+  fuelOk := h.fuelOk
 
 end Sites
 
