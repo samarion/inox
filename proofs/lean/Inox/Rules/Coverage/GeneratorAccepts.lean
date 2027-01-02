@@ -8,7 +8,8 @@ that they have an intended model (`intendedCheckAny r'`). Here that premise is d
 its steps, for any certificate whose steps are in groups, each one the printed steps of an instance of the generator's model
 (`genClauses`, `genBody`, `genQuant`) or a step of its own, emitted in the order of the numbers of their symbols:
 
-* `intendedCheck_with`: the choice of the counterexamples and of the guards doesn't change the check of the intended model.
+* `intendedCheck_skolems`, `intendedCheck_guards`: the choice of the counterexamples doesn't change the check of the
+  intended model, nor that of the guards where the query assumes no quantifier (`pathsOf_guards`).
 * `cutLoops_of_nil`: where no target of a call is in a loop, the cut changes nothing, so that the levels of the steps
   as they are suffice.
 * `before_of_numbered`: groups emitted in the order of the numbers of their symbols, each of whose steps mentions,
@@ -17,6 +18,10 @@ its steps, for any certificate whose steps are in groups, each one the printed s
   and mentions only those and the ones made before. It replaces the check `groupsInOrderB`.
 * `groupOk_genClauses`, `groupOk_genBody`, `groupOk_genQuant`: the printed steps of an instance of the model are a
   group with an order (`GroupOk`), by `instance_cutRanked`, whatever the expression.
+* `numbered_genClauses`, `numbered_genBody`: they are emitted between the numbers at which the instance starts and ends
+  (`Numbered`), where the certificate numbers the symbols as the model does (`View.Numbers`): the model makes its
+  symbols from its first number on (`genClauses_syms`, `genBody_syms`), and its steps mention, of these, only ones whose
+  meaning it stored before (`numbered_of_printed`).
 * `intendedCheckAny_of_model`: all of it together. What is left as premises is named in `ModelOrder`: the groups, that
   they are emitted in order, and that the steps are given (`StepsGiven`).
 
@@ -169,6 +174,198 @@ theorem groupOk_genQuant {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {st
     (calls : Term → Bool) : GroupOk calls G :=
   .inl ⟨X.made, _, V, (genQuant_ranked hG hX hs he hi hdk hik failing).1,
     (genQuant_ranked hG hX hs he hi hdk hik failing).2, hP⟩
+
+/-! ## The instances of the model are emitted in order
+
+An instance of the model makes the symbols of the numbers from the one it starts at (`Ctx.k0`) up to the one it ends at (the
+second component of `genClauses`), and its steps mention, of these, only symbols whose meaning it stores, which it made
+before (`Inv2.below`). So where the certificate numbers the symbols as the model does, and prints no other numbered name but
+older ones (`View.Numbers`), the printed steps of an instance are emitted between its numbers (`Numbered`). -/
+
+/-- The view keeps the numbers `idx` of the symbols of the model as the certificate's numbers `num`, and the other numbered
+names that it prints are of numbers below `lo`, where the instance starts. -/
+structure View.Numbers {mk : native_String → Bool} (V : View mk) (num idx : native_String → Option Nat) (lo : Nat) :
+    Prop where
+  name : ∀ d, mk d = true → num (V.name d) = idx d
+  older : ∀ u a n, mentionsName a (V.w u) = true → num a = some n →
+    (∃ d, mk d = true ∧ a = V.name d ∧ Occurs d u) ∨ n < lo
+
+/-- A symbol of lower rank than a symbol of the rank has a stored meaning. -/
+theorem RankOk.closed_of_lt_rank {mk hd : native_String → Bool} {c : Clauses} {ρ : native_String → Nat} {B : Nat}
+    (h : RankOk mk hd c ρ B) {d s : native_String} (hds : ρ d < ρ s) (hd0 : ∀ x, hd x = false) : d ∈ c.closed := by
+  by_contra hn
+  have h1 := h.top d (.inl hn)
+  have h2 : ρ s ≤ B := by
+    by_cases hs : s ∈ c.closed
+    · exact Nat.le_of_lt (h.bound s hs (hd0 s))
+    · exact Nat.le_of_eq (h.top s (.inl hs))
+  omega
+
+theorem not_mem_closedTake {c : Clauses} {i : Nat} (hi : i < c.meanings.length) {s : native_String}
+    (hu : ∀ j (hj : j < c.meanings.length), nameOf c.meanings[j].1 = some s → j = i) : s ∉ closedTake c i := by
+  intro hm
+  obtain ⟨m, hm, hn⟩ := List.mem_filterMap.mp hm
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hm
+  have hj' : j < i := by simp at hj; omega
+  have hjl : j < c.meanings.length := by omega
+  have := hu j hjl (by simpa using hn)
+  omega
+
+/-- **The printed steps of an instance are emitted between its numbers**, where its symbols, those of its steps and of
+its meanings, have numbers between them, its steps are ranked, and the view keeps the numbers. -/
+theorem numbered_of_printed {mk : native_String → Bool} (V : View mk) {c : Clauses} {num idx : native_String → Option Nat}
+    {lo hi : Nat} (hV : V.Numbers num idx lo) (hlo : lo ≤ hi)
+    (hsym : ∀ d, mk d = true → (d ∈ c.closed ∨ ∃ p ∈ c.steps mk, p.1 = d) → ∃ n, idx d = some n ∧ lo ≤ n ∧ n < hi)
+    (hr : Ranked mk c) (calls : Term → Bool) {G : List Step} (hP : ∀ st ∈ G, PrintedStep V c st) :
+    Numbered num calls lo hi G := by
+  obtain ⟨ρ, B, hρ⟩ := hr
+  -- the numbered names that a printed term of a symbol `s` mentions, where `s`'s term mentions, of the other symbols
+  -- of the model, only ones of lower rank
+  have older : ∀ u s a n, mk s = true → (s ∈ c.closed ∨ ∃ p ∈ c.steps mk, p.1 = s) →
+      (∀ d, mk d = true → d ≠ s → Occurs d u → ρ d < ρ s) →
+      mentionsName a (V.w u) = true → num a = some n → n < hi := by
+    intro u s a n hs hsc hlt hm hn
+    rcases hV.older u a n hm hn with ⟨d, hd, rfl, ho⟩ | h
+    · rw [hV.name d hd] at hn
+      by_cases hds : d = s
+      · subst hds
+        obtain ⟨n', hn', -, h'⟩ := hsym d hd hsc
+        rw [hn'] at hn; cases hn; exact h'
+      · obtain ⟨n', hn', -, h'⟩ := hsym d hd (.inl (hρ.closed_of_lt_rank (hlt d hd hds ho) fun _ => rfl))
+        rw [hn'] at hn; cases hn; exact h'
+    · omega
+  refine ⟨fun st hst s hs => ?_, fun st hst _ a n hm hn => ?_⟩
+  · rcases hP st hst with ⟨p, hp, hmk, hn, -⟩ | ⟨B', R, s', T, i, hi, rfl, hl, hB, -, hmk, -⟩
+    · rw [hn] at hs
+      cases hs
+      rw [hV.name _ hmk]
+      exact hsym p.1 hmk (.inr ⟨p, hp, rfl⟩)
+    · rw [V.const _ _ hmk] at hB
+      simp only [symName, Step.const, hB, asConst, Option.map_some, Option.some.injEq] at hs
+      subst hs
+      rw [hV.name _ hmk]
+      exact hsym s' hmk (.inl (List.mem_filterMap.mpr ⟨c.meanings[i], List.getElem_mem hi, by rw [hl]; rfl⟩))
+  · rcases hP st hst with ⟨p, hp, hmk, -, t, ht, htr⟩ | ⟨B', R, s', T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
+    · obtain ⟨t', ht', hma⟩ := hm
+      rw [ht, List.mem_singleton] at ht'
+      rw [ht', htr] at hma
+      exact older p.2 p.1 a n hmk (.inr ⟨p, hp, rfl⟩) (fun d hd hne ho => hρ.steps p hp rfl d hd hne ho) hma hn
+    · obtain ⟨t', ht', hma⟩ := hm
+      simp only [Step.clauses, List.mem_singleton] at ht'
+      subst ht'
+      have htr : __eo_to_smt (Extend.mkEq B' R) = .eq (__eo_to_smt B') (__eo_to_smt R) := rfl
+      have hsc : s' ∈ c.closed := List.mem_filterMap.mpr ⟨c.meanings[i], List.getElem_mem hi, by rw [hl]; rfl⟩
+      rw [htr, hB, hR] at hma
+      simp only [mentionsName, Bool.or_eq_true] at hma
+      rcases hma with hma | hma
+      · rw [V.const _ _ hmk] at hma
+        simp only [mentionsName, beq_iff_eq] at hma
+        subst hma
+        rw [hV.name _ hmk] at hn
+        obtain ⟨n', hn', -, h'⟩ := hsym s' hmk (.inl hsc)
+        rw [hn'] at hn; cases hn; exact h'
+      · exact older c.meanings[i].2 s' a n hmk (.inl hsc) (fun d hd hne ho =>
+          hρ.firsts i hi s' (by rw [hl]; rfl) (not_mem_closedTake hi hu) rfl d hd hne ho) hma hn
+
+/-- The symbols that the instance of an expression makes are of the numbers from the one it starts at to the one it ends
+at: those of its steps and of its meanings. -/
+theorem genClauses_syms {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
+    ∀ d, X.made d = true → (d ∈ (genClauses o start e pol X.k0).1.closed ∨
+      ∃ p ∈ (genClauses o start e pol X.k0).1.steps X.made, p.1 = d) →
+      ∃ n, X.idx d = some n ∧ X.k0 ≤ n ∧ n < (genClauses o start e pol X.k0).2 := by
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e pol { next := X.k0 } (inv2_start X hX) hs he
+  have h2 := (okAt_guarded (k := 0) hG hs1 ("root", "holds") (free_unclosed_grows g1 hs) (.inl hp)
+    (fun _ => CallsKnown.of_known hp) (.of_known hs1 hp)).1
+  rw [guarded_run] at h2
+  intro d hd hc
+  have hidx : ∃ n, X.idx d = some n ∧ X.k0 ≤ n := by
+    unfold Ctx.made at hd
+    split at hd
+    · next n hn => simp only [Bool.and_eq_true, decide_eq_true_eq] at hd; exact ⟨n, hn, hd.1.1⟩
+    · cases hd
+  obtain ⟨n, hn, hk⟩ := hidx
+  have hfree : X.free d = false := by
+    unfold Ctx.made at hd; rw [hn] at hd; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hd; exact hd.1.2
+  refine ⟨n, hn, hk, ?_⟩
+  rcases hc with hc | ⟨p, hp', rfl⟩
+  · exact h2.below d hc n hn hfree
+  · refine h2.step_idx (st := p) ?_ hn
+    have hsteps : (genClauses o start e pol X.k0).1.steps X.made =
+        Clauses.steps X.made { (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses with
+          guarded := (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses.guarded ++
+            [(start, (rec o (genFuel e) start [] e pol { next := X.k0 }).1, ("root", "holds"))] } := by
+      have he : (genClauses o start e pol X.k0).1 = { (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses with
+          guarded := (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses.guarded ++
+            [(start, (rec o (genFuel e) start [] e pol { next := X.k0 }).1, ("root", "holds"))],
+          defs := (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses.defs ++
+            (rec o (genFuel e) start [] e pol { next := X.k0 }).2.clauses.failures.map
+              fun f => (.not f, ("root", "no-failure")) } := rfl
+      rw [he]
+      simp only [Clauses.steps, defSteps_nots]
+      rfl
+    rw [← hsteps]
+    exact hp'
+
+/-- The symbols that the instance of the body of a function makes are of the numbers from the one it starts at to the one
+it ends at. -/
+theorem genBody_syms {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {start call e : SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
+    (he : Known X { next := X.k0 } e) (failing : Bool) :
+    ∀ d, X.made d = true → (d ∈ (genBody o start call e failing X.k0).1.closed ∨
+      ∃ p ∈ (genBody o start call e failing X.k0).1.steps X.made, p.1 = d) →
+      ∃ n, X.idx d = some n ∧ X.k0 ≤ n ∧ n < (genBody o start call e failing X.k0).2 := by
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X hX) hs he
+  have hres : ∀ st : St, Inv2 X st → Known X st call → Known X st (rec o (genFuel e) start [] e none { next := X.k0 }).1 →
+      Known X st (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
+        (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) ∨
+      ¬ EqForm X (if failing then SmtTerm.imp (.not (o.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool))
+        (.eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) else .eq call (rec o (genFuel e) start [] e none { next := X.k0 }).1) := by
+    intro st _ hc' hp'
+    cases failing
+    · exact .inl (free_eq (bad_leaf hG st) hc' hp')
+    · exact .inr not_eqForm_imp
+  have h2 := (okAt_guarded (k := 0) hG hs1 ("function", "body") (free_unclosed_grows g1 hs)
+    ((hres _ hs1 (Known.grows g1 hc) hp).elim .inl (fun h => .inr (.inr h))) (fun _ => by
+      obtain ⟨d, hd, -⟩ := hG.fresh (rec o (genFuel e) start [] e none { next := X.k0 }).2.next "fails" .Bool
+      cases failing
+      · exact .of_known (free_eq (bad_leaf hG _) (Known.grows g1 hc) hp)
+      · simp only [↓reduceIte]; rw [hd]
+        exact .imp (.not .uconst) (.of_known (free_eq (bad_leaf hG _) (Known.grows g1 hc) hp))) ((hres _ hs1 (Known.grows g1 hc) hp).elim (.of_known hs1) .of_not)).1
+  rw [guarded_run] at h2
+  intro d hd hcl
+  have hidx : ∃ n, X.idx d = some n ∧ X.k0 ≤ n := by
+    unfold Ctx.made at hd
+    split at hd
+    · next n hn => simp only [Bool.and_eq_true, decide_eq_true_eq] at hd; exact ⟨n, hn, hd.1.1⟩
+    · cases hd
+  obtain ⟨n, hn, hk⟩ := hidx
+  have hfree : X.free d = false := by
+    unfold Ctx.made at hd; rw [hn] at hd; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hd; exact hd.1.2
+  refine ⟨n, hn, hk, Nat.lt_succ_of_lt ?_⟩
+  rcases hcl with hcl | ⟨p, hp', rfl⟩
+  · exact h2.below d hcl n hn hfree
+  · exact h2.step_idx (st := p) hp' hn
+
+/-- **The printed steps of an instance of an expression are emitted between its numbers**, where the view keeps them. -/
+theorem numbered_genClauses {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool)
+    (V : View X.made) {num : native_String → Option Nat} (hV : V.Numbers num X.idx X.k0) (calls : Term → Bool)
+    {G : List Step} (hP : ∀ st ∈ G, PrintedStep V (genClauses o start e pol X.k0).1 st)
+    (hlo : X.k0 ≤ (genClauses o start e pol X.k0).2) :
+    Numbered num calls X.k0 (genClauses o start e pol X.k0).2 G :=
+  numbered_of_printed V hV hlo (genClauses_syms hG hX hs he pol) (genClauses_ranked hG hX hs he pol) calls hP
+
+/-- **The printed steps of an instance of the body of a function are emitted between its numbers**, where the view keeps
+them. -/
+theorem numbered_genBody {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {start call e : SmtTerm}
+    (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
+    (he : Known X { next := X.k0 } e) (failing : Bool)
+    (V : View X.made) {num : native_String → Option Nat} (hV : V.Numbers num X.idx X.k0) (calls : Term → Bool)
+    {G : List Step} (hP : ∀ st ∈ G, PrintedStep V (genBody o start call e failing X.k0).1 st)
+    (hlo : X.k0 ≤ (genBody o start call e failing X.k0).2) :
+    Numbered num calls X.k0 (genBody o start call e failing X.k0).2 G :=
+  numbered_of_printed V hV hlo (genBody_syms hG hX hs hc he failing) (genBody_ranked hG hX hs hc he failing) calls hP
 
 /-! ## The intended model of the steps that the model emits -/
 
