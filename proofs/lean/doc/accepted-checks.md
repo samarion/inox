@@ -42,3 +42,20 @@ One refusal of `genericB` also has its reason in the semantics. The type binding
 uninterpreted sort. With `g : () → U`, where `U` is an uninterpreted sort, and `def mk() = (x: Int) => { val y = g(); (z: Int) => y }`, the closure of
 the outer lambda with `U` bound to `Int` is admitted, but what it returns isn't: it captures a value of the sort `U`, where the type of `y` resolves to `Int`. So evaluation leaves the admitted values,
 and the check can't ask less (`opsClosed`) unless the semantics lets a closure only bind type parameters that no uninterpreted sort is named as.
+
+## The `Enables` steps of targets that mean their calls
+
+For an `Enables` step of a target that means the calls of a template (`isCyc`), the checker asks `enablesSemBP`
+([`EnablesCheck.lean`](../Inox/Rules/EnablesCheck.lean)): under each blocker, each call that the target guards
+is reached. `CallHyp.enablesSemBP_of_checkOn` ([`GeneratorCheck.lean`](../Inox/Rules/Coverage/GeneratorCheck.lean))
+proves that it accepts, for the generator's model of Inox's templates (`CallHyp`, which `inoxOps` meets), under
+these premises:
+
+| Premise | What it says | Status |
+|---|---|---|
+| `printedCheckOn r o hd nm Fs` | The certificate prints each instance found by the search (`findAll`) through its views (`okB`: the rows and the meanings that the checker defines, `mergedMeanings`, are `define` steps, the start is a constant, the body is tame and mentions no fresh name), and each blocker of an `Enables` step of a target that means its calls is the image of a site of an instance before it (`siteB`). It gives `PrintedThroughViews` (`printedThroughViews_of_checkOn`) | **Checked, not proved**: it's a check on one certificate. On the regression certificates regenerated with the current Inox, every instance found passes, and every merged instance that the model covers is found: Formulas-1 12/12, flatmap-is-associative 2/2, BinarySearchTreeQuant2-1 1/1. Those of STLCTerms-3 (calls typed by truth) and MergeSort2 (quotient equalities) use parts of the generator that the model doesn't have yet. Open: that it holds of every certificate that the model prints, from how the instances are made (the image of the template under its substitution), without the search |
+| `KeptConds o F.e₀ ∧ KeptCalls o F.e₀` | The conditions on the way to each call of a body, and the arguments of its calls, are what the generator keeps of them (`Keep`, no mark) | **Premise.** It holds where the conditions and arguments have no assumption, no `let` and no conditional that the generator names |
+| `MergedSitesOk r Is` | Each merged site of a printed instance is a site of the paths, or the check of merged calls accepts it (`MergedAt`) | **Premise**, being proved: L2 (`site_red_ext`, `reachedBy_of_site_ext`) and L3 (`side_val`, `clashK_of_excl`, [`GeneratorSides.lean`](../Inox/Rules/Coverage/GeneratorSides.lean)) are theorems; L1 (`mergedAt_of_leaves`, the gate of the check of merged calls), L4 (the picks of the merged arguments) and L5 (the induction on merged sites) are in progress |
+| `hhd`, `hnm` | The symbols that `hd` refuses have no head, and `nm` tells every fresh name | Theorems for `inoxOps`: `inoxHd_headless`, `inoxOps_freshName` ([`GeneratorInoxOps.lean`](../Inox/Rules/Coverage/GeneratorInoxOps.lean)) |
+| `LetsTame.ReplHyp o` | The generator's replacement of let values keeps what the proof asks | Theorem for `inoxOps`: `inoxOps_replHyp` |
+| `ArgRunHyp o` | The merged arguments rerun the calls of the branches | Theorem (`CallHyp.argRunHyp`, [`GeneratorMergedSites.lean`](../Inox/Rules/Coverage/GeneratorMergedSites.lean)), no longer a premise |
