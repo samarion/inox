@@ -2653,7 +2653,26 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     def interpretation(id: Identifier, tps: Seq[Type]): Option[Lambda] = self.interpretation(id, tps)
 
     def encodeSymbol(v: Variable): Expr = v.freshen
-    def mkEncoder(bindings: Map[Variable, Expr])(e: Expr): Expr = exprOps.replaceFromSymbols(bindings, e)
+
+    /** The parameters of the quantifiers and lambdas of `e`, and the variables of its lets, shadow those of
+      * `bindings`: they have normalized names (see [[mkExprStructure]]), which are also those of the
+      * parameters of the quantifiers and lambdas around `e`. */
+    def mkEncoder(bindings: Map[Variable, Expr])(e: Expr): Expr = new ConcreteSelfTreeTransformer {
+      private def shadows(vds: Seq[ValDef]): Boolean = vds.exists(vd => bindings.contains(vd.toVariable))
+      private def without(vds: Seq[ValDef]): Expr => Expr = mkEncoder(bindings -- vds.map(_.toVariable))
+
+      override def transform(expr: Expr): Expr = expr match {
+        case v: Variable => bindings.getOrElse(v, super.transform(v))
+        case Forall(vds, body) if shadows(vds) =>
+          Forall(vds.map(transform), without(vds)(body)).copiedFrom(expr)
+        case Lambda(vds, body) if shadows(vds) =>
+          Lambda(vds.map(transform), without(vds)(body)).copiedFrom(expr)
+        case Let(vd, value, body) if shadows(Seq(vd)) =>
+          Let(transform(vd), transform(value), without(Seq(vd))(body)).copiedFrom(expr)
+        case _ => super.transform(expr)
+      }
+    }.transform(e)
+
     def mkSubstituter(substMap: Map[Expr, Expr]): Expr => Expr = (e: Expr) => exprOps.replace(substMap, e)
 
     def mkNot(e: Expr) = not(e)

@@ -1,0 +1,15 @@
+; The parameter of an inner quantifier is not that of the quantifier around it: with `n` and `m`
+; captured by the innermost quantifier, the instances for `p` must not be instances for `m`, as
+; no `m` is `m + n` when `n` is positive. Both inputs hold with `p = m + n`.
+(set-info :status sat)
+(set-info :inox-may-be-unknown true)
+(push 1)
+(declare-const n Int)
+(assert (forall ((m Int)) (exists ((p Int)) (and (> n 0) (= p (+ m n))))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (exists ((n Int)) (forall ((m Int)) (exists ((p Int)) (and (> n 0) (= p (+ m n)))))))
+(check-sat)
+(pop 1)
