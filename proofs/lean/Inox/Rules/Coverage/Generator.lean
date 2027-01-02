@@ -1003,7 +1003,8 @@ def andChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List S
     G.define p b x' "and"
     G.guarded p (impliesC 1000 (notC b) (notC r)) ("and", "short-circuit")
     let rest ← andChain o n r b (fs ++ conjunctsF x) xs pol
-    pure (.and x' rest)
+    -- `And(xrec, rest)`, which Logos reads as `(and xrec (and rest true))`
+    pure (andOf [x', rest])
 
 /-- The `Or` case. -/
 def recOr (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Option Bool → G SmtTerm
@@ -1032,7 +1033,8 @@ def orChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List Sm
     G.define p b (notC x') "or"
     G.guarded p (impliesC 1000 (notC b) r) ("or", "short-circuit")
     let rest ← orChain o n r b (fs ++ negatedF x) xs pol
-    pure (.or x' rest)
+    -- `Or(xrec, rest)`, which Logos reads as `(or xrec (or rest false))`
+    pure (orOf [x', rest])
 end
 
 /-- The number of the subterms of `t` outside of binders (`Inox.Fresh.argsOf`), counted with their

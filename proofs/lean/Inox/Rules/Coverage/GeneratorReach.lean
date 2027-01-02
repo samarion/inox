@@ -4697,8 +4697,9 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
           refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) (noCall_notC hO hr)))
             fun _ _ => ?_
           exact spec_bindT (hachain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
-            spec_pureT ⟨noCall_and hO hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+            spec_pureT ⟨noCall_and hO hx'.1 (noCall_and hO hrest.1 (noCall_bool hO _)),
+              fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
+                (free_and hL (hrest.2 fun z hz => hbs z (by simp_all)) (free_bool hL _))⟩
     · rw [recOr]
       have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, NoCall o x ∧ LetsOk o x := by
         intro x hx
@@ -4736,8 +4737,9 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
           refine spec_bindT (spec_defineT _ _ hb'.2 (noCall_notC hO hx'.1)) fun _ _ => ?_
           refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) hr)) fun _ _ => ?_
           exact spec_bindT (hochain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
-            spec_pureT ⟨noCall_or hO hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+            spec_pureT ⟨noCall_or hO hx'.1 (noCall_or hO hrest.1 (noCall_bool hO _)),
+              fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
+                (free_or hL (hrest.2 fun z hz => hbs z (by simp_all)) (free_bool hL _))⟩
 
 end
 
