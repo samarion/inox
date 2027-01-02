@@ -791,6 +791,34 @@ def eqOfCall (gs : List (SmtTerm × SmtTerm × Tag)) (a : SmtTerm) : Bool :=
     | .eq l _ => l == a
     | _ => false
 
+/-- The symbols that the merge of calls makes (`mergeCalls`): the merged blockers, which its equations
+`(= (or bl) bm)` define, and the merged arguments and calls, which its definitions `(=> bm (= av a))` and
+`(=> bm (= v call))` define. -/
+def mergedSymbols (c : Clauses) : List native_String :=
+  c.defs.filterMap (fun x => if x.2 == ("merge-calls", "equation") then
+      match x.1 with
+      | .eq _ (.UConst b _) => some b
+      | _ => none
+    else none) ++
+  c.guarded.filterMap fun x => if x.2.2 == ("merge-calls", "definition") then defName x.2.1 else none
+
+/-- **The meanings that the checker defines** of the merge of calls: those of the merged symbols
+(`mergedSymbols`), and of the symbols that these meanings read, with theirs in turn. Inox stores every meaning
+of the model in the `where` of the template's source (`storeMeaning`), but the checker doesn't make a `define`
+step of each (`Meanings.meanings`, `addDefinitions`): not of a failure literal (`fail`), which the
+assumptions name, nor of the symbol of a let whose value is another symbol (`lt := cons1`). It makes them of the
+merged symbols and of what their meanings read, which it expands into theirs. Where the cone is too deep, there
+are none. -/
+def mergedMeanings (c : Clauses) : List (SmtTerm × SmtTerm) :=
+  let U := c.meanings.filterMap (constName ·.1)
+  let reads (d : native_String) := (c.meanings.filter (constName ·.1 == some d)).map (·.2)
+  match cone U reads (c.meanings.length * (c.meanings.length + 1) + 1)
+      (U.filter (mergedSymbols c).contains) [] with
+  | none => []
+  | some C => c.meanings.filter fun x => match constName x.1 with
+    | some d => C.contains d
+    | none => false
+
 namespace G
 
 /-- The blocker of the merged calls on the paths `bl` (`mergedBlockers`): the one of an earlier merge on
