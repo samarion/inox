@@ -6073,18 +6073,20 @@ theorem orHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTer
     obtain ⟨h1, h2, h3, h4⟩ := orC_tame hO hT hC
     exact .inr ⟨h1, by omega, h4 _ _ hX, h3 _ hFr⟩
 
-theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
+theorem spec_recOp_calls' {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
     {L : List (SmtTerm × Bool)}
     (hr : ∀ a ∈ argsOf e, Spec o start e₀ N (r a) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x))
     (hout : ∀ a ∈ argsOf e, ∀ st, Out o a ((r a) st).1) (hs : o.special e = false) (hself : o.call e = true → (∃ k L₀ s, ReplL o L₀ L ∧ WithinA L₀ k true e₀ s ∧ Repl o s e ∧ o.call s = true) ∨
       ∃ x u b L₂ k₂, DeclS o e₀ L x ∧ DeclOf o x u b ∧ WithinA L₂ k₂ true u e)
     (hb : ∀ b ∈ bodiesOf e, NoCall o b) :
-    Spec o start e₀ N (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x) := by
+    Spec o start e₀ N (recOp o r p fs e) (fun P => PathLits o start P p L)
+      (fun P x => CallsA o start e₀ P p x ∧ ∃ as, List.Forall₂ (Out o) (argsOf e) as ∧ x = withArgsOf e as) := by
   unfold recOp
-  refine spec_bind (Q := fun P res => CallsA o start e₀ P p res) mono_pathLits ?_ fun res => ?_
+  refine spec_bind (Q := fun P res => CallsA o start e₀ P p res ∧ ∃ as, List.Forall₂ (Out o) (argsOf e) as ∧
+    res = withArgsOf e as) mono_pathLits ?_ fun res => ?_
   · unfold mapArgsM
     refine spec_bind mono_pathLits (spec_mapM2 mono_pathLits (fun _ => mono_calls) hout hr) fun as =>
-      spec_pure fun P hp => ?_
+      spec_pure fun P hp => ⟨?_, as, hp.2.1, rfl⟩
     have hl : as.length = (argsOf e).length := hp.2.1.length_eq.symm
     intro fi hfi
     cases hfi with
@@ -6101,9 +6103,18 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
       · split
         · next g' hg' =>
           exact spec_bind (by mono) (spec_failure hO _ (by mono) fun P hp fi hfi =>
-            hp.2 fi (hO.guardCalls res g' hg' fi hfi)) fun _ => spec_pure fun _ h => h.1.2
+            hp.2.1 fi (hO.guardCalls res g' hg' fi hfi)) fun _ => spec_pure fun _ h => h.1.2
         · exact spec_pure fun _ h => h.2
     · exact spec_pure fun _ h => h.2
+
+theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
+    {L : List (SmtTerm × Bool)}
+    (hr : ∀ a ∈ argsOf e, Spec o start e₀ N (r a) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x))
+    (hout : ∀ a ∈ argsOf e, ∀ st, Out o a ((r a) st).1) (hs : o.special e = false) (hself : o.call e = true → (∃ k L₀ s, ReplL o L₀ L ∧ WithinA L₀ k true e₀ s ∧ Repl o s e ∧ o.call s = true) ∨
+      ∃ x u b L₂ k₂, DeclS o e₀ L x ∧ DeclOf o x u b ∧ WithinA L₂ k₂ true u e)
+    (hb : ∀ b ∈ bodiesOf e, NoCall o b) :
+    Spec o start e₀ N (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x) :=
+  spec_post (spec_recOp_calls' hO hr hout hs hself hb) fun _ _ h => h.1
 
 
 /-- **The case of a call typed by truth reaches its calls** where the operation does: the clauses that it adds
