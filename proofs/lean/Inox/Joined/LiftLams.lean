@@ -77,6 +77,18 @@ def defsIn (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) :
     | some d => d :: defsIn tups ds n d.2
     | none => []
 
+/-- The arguments of an application of a constant to any terms. -/
+def liftArgs : Term → Option (List Term)
+  | .Apply f a => (liftArgs f).map (· ++ [a])
+  | .UConst _ _ => some []
+  | _ => none
+
+/-- The calls of `f` with `n` arguments in `t`. -/
+def liftCallsIn (f : native_String) (n : Nat) : Term → List Term
+  | t@(.Apply g a) => (if headOf (__eo_to_smt t) == some f && (liftArgs t).any (·.length == n) then [t] else []) ++
+      liftCallsIn f n g ++ liftCallsIn f n a
+  | _ => []
+
 /-- The constants of what the lambda `c` captures and the equation of its applications that reads
 them, from the function that lifts it (`TermSteps.lifts`). -/
 def liftedEq (r : TermSteps) (c : Term) : Option (List Term × Equation) := do
@@ -127,7 +139,13 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
     | _ => none
   let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
   let vars := (varsOf r.tuples (fnVars r.tuples r.fns) S r.query).map Prod.fst
-  r.lambdas.flatMap fun e => Option.getD (dflt := []) do
+  -- the equations for any values of what the lambdas capture, at the values that they capture
+  let insts := r.lambdas.filterMap fun e => do
+    let c ← e.args.head?
+    let (xs, b) ← liftedEq r c
+    let us ← callArgs (← r.fresh.findSome? fun | .define k rhs => if k == c then some rhs else none | _ => none)
+    some { b with term := replaceAll (xs.zip us) b.term }
+  (r.lambdas.flatMap fun e => Option.getD (dflt := []) do
     let c ← e.args.head?
     let rhs ← r.fresh.findSome? fun
       | .define k rhs => if k == c then some rhs else none
@@ -153,7 +171,32 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
       | some (xs, b) =>
         let l' := lift b xs
         if l'.eq.term == l.eq.term then [l] else [l', l]
-      | none => [l])
+      | none => [l])) ++
+  -- also those that the body of another lambda has as such calls, and that no constant names
+  (r.lifts.flatMap fun d => Option.getD (dflt := []) do
+    let (call, v) ← match d.term with
+      | .Apply (.Apply (.UOp .eq) call) v => some (call, v)
+      | _ => none
+    let f ← headOf (__eo_to_smt call)
+    let e ← r.lifts.find? fun e => e.args.head? == some v
+    let s ← S.find? fun s => nm s.name == f
+    let calls := ((r.lambdas ++ insts).flatMap fun l => (liftCallsIn f d.args.length l.term).filter fun t =>
+      !l.args.any fun a => (constsOf t).contains a).eraseDups.filter fun t =>
+        !r.fresh.any fun | .define _ rhs => rhs == t | _ => false
+    some (calls.filterMap fun t => do
+      let us ← liftArgs t
+      let ks := us.zipIdx.map fun (u, i) => capConst i (__eo_typeof u)
+      let ids ← ks.mapM fun k => (asConst (__eo_to_smt k)).map (idOf ·.1)
+      some {
+        sig := s
+        caps := ((lamCaps L s.name).zip (ids.zip (s.params.zip us))).map
+          fun (p, x, q, u) => ⟨p.1, x, q.2, __eo_to_smt u⟩
+        eq := { e with
+          term := replaceAll (d.args.zip ks) e.term
+          source := e.source.map (replaceAll (d.args.zip ks))
+          locals := ids ++ vars }
+        defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
+        places := [] }))
 
 /-- A function that lifts a lambda of the input, with the lets around the lambda, its parameters and
 its body, and the variables that it captures, with their types. -/
@@ -187,23 +230,47 @@ def letsCtx (ty : List (Id × Ty) → Expr → Option Ty) : Nat → List (Id × 
       | some (_, es) => all es
       | none => Γ
 
+/-- Whether the parameters `xs` of the solver's lambda for an operation, whose body is `c`, are those of the operands
+of the operation `t` that mention a variable of `own`. -/
+def takesOwn (own xs : List Id) (c t : Expr) : Bool := match opArgs t, opArgs c with
+  | some es, some cs => (es.zip cs).all fun (e, c) =>
+      own.any (occurs_free · e) == (match c with | .Variable x => xs.contains x | _ => false)
+  | _, _ => false
+
+/-- Whether `c'` of the query may be the constructor or the function `c` of the input: the link matches it with no
+other. -/
+def Link.sameName (L : Link) (c c' : Id) : Bool :=
+  (match L.κ.find? (·.2 == c') with | some ((c0, _), _) => c0 == c | none => true) &&
+    match L.φ.find? (·.2 == c') with | some (h, _) => L.fn h == c | none => true
+
 /-- The bodies `bs`, and those with the operations that the body `q` of the query applies as lambdas
 as such applications (`asAppliedIn`, `appliedOps`): those whose equation in the certificate is that of a function
 that `q` calls (`TermSteps.lifts`). `tys` are the types of the variables of the input. The operands are
 of the types that they type check at, and not those of the query, which has function values as
-integers. -/
-def withLifts (R : InputRead) (r : TermSteps) (tys : List (Id × Ty)) (q : Expr) (bs : List Expr) :
+integers. `own` are the parameters of the lambda of the body. Where several of these lambdas may stand for an
+operation, it is the one that takes the operands that mention these (`takesOwn`). `L` tells which constructors and
+functions are the same (`Link.sameName`). -/
+def withLifts (R : InputRead) (r : TermSteps) (L : Link) (own : List Id) (tys : List (Id × Ty)) (q : Expr) (bs : List Expr) :
     List Expr :=
   let es := if r.lifts.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c => do
     let v ← r.lifts.findSome? fun d => match d.term with
       | .Apply (.Apply (.UOp .eq) u) v => if headOf (__eo_to_smt u) == some (nm c) then some v else none
       | _ => none
     r.lifts.find? fun e => e.args.head? == some v
-  if es.isEmpty then bs else bs ++ bs.flatMap fun b =>
-    let ty := tcE R.ctors R.sorts (instL (lamGt R b)) []
-    let Γ := letsCtx ty 1000 (tys.map fun (x, T) => (x, erase T)) b
-    appliedOps (fun x => R.vars.any (·.1 == x)) (es.map fun e => asAppliedIn (fun T a => (ty Γ a).getD T)
-      (sigOf e).params.tail (Inox.Bridge.bodyOf e)) b
+  if es.isEmpty then bs else
+    let found := bs.map fun b =>
+      let ty := tcE R.ctors R.sorts (instL (lamGt R b)) []
+      let Γ := letsCtx ty 1000 (tys.map fun (x, T) => (x, erase T)) b
+      let known (x : Id) : Bool := R.vars.any (·.1 == x)
+      -- also what the body binds itself
+      let own := own ++ (binders 1000 b).map Prod.fst ++ (Γ.take (Γ.length - tys.length)).map Prod.fst
+      let ms := es.map fun e =>
+        asAppliedIn L.sameName (fun T a => (ty Γ a).getD T) (sigOf e).params.tail (Inox.Bridge.bodyOf e)
+      let ms' := (es.zip ms).map fun (e, m) => fun t =>
+        if takesOwn own ((sigOf e).params.tail.map Prod.fst) (Inox.Bridge.bodyOf e) t then m t else none
+      let bs' := appliedOps known ms' b
+      (bs', (appliedOps known ms b).filter fun b' => !bs'.any (Inox.exprBeq b'))
+    bs ++ found.flatMap Prod.fst ++ found.flatMap Prod.snd
 
 /-- The equations of the applications of the lambdas of the certificate, whose bodies read the
 variables of the query as variables, and not as calls of functions of no parameters
@@ -237,7 +304,7 @@ def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × L
       let vars := ((sigOf e).params.tail.map Prod.fst).zip
         ((param_ids ps).zip (erase_all (param_types ps))) ++ given
       let q := Inox.Bridge.bodyOf e
-      acc ++ liftedOf acc vars ((withLifts R r (vars.map Prod.snd) q
+      acc ++ liftedOf acc vars ((withLifts R r L (param_ids ps) (vars.map Prod.snd) q
         (b :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
     | none => acc
 
@@ -356,7 +423,7 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) (n : Na
             ((param_ids ps).zip (erase_all (param_types ps)))
         let b0 := letsE ds b
         let q := Inox.Bridge.bodyOf l.eq
-        acc ++ liftedOf (ls ++ acc) vars ((withLifts R r (vars.map Prod.snd) q
+        acc ++ liftedOf (ls ++ acc) vars ((withLifts R r L (param_ids ps) (vars.map Prod.snd) q
           (b0 :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
             (pairs 1000 b0 q).lfs)
       | none => acc

@@ -2464,7 +2464,7 @@ def valuesOf [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List (SmtT
   let hs := quantHeads r
   valuesIter R r L qs C CA 4
     ((J0 ++ Inox.Rules.stepCalls r (fun c => appCallIn R L D S c || hs.contains (smtHead c)) J0) ++
-      (liftCalls R r L ++ witCalls R r L))
+      (Inox.Rules.settledCalls (Inox.Rules.pathsI r) (liftCalls R r L) ++ witCalls R r L))
 
 theorem typedWith_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
@@ -4640,7 +4640,7 @@ theorem no_input_solution_rules_at [TypedLams] {O : Oracle} (sound : LogosSound)
     exact inv_append (Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_lamCalls hC hctx
         (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx)
-        (hLam M hM hsat.1).1.runs) _) (inv_append (hLr M hsat.1 hM.1).2 fun q hq => by
+        (hLam M hM hsat.1).1.runs) _) (inv_append (Inox.Rules.inv_settledCalls hty hctx (hLr M hsat.1 hM.1).2) fun q hq => by
           obtain ⟨w, hw, hq⟩ := List.mem_flatMap.mp hq
           obtain ⟨hw, hok⟩ := List.mem_filter.mp hw
           exact inv_witCallsAt hO hty hS_sig (foData_of_source hsrc) hP hEnv hsat.1 hM.1 (witTsOf_spec hw)
