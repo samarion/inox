@@ -894,6 +894,18 @@ partial def matchT (pv : native_String → Bool) (σ : Binding) : SmtTerm → Sm
     else if ps.length != ts.length || withArgsOf p ts != t then none
     else (ps.zip ts).foldlM (fun σ (x, y) => matchT pv σ x y) σ
 
+/-- The statement `t` of a source expression as the generator walked it: where the certificate prints a
+quantifier at the polarity `true`, it prints it as the assumption `(assume q true)` (the abstracted source of the
+`Forall` case, `Assume(forall, BooleanLiteral(true))`), which Logos reads with its mark, `(ite (xor q false) true
+true)`. The generator walked the quantifier itself, and an assumption of it would fail where it doesn't hold. -/
+partial def unprintForalls (t : SmtTerm) : SmtTerm :=
+  match t with
+  | .ite (.xor q (.Boolean false)) (.Boolean true) (.Boolean true) =>
+    if isForall q then unprintForalls q else withArgsOf t ((argsOf t).map unprintForalls)
+  | .exists x T b => .exists x T (unprintForalls b)
+  | .forall x T b => .forall x T (unprintForalls b)
+  | t => if (argsOf t).isEmpty then t else withArgsOf t ((argsOf t).map unprintForalls)
+
 /-- The names of the constants of `t`. -/
 def constNames (t : SmtTerm) : List native_String :=
   (match t with | .UConst s _ => [s] | _ => []) ++ (argsOf t).attach.flatMap fun a => constNames a.1
