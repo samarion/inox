@@ -89,7 +89,7 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
           ∃ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start ∧
             smtHead I.lhs = smtHead j.2 ∧ paramsB I.e.params (smtArgs j.2) = true ∧
             (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
-            q.2 = substSmt (I.σ j) fi
+            (q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi)
 
 /-- **The merged sites of the instances are accepted**: for each `Enables` step of a target that means its calls,
 each blocker `b`, each candidate call `q` and each site of the instance that the blocker and the call print
@@ -105,9 +105,10 @@ def MergedSiteOk (r : TermSteps) (I : PrintedInstance) : Prop :=
       ∀ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start →
         smtHead I.lhs = smtHead j.2 → paramsB I.e.params (smtArgs j.2) = true →
         (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) →
-        q.2 = substSmt (I.σ j) fi →
+        (q.2 = substSmt (I.σ j) fi ∨ q.2 = I.w fi) →
       let p := pathsSemP (pathsOf r) (semTargets r) pre
-      MSite I.o I.start I.e₀ I.run.2.clauses g fi → Site I.o I.start I.e₀ I.run.2.clauses.paths g fi ∨
+      MSite I.o I.start I.e₀ I.run.2.clauses g fi →
+        (q.2 = substSmt (I.σ j) fi ∧ Site I.o I.start I.e₀ I.run.2.clauses.paths g fi) ∨
         MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b))) q.2
 
 /-- `MergedSiteOk` of each instance that is printed (`PrintedInstance.Ok`). -/
@@ -127,9 +128,16 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
   rcases hp.2 pre c bs post he hc b hb q hq hqc with h | ⟨I, hI, g, fi, hs, hsts, hbg, j, hj, hj1, hh, hpb, hσ, hq2⟩
   · exact .inl h
   have ok := hp.1 I hI
-  exact .inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
-    hR I hI, hRp I hI, hfr I hI, ok.tame, ok.printed, hsts, hs, hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
-    (hk I hI).1, (hk I hI).2⟩
+  have hms : MSite I.o I.start I.e₀ I.run.2.clauses g fi :=
+    bodySites_msite ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
+      (ok.tame.imp id TameAt.relax) I.next (hfr I hI) _ hs
+  rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with
+    ⟨hq2, hsite⟩ | hM
+  swap
+  · exact .inr (.inl hM)
+  exact .inr (.inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
+    hR I hI, hRp I hI, hfr I hI, ok.tame, ok.printed, hsts, hs, fun _ => .inl hsite, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
+    (hk I hI).1, (hk I hI).2⟩)
 
 end Sites
 
