@@ -599,6 +599,82 @@ def deepB (e₀ : SmtTerm) : Bool := allSub (fun s => decide (condDepth s < 999)
 theorem deep_of_deepB {e₀ : SmtTerm} (h : deepB e₀ = true) : Deep e₀ := fun s hs => by
   simpa using allSub_sound h s hs
 
+/-- The literals that a place below `t` is under, that `t` gives (`WithinU`): its condition, where it is an `ite`
+without a mark, both ways, and the left operand of a conjunction, a disjunction or an implication. -/
+def condLits (t : SmtTerm) : List (SmtTerm × Bool) :=
+  match t with
+  | .ite c a b => if (markOf (.ite c a b)).isNone then [(c, true), (c, false)] else []
+  | .and x _ => [(x, true)]
+  | .or x _ => [(x, false)]
+  | .imp x _ => [(x, true)]
+  | _ => []
+
+theorem condLits_of_withinU {U : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : WithinU U top e s) :
+    ∀ l ∈ U, ∃ t, SubIn e t ∧ l ∈ condLits t := by
+  induction h with
+  | here => intro l hl; cases hl
+  | fn _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | arg _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | mark hm _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (markOf_mem_argsOf hm) ht, hl⟩
+  | iteCond _ _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | iteThen hm _ ih =>
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact ⟨_, .refl, by simp [condLits, hm]⟩
+    · obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | iteElse hm _ ih =>
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact ⟨_, .refl, by simp [condLits, hm]⟩
+    · obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | andL _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | andR _ ih =>
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact ⟨_, .refl, by simp [condLits]⟩
+    · obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | orL _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | orR _ ih =>
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact ⟨_, .refl, by simp [condLits]⟩
+    · obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | impL _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | impR _ ih =>
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact ⟨_, .refl, by simp [condLits]⟩
+    · obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (by simp [argsOf]) ht, hl⟩
+  | op ha _ ih => intro l hl; obtain ⟨t, ht, hl⟩ := ih l hl; exact ⟨t, .arg (entered_sub_argsOf ha) ht, hl⟩
+
+/-- What `KeptConds` asks of a literal (`KeptLit`), as a check. -/
+def litOkB (o : Ops) (l : SmtTerm × Bool) : Bool :=
+  keepOpB o l.1 && unmarkedB l.1 && (!l.2 || keepOpB o (andC [l.1])) &&
+    (l.2 || (negClear 1000 l.1 && (orFlat l.1).all (fun x => negClear 1000 x && negClear 999 x &&
+      (orFlat x).all fun z => negClear 1000 z && negClear 999 z) &&
+      keepOpB o (orC [l.1])))
+
+/-- Whether the conditions of `e₀` are kept (`KeptConds`). -/
+def keptCondsB (o : Ops) (e₀ : SmtTerm) : Bool :=
+  allSub (fun t => (condLits t).all (litOkB o)) e₀
+
+theorem keptConds_of_keptCondsB {o : Ops} {e₀ : SmtTerm} (h : keptCondsB o e₀ = true) : KeptConds o e₀ := by
+  intro U s hu l hl
+  obtain ⟨t, ht, hlt⟩ := condLits_of_withinU hu l hl
+  have hok := List.all_eq_true.mp (allSub_sound h t ht) l hlt
+  unfold litOkB at hok
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at hok
+  obtain ⟨⟨⟨hk, hu'⟩, ha⟩, ho⟩ := hok
+  refine ⟨fun fs => keep_of_keepOpB fs hk, unmarked_of_unmarkedB hu', fun h2 fs => ?_, fun h2 => ?_⟩
+  · rcases ha with ha | ha
+    · rw [h2] at ha; cases ha
+    · exact keep_of_keepOpB fs ha
+  · rcases ho with ho | ⟨⟨hn, hf⟩, hko⟩
+    · rw [h2] at ho; cases ho
+    · refine ⟨hn, fun x hx => ?_, fun fs => keep_of_keepOpB fs hko⟩
+      obtain ⟨⟨h1, h2⟩, h3⟩ := hf x hx
+      exact ⟨⟨h1, h2⟩, fun z hz => h3 z hz⟩
+
 /-- **The check of `PrintedThroughViews`** on the instances `Fs`, of the calls that their bodies keep, and of the
 depth of their conditions. -/
 def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
