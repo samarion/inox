@@ -589,7 +589,7 @@ theorem typing_totalK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRe
 
 section UpK
 variable {O : Oracle} {As : Asm} {G : Graph} {Ps Q : Program} {K : CMap} {C : Codes} {CT : DCodes}
-  {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+  {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {nm : Id → List Ty → Id}
 
 /-- Each value of the type of Logos that `free` gives a type of the input is what a value of the type,
 of the kind that `free` gives, is lowered to. -/
@@ -830,6 +830,101 @@ theorem upK_guarded [G.Reads] {R : InputRead} {L : Link} {A0 AK : List (Ty × Id
         · cases h
       | _ => simp at h
     | _ => simp [typFnEntryK] at hc
+
+/-- A value of a datatype of the query is of one sort only. -/
+theorem adt_sort_uniq (hO : O.Sound) (hTQ : O.TypingWF Q) {E E' : Env} {v : Value} {a b : Id}
+    (ha : O.has_type Q E v (.ADTType a []) = true) (hb : O.has_type Q E' v (.ADTType b []) = true) : a = b := by
+  cases Q with
+  | Program fns cs ss is eqs ft =>
+  (rw [(hTQ.so hO).has_type] at ha <;> try twf)
+  (rw [(hTQ.so hO).has_type] at hb <;> try twf)
+  cases v with
+  | ADTV c tps vs =>
+    simp only at ha hb
+    split at ha
+    · next c1 s2 fs hlc =>
+      rw [hlc] at hb
+      simp only at hb
+      split at ha
+      · split at hb
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at ha hb
+          exact ha.1.1.trans hb.1.1.symm
+        · cases hb
+      · cases ha
+    · cases ha
+  | _ => simp at ha
+
+/-- The values `u` of the input that a value `v` of the query of the datatype of Logos of a typing function
+of `AK` is lowered from, of the type of the typing function and of its kind. -/
+def KGood (O : Oracle) (Ps Q : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (nm : Id → List Ty → Id)
+    (AK : List (Ty × Id × Id)) (v u : Value) : Prop :=
+  (∃ c tps vs, v = .ADTV c tps vs) ∧ ∃ e ∈ AK, (∃ E', O.has_type Q E' v (.ADTType e.2.2 []) = true) ∧
+    O.has_type Ps (.Env [] []) u e.1 = true ∧ Has T Cd (fieldKindOfTy nm e.1) u ∧
+      VK K C (fieldKindOfTy nm e.1) u v CT
+
+open Classical in
+/-- `up`, but at the values of the datatypes of Logos of the typing functions of `AK`, one of the values of the
+input that they are lowered from (`KGood`), where there is one. -/
+noncomputable def upVK (O : Oracle) (Ps Q : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (nm : Id → List Ty → Id)
+    (AK : List (Ty × Id × Id)) (up : Value → Value) (v : Value) : Value :=
+  if h : ∃ u, KGood O Ps Q K C CT T Cd nm AK v u then Classical.choose h else up v
+
+theorem upVK_of_not {AK : List (Ty × Id × Id)} {up : Value → Value} {v : Value}
+    (h : ∀ e ∈ AK, ∀ E', O.has_type Q E' v (.ADTType e.2.2 []) ≠ true) :
+    upVK O Ps Q K C CT T Cd nm AK up v = up v := by
+  have hn : ¬ ∃ u, KGood O Ps Q K C CT T Cd nm AK v u := by
+    rintro ⟨u, -, e, he, ⟨E', hE⟩, -⟩
+    exact h e he E' hE
+  unfold upVK
+  rw [dite_eq_right_of_eq_false (eq_false hn)]
+
+theorem upVK_of_notADT {AK : List (Ty × Id × Id)} {up : Value → Value} {v : Value}
+    (h : ∀ c tps vs, v ≠ .ADTV c tps vs) : upVK O Ps Q K C CT T Cd nm AK up v = up v := by
+  have hn : ¬ ∃ u, KGood O Ps Q K C CT T Cd nm AK v u := by
+    rintro ⟨u, ⟨c, tps, vs, hv⟩, -⟩
+    exact h c tps vs hv
+  unfold upVK
+  rw [dite_eq_right_of_eq_false (eq_false hn)]
+
+/-- A value of the query of a sort that is none of those of `AK` is lowered by `up`. -/
+theorem upVK_of_sort (hO : O.Sound) (hTQ : O.TypingWF Q) {AK : List (Ty × Id × Id)} {up : Value → Value}
+    {v : Value} {E : Env} {s' : Id} (hv : O.has_type Q E v (.ADTType s' []) = true)
+    (hs : ∀ e ∈ AK, e.2.2 ≠ s') : upVK O Ps Q K C CT T Cd nm AK up v = up v :=
+  upVK_of_not fun e he _ h => hs e he (adt_sort_uniq hO hTQ h hv)
+
+/-- A value of the query of the sort `s'` of an entry `(U, g, s')` of `AK`, whose sorts are distinct, is lowered
+from `upVK` of it, where it is lowered from some value of the input of `U`. -/
+theorem upVK_spec (hO : O.Sound) (hTQ : O.TypingWF Q) {AK : List (Ty × Id × Id)} {up : Value → Value}
+    (hnd : (AK.map (·.2.2)).Nodup) {U : Ty} {g s' : Id} (hm : (U, g, s') ∈ AK) {v : Value} {E : Env}
+    (hv : O.has_type Q E v (.ADTType s' []) = true)
+    (hu : ∃ u, O.has_type Ps (.Env [] []) u U = true ∧ Has T Cd (fieldKindOfTy nm U) u ∧
+      VK K C (fieldKindOfTy nm U) u v CT) :
+    O.has_type Ps (.Env [] []) (upVK O Ps Q K C CT T Cd nm AK up v) U = true ∧
+      Has T Cd (fieldKindOfTy nm U) (upVK O Ps Q K C CT T Cd nm AK up v) ∧
+      VK K C (fieldKindOfTy nm U) (upVK O Ps Q K C CT T Cd nm AK up v) v CT := by
+  obtain ⟨u, hu⟩ := hu
+  have hadt : ∃ c tps vs, v = .ADTV c tps vs := by
+    cases Q with
+    | Program fns cs ss is eqs ft =>
+    (rw [(hTQ.so hO).has_type] at hv <;> try twf)
+    cases v with
+    | ADTV c tps vs => exact ⟨c, tps, vs, rfl⟩
+    | _ => simp at hv
+  have hex : ∃ u, KGood O Ps Q K C CT T Cd nm AK v u := ⟨u, hadt, _, hm, ⟨E, hv⟩, hu⟩
+  unfold upVK
+  rw [dite_eq_left_of_eq_true (eq_true hex)]
+  obtain ⟨-, e, he, ⟨_, hE⟩, h⟩ := Classical.choose_spec hex
+  have hes : e.2.2 = s' := adt_sort_uniq hO hTQ hE hv
+  have : e = (U, g, s') := by
+    obtain ⟨U', g', s''⟩ := e
+    simp only at hes
+    subst hes
+    have := List.inj_on_of_nodup_map hnd he hm rfl
+    exact this
+  subst this
+  exact h
 
 end UpK
 

@@ -704,7 +704,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     (fun T g s' hm v hv => by
       obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTX _) (hTX _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
         H.toQuotBase
-      obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] hm hv
+      obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] (List.mem_append_left _ hm) hv
       exact ⟨f0, _, h f0 (le_refl _)⟩)
     (fun e he v => ⟨1, _, (fcall_graph (H.syms.2.2 _ _ _ _ he) (by decide) _ _ _).trans rfl⟩)
     (fun hS => sameAnswers_ok H.hyps.dataOk hS H.syms.2.2 H.appsBy)

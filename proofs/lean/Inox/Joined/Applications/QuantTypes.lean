@@ -400,10 +400,10 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
         exact hst.1.1.1
       refine ⟨fun E' w => hTW.wfc (hT' ▸ sortTyped_wf hO hD hLrefs hst E' w), fun E T0 h0 =>
         ⟨fun E' w hw => ?_, fun u hu => ?_⟩⟩
-      · obtain ⟨b, f0, hb⟩ := hU.total w T1 _ s' E' [] hmem hw
+      · obtain ⟨b, f0, hb⟩ := hU.total w T1 _ s' E' [] (List.mem_append_left _ hmem) hw
         refine ⟨b, ⟨f0, fun f hf tenv => (fcall_noTys f _ tenv [] _).trans (hb f hf)⟩, fun hbt => ?_⟩
         subst hbt
-        obtain ⟨h1, h2, h3⟩ := hU.guarded w T1 _ s' (.Env [] []) E' hmem rfl hw ⟨f0, [], hb _ (Int.le_refl _)⟩
+        obtain ⟨h1, h2, h3⟩ := hU.guarded w T1 _ s' (.Env [] []) E' (List.mem_append_left _ hmem) rfl hw ⟨f0, [], hb _ (Int.le_refl _)⟩
         exact ⟨_, by rw [hres her E T0 h0]; exact h1, h2, h3⟩
       · rw [hres her E T0 h0] at hu
         obtain ⟨w, hw, hk, hv⟩ := low_typed_link (cd := cd) hO hTW hTQ hD hF hC hrmF hLrefs hwr hkA hqk hok hu
@@ -452,7 +452,7 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
   simp only [Bool.and_eq_true] at hc
   obtain ⟨hkA, hqk⟩ := hc
   obtain ⟨kq, hqk⟩ := Option.isSome_iff_exists.mp hqk
-  have hg := guardUp_free_link hO hnq hTW hCd hTQ hD hC hrmF hLrefs hU hel
+  have hg := guardUp_free_link (G := G) hO hnq hTW hCd hTQ hD hC hrmF hLrefs hU.wrap hel
   -- what `Link.freeElem` says of the type
   have hel' := hel
   unfold Link.freeElem at hel'
