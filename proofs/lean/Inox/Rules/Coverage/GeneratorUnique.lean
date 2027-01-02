@@ -174,7 +174,6 @@ def bindersOf : SmtTerm → List (native_String × SmtType)
 
 /-! ## The substitution -/
 
-set_option maxHeartbeats 4000000 in
 /-- **No free variable of the arguments is bound where its parameter occurs** when none is named as a binder of the
 template, nor is in the scope `B`. -/
 theorem noCaptureB_of_apart {σ : List (native_String × SmtType × SmtTerm)} :
@@ -211,31 +210,91 @@ theorem noCaptureB_of_apart {σ : List (native_String × SmtType × SmtTerm)} :
          · rfl
          · exact absurd hqB (h e hm q (by simpa using hc)).1)
 
-set_option maxHeartbeats 4000000 in
-theorem freeVars_substSmt {σ : List (native_String × SmtType × SmtTerm)} {q : native_String × SmtType} :
-    ∀ {τ : SmtTerm}, q ∈ freeVars (substSmt σ τ) → q ∈ freeVars τ ∨ ∃ e ∈ σ, q ∈ freeVars e.2.2 := by
-  intro τ
-  fun_induction substSmt σ τ <;> intro h
-  all_goals first
-    | (rename_i s T
-       simp only [substConst] at h
-       cases he : σ.find? (fun e => e.1 == s && e.2.1 == T) with
-       | none => simp [he, freeVars] at h
-       | some e => simp only [he] at h; exact .inr ⟨e, List.mem_of_find?_eq_some he, h⟩)
-    | (simp only [freeVars, List.mem_append] at h ⊢; aesop)
+theorem sub_two {α : Type} {a1 a2 b1 b2 S : List α} (h1 : a1 ⊆ b1 ++ S) (h2 : a2 ⊆ b2 ++ S) :
+    a1 ++ a2 ⊆ (b1 ++ b2) ++ S := by
+  intro q hq
+  simp only [List.mem_append] at hq ⊢
+  rcases hq with hq | hq
+  · rcases List.mem_append.mp (h1 hq) with h | h
+    · exact .inl (.inl h)
+    · exact .inr h
+  · rcases List.mem_append.mp (h2 hq) with h | h
+    · exact .inl (.inr h)
+    · exact .inr h
 
-set_option maxHeartbeats 4000000 in
-theorem bindersOf_substSmt {σ : List (native_String × SmtType × SmtTerm)} {q : native_String × SmtType} :
-    ∀ {τ : SmtTerm}, q ∈ bindersOf (substSmt σ τ) → q ∈ bindersOf τ ∨ ∃ e ∈ σ, q ∈ bindersOf e.2.2 := by
-  intro τ
-  fun_induction substSmt σ τ <;> intro h
+theorem sub_three {α : Type} {a1 a2 a3 b1 b2 b3 S : List α} (h1 : a1 ⊆ b1 ++ S) (h2 : a2 ⊆ b2 ++ S)
+    (h3 : a3 ⊆ b3 ++ S) : a1 ++ a2 ++ a3 ⊆ (b1 ++ b2 ++ b3) ++ S :=
+  sub_two (sub_two h1 h2) h3
+
+theorem sub_filter {α : Type} {a b S : List α} (p : α → Bool) (h : a ⊆ b ++ S) : a.filter p ⊆ b.filter p ++ S := by
+  intro q hq
+  rw [List.mem_filter] at hq
+  rcases List.mem_append.mp (h hq.1) with h' | h'
+  · exact List.mem_append_left _ (List.mem_filter.mpr ⟨h', hq.2⟩)
+  · exact List.mem_append_right _ h'
+
+theorem sub_cons {α : Type} {a b S : List α} (c : α) (h : a ⊆ b ++ S) : c :: a ⊆ (c :: b) ++ S := by
+  intro q hq
+  rcases List.mem_cons.mp hq with rfl | hq
+  · exact List.mem_cons_self
+  · rcases List.mem_append.mp (h hq) with h' | h'
+    · exact List.mem_append_left _ (List.mem_cons_of_mem _ h')
+    · exact List.mem_append_right _ h'
+
+/-- The free variables of an instance are those of the template and of the arguments. -/
+theorem freeVars_substSmt_sub (σ : List (native_String × SmtType × SmtTerm)) (τ : SmtTerm) :
+    freeVars (substSmt σ τ) ⊆ freeVars τ ++ σ.flatMap fun e => freeVars e.2.2 := by
+  fun_induction substSmt σ τ
   all_goals first
     | (rename_i s T
-       simp only [substConst] at h
+       simp only [substConst]
        cases he : σ.find? (fun e => e.1 == s && e.2.1 == T) with
-       | none => simp [he, bindersOf] at h
-       | some e => simp only [he] at h; exact .inr ⟨e, List.mem_of_find?_eq_some he, h⟩)
-    | (simp only [bindersOf, List.mem_append] at h ⊢; aesop)
+       | none => exact List.nil_subset _
+       | some e =>
+         intro q hq
+         exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨e, List.mem_of_find?_eq_some he, hq⟩))
+    | (simp only [freeVars]
+       first
+         | exact List.nil_subset _
+         | with_reducible exact List.subset_append_left _ _
+         | assumption
+         | exact sub_two (by assumption) (by assumption)
+         | exact sub_three (by assumption) (by assumption) (by assumption)
+         | exact sub_filter _ (by assumption)
+         | exact sub_two (by assumption) (sub_filter _ (by assumption)))
+
+/-- The binders of an instance are those of the template and of the arguments. -/
+theorem bindersOf_substSmt_sub (σ : List (native_String × SmtType × SmtTerm)) (τ : SmtTerm) :
+    bindersOf (substSmt σ τ) ⊆ bindersOf τ ++ σ.flatMap fun e => bindersOf e.2.2 := by
+  fun_induction substSmt σ τ
+  all_goals first
+    | (rename_i s T
+       simp only [substConst]
+       cases he : σ.find? (fun e => e.1 == s && e.2.1 == T) with
+       | none => exact List.nil_subset _
+       | some e =>
+         intro q hq
+         exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨e, List.mem_of_find?_eq_some he, hq⟩))
+    | (simp only [bindersOf]
+       first
+         | exact List.nil_subset _
+         | assumption
+         | exact sub_two (by assumption) (by assumption)
+         | exact sub_three (by assumption) (by assumption) (by assumption)
+         | exact sub_cons _ (by assumption)
+         | exact sub_cons _ (sub_two (by assumption) (by assumption)))
+
+theorem freeVars_substSmt {σ : List (native_String × SmtType × SmtTerm)} {q : native_String × SmtType}
+    {τ : SmtTerm} (h : q ∈ freeVars (substSmt σ τ)) : q ∈ freeVars τ ∨ ∃ e ∈ σ, q ∈ freeVars e.2.2 := by
+  rcases List.mem_append.mp (freeVars_substSmt_sub σ τ h) with h | h
+  · exact .inl h
+  · exact .inr (List.mem_flatMap.mp h)
+
+theorem bindersOf_substSmt {σ : List (native_String × SmtType × SmtTerm)} {q : native_String × SmtType}
+    {τ : SmtTerm} (h : q ∈ bindersOf (substSmt σ τ)) : q ∈ bindersOf τ ∨ ∃ e ∈ σ, q ∈ bindersOf e.2.2 := by
+  rcases List.mem_append.mp (bindersOf_substSmt_sub σ τ h) with h | h
+  · exact .inl h
+  · exact .inr (List.mem_flatMap.mp h)
 
 /-! ## The renaming -/
 
@@ -445,5 +504,41 @@ theorem inoxOps_truth_keeps_freeVars_of_unique {t h f : SmtTerm} (N : native_Str
   inoxOps_truth_keeps_freeVars (truthNoCaptureB_of_unique N hU hτ ha hN hinj) ht
 
 end
+
+/-! ## The premises met together
+
+In the example, the binder `y` of the template is renamed `y!1`: the renaming that appends `!1` is injective and
+gives names with a `!`, which no identifier of the template or of the argument has, and the argument is closed. -/
+
+namespace Example
+
+/-- The names without a `!`, as Inox's identifiers of a program are. -/
+abbrev Plain (n : native_String) : Prop := 33 ∉ n
+
+theorem bnd_injective (t : SmtTerm) : ∀ x y, bnd t x = bnd t y → x = y :=
+  fun _ _ h => List.append_cancel_right h
+
+theorem bnd_fresh (t : SmtTerm) : ∀ y, ¬ Plain (bnd t y) :=
+  fun y h => h (List.mem_append_right _ (by decide))
+
+/-- **The premises of `truthNoCaptureB_of_unique` hold of the example's call.** -/
+theorem call_unique : truthNoCaptureB heads refs bnd call = true := by
+  refine truthNoCaptureB_of_unique Plain ?_ ?_ ?_ (bnd_fresh call) (bnd_injective call)
+  · intro s r _ a ha q hq
+    simp [call, spineOf] at ha
+    subst ha
+    simp [freeVars] at hq
+  · intro s r hr τ hτ
+    simp only [refs] at hr
+    split at hr
+    · cases hr
+      rcases hτ with rfl | rfl <;> decide
+    · cases hr
+  · intro a ha
+    simp [call, spineOf] at ha
+    subst ha
+    simp [freeVars, bindersOf]
+
+end Example
 
 end Inox.Rules.Coverage.Gen
