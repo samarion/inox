@@ -32,14 +32,14 @@ open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
 namespace Sites
 
 /-- The sites of the paths up to the replacement of lets (`SiteA`) are sites (`Site`): what the lemmas on merged
-sites ask of the sites that aren't merged. `siteAIsSite_of_kept` gives it from `AsmFree`, `KeptConds` and
-`KeptCalls` (`SiteA.site_of_kept`). -/
+sites ask of the sites that aren't merged. `siteAIsSite_of_kept` gives it from `AsmFree` and `KeptWays`, the
+ways to the calls of the body kept (`SiteA.site_of_kept`). -/
 def SiteAIsSite (I : PrintedInstance) : Prop :=
   ∀ g fi, SiteA I.o I.start I.e₀ I.run.2.clauses.paths g fi → Site I.o I.start I.e₀ I.run.2.clauses.paths g fi
 
-theorem siteAIsSite_of_kept {I : PrintedInstance} (hA : AsmFree I.o I.e₀) (hkept : KeptConds I.o I.e₀)
-    (hcalls : KeptCalls I.o I.e₀) : SiteAIsSite I :=
-  fun _ _ h => h.site_of_kept hA hkept hcalls
+theorem siteAIsSite_of_kept {I : PrintedInstance} (hA : AsmFree I.o I.e₀) (hkept : KeptWays I.o I.e₀) :
+    SiteAIsSite I :=
+  fun _ _ h => h.site_of_kept hA hkept
 
 /-- **A site, under literals that make its guard hold**, seen through the expanding view, and don't clash: `red`
 under them gives the conditions of the way to the call their values (`site_red_ext`, which has the literals of the
@@ -48,7 +48,7 @@ theorem site_red_hold {o : Ops} (hO : Hyp o) {v : SmtTerm → SmtTerm} (hv : Hom
     {start e₀ g fi : SmtTerm} {P : List PathRow} {K' : List (SmtTerm × Bool)} (hg : Holds K' (v g))
     (hcl : clashK K' = false)
     (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
-    (hkept : KeptConds o e₀) (hs : Site o start e₀ P g fi) :
+    (hkept : KeptWays o e₀) (hs : Site o start e₀ P g fi) :
     Holds K' (v start) ∧ ∃ L s, (∀ x b, (x, b) ∈ L → red K' (v (plainOf x)) = .Boolean b) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
@@ -59,7 +59,7 @@ theorem site_red_hold {o : Ops} (hO : Hyp o) {v : SmtTerm → SmtTerm} (hv : Hom
   have hpl := holds_of_pathLits hF hv hexp hL hg
   refine ⟨hpl.1, U, _, fun x b hx => red_of_dec_clash hcl ?_, hwu.within.reach hf, hc, ⟨L, hwi⟩, fun hk hu => ?_⟩
   · obtain ⟨b', g', c, t, extra, hr, hor, hle, hhc⟩ := hpl.2 (x, b) (hU _ hx)
-    exact linkedIn_of_kept hO hF hv (hkept U _ hwu) c extra hor hhc
+    exact linkedIn_of_kept hO hF hv ((hkept L _ hwi hc).1 U hwu) c extra hor hhc
       (x, b) hle hx
   · rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 
@@ -74,7 +74,7 @@ theorem reachedBy_of_site_hold {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm
     (hσ : ∀ x, SubIn e₀ x → substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x))
     {cq : SmtTerm} (hq2 : cq = substSmt (bindParams e.params (smtArgs j.2)) fi)
     (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
-    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀) (hs : Site o start e₀ P g fi) :
+    (hkept : KeptWays o e₀) (hs : Site o start e₀ P g fi) :
     reachedBy p.eqs p.base p.alls J K' cq = true := by
   obtain ⟨hst, L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_hold hO hv hg hcl hexp hkept hs
   have hk : known K' j.1 = some true := by
@@ -82,7 +82,7 @@ theorem reachedBy_of_site_hold {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm
     rw [hvs, hs'] at hst
     rw [hj1, hs']
     exact known_of_mem_clash hcl (holds_const hst)
-  obtain ⟨hk', hu⟩ := hcalls L' s hwi hc
+  obtain ⟨-, hk', hu⟩ := hkept L' s hwi hc
   obtain ⟨L'', hL'', hr''⟩ := hr.sub
   refine reachedBy_of_body _ _ _ hj hk ?_
   rw [hq2, hfi hk' hu]
@@ -93,7 +93,7 @@ theorem reachedBy_of_site_hold {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm
 of merged calls accepts the call (`MergedAt`), and else a candidate through the naming view is the site's call at
 the parameters (`site_w_eq`). -/
 theorem mergedSite_of_site {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {pre : List Extend.Step}
-    (hsts : ∀ st ∈ I.sts, st ∈ pre) (hkept : KeptConds I.o I.e₀) (hcalls : KeptCalls I.o I.e₀)
+    (hsts : ∀ st ∈ I.sts, st ∈ pre) (hkept : KeptWays I.o I.e₀)
     (hwv : ∀ L s, Within L true I.e₀ s → I.w (plainOf s) = I.v (plainOf s))
     {b : Eo.Term} {q j : SmtTerm × SmtTerm} {g fi : SmtTerm} (hbg : __eo_to_smt b = I.w g)
     (hj : j ∈ candsOf (startCands r) (semTargets r) pre) (hj1 : j.1 = I.w I.start)
@@ -120,11 +120,11 @@ theorem mergedSite_of_site {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {
     rcases hq with hq | hq
     · exact hq
     rw [hq]
-    exact site_w_eq ok.hyp p ok.homo ok.vstart ok.start hcl hrow hexp hkept hcalls hwv hσ hs
+    exact site_w_eq ok.hyp p ok.homo ok.vstart ok.start hcl hrow hexp hkept hwv hσ hs
   refine .inl fun K' hK hcl' => ?_
   rw [hbg] at hK
   exact reachedBy_of_site_ext ok.hyp p ok.homo ok.vstart ok.start hK hcl' (List.mem_append_left _ hj) hj1 ok.eq
-    ok.term hh hpb hσ hq2 hrow hexp hkept hcalls hs
+    ok.term hh hpb hσ hq2 hrow hexp hkept hs
 
 /-- **The literals that the check makes of the blocker of a row make the row hold**, seen through the expanding
 view. -/
@@ -144,7 +144,7 @@ make it hold (`hb`, as `holds_under_row` gives for the blocker of a row) and mak
 that holds hold (`hm`), they make the guard `g` of the site hold, and the call is reached under any literals that
 extend them without a clash. -/
 theorem mergedSite_of_desc {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {pre : List Extend.Step}
-    (hkept : KeptConds I.o I.e₀) (hcalls : KeptCalls I.o I.e₀)
+    (hkept : KeptWays I.o I.e₀)
     (hwv : ∀ L s, Within L true I.e₀ s → I.w (plainOf s) = I.v (plainOf s))
     {b : Eo.Term} {q j : SmtTerm × SmtTerm} {g b' fi : SmtTerm} (hbg : __eo_to_smt b = I.w b')
     (hj : j ∈ candsOf (startCands r) (semTargets r) pre) (hj1 : j.1 = I.w I.start)
@@ -170,10 +170,10 @@ theorem mergedSite_of_desc {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {
     rcases hq with hq | hq
     · exact hq
     obtain ⟨-, L, s, -, -, hc, ⟨L', hwi⟩, hfi⟩ := site_red_hold ok.hyp ok.homo hg hcl hexp hkept hs
-    obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
+    obtain ⟨-, hk, hu⟩ := hkept L' s hwi hc
     rw [hq, hfi hk hu, hwv L' s hwi, hσ s (within_subIn hwi)]
   exact reachedBy_of_site_hold ok.hyp p ok.homo ok.vstart ok.start hg hcl (List.mem_append_left _ hj) hj1 ok.eq
-    ok.term hh hpb hσ hq2 hexp hkept hcalls hs
+    ok.term hh hpb hσ hq2 hexp hkept hs
 
 /-! ### The merged sites: the shape of the check
 

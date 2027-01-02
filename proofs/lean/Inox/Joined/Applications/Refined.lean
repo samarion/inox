@@ -46,6 +46,7 @@ public import Inox.Joined.LamInstances
 public import Inox.Joined.LamHasType
 public import Inox.Joined.FnArgs
 public import Inox.Joined.FnTyErase
+public import Inox.Joined.HeldAt
 public import Inox.Joined.FnSorts
 public import Inox.Joined.FnClo
 public import Inox.Joined.PropCodes
@@ -1174,6 +1175,14 @@ theorem compFn_codeTy {O : Oracle} {L : Link} {R : InputRead} {T : Ty} {g : Id} 
   subst hj
   exact hCT _ _ _ (by simp only [Link.dTy, ha, Option.getD_some]; exact he.symm)
 
+/-- The values that Inox types at an instance with fields of function values have its kind, and what they are lowered to
+has the codes of their function values. -/
+def HeldData (O : Oracle) (L : Link) (R : InputRead) (Cd : Vals) (CT : DCodes) (cd : Ty → Value → Int) : Prop :=
+  ∀ {i s : Id} {Us : List Ty} {v : Value} {n : Nat} {E : List Binding}, L.fnSort R i = true → L.instIs R i s Us = true →
+    (!R.total || R.looseArgs || tysEqB (erase_all Us) Us) = true → (∀ U ∈ Us, closedIn n [] U = true) →
+    O.has_type R.program (.Env [] E) v (.ADTType s Us) = true → Has (L.sig R).kinds Cd (.data i) v ∧
+      DF (L.sig R).cmap CT (.data i) v (lowerT R.ctors R.sorts cd (L.sig R).ctors (.ADTType s Us) v)
+
 mutual
 /-- A component of a tuple of a type of `compKind` is of its kind, and relates to the value it
 is lowered to as its kind does. -/
@@ -1182,27 +1191,32 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Vals}
     (hrp : C.Plain) (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e)
     (hcf : ∀ T g w, L.compFn R T = some g → FnPlainAt O R T w → FnShape T →
       Cd g w ∧ DF (L.sig R).cmap CT (.code g) w (lowerT R.ctors R.sorts cd (L.sig R).ctors T w))
-    (hCdD : HasData R.ctors R.sorts Cd) :
+    (hCdD : HasData R.ctors R.sorts Cd) (hda : HeldData O L R Cd CT cd) :
     ∀ {T : Ty} {v : Value} {k : LK}, OfTy R.ctors R.sorts T v → CompFn O R T v →
-      compKind (L.dataArg R) (L.compFn R) T = some k →
+      HeldAt O R (fun s Us => (L.dataArg R s Us).isNone) T v →
+      compKind (L.compArg R) (L.compFn R) T = some k →
       VR (L.sig R).cmap C v (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) →
         Has (L.sig R).kinds Cd k v ∧ VK (L.sig R).cmap C k v (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT
-  | _, _, _, .int _, _, hk, h => by
+  | _, _, _, .int _, _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.int _, ⟨_, rfl⟩, vr_prim h rfl⟩
-  | _, _, _, .bool _, _, hk, h => by
+  | _, _, _, .bool _, _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.bool _, ⟨_, rfl⟩, vr_prim h rfl⟩
-  | _, _, _, .real hr, _, hk, h => by
+  | _, _, _, .real hr, _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk
     subst hk
     obtain ⟨q, rfl, rfl⟩ := hr
     exact ⟨.real (rat_canon q), ⟨_, _, rfl, rat_canon q⟩, vr_prim h rfl⟩
-  | _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, _, hk, h => by
+  | _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, _, hH, hk, h => by
     simp only [compKind] at hk
     obtain ⟨i, hd, rfl⟩ := Option.map_eq_some_iff.mp hk
-    have hd := dataArg_spec hd
-    have hh := has_dataKind (Cd := Cd) hd.1 hd.2 hCdD (OfTy.adt hc hs hl hvs he)
-    exact ⟨hh, vk_of_vr_df hrp (sig_plain L R) hCd (dataKind_notRich hd.1) h hh (.noClo (dataKind_noClo hd.1 hh))⟩
-  | _, _, _, @OfTy.tuple _ _ Ts vs hvs, hF, hk, h => by
+    obtain ⟨hi0, hi, hdk | ⟨hnk, hfs, hUs⟩⟩ := compArg_spec hd
+    · have hh := has_dataKind (Cd := Cd) hdk hi hCdD (OfTy.adt hc hs hl hvs he)
+      exact ⟨hh, vk_of_vr_df hrp (sig_plain L R) hCd (dataKind_notRich hdk) h hh (.noClo (dataKind_noClo hdk hh))⟩
+    · simp only [HeldAt] at hH
+      obtain ⟨⟨n, hcl⟩, E, ht⟩ := hH (by simp [Link.dataArg, ← hi0, hnk])
+      obtain ⟨hh, hdf⟩ := hda hfs hi hUs hcl ht
+      exact ⟨hh, vk_of_vr_df hrp (sig_plain L R) hCd (fnSort_notRich hfs) h hh hdf⟩
+  | _, _, _, @OfTy.tuple _ _ Ts vs hvs, hF, hH, hk, h => by
     simp only [compKind] at hk
     obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
     simp only [lowerT] at h ⊢
@@ -1212,33 +1226,35 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Vals}
     | tuple hr =>
     subst hws
     simp only [CompFn] at hF
-    rw [← map_paramTy Ts] at hks hF hr ⊢
-    exact comps_has_vk hrp hCd hcf hCdD hvs hF hks hr
-  | _, _, _, .fn, hF, hk, h => by
+    simp only [HeldAt] at hH
+    rw [← map_paramTy Ts] at hks hF hH hr ⊢
+    exact comps_has_vk hrp hCd hcf hCdD hda hvs hF hH hks hr
+  | _, _, _, .fn, hF, _, hk, h => by
     simp only [compKind] at hk
     obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
     obtain ⟨h1, h2⟩ := hcf _ g _ hg hF (.inl ⟨_, _, rfl⟩)
     exact ⟨.code h1, vk_of_vr_df hrp (sig_plain L R) hCd rfl h (.code h1) h2⟩
-  | _, _, _, .pi, hF, hk, h => by
+  | _, _, _, .pi, hF, _, hk, h => by
     simp only [compKind] at hk
     obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
     obtain ⟨h1, h2⟩ := hcf _ g _ hg hF (.inr ⟨_, _, rfl⟩)
     exact ⟨.code h1, vk_of_vr_df hrp (sig_plain L R) hCd rfl h (.code h1) h2⟩
-  | _, _, _, .str hs, _, hk, h => by
+  | _, _, _, .str hs, _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.str hs, ⟨_, rfl, hs⟩, vr_prim h rfl⟩
-  | .BVType false _, _, _, .bv hb, _, hk, h => by
+  | .BVType false _, _, _, .bv hb, _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk
     subst hk
     exact ⟨.bv hb, ⟨_, rfl, hb⟩, vr_prim h rfl⟩
-  | _, _, _, .refine ho, hF, hk, h => by
+  | _, _, _, .refine ho, hF, hH, hk, h => by
     simp only [compKind] at hk
     simp only [CompFn] at hF
+    simp only [HeldAt] at hH
     simp only [lowerT] at h ⊢
-    exact comp_has_vk hrp hCd hcf hCdD ho hF hk h
-  | .BVType true _, _, _, .bv .., _, hk, _ | _, _, _, .tparam .., _, hk, _
-  | _, _, _, .sigma .., _, hk, _
-  | _, _, _, .set .., _, hk, _ | _, _, _, .map .., _, hk, _ | _, _, _, .char .., _, hk, _
-  | _, _, _, .unit, _, hk, _ => by
+    exact comp_has_vk hrp hCd hcf hCdD hda ho hF hH hk h
+  | .BVType true _, _, _, .bv .., _, _, hk, _ | _, _, _, .tparam .., _, _, hk, _
+  | _, _, _, .sigma .., _, _, hk, _
+  | _, _, _, .set .., _, _, hk, _ | _, _, _, .map .., _, _, hk, _ | _, _, _, .char .., _, _, hk, _
+  | _, _, _, .unit, _, _, hk, _ => by
     simp [compKind] at hk
 /-- `comp_has_vk` of each component. -/
 theorem comps_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Vals}
@@ -1246,29 +1262,31 @@ theorem comps_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Vals}
     (hrp : C.Plain) (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e)
     (hcf : ∀ T g w, L.compFn R T = some g → FnPlainAt O R T w → FnShape T →
       Cd g w ∧ DF (L.sig R).cmap CT (.code g) w (lowerT R.ctors R.sorts cd (L.sig R).ctors T w))
-    (hCdD : HasData R.ctors R.sorts Cd) :
+    (hCdD : HasData R.ctors R.sorts Cd) (hda : HeldData O L R Cd CT cd) :
     ∀ {fs : List Param} {vs : List Value} {ks : List LK},
       OfTys R.ctors R.sorts fs vs → CompFns O R (fs.map paramTy) vs →
-      compKinds (L.dataArg R) (L.compFn R) (fs.map paramTy) = some ks →
+      HeldsAt O R (fun s Us => (L.dataArg R s Us).isNone) (fs.map paramTy) vs →
+      compKinds (L.compArg R) (L.compFn R) (fs.map paramTy) = some ks →
       VRs (L.sig R).cmap C vs (lowerTs R.ctors R.sorts cd (L.sig R).ctors (fs.map paramTy) vs) →
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) ∧
         VK (L.sig R).cmap C (.tuple ks) (.TupleV vs)
           (.TupleV (lowerTs R.ctors R.sorts cd (L.sig R).ctors (fs.map paramTy) vs)) CT
-  | _, _, _, .nil, _, hk, _ => by
+  | _, _, _, .nil, _, _, hk, _ => by
     simp only [List.map_nil, compKinds, Option.some.injEq] at hk
     subst hk
     exact ⟨.tupleNil, by simp [lowerTs, lowerVs, VK, VKs]⟩
-  | _, _, _, .cons hv hr, hF, hk, h => by
+  | _, _, _, .cons hv hr, hF, hH, hk, h => by
     simp only [List.map_cons, paramTy, compKinds] at hk
     simp only [List.map_cons, paramTy, CompFns] at hF
+    simp only [List.map_cons, paramTy, HeldsAt] at hH
     simp only [List.map_cons, paramTy, lowerTs] at h ⊢
     cases h with
     | cons h1 hs =>
     split at hk
     · next k ks' h1' h2' =>
       cases hk
-      obtain ⟨ha, va⟩ := comp_has_vk hrp hCd hcf hCdD hv hF.1 h1' h1
-      obtain ⟨hb, vb⟩ := comps_has_vk hrp hCd hcf hCdD hr hF.2 h2' hs
+      obtain ⟨ha, va⟩ := comp_has_vk hrp hCd hcf hCdD hda hv hF.1 hH.1 h1' h1
+      obtain ⟨hb, vb⟩ := comps_has_vk hrp hCd hcf hCdD hda hr hF.2 hH.2 h2' hs
       refine ⟨.tupleCons ha hb, ?_⟩
       simp only [VK, VKs] at vb ⊢
       exact ⟨va, vb⟩

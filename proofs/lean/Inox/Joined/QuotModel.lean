@@ -531,15 +531,21 @@ answers the functions that merge by none of the input. -/
 def mergesApart (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) : Bool :=
   L.mg.all fun m => mergeFree R r L Q m.h && mergeFree R r L Q m.c && !Q.ans.contains m.g
 
-/-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are
-scalars or of a kind whose equality is kept, in a type that SMT compares, and it is no predicate and checks no refinements of its
-results. -/
+/-- The results of the kind `k` of a function have one SMT value each: scalars, values of a kind whose equality is
+kept, and function values that have one code (`Link.oneAt`). -/
+def oneVal (R : InputRead) (L : Link) (es : List Id) (k : LK) : Bool :=
+  repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim ||
+    match k with
+    | .code g => L.oneAt R g
+    | _ => false
+
+/-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are of a
+kind of `oneVal`, in a type that SMT compares, and it is no predicate and checks no refinements of its results. -/
 def ansEqOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equation) : Bool :=
   e.answered && !(sigOf e).prop && e.refs.isEmpty &&
   eqTyCheck (dataOf r) (sigOf e).ret &&
   L.φ.all fun (h, g) => g != (sigOf e).name || match (L.sig R).funs (L.fn h) (L.θs.lookup h) with
-    | some (_, _, k) => repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k ||
-        k.eqB .prim
+    | some (_, _, k) => oneVal R L es k
     | none => true
 
 /-- The functions of `Q.ans` are neither class functions, dispatchers nor typing symbols, and their
@@ -2541,16 +2547,21 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         simpa only [Link.sig, hQL, Option.any_some, Bool.not_eq_true] using this
       exact ⟨_, by simp only [G, quotGraph, hf, hk']; rfl, fun vs _ => by rw [hpf]; exact absBy_ns vs⟩
     · cases h10
-  have hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
-      Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v → Has (L.sig R).kinds Cd k v := by
-    intro k v T E' ht hc h
+  have hTypedK : ∀ k v T E, O.has_type R.program E v T = true →
+      Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v →
+      Has (L.sig R).kinds ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, Inox.Lowered.Dist O R.program⟩ k v := by
+    intro k v T E' ht h
     -- the collections of a typed value hold each element once
     replace h := has_of_colls (Cd := { CodeTy O R L with coll := fun _ => True })
       (Cd' := { CodeTy O R L with coll := Inox.Lowered.Dist O R.program }) (fun _ _ h => h) (fun _ h => h) h (hasColls_of_has_type hO hTW ht)
-    have h := has_typed (Cd0 := { CodeTy O R L with coll := Inox.Lowered.Dist O R.program })
+    exact has_typed (Cd0 := { CodeTy O R L with coll := Inox.Lowered.Dist O R.program })
       (Cd := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, Inox.Lowered.Dist O R.program⟩)
       (fun _ _ h => h) (fun _ h => h) (fun _ h => h) h (.inl ⟨_, Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ E' _
         (Nat.lt_succ_self _) ht⟩)
+  have hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
+      Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v → Has (L.sig R).kinds Cd k v := by
+    intro k v T E' ht hc h
+    have h := hTypedK k v T E' ht h
     exact has_noClo_code (Cd0 := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt,
       Inox.Lowered.Dist O R.program⟩) (Cd := Cd) (fun g v h => by
       obtain ⟨_, _, _, rfl⟩ := codeTy_clo h
@@ -3063,29 +3074,58 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun d' hd he p hp => (h13 d' hd).resolve_left (fun h => h he) p hp) hu1 hk1 hwT
     exact ⟨_, w, w', eqTy_of_check hBase.hyps.dataOk h9, hw, hwT, a2, a3,
       fun m hm tys => by rw [fcall_graph (hGq _ _ _ _ _ h6 h1) (by omega)]; exact a1⟩
-  -- the values of the variables that hold function values hold no quotient outside of these, and the dispatchers
+  -- the representatives of the values of the variables that hold function values have their types, and the dispatchers
   -- take codes of these function values
-  have hVh : ∀ v ∈ vs, ∀ s Us, Ty.ADTType s Us ∈ R.vars.map Prod.snd → L.noFnVarTy R (.ADTType s Us) = false →
-      FieldFns O R (.ADTType s Us) v → repOf C.rep v = v ∧
-        Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Us))) v := by
-    intro v hv s Us hT hn hF
-    obtain ⟨p, hp, hpT⟩ := List.mem_map.mp hT
+  have hVh : ∀ v ∈ vs, ∀ T ∈ R.vars.map Prod.snd, HeldComps O L R T v fun s Us u =>
+      (∀ w, RepV C.rep u w → ∃ E, O.has_type R.program (.Env [] E) w (.ADTType s Us) = true) ∧
+      Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Us))) u := by
+    rintro v0 hv _ hT s Us v hu hn ⟨n, hcl⟩ ⟨E', ht⟩
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT
     have hh : L.heldVar R (.ADTType s Us) = true := by
-      have h := hnf0 p hp
-      rw [hpT, hn] at h
-      simpa only [Bool.false_or] using h
-    simp only [Link.heldVar, Bool.and_eq_true, List.all_eq_true] at hh
-    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hh
-    obtain ⟨_, _, ⟨⟩, hi, hfn⟩ := fnSort_of_var hn
-    obtain ⟨hcl, E', ht⟩ := fieldFns_adt hF
+      have h := compsAll_at hu (fun _ h => by cases h) (hnf0 p hp)
+      simpa only [hn, Bool.not_true, Bool.false_or] using h
+    have hv0 := held_codeTy off hO hTW hψck hh hcl ht
+    simp only [Link.heldVar] at hh
+    rcases Bool.or_eq_true_iff.mp hh with hh | hh
+    swap
+    · -- the datatype holds values of quotients too, whose representatives have their types
+      simp only [Link.heldMix, Bool.and_eq_true] at hh
+      obtain ⟨⟨⟨⟨⟨⟨⟨-, h2⟩, h3⟩, h5⟩, h6⟩, h7⟩, h8⟩, h4⟩ := hh
+      have hcT : closedIn (99 + 1) [] (.ADTType s Us) = true := by rw [closedIn]; exact h5
+      have hh := hTypedK _ _ _ _ ht hv0
+      refine ⟨fun w hw => ⟨[], typed_repV (M := L.μ.map fun p => (unRich p.1, p.2)) hO hTW (hCrep ▸ hRT)
+        (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (fun c s' fs hc tps inv hs θ vs => ?_)
+        (by rw [List.map_map]; exact h6) _ (Nat.lt_succ_self _)
+        (heldTyList_sub _ _ _ _ _ List.mem_cons_self) hw (has_type_closedC hTW.toAnswered hcT ht)⟩, ?_⟩
+      · rw [hCrep]
+        exact chosenRep_own (by simp [sort_equality, InputRead.program, hc, hs]) θ vs
+      · refine has_heldK (nc := L.dataKind R) (Cd := Cd)
+          (dc := ((L.heldIds R 100 [L.nm s (erase_all Us)]).flatMap fun i => (L.ctorFields R i).flatMap fun p => codesIns [] p.2).eraseDups)
+          (Cd0 := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, Inox.Lowered.Dist O R.program⟩) (fun c tps i ks hk _ hD => ?_) (fun i u hn h => ?_) (fun g w h => codeTy_clo h)
+          (fun _ h => h) (fun _ h => h) hh (Bool.or_eq_true_iff.mpr (.inr h7)) fun g w hg hc hw => ?_
+        · obtain ⟨fs, hc, rfl, rfl⟩ := clsSorts_kinds hk
+          have h := List.all_eq_true.mp (List.all_eq_true.mp h8 i (List.contains_iff_mem.mp hD)) _
+            (Inox.Quotient.lookup_ctor_spec hc).1
+          simpa using h
+        · have hc := dataKind_noClo hn h
+          exact has_noClo_code
+            (Cd := Cd) (Cd0 := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, Inox.Lowered.Dist O R.program⟩) (fun g v h => by
+            obtain ⟨_, _, _, rfl⟩ := codeTy_clo h
+            simp [contains_function]) (fun _ h => h) (fun _ h => h) h hc
+        · have h := List.all_eq_true.mp h4 g hg
+          simp only [Bool.and_eq_true] at h
+          exact hfh v0 hv g _ (holds_compAt hu hw) h2 (List.contains_iff_mem.mp h.1) h.2 hc
+    simp only [Bool.and_eq_true, List.all_eq_true] at hh
+    obtain ⟨⟨⟨⟨hnf, h1⟩, h2⟩, h3⟩, h4⟩ := hh
+    obtain ⟨_, _, ⟨⟩, hi, hfn⟩ := fnSort_of_var (by simpa using hnf)
     have h := (fnSort_of_has_type hO hTW hψck hfn hi hcl
       (fun ht ha => tysEqB_eq (by simpa [ht, ha] using h3)) ht).1
     have hh := has_cd_mono (Cd2 := CodeTy O R L) CodeTyE.codeTy (fun _ h => h) (fun _ h => h) h
     have hcl : ∀ g w, CodeTy O R L g w → Inox.Lowered.isLeaf w = true := fun g w h => by
       obtain ⟨_, _, _, rfl⟩ := codeTy_clo h
       rfl
-    refine ⟨repV_cls (Dc := L.clsSorts R) hTyC.kinds (fun c tps s ks vs hT hs => ?_) hcl hh (by simpa only [clsLK] using h1)
-      (repOf_spec (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') v), ?_⟩
+    refine ⟨fun w hw => repV_cls (Dc := L.clsSorts R) hTyC.kinds (fun c tps s ks vs hT hs => ?_) hcl hh (by simpa only [clsLK] using h1)
+      hw ▸ ⟨E', ht⟩, ?_⟩
     · obtain ⟨-, -, -, -, h⟩ := hTyC.sorts c tps s ks hT hs
       rw [hCrep]
       exact chosenRep_own h tps vs
@@ -3096,7 +3136,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         (.inl fun _ h => h)
       obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hc
       have h := h4 g hg
-      exact hfh v hv g _ (hq _ (.fn ps b e)) h2 (List.contains_iff_mem.mp h.1) h.2 hc
+      exact hfh v0 hv g _ (holds_compAt hu (hq _ (.fn ps b e))) h2 (List.contains_iff_mem.mp h.1) h.2 hc
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hGυ hNS hAp hGa hGm hGc hUp1 hSy => firstOrder_model off hful hO hRsp hTW hTQ hsrc0 hchk
     hft hSE hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ h => h)

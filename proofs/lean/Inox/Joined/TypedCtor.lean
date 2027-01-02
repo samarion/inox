@@ -232,6 +232,101 @@ theorem partTyOf_ok (hO : O.Sound) (hTW : O.TypingWF P) {D : List (Id × Ty)} {v
     · exact absurd rfl (h3 _ _)
     · cases h
 
+/-- The value of `e`, if it has one, is of the type `U` as Inox types it: a literal, what it reads from a variable of `D`
+(`partTyOf`), and data that it builds of such values, also in the branches of a conditional. -/
+def builtOfTy (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (D : List (Id × Ty)) : Nat → Expr → Ty → Bool
+  | 0, _, _ => false
+  | n + 1, e, U => (partTyOf cs ss D e).any (tyBeq · U) || match e with
+    | .IntegerLiteral _ => tyBeq .IntegerType U
+    | .BooleanLiteral _ => tyBeq .BooleanType U
+    | .IfExpr _ a b => builtOfTy fs cs ss D n a U && builtOfTy fs cs ss D n b U
+    | .ADT c As es => ctorInvBool fs cs ss c && match ctorArgTys cs ss c As with
+      | some (s, Ts) => tyBeq (.ADTType s As) U && es.length == Ts.length &&
+          (es.zip Ts).all fun p => builtOfTy fs cs ss D n p.1 p.2
+      | none => false
+    | _ => false
+
+/-- The type at which `builtOfTy` may accept `e`. -/
+def builtCand (cs : List Constructor) (ss : List ADTSort) (D : List (Id × Ty)) : Nat → Expr → Option Ty
+  | 0, _ => none
+  | n + 1, e => (partTyOf cs ss D e).or <| match e with
+    | .IfExpr _ a b => (builtCand cs ss D n a).or (builtCand cs ss D n b)
+    | .ADT c As _ => (ctorArgTys cs ss c As).map fun p => .ADTType p.1 As
+    | _ => none
+
+/-- The values of the expressions that `builtOfTy` accepts are of the types that it accepts them at. -/
+theorem builtOfTy_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF P) {D : List (Id × Ty)} {vars : List Binding}
+    (hD : ∀ x T w, D.lookup x = some T → lookup_var vars x = .Ok w → TypedV O P T w) {m : Int} :
+    ∀ {n : Nat} {e : Expr} {U : Ty} {r : Value}, builtOfTy (pFs P) (pCs P) (pSs P) D n e U = true →
+      eval O P true m (.Env [] vars) e = .Ok r → O.has_type P (.Env [] []) r U = true := by
+  intro n
+  induction n with
+  | zero => intro e U r h; cases h
+  | succ n ih =>
+    intro e U r h hr
+    unfold builtOfTy at h
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · obtain ⟨T, hT, he⟩ := (Option.any_eq_true _ _).mp h
+      cases tyBeq_eq _ _ he
+      exact partTyOf_ok hO hTW hD hT hr
+    split at h
+    · cases tyBeq_eq _ _ h
+      rw [eval] at hr; cases hr
+      (rw [(hTW.toAnswered.so hO).has_type] <;> try twf)
+      simp [prim_has_type]
+    · cases tyBeq_eq _ _ h
+      rw [eval] at hr; cases hr
+      (rw [(hTW.toAnswered.so hO).has_type] <;> try twf)
+      simp [prim_has_type]
+    · rw [Bool.and_eq_true] at h
+      rw [eval] at hr
+      split at hr
+      · split at hr
+        · exact ih h.1 hr
+        · exact ih h.2 hr
+      all_goals cases hr
+    · next c As es =>
+      rw [Bool.and_eq_true] at h
+      obtain ⟨hi, h⟩ := h
+      split at h
+      swap
+      · cases h
+      next s Ts hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+      obtain ⟨⟨hU, hl⟩, h⟩ := h
+      cases tyBeq_eq _ _ hU
+      have hr0 := hr
+      rw [eval] at hr
+      split at hr
+      swap
+      · cases hr
+      swap
+      · cases hr
+      next xs hxs =>
+      refine typed_ctor hO hRsp hTW hc hi hxs hr0 ?_
+      clear hr hr0 hc hi
+      induction es generalizing Ts xs with
+      | nil =>
+        cases Ts with
+        | nil => rw [eval_list] at hxs; cases hxs; exact .nil
+        | cons _ _ => simp at hl
+      | cons a es ihl =>
+        cases Ts with
+        | nil => simp at hl
+        | cons T Ts =>
+          rw [eval_list] at hxs
+          split at hxs
+          · next v hv =>
+            split at hxs
+            · next vs hvs =>
+              cases hxs
+              exact .cons (ih (h (a, T) (by simp)) hv) (ihl Ts (fun p hp => h p (by simp [hp]))
+                (by simpa using hl) vs hvs)
+            all_goals cases hxs
+          all_goals cases hxs
+    · cases h
+
 /-- The fields of data that the typings need are values that they need. -/
 theorem admitNeed_adt {c : Id} {ts : List Ty} {xs : List Value} (h : O.AdmitNeed P (.ADTV c ts xs)) :
     ∀ x ∈ xs, O.AdmitNeed P x := fun x hx => by
