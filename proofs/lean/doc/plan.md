@@ -147,7 +147,7 @@ the parts depend on each other:
    leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
    `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
    It is not proved of Inox. Since the eighteenth batch the theorems
-   need less again: levels instead of an order (`Leveled`, [`Levels.lean`](../Inox/Rules/Coverage/Levels.lean)), which a model of the template generator can give by when it makes each symbol.
+   need less again: levels instead of an order (`Leveled`, [`Levels.lean`](../Inox/Rules/Coverage/Levels.lean)), which a model of the template generator can give by when it makes each symbol. `intendedCheckAny_of_model` ([`GeneratorAccepts.lean`](../Inox/Rules/Coverage/GeneratorAccepts.lean)) gives the check from the order in which the model emits its instances, and `certify_of_model` ([`GeneratorConverse.lean`](../Inox/Rules/Coverage/GeneratorConverse.lean)) states the whole converse for a certificate put together from the model, with what is left as named premises.
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
