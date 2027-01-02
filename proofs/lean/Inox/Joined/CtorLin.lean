@@ -535,6 +535,7 @@ theorem linBool_ok : ∀ (e : Expr) {b : Bool}, linBool int mul NN tr y c fs es 
       simp only [e1, e2, hO.rest.value_eq, Value.IntV.injEq, hb]
     · cases h
 termination_by e => sizeOf e
+omit k s vs ts hy hc hv hNN htr hL in
 theorem linBools_ok : ∀ (l : List Expr) {b : Bool},
     (linBools int mul NN tr y c fs es true l = some b → ∃ j, eval_and O P true j env' l = .Ok (.BoolV b)) ∧
       (linBools int mul NN tr y c fs es false l = some b → ∃ j, eval_or O P true j env' l = .Ok (.BoolV b))

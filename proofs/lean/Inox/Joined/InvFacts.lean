@@ -75,6 +75,7 @@ section
 variable {A : Ask} {O : Oracle} {P : Program} {y : Id} {a : Expr} {v : Value} {env env' : Env} {m : Int}
 
 mutual
+set_option linter.unusedTactic false in
 theorem atArg_ok (hO : EvalOk O P) (hy : lookup_var (env_vars env') y = .Ok v) (ha : eval O P true m env a = .Ok v)
     {j : Int} (hj : m ≤ j) : ∀ (e : Expr) {e' : Expr}, atArg y a e = some e' → eval O P true j env e' = eval O P true j env' e
   | e, e', h => by
