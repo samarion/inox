@@ -1629,13 +1629,20 @@ differ.
   [`Names.lean`](../Inox/Joined/Names.lean)). Where the body has lambdas, the steps also state that the literal of the
   inner quantifier is its truth (`belowStatements` of [`Checker.lean`](../Inox/Checker.lean)).
   The instance may have quantifiers itself, as in `∃ n. ∀ m. ∃ p. φ`, which get counterexamples in turn
-  (`InputRead.failedAll`): one variable for each quantifier, as the query has one constant.
+  (`InputRead.failedAll`): one variable for each quantifier, as the query has one constant. Where functions are partial, the
+  instance is under `∀.`, which holds only where the instance does, as a proposition never gets stuck (`heldProps`).
+  Where a body has several quantifiers, as in `∃ n. ∀ m. (∃ p. φ) ∧ (∃ q. ψ)`, their counterexamples tell which variable of the
+  query is for which: the lambdas there are those of the one (`sameLams`).
   Each variable is named as the constant that the query has in its place. Where only lambdas capture the variable, this is
   what a lambda of the query with the same body captures there (`capturedNames` and `witnessNames` of
   [`Check.lean`](../Inox/Certify/Check.lean)). If the query doesn't mention the constant at all, as in `∀ m. ∃ p. f(λ) ≠ f(λ')` with
   lambdas that capture `m` and `p`, no step says that it is the counterexample. So the input is read with its quantifiers and with
   their instances next to each other (`InputRead.failedToo`), and the instances are added to the query, without quantifiers
   (`withInsts`). The query may have them as the input is checked to give them, as everything else that the query says.
+  Four quantifiers deep, as in `∃ n. ∀ m. ∃ p. ∀ q. φ`, the query states the truth of the quantifier over `q` at more than one
+  instance of those around it. Where it has more literals of quantifiers than the input has counterexamples, the input is also
+  read with a second instance of each of its quantifiers (`InputRead.failedTwice`): variables of any values for its parameters,
+  which add no constraint, and the counterexamples of the quantifiers in its body there.
   Where functions are total, the solver splits a quantifier over a conjunction into the quantifiers over its conjuncts, each with a
   counterexample of its own. The input is then read with these in its place, which have the same truth (`parts_truth` of
   [`SplitForalls.lean`](../Inox/Joined/SplitForalls.lean)).
@@ -2868,6 +2875,11 @@ under the guards of its parameters, and its body is lowered as the propositions 
 are (`plowIn`), in the context of the parameters, within 5 quantifiers of each other (`quantProp`,
 `lowerForallP_sound`, [`Joined/ForallProps.lean`](../Inox/Joined/ForallProps.lean)). A proposition never
 gets stuck, so the quantifier skips none of its instances.
+
+Where the query states the body as a proposition too (`plowQIn`), its quantifiers are lowered at either truth: one whose body
+is an expression or a proposition that lowers as it is written (`lowersCheck`) has the same truth in the query (`lowers_truth`),
+at any depth and whether or not functions are total, and the others are lowered where they hold as above, and where they fail
+by `lowerForallN`.
 
 ### Quantifiers that are false
 
