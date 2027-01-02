@@ -37,6 +37,9 @@ structure CallHyp (o : Ops) : Prop extends Hyp o where
   fnShaped : FnCallsShaped o
   /-- the refinements of the calls typed by truth have no calls and no lets -/
   truthPlain : TruthPlain o
+  /-- the calls of the refinements of a call typed by truth are calls of the call: of the arguments that its
+  parameters are put at (the merge reruns) -/
+  truthCalls : ∀ t h f, o.truthOf t = some (h, f) → ∀ fi, (CallIn o h fi → CallIn o t fi) ∧ (CallIn o f fi → CallIn o t fi)
 
 /-! ## The calls of a term -/
 
@@ -713,11 +716,11 @@ include hO
 
 
 /-- **The case of a call typed by truth knows what the operation does**: the clauses that it adds are of the call
-and of what `rq` makes of its refinements, which have no calls. -/
+and of what `rq` makes of its refinements, whose calls are those of the call (`CallHyp.truthCalls`). -/
 theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
     {e : SmtTerm} {pol : Option Bool}
     (hop : CKg o D p A K (recOp o r p fs e) (fun _ => True) (fun x u => u = x))
-    (hq : ∀ u pol' {K' : SmtTerm → Prop}, NoCall o u → LF o u →
+    (hq : ∀ u pol' {K' : SmtTerm → Prop}, Der o D p A K' u → LF o u →
       CKg o D p A K' (rq u pol') (fun _ => True) (fun x t => t = x)) :
     CKg o D p A K (recTruth o r rq p fs e pol) (fun _ => True) (fun x u => u = x) := by
   unfold recTruth
@@ -728,9 +731,10 @@ theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Optio
     have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true := fun _ h =>
       h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
     obtain ⟨hlh, hlf⟩ := free_of_truth_lets hO.toHyp hX ht
-    obtain ⟨hnh, hnf⟩ := free_of_truth hO.truthPlain (X := fun s => o.call s = true) (fun _ h => .inr ⟨_, .here h⟩) ht
-    replace hnh := noCall_of_free hnh
-    replace hnf := noCall_of_free hnf
+    have hnh : Der o D p A (fun t => K t ∨ t = c) h := fun cl hA hK =>
+      cl_of_sub (fun fi hfi => (hO.truthCalls _ _ _ ht fi).1 hfi) (Der.of (.inr rfl) cl hA hK)
+    have hnf : Der o D p A (fun t => K t ∨ t = c) fl := fun cl hA hK =>
+      cl_of_sub (fun fi hfi => (hO.truthCalls _ _ _ ht fi).2 hfi) (Der.of (.inr rfl) cl hA hK)
     split
     · refine ckg_bind (hq h _ hnh hlh) fun t _ => ?_
       refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_imp (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl)))) fun _ _ => ?_
@@ -2091,7 +2095,7 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
     · rcases recTail_truth hO.toHyp (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs _ pol
         with h | h <;> rw [h]
       · exact hop
-      · exact hO.ckg_recTruth hop fun u pol' _ hnc hlf => hL.1 D p A _ fs u pol' (fun _ _ _ => cl_of_noCall hnc) hlf
+      · exact hO.ckg_recTruth hop fun u pol' _ hd hlf => hL.1 D p A _ fs u pol' hd hlf
 
 end
 
