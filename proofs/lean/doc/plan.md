@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 13:55 (Zurich).
+Last update: January 2, 2027, 15:05 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `lean-checker-generator-model`: the twenty-eighth batch, with all batches before it, on top of `main`, ready to open upstream; `proof-gaps` is at it. The twenty-ninth is being collected on `twenty-ninth-batch` |
+| Next | What `main` still lacks, see below | `lean-checker-generator-model`: the twenty-eighth batch, with all batches before it, on top of `main`, ready to open upstream. `twenty-ninth-batch` is built and measured after it, and `proof-gaps` is at it; the thirtieth is being collected on `thirtieth-batch` |
 
 ## Status
 
@@ -96,6 +96,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `38c095f71` (twenty-sixth batch) | Passes, 10,364 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `281e7e524` (twenty-seventh batch) | Passes, 10,379 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones; sort-preserves-content-2 now takes 55 s instead of 39 s. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `8a6388ead` (twenty-eighth batch) | Passes, 10,398 jobs, no `sorry`, the usual three axioms; the closed statement compiles with the soundness of Logos as an axiom | 496 of 509 within a minute each: `Formulas-1` went over the limit, and is accepted in 64 to 79 seconds on a busy machine, where the twenty-seventh takes as long. CI's check on terms gives 504 in time, with the 3 known failures. All 144 inputs with nested quantifiers, and 11 on data types with invariants | 42 of 42, and the 7 extra ones |
+| `a971d8d2b` (twenty-ninth batch) | Passes, 10,433 jobs, no `sorry`, the usual three axioms; what the theorem assumes didn't change | 496 of 509 within a minute each, with the same verdicts on every file as the twenty-eighth. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers, and all 12 on data types with invariants | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -212,6 +213,12 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 15:05.** The twenty-ninth batch is built and measured (`a971d8d2b`): see [Checks](#checks). Beyond the entry below, it has the first theorem from the generator's model to the acceptance theorem,
+  `certify_of_model` (`GeneratorConverse.lean`), for any class of inputs that is given as a parameter. Its premises are named: what the printer emits for each step (`PrintGiven`), the numbers of the symbols (`View.Numbers`, `FailNumbers`), the order of the
+  failure literals (`FailuresOk`, which gives `FailsAcyclic`), the steps outside of the model, and the checks of the simplification, the lowering and the link. The facts of templates come from `genBody_genClause` and `genQuant_genClause`
+  (`GeneratorRoles.lean`), which still take the clauses of failures, quotient equalities and refinements as hypotheses. A complete run of the model doesn't depend on its fuel (`rec_fuel_stable`). Identifiers that a template binds are
+  checked once per input (`InputApart`). Quantifiers have a checkable premise of their own (`quantCheckOn`), which all instances in the certificates with nested quantifiers meet.
+  Open next: these premises, the four kinds of calls at merged sites (`pick`, `merge`, `decl`, `truth`), and the converse of the checks outside the templates.
 - **January 2, 2027, 13:55.** The twenty-ninth batch is collected and being built. In the generator's model: quantifiers with calls are tame where all their calls are in conjuncts with variables (`TameAt.quant`, `spec_recForallQ`); quotient
   equality (`model-truth-quotients`); refinements with calls where branches are merged; refinements with binders, whose templates capture no name where identifiers are unique (`truthNoCaptureB_of_unique`); and
   the search for the templates of quantifiers, which finds all 936 instances in the certificates with nested quantifiers. In the checker: function values that take quotients and give functions are applied to
