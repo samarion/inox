@@ -707,6 +707,19 @@ def typeClauses (t : TOps) (g : TGen) (start : SmtTerm) (tp : Typ) (x : SmtTerm)
   let c := s.clauses
   ({ c with guarded := c.guarded ++ [(start, p, ("typing", "holds"))] }, s.next)
 
+/-- The domain of the template of a quantifier on the path `p`: the typings of its values `vars` in their types,
+by the generator `g` in the domain (`free-domain` at a counterexample, `contract-domain` at the instances of a
+matcher), which unroll as the type generator unrolls them. -/
+def quantDomain (t : TOps) (g : TGen) (p : SmtTerm) (vars : List (SmtTerm × Typ)) : G SmtTerm := do
+  let ds ← vars.mapM fun (x, tp) => typeCheck t g true false typeFuel p tp x
+  pure (andC ds)
+
+/-- The template of a quantifier whose body is `e`, of the values `vars` (`genQuantWith`), with the domain of their
+types (`quantDomain`). -/
+def genQuantTyped (t : TOps) (g : TGen) (start e : SmtTerm) (vars : List (SmtTerm × Typ)) (inst : Option SmtTerm)
+    (failing : Bool) (next : Nat := 0) : Clauses × Nat :=
+  genQuantWith t.ops start e (quantDomain t g start vars) inst failing next
+
 /-- The clauses of the template of a typing (`ConstraintTemplate`), of its result `result`:
 `(=> start (= result p))`, tagged `typing/result`. -/
 def constraintClauses (t : TOps) (g : TGen) (inDomain ground : Bool) (start result : SmtTerm) (tp : Typ)

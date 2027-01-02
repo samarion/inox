@@ -332,7 +332,7 @@ theorem run_re (h : Run o (fun _ => False) (fun _ => False) s s') :
   rw [hn] at hi; cases hi; exact hle
 
 theorem run_dn (h : Run o (fun _ => False) (fun _ => False) s s')
-    (hb : ∀ d ∈ s.clauses.closed, ∀ n, X.idx d = some n → X.free d = false → n < s.next) :
+    (hb : ∀ d ∈ s.clauses.closed, ∀ n, X.idx d = some n → X.free d = false → X.fail d = false → n < s.next) :
     ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed := by
   intro st hst hn hc
   obtain ⟨x, hx, c, T, rhs, hxe, hmc, rfl⟩ := mem_defSteps hst
@@ -346,7 +346,7 @@ theorem run_dn (h : Run o (fun _ => False) (fun _ => False) s s')
     · obtain ⟨d', hd', hi⟩ := hG.fresh n "neg-inst" T'
       rw [hd'] at he
       cases he
-      have := hb _ hc n hi (Ctx.free_of_made hmc)
+      have := hb _ hc n hi (Ctx.free_of_made hmc) (Ctx.fail_of_made hmc)
       omega
 
 end run
@@ -411,7 +411,7 @@ structure LoopInv (X : Ctx) (kk : Nat) (s6 s10 : St) (PT PE : SmtTerm → Prop) 
   fresh : ∀ d ∈ s.clauses.closed, d ∉ s6.clauses.closed → ∀ n, X.idx d = some n → s6.next ≤ n
   builds : ∀ x ∈ s.builds, Free (Outside X Fz) x.2
   reads : ∀ x ∈ s.reads, Free (Outside X Fz) x.2
-  calls : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → ∀ u, SubT u x.2.1 → X.isCall u = true →
+  calls : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → ∀ u, SubU u x.2.1 → X.isCall u = true →
     Free (Outside X Fz) u
   guards : ∀ x ∈ s.clauses.guarded, Free (Outside X Fz) x.1
   /-- the step of a frozen symbol of the branches has none of the calls still to merge -/

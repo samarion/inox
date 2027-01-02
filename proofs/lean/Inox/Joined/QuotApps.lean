@@ -430,7 +430,8 @@ theorem argsRel_mid [ByResults] {Rep : Id → List Ty → Value → Prop} {τ : 
       exact ⟨c :: cs, ⟨c1, d1⟩, ⟨c2, d2⟩⟩
 
 /-- **Function values of one code have results on the same arguments**: where one of them has a result
-on arguments of the kinds of the dispatcher, so has the other, and the arguments are good at their types. -/
+on arguments of the kinds of the dispatcher, so has the other, and the arguments are good at their types. The graph
+of the input applies the function value to these arguments (`argMem`). -/
 theorem app_same_code [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hD : ∀ {n w vs r}, apply O Ps true n w vs = .Ok r → ∃ m, fapply noGraph O Ps m w vs = .Ok r)
     (hQ : QuotKinds Ps S.kinds E D σ)
@@ -444,6 +445,7 @@ theorem app_same_code [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (h
     (hCC : ClassCodes O Ps cd) {T u : Ty} {j : Int} {w w' : Value}
     (hf : FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F T (ks.map (dispArgTy σ D τc)) u j w)
     (hf' : FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F T (ks.map (dispArgTy σ D τc)) u j w')
+    (hqi : ∀ v, Inox.Quotient.argMem Ps ch w v = v)
     {us : List Value} (hus : Has S.kinds Cd (.tuple ks) (.TupleV us)) {n : Int} {r : Value}
     (hr : fapply (classGraph O Ps ch A F) O Ps n w us = .Ok r) :
     (∀ (i : Nat) t a, (ks.map (dispArgTy σ D τc))[i]? = some t → us[i]? = some a →
@@ -453,6 +455,7 @@ theorem app_same_code [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (h
   obtain ⟨l, z, gd⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hk hus
   refine ⟨gd, l, ?_⟩
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
+  rw [List.map_id'' hqi] at hm
   have hc := hf.code.csame hCC hf'.code
   rw [hf.ty] at hc
   obtain ⟨m3, u1, h3, -⟩ := (csame_apply_fun hO hTW (selfTs_args off hO hTW hN hk l z) hc).1 m r
@@ -1190,9 +1193,59 @@ theorem goodArgs_cls {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Value
         simp only [GoodArg, hnc, Bool.false_eq_true, ite_false]
         exact H
 
+/-- Values of the kinds `ks` that are lowered to `xs` may be replaced by others that are. -/
+theorem kinds_map {q : Value → Value} : ∀ {ks : List LK} {vs xs : List Value},
+    (∀ i ∈ ks, ∀ v x, Has S.kinds Cd i v → VK S.cmap C i v x CT → Has S.kinds Cd i (q v) ∧ VK S.cmap C i (q v) x CT) →
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs xs CT →
+        Has S.kinds Cd (.tuple ks) (.TupleV (vs.map q)) ∧ VKs S.cmap C ks (vs.map q) xs CT
+  | [], _, _, _, .tupleNil, h => ⟨.tupleNil, h⟩
+  | _ :: _, _ :: _, _ :: _, hq, .tupleCons h hs, hv => by
+    obtain ⟨a, b⟩ := hq _ (.head _) _ _ h hv.1
+    obtain ⟨c, d⟩ := kinds_map (fun i hi => hq i (.tail _ hi)) hs hv.2
+    exact ⟨.tupleCons a c, b, d⟩
+  | _ :: _, _ :: _, [], _, .tupleCons _ _, h => h.elim
+
+/-- Values of the kinds `ks` are related after `q` where those of each kind are. -/
+theorem kinds_relTs {q : Value → Value} {Q : Ty → Value → Value → Prop} {τ : LK → Ty} : ∀ {ks : List LK} {vs us xs : List Value},
+    (∀ i ∈ ks, ∀ v w x, Has S.kinds Cd i v → Has S.kinds Cd i w → VK S.cmap C i v x CT → VK S.cmap C i w x CT →
+      Q (τ i) (q v) (q w)) → Has S.kinds Cd (.tuple ks) (.TupleV vs) → Has S.kinds Cd (.tuple ks) (.TupleV us) →
+        VKs S.cmap C ks vs xs CT → VKs S.cmap C ks us xs CT → RelTs Q (ks.map τ) (vs.map q) (us.map q)
+  | [], _, _, _, _, .tupleNil, .tupleNil, _, _ => trivial
+  | _ :: _, _ :: _, _ :: _, _ :: _, hq, .tupleCons h hs, .tupleCons h' hs', hv, hv' =>
+    ⟨hq _ (.head _) _ _ _ h h' hv.1 hv'.1, kinds_relTs (fun i hi => hq i (.tail _ hi)) hs hs' hv.2 hv'.2⟩
+  | _ :: _, _ :: _, _ :: _, [], _, .tupleCons _ _, .tupleCons _ _, h, _ => h.elim
+
+/-- Values of the kinds `ks` that `q` gives for values of these kinds are kept by `q` where those of each kind are. -/
+theorem kinds_fixed {q : Value → Value} : ∀ {ks : List LK} {vs xs : List Value},
+    (∀ i ∈ ks, ∀ v x, Has S.kinds Cd i v → VK S.cmap C i v x CT → q (q v) = q v) →
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs xs CT → (vs.map q).map q = vs.map q
+  | [], _, _, _, .tupleNil, _ => rfl
+  | _ :: _, _ :: _, _ :: _, hq, .tupleCons h hs, hv => by
+    rw [List.map_cons, List.map_cons, hq _ (.head _) _ _ h hv.1, kinds_fixed (fun i hi => hq i (.tail _ hi)) hs hv.2]
+  | _ :: _, _ :: _, [], _, .tupleCons _ _, h => h.elim
+
+/-- Values of kinds whose values are good arguments, typed and related to themselves are so position by position. -/
+theorem kinds_self {τ : LK → Ty} {Rep : Id → List Ty → Value → Prop} : ∀ {ks : List LK} {vs : List Value},
+    (∀ i ∈ ks, ∀ v, Has S.kinds Cd i v → TCV O Ps (τ i) v ∧ GoodArg O Ps Rep (τ i) v ∧
+      Inox.Quotient.ArgRel O Ps Rep (τ i) v v) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        TCVL O Ps (ks.map τ) vs ∧ Inox.Quotient.ArgsRel O Ps Rep (ks.map τ) vs vs ∧ vs.length = (ks.map τ).length ∧
+          ∀ (i : Nat) t a, (ks.map τ)[i]? = some t → vs[i]? = some a → GoodArg O Ps Rep t a
+  | [], _, _, .tupleNil => ⟨.nil, trivial, rfl, fun i _ _ h _ => by simp at h⟩
+  | _ :: _, _ :: _, hq, .tupleCons h hs => by
+    obtain ⟨a, b, c⟩ := hq _ (.head _) _ h
+    obtain ⟨d, e, f, g⟩ := kinds_self (fun i hi => hq i (.tail _ hi)) hs
+    refine ⟨.cons a d, ⟨c, e⟩, by simp [f], fun i t y h1 h2 => ?_⟩
+    cases i with
+    | zero =>
+      simp only [List.map_cons, List.getElem?_cons_zero, Option.some.injEq] at h1 h2
+      exact h1 ▸ h2 ▸ b
+    | succ i => exact g i t y h1 h2
+
 /-- **The applications of one code have results of one lowering**, where the codes are by classes,
 and each function value of a code is a congruent one that the graph of the input answers with its
-results. -/
+results. The function values of the dispatchers of classes may be applied to other arguments in place of those of
+the call (`argMem`), which are of the kinds of the dispatcher, and of one class where the arguments of the call are
+lowered alike. -/
 theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO : O.Sound) (hRs : O.Respects) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
     (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v) (hcl : ∀ xs, Cd.coll xs ↔ Inox.Lowered.Dist O Ps xs)
     (hSC : SortsCmp EC Ps) (hEC : EC = Inox.Quotient.cmpSorts Ps)
@@ -1222,14 +1275,19 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → ∀ j w, TakesCode CT C Cd g j w →
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (dispArgTy σ D τc))
         (Inox.Lowered.kindTy σ D k) j w)
-    {Dc : Id → Bool} {dc : List Id} {δ : Id → Ty} (hCD : ClsData S.cmap C Dc dc) (hTy : ClsTys Ps S.kinds Dc τc δ)
-    (hcls : ∀ g ks k, S.apps g = some (ks, k) → Cls g → clsLKs Dc ks = true)
+    {δ : Id → Ty}
+    (hid : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → ∀ j w, TakesCode CT C Cd g j w →
+      ∀ v, Inox.Quotient.argMem Ps ch w v = v)
+    (hrel : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ j w w', TakesCode CT C Cd g j w → TakesCode CT C Cd g j w' →
+      ∀ vs us vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → Has S.kinds Cd (.tuple ks) (.TupleV us) →
+        VKs S.cmap C ks vs vs' CT → VKs S.cmap C ks us vs' CT →
+          Has S.kinds Cd (.tuple ks) (.TupleV (vs.map (Inox.Quotient.argMem Ps ch w))) ∧
+            RelTs (CSame O Ps) (clsTys τc δ ks) (vs.map (Inox.Quotient.argMem Ps ch w))
+              (us.map (Inox.Quotient.argMem Ps ch w')))
     (hvr : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ a b v', Has S.kinds Cd k a → Has S.kinds Cd k b →
       CSame O Ps (clsTy τc δ k) a b → VK S.cmap C k a v' CT → VK S.cmap C k b v' CT)
     (hwc : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ j w, TakesCode CT C Cd g j w →
       TypedCodeOf O Ps cd (T g) w j ∧ erase (T g) = .FunctionType (clsTys τc δ ks) (clsTy τc δ k) ∧ F w)
-    (hcodeS : ∀ g a b v', Has S.kinds Cd (.code g) a → Has S.kinds Cd (.code g) b →
-      VK S.cmap C (.code g) a v' CT → VK S.cmap C (.code g) b v' CT → CSame O Ps (τc g) a b)
     (hres : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ j w, TakesCode CT C Cd g j w →
       ∀ vs m r, Has S.kinds Cd (.tuple ks) (.TupleV vs) → fapply noGraph O Ps m w vs = .Ok r →
         Has S.kinds Cd k r)
@@ -1244,18 +1302,19 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   by_cases hc0 : Cls g0
   · -- the applications of a dispatcher of classes agree by the classes of the arguments and the results
     intro hw1 vs us vs' hvs hus hv hu n r hr
-    have cks := hcls g0 ks0 k0 hg0 hc0
+    obtain ⟨hvm, hvu⟩ := hrel g0 ks0 k0 hg0 hc0 j0 w0 w0' hw0 hw1 vs us vs' hvs hus hv hu
+    have hum := (hrel g0 ks0 k0 hg0 hc0 j0 w0' w0 hw1 hw0 us vs vs' hus hvs hu hv).1
     obtain ⟨hc1, ht1, hF1⟩ := hwc g0 ks0 k0 hg0 hc0 j0 w0 hw0
     obtain ⟨hc2, -, hF2⟩ := hwc g0 ks0 k0 hg0 hc0 j0 w0' hw1
     obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hF1).1 hr
-    have tr := hres g0 ks0 k0 hg0 hc0 j0 w0 hw0 vs m r hvs hm
+    have tr := hres g0 ks0 k0 hg0 hc0 j0 w0 hw0 _ m r hvm hm
     refine ⟨tr, hlow g0 ks0 k0 hg0 hc0 r tr,
       fun m' => ⟨classGraph_not_stuck hF2, fun u hu0 r' hr' => ?_⟩⟩
     obtain ⟨-, m1, hu'⟩ := (Inox.Quotient.classGraph_applied hO hF2).1 hu0
-    have tu := hres g0 ks0 k0 hg0 hc0 j0 w0' hw1 us m1 u hus hu'
+    have tu := hres g0 ks0 k0 hg0 hc0 j0 w0' hw1 _ m1 u hum hu'
     have hcs := hc1.csame hCC hc2
     rw [ht1] at hcs
-    obtain ⟨m3, u1, h3, h4⟩ := csame_apply hO hTW hcs (csames_of_cls off hCD hTy hcodeS cks hvs hus hv hu)
+    obtain ⟨m3, u1, h3, h4⟩ := csame_apply hO hTW hcs hvu
       (Inox.Truth.fapply_sound_guarded hO hTW hm)
     cases Inox.Bridge.apply_ok_unique hO h3 (Inox.Truth.fapply_sound_guarded hO hTW hu')
     exact hvr g0 ks0 k0 hg0 hc0 _ _ _ tr tu h4 hr'
@@ -1284,12 +1343,14 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   obtain ⟨l1, z1, -⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hka hvs
   obtain ⟨l2, z2, -⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hka hus
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
+  rw [List.map_id'' (hid g ks k hg hcg j w hj)] at hm
   have hkf := fnFree_kindTy (σ := σ) (D := D) k
   have hkc : Inox.Quotient.adtsCmpT Ps (Inox.Lowered.kindTy σ D k) = true :=
     Inox.Quotient.adtCmp_of_cmpT (hEC ▸ cmpT_kindTy hcmp _ k2)
   have tr := hf.typed hkf hkc vs l1 z1 m r hm
   refine ⟨hhas tr, fun m' => ⟨classGraph_not_stuck hf'.ans, fun u hu0 => ?_⟩⟩
   obtain ⟨-, m1, hu'⟩ := (Inox.Quotient.classGraph_applied hO hf'.ans).1 hu0
+  rw [List.map_id'' (hid g ks k hg hcg j w' hj')] at hu'
   have tu0 := hf'.typed hkf hkc us l2 z2 m1 u hu'
   have tu := hhas tu0
   -- the arguments are related by way of others, where those that are functions are the same
@@ -1341,18 +1402,21 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
 /-- A graph that answers the dispatchers with the results of the applications (`appBy`) answers them as
 the input and the semantics apply the function values, where the applications of one code agree and
 the source graph answers the function values with their results. The evaluator has the results that
-the semantics has (`hD`, `fapply_of_apply`). -/
+the semantics has (`hD`, `fapply_of_apply`), where it applies the function values to the same arguments, as it does
+those of results of scalars. -/
 theorem appsOk_by {G : Graph} (hO : O.Sound)
     (hD : ∀ {n w vs r}, apply O Ps true n w vs = .Ok r → ∃ m, fapply noGraph O Ps m w vs = .Ok r)
     {M : LK → Value → Prop} (hA : AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M)
     (hG : ∀ g ks k, S.apps g = some (ks, k) →
       G g = some (appBy (classGraph O Ps ch A F) O Ps S C Cd CT M g ks k))
-    (hF : ∀ g w, Cd g w → F w) : AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT where
+    (hF : ∀ g w, Cd g w → F w)
+    (hid : ∀ g ks k, S.apps g = some (ks, k) → k.primLike = true → ∀ w, Cd g w → ∀ v, Inox.Quotient.argMem Ps ch w v = v) :
+    AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT where
   ok := appsBy_apps hA hG
   stuck := appsBy_stuck hG
-  sem g ks k hg w hw j B hj hB vs vs' hvs hv _ r hr :=
+  sem g ks k hg hkp w hw j B hj hB vs vs' hvs hv _ r hr :=
     appsBy_apps hA hG g ks k hg w hw j B hj hB vs vs' hvs hv 1 r
-      ((Inox.Quotient.classGraph_applied hO (hF g w hw)).2 ⟨by decide, hD hr⟩)
+      ((Inox.Quotient.classGraph_applied hO (hF g w hw)).2 ⟨by decide, by rw [List.map_id'' (hid g ks k hg hkp w hw)]; exact hD hr⟩)
 
 /-- The graph of the input answers the applications of closures only, and unfolds the lambdas that the
 lowering reduces, where `F` holds of closures and of none of these lambdas. -/

@@ -207,6 +207,224 @@ theorem SiteR.view_of_kept {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : Li
   refine ⟨L', s, hL, hwu.within.mono hUL', hc, ?_⟩
   rw [hfi, site_call_keep has hk, ← hs.plain_view hO hv, plainOf_unmarked hu]
 
+/-! ## Arguments that are kept except at replaced `let` marks -/
+
+/-- A constant has no marks. -/
+theorem unmarked_uconst (s : native_String) (T : SmtType) : Unmarked (.UConst s T) :=
+  .mk rfl (by simp [argsOf])
+
+/-- A constant is kept by `rec` whatever the facts, where constants aren't special. -/
+theorem keep_uconst {o : Ops} (hO : Hyp o) (hsp : ∀ s T, o.special (.UConst s T) = false)
+    (s : native_String) (T : SmtType) (fs : List SmtTerm) : Keep o fs (.UConst s T) :=
+  .op (hsp s T) rfl rfl rfl
+    ⟨by cases h : o.quotEq (.UConst s T)
+        · rfl
+        · obtain ⟨_, _, hc⟩ := hO.quotEqEq _ h; cases hc,
+     hO.noQuotArg _, hO.noClass _, hO.noInv _,
+     by cases h : o.truthOf (.UConst s T)
+        · rfl
+        · obtain ⟨_, _, hc⟩ := hO.truthApp _ (by simp [h]); cases hc⟩
+    (by simp [argsOf])
+
+/-- Replacing an `ite` leaves any term without `ite` subterms unchanged. -/
+private theorem rt_eq_of_no_ite {m bd : SmtTerm} (hm : ∃ c x y, m = .ite c x y) :
+    ∀ (k : Nat) {t : SmtTerm}, (∀ u, SubIn t u → ∀ c x y, u ≠ .ite c x y) → replaceT m bd k t = t
+  | 0, _, _ => rfl
+  | k + 1, t, hni => by
+    have hne : t ≠ m := by obtain ⟨c, x, y, rfl⟩ := hm; exact hni _ .refl c x y
+    rcases rep_view (m := m) (bd := bd) (k + 1) t with ⟨rfl, -, -⟩ | ⟨-, e⟩
+    · exact absurd rfl hne
+    · rw [e]
+      have hargs : (argsOf t).map (replaceT m bd k) = argsOf t := by
+        conv => rhs; rw [← List.map_id (argsOf t)]
+        exact List.map_congr_left fun a ha => rt_eq_of_no_ite hm k fun u hu => hni u (.arg ha hu)
+      have hsub : k + 1 - 1 = k := Nat.add_sub_cancel k 1
+      rw [hsub, hargs, withArgsOf_argsOf]
+
+/-- Replacing an `ite` mark in another `let` mark keeps it a `let` mark. -/
+private theorem letVarOf_withArgs_rt {m bd t : SmtTerm} (hm : ∃ c x y, m = .ite c x y) {nm : native_String}
+    {v : SmtTerm} (hv : letVarOf t = some (nm, v)) (k : Nat) :
+    ∃ v', letVarOf (withArgsOf t ((argsOf t).map (replaceT m bd k))) = some (nm, v') := by
+  unfold letVarOf at hv
+  split at hv
+  · cases hv
+    rename_i y w
+    have hc : replaceT m bd k (.xor (.eq (.String nm) (.String y)) (.Boolean true)) =
+        .xor (.eq (.String nm) (.String y)) (.Boolean true) :=
+      rt_eq_of_no_ite hm k fun u hu c x z he => by
+        subst he
+        cases hu with
+        | arg ha hu =>
+          simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+          rcases ha with rfl | rfl
+          · cases hu with
+            | arg ha hu =>
+              simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+              rcases ha with rfl | rfl <;> (cases hu with | arg ha _ => simp [argsOf] at ha)
+          · cases hu with | arg ha _ => simp [argsOf] at ha
+    refine ⟨replaceT m bd k v, ?_⟩
+    show letVarOf (.ite (replaceT m bd k (.xor (.eq (.String nm) (.String y)) (.Boolean true)))
+      (replaceT m bd k v) (replaceT m bd k w)) = some (nm, replaceT m bd k v)
+    rw [hc]
+    rfl
+  · cases hv
+
+/-- Replacing an `ite` mark by a constant leaves `isForall (.not x)` unchanged. -/
+private theorem isForall_not_rt {m bd : SmtTerm} (hm : ∃ c x y, m = .ite c x y)
+    (hbd : ∃ s T, bd = .UConst s T) (k : Nat) (x : SmtTerm) :
+    isForall (.not (replaceT m bd k x)) = isForall (.not x) := by
+  by_cases hex : ∃ y T b, x = .exists y T b
+  · obtain ⟨y, T, b, rfl⟩ := hex
+    have hno : replaceT m bd k (.exists y T b) = .exists y T b := by
+      rcases rep_view (m := m) (bd := bd) k (.exists y T b) with ⟨he, -, -⟩ | ⟨-, e⟩
+      · obtain ⟨_, _, _, h⟩ := hm; rw [h] at he; cases he
+      · rw [e]; rfl
+    rw [hno]
+  · have hne : ∀ y T b, x ≠ .exists y T b := fun y T b h => hex ⟨y, T, b, h⟩
+    rcases rep_view (m := m) (bd := bd) k x with ⟨_, -, e⟩ | ⟨-, e⟩
+    · rw [e]; obtain ⟨s, T, rfl⟩ := hbd
+      cases x <;> first | exact (hne _ _ _ rfl).elim | rfl
+    · rw [e]
+      cases x <;> first | exact (hne _ _ _ rfl).elim | rfl
+
+/-- Arguments built from `Keep.op` / `Keep.not` nodes and `letVarOf` marks: the calls in `Formulas-1` and `BST-1`
+whose arguments are `let`-bound calls have this shape before `recLets` replaces the marks by constants. -/
+inductive KeptMod (o : Ops) : SmtTerm → Prop
+  | mark {m : SmtTerm} {x : native_String} {v : SmtTerm} : letVarOf m = some (x, v) → KeptMod o m
+  | op {e : SmtTerm} : o.special e = false → assumeOf e = none → letOf e = none → opCase e = true →
+      Plainly o e → (∀ a ∈ argsOf e, KeptMod o a) → KeptMod o e
+  | not {x : SmtTerm} : o.special (.not x) = false → isForall (.not x) = false → KeptMod o x → KeptMod o (.not x)
+
+/-- Once all marks are removed, a `KeptMod` term is kept by `rec` whatever the facts. -/
+theorem KeptMod.keep_of_unmarked {o : Ops} {t : SmtTerm} (h : KeptMod o t) (hu : Unmarked t) :
+    ∀ fs, Keep o fs t := by
+  induction h with
+  | mark hm =>
+    obtain ⟨h0, -⟩ := hu
+    exact absurd h0 (markOf_of_letVarOf hm)
+  | op hs ha hl hc hp _ ih =>
+    intro fs
+    obtain ⟨-, hau⟩ := hu
+    exact .op hs ha hl hc hp fun a ha' => ih a ha' (hau a ha') fs
+  | not hs hf _ ih =>
+    intro fs
+    obtain ⟨-, hau⟩ := hu
+    exact .not hs hf (ih (hau _ (by simp [argsOf])) fs)
+
+/-- A `KeptMod` term stays `KeptMod` when a `letVarOf` mark is replaced by a headless constant. -/
+theorem KeptMod.replaceT {o : Ops} (hO : Hyp o) (hR : LetsTame.ReplHyp o)
+    (hsp : ∀ s T, o.special (.UConst s T) = false) {m bd : SmtTerm}
+    (hm : (letVarOf m).isSome = true) (hbd : ∃ s T, bd = .UConst s T) (hbh : Headless o bd) :
+    ∀ (k : Nat) {t : SmtTerm}, KeptMod o t → KeptMod o (Gen.replaceT m bd k t)
+  | 0, _, h => h
+  | k + 1, t, h => by
+    have hmi : ∃ c x y, m = .ite c x y := LetsTame.ite_of_letVarOf hm
+    rcases rep_view (m := m) (bd := bd) (k + 1) t with ⟨rfl, -, e⟩ | ⟨-, e⟩
+    · rw [e]
+      obtain ⟨s, T, rfl⟩ := hbd
+      exact .op (hsp s T) rfl rfl rfl
+        ⟨by cases hq : o.quotEq (.UConst s T)
+            · rfl
+            · obtain ⟨_, _, hc⟩ := hO.quotEqEq _ hq; cases hc,
+         hO.noQuotArg _, hO.noClass _, hO.noInv _,
+         by cases ht : o.truthOf (.UConst s T)
+            · rfl
+            · obtain ⟨_, _, hc⟩ := hO.truthApp _ (by simp [ht]); cases hc⟩
+        (by simp [argsOf])
+    · have hsub : k + 1 - 1 = k := Nat.add_sub_cancel k 1
+      have hr_eq : withArgsOf t ((argsOf t).map (Gen.replaceT m bd k)) = Gen.replaceT m bd (k + 1) t := by
+        rw [e, hsub]
+      rw [← hr_eq]
+      cases h with
+      | mark hv =>
+        obtain ⟨v', hv'⟩ := letVarOf_withArgs_rt hmi hv k
+        exact .mark hv'
+      | @op e₀ hs ha hl hc hp hargs =>
+        have hop_eq : opCase (withArgsOf e₀ ((argsOf e₀).map (Gen.replaceT m bd k))) = true := by
+          cases e₀ <;> simp_all [opCase, withArgsOf]
+        have hass_eq : assumeOf (withArgsOf e₀ ((argsOf e₀).map (Gen.replaceT m bd k))) = none := by
+          cases e₀ <;> simp_all [opCase, withArgsOf, assumeOf]
+        have hlet_eq : letOf (withArgsOf e₀ ((argsOf e₀).map (Gen.replaceT m bd k))) = none := by
+          cases e₀ <;> simp_all [opCase, withArgsOf, letOf]
+        have hpl : Plainly o (withArgsOf e₀ ((argsOf e₀).map (Gen.replaceT m bd k))) := by
+          rw [hr_eq]
+          exact ⟨hR.quotRepl m bd (k + 1) e₀ hm hbd hp.1, hO.noQuotArg _, hO.noClass _, hO.noInv _,
+            Option.isNone_iff_eq_none.mp (by
+              have := hR.truthRepl m bd (k + 1) e₀ hm hbd hbh (by simp [hp.2.2.2.2])
+              simpa [Option.isNone_iff_eq_none] using this)⟩
+        refine .op (hr_eq ▸ hR.specialRepl m bd (k + 1) e₀ hm hbd hs) hass_eq hlet_eq hop_eq hpl ?_
+        intro a ha'
+        rw [argsOf_withArgsOf _ _ (by simp)] at ha'
+        obtain ⟨a₀, ha₀, rfl⟩ := List.mem_map.mp ha'
+        exact KeptMod.replaceT hO hR hsp hm hbd hbh k (hargs a₀ ha₀)
+      | @not x hs hf hx =>
+        have hx' := KeptMod.replaceT hO hR hsp hm hbd hbh k hx
+        show KeptMod o (.not (Gen.replaceT m bd k x))
+        exact .not (hO.specialNot _) (by rw [isForall_not_rt hmi hbd k x]; exact hf) hx'
+
+/-- `KeptMod` is preserved along any sequence of `Repl` steps whose bound constants head no call. -/
+theorem Repl.keptMod {o : Ops} (hO : Hyp o) (hR : LetsTame.ReplHyp o)
+    (hsp : ∀ s T, o.special (.UConst s T) = false) {x y : SmtTerm} (h : Repl o x y)
+    (hbdh : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd → Headless o bd)
+    (hx : KeptMod o x) : KeptMod o y := by
+  induction h with
+  | refl => exact hx
+  | step _ hm hre hbd _ ih =>
+    have hbc : ∃ s T, _ = .UConst s T := by
+      rcases hbd with ⟨rfl, h'⟩ | ⟨n, rfl⟩
+      · exact h'
+      · exact hO.freshLeaf n "lt" _
+    exact ih.replaceT hO hR hsp (by simp [hm]) hbc (hbdh _ _ _ _ _ hm hre hbd) _
+
+/-- A replaced call is `ReplDone` once all its marks are removed and its source arguments are `KeptMod`. -/
+theorem replDone_of_keptMod {o : Ops} (hO : Hyp o) (hR : LetsTame.ReplHyp o)
+    (hsp : ∀ s T, o.special (.UConst s T) = false)
+    (hbdh : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd → Headless o bd)
+    {s s' : SmtTerm} (hr : Repl o s s') (hu : Unmarked s') (hk : ∀ a ∈ argsOf s, KeptMod o a) :
+    ReplDone o s' := by
+  refine ⟨hu, fun a' ha' fs => ?_⟩
+  have hargs : ∀ {x y : SmtTerm}, Repl o x y → (∀ a ∈ argsOf x, KeptMod o a) →
+      (∃ s₀ T₀, y = .UConst s₀ T₀) ∨ ∀ a' ∈ argsOf y, KeptMod o a' := by
+    intro x y hxy hx
+    induction hxy with
+    | refl => exact .inr hx
+    | @step x y m v re bd nm k _ hm hre hbd _ ih =>
+      have hbc : ∃ s₀ T₀, bd = .UConst s₀ T₀ := by
+        rcases hbd with ⟨rfl, h'⟩ | ⟨n, rfl⟩
+        · exact h'
+        · exact hO.freshLeaf n "lt" _
+      rcases rep_view (m := m) (bd := bd) k y with ⟨_, -, e⟩ | ⟨-, e⟩
+      · rw [e]; exact .inl hbc
+      · rcases ih with hU | hya
+        · obtain ⟨s₀, T₀, rfl⟩ := hU
+          rw [e]; exact .inr (by simp [argsOf])
+        · rw [e]
+          refine .inr fun z hz => ?_
+          rw [argsOf_withArgsOf _ _ (by simp)] at hz
+          obtain ⟨z₀, hz₀, rfl⟩ := List.mem_map.mp hz
+          exact (hya z₀ hz₀).replaceT hO hR hsp (by simp [hm]) hbc (hbdh _ _ _ _ _ hm hre hbd) _
+  rcases hargs hr hk with hU | ha'k
+  · obtain ⟨s₀, T₀, rfl⟩ := hU
+    simp [argsOf] at ha'
+  · obtain ⟨-, hau⟩ := hu
+    exact (ha'k a' ha').keep_of_unmarked (hau a' ha') fs
+
+/-- **`SiteAReplaced` from the generator invariant that every `SiteA` witness has its marks replaced (`Unmarked`)
+and its source arguments `KeptMod`** (as for calls whose arguments are `let`-bound calls in `Formulas-1` and
+`BST-1`). -/
+theorem siteAReplaced_of_keptMod {o : Ops} (hO : Hyp o) (hR : LetsTame.ReplHyp o)
+    (hsp : ∀ s T, o.special (.UConst s T) = false)
+    (hbdh : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd → Headless o bd)
+    {start e₀ : SmtTerm} {P : List PathRow}
+    (h : ∀ g fi, SiteA o start e₀ P g fi →
+      ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧
+        o.call s = true ∧ o.call s' = true ∧ Unmarked s' ∧ (∀ a ∈ argsOf s, KeptMod o a) ∧
+        ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ fi = withArgsOf s' as) :
+    SiteAReplaced o start e₀ P := by
+  intro g fi hs
+  obtain ⟨L, L', s, s', k, hL, hr, hw, hrs, hc, hc', hu, hkm, has⟩ := h g fi hs
+  exact ⟨L, L', s, s', k, hL, hr, hw, hrs, hc, hc', replDone_of_keptMod hO hR hsp hbdh hrs hu hkm, has⟩
+
 end Sites
 
 end Inox.Rules.Coverage.Gen

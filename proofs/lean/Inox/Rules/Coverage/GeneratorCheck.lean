@@ -74,6 +74,19 @@ decreasing_by
   · exact argsOf_lt ha
   · exact bodiesOf_lt hb
 
+theorem allFree_of_free {p : SmtTerm → Bool} : ∀ t, Free (fun t => p t = false) t → allFree p t = true
+  | t, h => by
+    unfold allFree
+    simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall]
+    refine ⟨⟨?_, fun a ha => allFree_of_free a (h.args a ha)⟩, fun b hb => allFree_of_free b (h.bodies b hb)⟩
+    cases hp : p t
+    · exact absurd hp h.not
+    · rfl
+termination_by t => sizeOf t
+decreasing_by
+  · exact argsOf_lt ha
+  · exact bodiesOf_lt hb
+
 /-- No subterm of `t` is a call. -/
 def freeB (o : Ops) (t : SmtTerm) : Bool := allFree (fun s => !o.call s) t
 
@@ -95,6 +108,17 @@ theorem noShadow_of_noShadowB {x : native_String} {t : SmtTerm} (h : noShadowB x
   have := this m hm
   simp [hv] at this
 
+/-- `QFree`, checked. -/
+def qfreeB (o : Ops) (t : SmtTerm) : Bool := allFree (fun s => !(isForall s && !freeB o s)) t
+
+theorem qfree_of_qfreeB {o : Ops} {t : SmtTerm} (h : qfreeB o t = true) : QFree o t :=
+  free_weakenP (fun u ⟨hf, hnc⟩ => by
+    have : freeB o u = false := by
+      cases hfb : freeB o u
+      · rfl
+      · exact absurd (free_of_freeB hfb) hnc
+    simp [hf, this]) (free_of_allFree t h)
+
 /-- `AndKept`, checked. -/
 def andKeptB (q : SmtTerm) : Bool :=
   !isAndB q || (decide ((andParts q).foldr SmtTerm.and (.Boolean true) = q) && decide (SmtTerm.Boolean true ∉ andParts q))
@@ -110,14 +134,15 @@ theorem orKept_of_B {q : SmtTerm} (h : orKeptB q = true) : OrKept q := fun hq =>
   simp only [orKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
 
 /-- The conditions of `Tame` at the root of `e`, where `hd` tells the symbols that may be the functions of calls
-(`hd t = false` only where `t` is `Headless`). -/
-def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
+(`hd t = false` only where `t` is `Headless`), the conditions of assumptions without calls where `st` says so
+(`TameAt o st`). -/
+def tameRootB (o : Ops) (hd : SmtTerm → Bool) (st v : Bool) (e : SmtTerm) : Bool :=
   !o.special e &&
   (match assumeOf e with
-    | some (c, _) => freeB o c && !mentions o.special 1000 c && allFree (fun s => (letVarOf s).isNone) c
+    | some (c, _) => (!(st || (o.partialFns && polarized o c)) || freeB o c) && !mentions o.special 1000 c && allFree (fun s => (letVarOf s).isNone) c
     | none => true) &&
   (match letVarOf e with
-    | some (x, w) => decide (e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) w w)
+    | some (x, w) => decide (e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) w w) && qfreeB o w
     | none => true) &&
   (match letOf e with
     | some (ms, b) => ms.all fun m => match letVarOf m with
@@ -137,31 +162,93 @@ def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool 
     | .Apply f _ => decide (f = a)
     | _ => false)
 
-/-- `e` is tame where `v` says whether `rec` visits it: its root and its operands are. -/
-def tameAtB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
-  tameRootB o hd v e && (argsOf e).attach.all fun a => tameAtB o hd (decide (a.1 ∈ visited e)) a.1
+/-- `e` is a quantifier without calls, in which no symbol may be the function of a call (`TameAt.closedQ`). -/
+def closedQB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool :=
+  isForall e && !o.special e && freeB o e && allFree (fun s => !hd s) e &&
+    (argsOf e).all fun a => !hd (spine a).1 || o.call a
+
+/-- A let form with a call, or a mark of a let whose value may have the function of a call in it (the Bool form of
+the lets of `TameAt.quant`). -/
+def badLetB (o : Ops) (hd : SmtTerm → Bool) (s : SmtTerm) : Bool :=
+  ((letOf s).isSome && !freeB o s) || (match letVarOf s with
+    | some (_, u) => !allFree (fun t => !hd t) u
+    | none => false)
+
+/-- `e` is a quantifier with calls, all in its conjuncts with variables, whose lets are as `TameAt.quant` asks. -/
+def quantB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool :=
+  isForall e && !o.special e && !freeB o e && allFree (fun s => !badLetB o hd s) e &&
+    (o.liftAsm e).1.all (freeB o) && (quantConjs o e).all (fun x => !x.2.isEmpty || freeB o x.1) &&
+    (argsOf e).all fun a => !hd (spine a).1 || o.call a
+
+/-- `e` is tame where `v` says whether `rec` visits it (`TameAt o st v`): it is a quantifier, or its root and its
+operands are. -/
+def tameAtB (o : Ops) (hd : SmtTerm → Bool) (st v : Bool) (e : SmtTerm) : Bool :=
+  closedQB o hd e || quantB o hd e ||
+    (tameRootB o hd st v e && (argsOf e).attach.all fun a => tameAtB o hd st (decide (a.1 ∈ visited e)) a.1)
 termination_by sizeOf e
 decreasing_by exact argsOf_lt a.2
 
-def tameB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool := tameAtB o hd true e
+def tameB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool := tameAtB o hd true true e
 
 theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t) :
-    ∀ v e, tameAtB o hd v e = true → TameAt o true v e
-  | v, e, h => by
+    ∀ st v e, tameAtB o hd st v e = true → TameAt o st v e
+  | st, v, e, h => by
       unfold tameAtB at h
+      rw [Bool.or_eq_true, Bool.or_eq_true] at h
+      rcases h with (hq | hq) | h
+      · unfold closedQB at hq
+        simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hq
+        obtain ⟨⟨⟨⟨hf, hs⟩, hc⟩, hb⟩, hh⟩ := hq
+        refine .closedQ hf hs (fun a ha' hn hc' => ?_) (free_of_freeB hc)
+          (free_weakenP (fun u hu => ?_) (free_of_allFree e hb))
+        · have := hh a ha'
+          cases hhq : hd (spine a).1
+          · exact (hn (hhd _ hhq)).elim
+          · rw [hhq, hc'] at this; cases this
+        · cases hh' : hd u
+          · exact (hu (hhd u hh')).elim
+          · simp
+      · unfold quantB at hq
+        simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hq
+        obtain ⟨⟨⟨⟨⟨⟨hf, hs⟩, hc⟩, hb⟩, ha⟩, hcl⟩, hh⟩ := hq
+        refine .quant hf hs (fun a ha' hn hc' => ?_) (fun h => ?_) (free_weakenP (fun u hu => ?_) (free_of_allFree e hb))
+          (fun a ha' => free_of_freeB (ha a ha')) (fun x hx hx2 => free_of_freeB ?_)
+        · have := hh a ha'
+          cases hhq : hd (spine a).1
+          · exact (hn (hhd _ hhq)).elim
+          · rw [hhq, hc'] at this; cases this
+        · have := allFree_of_free (p := fun s => !o.call s) e (free_weakenP (fun u hu => by simpa using hu) h)
+          unfold freeB at hc; rw [hc] at this; cases this
+        · rcases hu with ⟨hl, hnc⟩ | ⟨x, w, hv, hnb⟩
+          · have : freeB o u = false := by
+              cases hfb : freeB o u
+              · rfl
+              · exact absurd (free_of_freeB hfb) hnc
+            simp [badLetB, hl, this]
+          · have : allFree (fun t => !hd t) w = false := by
+              cases haf : allFree (fun t => !hd t) w
+              · rfl
+              · refine absurd (free_weakenP (fun u hu => ?_) (free_of_allFree w haf)) hnb
+                cases hh' : hd u
+                · exact (hu (hhd u hh')).elim
+                · simp
+            simp [badLetB, hv, this]
+        · have := hcl x hx; simp [hx2] at this; exact this
       simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
       obtain ⟨hr, hargs⟩ := h
       unfold tameRootB at hr
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hr
       obtain ⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hns⟩, hf⟩, hshape⟩, hbod⟩, hhead⟩ := hr
-      refine ⟨hs, fun c b hab => ?_, fun x w hv => ?_, fun ms b hlo m hm x w hv => ?_, fun f a he => ?_,
-        fun x y he => ?_, fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' hn hc => ?_,
-        fun a ha' => tameAt_of_tameAtB hhd _ a (hargs a ha')⟩
+      refine .mk hs (fun c b hab => ?_) (fun x w hv => ?_) (fun ms b hlo m hm x w hv => ?_) (fun f a he => ?_)
+        (fun x y he => ?_) (fun x y he => ?_) (fun x y he => ?_) (fun b hb => ?_) (fun a ha' hn hc => ?_)
+        (fun a ha' => tameAt_of_tameAtB hhd st _ a (hargs a ha'))
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
-        exact ⟨fun _ => free_of_freeB ha.1.1, ha.1.2,
+        exact ⟨fun hs => free_of_freeB (by simpa [hs] using ha.1.1), ha.1.2,
           free_weakenP (fun u hu => by simp_all) (free_of_allFree c ha.2)⟩
-      · rw [hv] at hl; simpa using hl
+      · rw [hv] at hl
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hl
+        exact ⟨hl.1, qfree_of_qfreeB hl.2⟩
       · rw [hlo] at hns
         simp only [List.all_eq_true] at hns
         have := hns m hm
@@ -193,12 +280,12 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
           split at this
           · next f y => exact ⟨y, by simp only [decide_eq_true_eq] at this; rw [this]⟩
           · cases this
-termination_by _ e => sizeOf e
+termination_by _ _ e => sizeOf e
 decreasing_by exact argsOf_lt ha'
 
 theorem tame_of_tameB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t) {e : SmtTerm}
     (h : tameB o hd e = true) : Tame o e :=
-  tameAt_of_tameAtB hhd true e h
+  tameAt_of_tameAtB hhd true true e h
 
 /-- The rows of the paths of `c` are printed by `define` steps of `sts` through `w` and `v`, and `v` expands
 each blocker to its row; so are the meanings of the symbols, which `v` expands to them. -/
@@ -898,6 +985,18 @@ partial def matchT (pv : native_String → Bool) (σ : Binding) : SmtTerm → Sm
     else if ps.length != ts.length || withArgsOf p ts != t then none
     else (ps.zip ts).foldlM (fun σ (x, y) => matchT pv σ x y) σ
 
+/-- The statement `t` of a source expression as the generator walked it: where the certificate prints a
+quantifier at the polarity `true`, it prints it as the assumption `(assume q true)` (the abstracted source of the
+`Forall` case, `Assume(forall, BooleanLiteral(true))`), which Logos reads with its mark, `(ite (xor q false) true
+true)`. The generator walked the quantifier itself, and an assumption of it would fail where it doesn't hold. -/
+partial def unprintForalls (t : SmtTerm) : SmtTerm :=
+  match t with
+  | .ite (.xor q (.Boolean false)) (.Boolean true) (.Boolean true) =>
+    if isForall q then unprintForalls q else withArgsOf t ((argsOf t).map unprintForalls)
+  | .exists x T b => .exists x T (unprintForalls b)
+  | .forall x T b => .forall x T (unprintForalls b)
+  | t => if (argsOf t).isEmpty then t else withArgsOf t ((argsOf t).map unprintForalls)
+
 /-- The names of the constants of `t`. -/
 def constNames (t : SmtTerm) : List native_String :=
   (match t with | .UConst s _ => [s] | _ => []) ++ (argsOf t).attach.flatMap fun a => constNames a.1
@@ -998,9 +1097,10 @@ def printedCheck (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_
 
 /-- At the model's fuel, where the refinements have no calls (`Hyp.truthPlain`). -/
 theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} {ls : List SmtTerm} (hO : Hyp o) {hd : SmtTerm → Bool}
-    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} (h : printedCheck r o hd nm ls = true) :
+    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} (h : printedCheck r o hd nm ls = true)
+    (hP : TruthPlain o) :
     PrintedThroughViews r ((findAll r o ls).map (Found.inst r o genFuel)) :=
-  printedThroughViews_of_checkOn hO hhd h fun _ _ => fuelOk_plain hO (Nat.le_refl _)
+  printedThroughViews_of_checkOn hO hhd h fun _ _ => fuelOk_plain hP (Nat.le_refl _)
 
 end Sites
 

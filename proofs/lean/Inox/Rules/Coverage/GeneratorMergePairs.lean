@@ -44,12 +44,12 @@ theorem rk_pairBlock {o : Ops} {r : SmtTerm → SmtTerm → G SmtTerm}
 
 variable {X : Ctx}
 
-theorem SubT.trans {u v t : SmtTerm} (h1 : SubT u v) (h2 : SubT v t) : SubT u t := by
+theorem SubU.trans {u v t : SmtTerm} (h1 : SubU u v) (h2 : SubU v t) : SubU u t := by
   induction h2 with
   | refl => exact h1
   | arg ha _ ih => exact .arg ha ih
 
-theorem subT_spineOf_args {t a : SmtTerm} (h : a ∈ (spineOf t).2) : SubT a t := by
+theorem subT_spineOf_args {t a : SmtTerm} (h : a ∈ (spineOf t).2) : SubU a t := by
   by_cases hx : ∃ f x, t = .Apply f x
   · obtain ⟨f, x, rfl⟩ := hx
     rw [spineOf_apply] at h
@@ -62,7 +62,7 @@ theorem subT_spineOf_args {t a : SmtTerm} (h : a ∈ (spineOf t).2) : SubT a t :
     simp at h
 termination_by sizeOf t
 
-theorem subT_spineOf_head (t : SmtTerm) : SubT (spineOf t).1 t := by
+theorem subT_spineOf_head (t : SmtTerm) : SubU (spineOf t).1 t := by
   by_cases hx : ∃ f x, t = .Apply f x
   · obtain ⟨f, x, rfl⟩ := hx
     rw [spineOf_apply]
@@ -72,7 +72,7 @@ theorem subT_spineOf_head (t : SmtTerm) : SubT (spineOf t).1 t := by
 termination_by sizeOf t
 
 /-- **The calls of a term are subterms of it.** -/
-theorem mem_fnCalls {o : Ops} : ∀ {n : Nat} {t u : SmtTerm}, u ∈ fnCalls o n t → SubT u t ∧ o.fnCall u = true
+theorem mem_fnCalls {o : Ops} : ∀ {n : Nat} {t u : SmtTerm}, u ∈ fnCalls o n t → SubU u t ∧ o.fnCall u = true
   | 0, _, _, h => by simp [fnCalls] at h
   | n + 1, t, u, h => by
     unfold fnCalls at h

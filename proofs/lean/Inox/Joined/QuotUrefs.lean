@@ -155,15 +155,15 @@ theorem uref_typed [ByResults] (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingW
   exact ⟨bs, hbs, ref_held hO hR hTW hbe ht⟩
 
 /-- What the graph of the input answers for a call of an uninterpreted function whose interpretation it answers
-by its results is a result of the call in the semantics. -/
+by its results, applied to the arguments as they are, is a result of the call in the semantics. -/
 theorem unintEvalAt_noGraph {ch : Value → Value} {A : Id → Option (List Ty)} {F : Value → Prop} {f : Id} {θ : List Ty}
-    {i : Interpretation} (hO : O.Sound) (hi : lookup_interpretation R.interps f θ = .Ok i) (hF : F (interpClo i)) {n : Int}
+    {i : Interpretation} (hO : O.Sound) (hq : ∀ f, Inox.Quotient.capsArgs ch f = false) (hi : lookup_interpretation R.interps f θ = .Ok i) (hF : F (interpClo i)) {n : Int}
     {vs : List Value} {v : Value} (hv : unintEvalAt (classGraph O R.program ch A F) O R.program n f θ vs = .Ok v) :
     ∃ m, unintEvalAt noGraph O R.program m f θ vs = .Ok v := by
   cases i with
   | Interpretation f' θ' ps pts r b =>
   have hu : (classGraph O R.program ch A F).unint f θ =
-      Inox.Quotient.resultApps O R.program F (interpClo (.Interpretation f' θ' ps pts r b)) := by
+      Inox.Quotient.resultApps O R.program F (Inox.Quotient.argMem R.program ch) (interpClo (.Interpretation f' θ' ps pts r b)) := by
     simp only [classGraph, Inox.Quotient.resultUnints, InputRead.program, Inox.Quotient.interps, hi]
   have hap : fapply (classGraph O R.program ch A F) O R.program n (interpClo (.Interpretation f' θ' ps pts r b)) vs = .Ok v := by
     rw [Inox.Quotient.resultApps_some hF] at hu
@@ -171,6 +171,7 @@ theorem unintEvalAt_noGraph {ch : Value → Value} {A : Id → Option (List Ty)}
     rw [Inox.Quotient.fapplyA_app (Inox.Quotient.resultApps_some hF)]
     exact hv
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hF).1 hap
+  rw [List.map_id'' fun v => by simp [Inox.Quotient.argMem, hq]] at hm
   refine ⟨m, ?_⟩
   rw [unintEvalAt_unfolds]
   simp only [InputRead.program, hi]
@@ -181,7 +182,7 @@ theorem unintEvalAt_noGraph {ch : Value → Value} {A : Id → Option (List Ty)}
 
 /-- **The refinements of the results of uninterpreted functions hold as the solver reads them.** -/
 theorem uref_holds [ByResults] {ch : Value → Value} {A : Id → Option (List Ty)} {F : Value → Prop} (hO : O.Sound) (hR : O.Respects)
-    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) (hh : heldOk R.funs R.ctors R.sorts = true)
+    (hq : R.unintTys ≠ [] → ∀ f, Inox.Quotient.capsArgs ch f = false) (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) (hh : heldOk R.funs R.ctors R.sorts = true)
     (hG : HeldOn (classGraph O R.program ch A F) R.funs R.ctors R.sorts)
     (hRR : RefsRead (classGraph O R.program ch A F) O R) (hc : urefsQuotCheck R L = true) {m n : Id} {xs : List Id} {y : Id}
     {pred : Expr} (hm : (m, xs, y, pred) ∈ L.ur) (hfn : L.fn m = L.fn n) (hθ : L.unintTargs m = L.unintTargs n)
@@ -197,7 +198,7 @@ theorem uref_holds [ByResults] {ch : Value → Value} {A : Id → Option (List T
     rw [← hT, Link.unintTyOf, Link.unintTyOf, hfn, hθ]
   obtain ⟨h1, h2⟩ := hargs hT'
   obtain ⟨i, hi⟩ := unintEvalAt_class_ok hv
-  obtain ⟨k, hk⟩ := unintEvalAt_noGraph hO hi (hF i hi) hv
+  obtain ⟨k, hk⟩ := unintEvalAt_noGraph hO (hq (List.ne_nil_of_mem (unintTyOf_spec hT').choose_spec.choose_spec.1)) hi (hF i hi) hv
   obtain ⟨bs, hbs, hr⟩ := uref_typed hO hR hTW hit hT' hbe h1
     (hpar.imp (fun h => hfn ▸ h) fun h => ⟨fun T hT => (h T hT).1, h2 h⟩) hk
   refine ⟨bs, hbs, ?_⟩

@@ -394,6 +394,10 @@ structure Ctx where
   free : native_String → Bool := fun _ => false
   res : native_String → Bool := fun _ => false
   hid : native_String → Bool := fun _ => false
+  /-- the failure literals (`fail`), which the chronological rank leaves out: Inox mentions one in the
+  definitions of the blockers of its assumption before it stores its meaning, of what the condition is where
+  it fails. The order of their steps is in `GeneratorBridge`. -/
+  fail : native_String → Bool := fun _ => false
   /-- the calls of functions (`Ops.fnCall`), which `mergeCalls` merges -/
   call : SmtTerm → Bool := fun _ => false
 
@@ -408,7 +412,7 @@ def Ctx.Plain (X : Ctx) : Prop := ∀ d, X.res d = false ∧ X.hid d = false
 /-- The instance makes the symbol, and it isn't free: the symbols whose steps are ranked. -/
 def Ctx.made (X : Ctx) (d : native_String) : Bool :=
   match X.idx d with
-  | some n => decide (X.k0 ≤ n) && !X.free d && !X.res d
+  | some n => decide (X.k0 ≤ n) && !X.free d && !X.res d && !X.fail d
   | none => false
 
 /-- The prefixes of the free symbols of the type clauses (`Ctx.free`). -/
@@ -442,12 +446,12 @@ def Bad (s : St) (u : SmtTerm) : Prop := (X.isB u ∧ ¬ PathB s u) ∨ Unclosed
 def Known (s : St) (t : SmtTerm) : Prop := Free (Bad X s) t
 
 /-- `u` is a subterm of `t`, outside of binders. -/
-inductive SubT (u : SmtTerm) : SmtTerm → Prop
-  | refl : SubT u u
-  | arg {t a : SmtTerm} : a ∈ argsOf t → SubT u a → SubT u t
+inductive SubU (u : SmtTerm) : SmtTerm → Prop
+  | refl : SubU u u
+  | arg {t a : SmtTerm} : a ∈ argsOf t → SubU u a → SubU u t
 
 /-- The calls in the term are known: the merged calls are read off the printed clauses. -/
-def CallsKnown (s : St) (t : SmtTerm) : Prop := ∀ u, SubT u t → X.isCall u = true → Known X s u
+def CallsKnown (s : St) (t : SmtTerm) : Prop := ∀ u, SubU u t → X.isCall u = true → Known X s u
 
 /-- **The meanings are ranked**: the meaning stored for a symbol mentions another symbol that the
 instance makes only if a meaning of that symbol was stored before. -/
@@ -488,7 +492,7 @@ def HeadsOk (s : St) (e : SmtTerm) : Prop :=
 structure Inv2 (s : St) : Prop where
   start : X.k0 ≤ s.next
   ranked : Ranked X.made s.clauses X.hid
-  below : ∀ d ∈ s.clauses.closed, ∀ n, X.idx d = some n → X.free d = false → n < s.next
+  below : ∀ d ∈ s.clauses.closed, ∀ n, X.idx d = some n → X.free d = false → X.fail d = false → n < s.next
   mranked : MRanked X.made s.clauses
   /-- the constructions of quotients that their symbols stand for are known -/
   builds : ∀ x ∈ s.builds, Known X s x.2
@@ -686,7 +690,7 @@ theorem Known.of_closed {s s' : St} (h : ∀ d ∈ s.clauses.closed, d ∈ s'.cl
 theorem Known.grows {k : Nat} {s s' : St} (h : Grows X k s s') {t : SmtTerm} (ht : Known X s t) : Known X s' t :=
   Known.of_closed (fun _ hd => h.mem_closed hd) h.lhs h.paths ht
 
-theorem Known.sub {s : St} {t u : SmtTerm} (h : SubT u t) (ht : Known X s t) : Known X s u := by
+theorem Known.sub {s : St} {t u : SmtTerm} (h : SubU u t) (ht : Known X s t) : Known X s u := by
   induction h with
   | refl => exact ht
   | arg ha _ ih => exact ih (ht.args _ ha)
@@ -963,7 +967,7 @@ theorem inv2_of_steps {s s' : St} (hs : Inv2 X s) (hn : s.next ≤ s'.next) (hm 
   have hc : s'.clauses.closed = s.clauses.closed := by simp only [Clauses.closed, hm]
   have hcl : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed := fun _ h => by rw [hc]; exact h
   exact ⟨Nat.le_trans hs.start hn, hs.ranked.of_steps hm hst,
-    fun d hd n hi hf => Nat.lt_of_lt_of_le (hs.below d (hc ▸ hd) n hi hf) hn, hs.mranked.of_meanings hm,
+    fun d hd n hi hf hfl => Nat.lt_of_lt_of_le (hs.below d (hc ▸ hd) n hi hf hfl) hn, hs.mranked.of_meanings hm,
     fun x hx => Known.of_closed hcl hl hp (hb x hx), fun x hx => Known.of_closed hcl hl hp (hr x hx),
     fun d m hd hle hdc => hs.young d m hd (Nat.le_trans hn hle) (fun h => hdc (hcl d h)),
     fun x hx ht => (hk x hx ht).of_closed hcl hl hp, hh, hpl, hdl, fun x hx => free_unclosed_of_closed hcl (hgd x hx)⟩
@@ -1064,6 +1068,8 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   freshNotB : ∀ n pfx T, pfx ≠ "b" → ¬ X.isB (o.fresh n pfx T)
   /-- the free symbols are those of the free prefixes -/
   kind : ∀ n pfx T d, o.fresh n pfx T = .UConst d T → X.free d = freePfx pfx
+  /-- the failure literals are those of the prefix `fail` -/
+  failKind : ∀ n pfx T d, o.fresh n pfx T = .UConst d T → X.fail d = (pfx == "fail")
   guard : ∀ (P : SmtTerm → Prop), Leafy P → ∀ t g, o.guard t = some g → Free P t → Free P g
   /-- the invariant of a construction mentions only what it and its symbol do -/
   inv : ∀ (P : SmtTerm → Prop), Leafy P → ∀ res v i, o.invariant res v = some i → Free P res →
@@ -1141,6 +1147,12 @@ theorem Ctx.free_of_made {d : native_String} (h : X.made d = true) : X.free d = 
   · cases hf : X.free d <;> simp_all
   · cases h
 
+theorem Ctx.fail_of_made {d : native_String} (h : X.made d = true) : X.fail d = false := by
+  unfold Ctx.made at h
+  split at h
+  · cases hf : X.fail d <;> simp_all
+  · cases h
+
 theorem HeadsOk.of_known {s : St} (hs : Inv2 X s) {e : SmtTerm} (h : Known X s e) : HeadsOk X s e := by
   intro c T rhs he hm n hn
   subst he
@@ -1148,7 +1160,7 @@ theorem HeadsOk.of_known {s : St} (hs : Inv2 X s) {e : SmtTerm} (h : Known X s e
   have hcl : c ∈ s.clauses.closed := by
     refine Classical.byContradiction fun hn' => hu.not (.inr (.inl ⟨by simp [argsOf], (fun _ h => by cases h), c,
       by simp [mentionsName], hm, .inl hn'⟩))
-  exact hs.below c hcl n hn (Ctx.free_of_made hm)
+  exact hs.below c hcl n hn (Ctx.free_of_made hm) (Ctx.fail_of_made hm)
 
 theorem head_of_guardedSteps {mk : native_String → Bool} (gs : List (SmtTerm × SmtTerm × Tag)) :
     ∀ st ∈ guardedSteps mk gs, ∃ x ∈ gs, ∃ T rhs, x.2.1 = .eq (.UConst st.1 T) rhs := by
@@ -1184,16 +1196,17 @@ theorem fresh_run (o : Ops) (pfx : String) (T : SmtType) (s : St) :
     G.fresh o pfx T s = (o.fresh s.next pfx T, { s with next := s.next + 1 }) := rfl
 
 theorem okAt_fresh {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (pfx : String) (T : SmtType)
-    (hpfx : freePfx pfx = false := by decide) :
+    (hpfx : freePfx pfx = false := by decide) (hfl : (pfx == "fail") = false := by decide) :
     OkAt X k s (G.fresh o pfx T)
       (fun s' r => ∃ d, FreshAt X s r d T ∧ s'.next = s.next + 1 ∧ s'.clauses = s.clauses ∧ r = o.fresh s.next pfx T) := by
   obtain ⟨d, hd, hi⟩ := hG.fresh s.next pfx T
-  have hdc : d ∉ s.clauses.closed := fun h => by have := hs.below d h _ hi (by rw [hG.kind _ _ _ _ hd, hpfx]); omega
+  have hdc : d ∉ s.clauses.closed := fun h => by
+    have := hs.below d h _ hi (by rw [hG.kind _ _ _ _ hd, hpfx]) (by rw [hG.failKind _ _ _ _ hd, hfl]); omega
   have hy := hs.young d _ hi (Nat.le_refl _) hdc
-  have hmk : X.made d = true := by simp [Ctx.made, hi, hs.start, hG.kind _ _ _ _ hd, hpfx, hy.1]
+  have hmk : X.made d = true := by simp [Ctx.made, hi, hs.start, hG.kind _ _ _ _ hd, hpfx, hy.1, hG.failKind _ _ _ _ hd, hfl]
   rw [OkAt, fresh_run]
   refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
-      fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
+      fun d' h n hn hf hfl => by have := hs.below d' h n hn hf hfl; show n < s.next + 1; omega, hs.mranked,
       hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
       hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
       fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
@@ -1309,8 +1322,8 @@ theorem meaning_run (l r : SmtTerm) (s : St) :
   unfold G.meaning; split <;> rfl
 
 theorem lt_of_not_made {d : native_String} (hd : X.made d = false) (hf : X.free d = false)
-    (hr : X.res d = false) {n : Nat} (hn : X.idx d = some n) : n < X.k0 := by
-  simp only [Ctx.made, hn, hf, hr, Bool.not_false, Bool.and_true, decide_eq_false_iff_not, Nat.not_le] at hd
+    (hr : X.res d = false) (hfl : X.fail d = false) {n : Nat} (hn : X.idx d = some n) : n < X.k0 := by
+  simp only [Ctx.made, hn, hf, hr, hfl, Bool.not_false, Bool.and_true, decide_eq_false_iff_not, Nat.not_le] at hd
   exact hd
 
 /-- **Storing a meaning keeps the state**, of a symbol made before, from the number `k` on, whether or
@@ -1337,7 +1350,7 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
     have hm : ∀ d, X.made d = true → Occurs d (l, r).2 → nameOf (l, r).1 ≠ some d →
         d ∈ s.clauses.closed ∧ X.hid d = false :=
       fun d hd ho _ => seen_of_occurs hd hr ho
-    refine ⟨⟨hs.start, let ⟨ρ, B, h⟩ := hs.ranked; ⟨_, _, h.meaning _ hm⟩, fun d hd n hn hf => ?_,
+    refine ⟨⟨hs.start, let ⟨ρ, B, h⟩ := hs.ranked; ⟨_, _, h.meaning _ hm⟩, fun d hd n hn hf hfl => ?_,
       hs.mranked.append _ fun d hd ho _ => mem_closed_of_occurs hd hr ho,
       fun x hx => Known.of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h) (by exact fun _ h => h)
         (by exact fun _ h => h) (hs.builds x hx),
@@ -1360,15 +1373,15 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
         fun _ d T e => ?_, fun _ => hc⟩
     · dsimp only at hd; rw [hc] at hd
       rcases List.mem_append.mp hd with hd | hd
-      · exact hs.below d hd n hn hf
+      · exact hs.below d hd n hn hf hfl
       · obtain ⟨T, e⟩ := hnew d hd
         cases hm : X.made d
         · by_cases hr : X.res d = true
           · by_cases hdc : d ∈ s.clauses.closed
-            · exact hs.below d hdc n hn hf
+            · exact hs.below d hdc n hn hf hfl
             · exact Classical.byContradiction fun hlt => by
                 have := (hs.young d n hn (Nat.le_of_not_lt hlt) hdc).1; rw [hr] at this; cases this
-          · have := lt_of_not_made hm hf (by simpa using hr) hn; have := hs.start; exact Nat.lt_of_lt_of_le ‹_› this
+          · have := lt_of_not_made hm hf (by simpa using hr) hfl hn; have := hs.start; exact Nat.lt_of_lt_of_le ‹_› this
         · exact (hl d T e hm n hn).1
     · obtain ⟨T, e⟩ := hnew d hd
       exact (hl d T e hm n hn).2
@@ -1476,13 +1489,32 @@ theorem okAt_freshFree {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 
   have hnb := notB_fresh hG hb hd
   rw [OkAt, fresh_run]
   refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
-      fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
+      fun d' h n hn hf hfl => by have := hs.below d' h n hn hf hfl; show n < s.next + 1; omega, hs.mranked,
       hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
       hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
       fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
       fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn), hs.guards⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
     fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hnb⟩
+
+/-- **A fresh failure literal keeps the state**: out of the chronological rank (`Ctx.fail`), it is known. -/
+theorem okAt_freshFail {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (T : SmtType) :
+    OkAt X k s (G.fresh o "fail" T) (fun s' r => (∀ s'', Known X s'' r) ∧ s'.next = s.next + 1 ∧
+      s'.clauses = s.clauses ∧ ∃ d, r = .UConst d T ∧ X.made d = false ∧ X.fail d = true ∧ X.idx d = some s.next ∧
+        ∀ T', ¬ X.isB (.UConst d T')) := by
+  obtain ⟨d, hd, hi⟩ := hG.fresh s.next "fail" T
+  have hfl : X.fail d = true := by rw [hG.failKind _ _ _ _ hd]; decide
+  have hmk : X.made d = false := by simp [Ctx.made, hi, hfl]
+  have hnb := notB_fresh hG (by decide) hd
+  rw [OkAt, fresh_run]
+  refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
+      fun d' h n hn hf hfl' => by have := hs.below d' h n hn hf hfl'; show n < s.next + 1; omega, hs.mranked,
+      hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
+      hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
+      fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
+      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn), hs.guards⟩,
+    grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
+    fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hfl, hi, hnb⟩
 
 /-- **The floor keeps the state**: its symbol is free, so it is known. -/
 theorem okAt_floor {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) {e : SmtTerm} (he : Known X s e)
@@ -1495,33 +1527,26 @@ theorem okAt_floor {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s)
 
 /-- **A failure keeps the state**, on a path and of a condition that mention no symbol of no stored
 meaning. -/
-theorem okAt_failure {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (hk : k ≤ s.next)
+theorem okAt_failure {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (_hk : k ≤ s.next)
     {g c : SmtTerm} (cs : String) (hg : Free (Unclosed X s) g) (hc : Known X s c) :
     OkAt X k s (G.failure o g c cs) (fun _ _ => True) := by
   unfold G.failure
   split
   · exact okAt_mono (okAt_guarded hG hs _ hg (.inl hc) (fun _ => CallsKnown.of_known hc) (.of_known hs hc)) fun _ _ _ => trivial
-  · refine okAt_bind (okAt_fresh hG hs "fail" .Bool) fun s1 f hs1 g1 ⟨d, hf, hn, hc1, hfe⟩ => ?_
-    refine okAt_bind' (okAt_modifyC (k := s1.next) hs1 rfl rfl rfl (fun _ h => .inl h)) (by rw [hn]; omega)
-      fun s2 _ hs2 g2 _ => ?_
-    have g12 := g1.trans (g2.weaken (by rw [hn]; omega))
-    refine okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows g12 hg)
-      (.inr (.inl ⟨d, .Bool, _, by rw [hf.eq], notB_fresh hG (by decide) (hfe ▸ hf.eq),
-        fun h => absurd h (g2.not_closed (hc1 ▸ hf.notClosed) hf.made hf.idx (by rw [hn]; omega)),
-        free_not (unclosed_leaf s2) ((hc.grows g12).unclosed)⟩)) (fun _ => by rw [hf.eq]; exact .eqC (.not (.of_known (hc.grows g12)))) (.of_fresh hf (by have := g2.next; omega) rfl)) fun s3 _ hs3 g3 hl3 => ?_
-    have hlhs := hl3 d .Bool _ (by rw [hf.eq]) hf.made
+  · refine okAt_bind (okAt_freshFail hG hs .Bool) fun s1 f hs1 g1 ⟨hfk, hn, hc1, d, hf, hmk, _⟩ => ?_
+    refine okAt_bind (okAt_modifyC hs1 rfl rfl rfl (fun _ h => .inl h)) fun s2 _ hs2 g2 _ => ?_
+    have g12 := g1.trans g2
+    have he : Known X s2 (.eq f (.not c)) := free_eq (bad_leaf hG s2) (hfk s2) (free_not (bad_leaf hG s2) (hc.grows g12))
+    refine okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows g12 hg) (.inl he) (fun _ => .of_known he)
+      (.of_known hs2 he)) fun s3 _ hs3 g3 _ => ?_
     have g13 := g12.trans g3
-    refine okAt_bind (okAt_meaning hs3 f _ (fun d' T' e hm => ?_) (free_andC (unclosed_leaf s3) (by
+    refine okAt_bind (okAt_meaning hs3 f _ (fun d' T' e hm => by rw [hf] at e; cases e; rw [hmk] at hm; cases hm)
+      (free_andC (unclosed_leaf s3) (by
       intro x hx
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
       rcases hx with rfl | rfl
       · exact free_unclosed_grows g13 hg
       · exact free_not (unclosed_leaf s3) ((hc.grows g13).unclosed)))) fun s4 _ hs4 _ _ => okAt_defn hs4 _ _ fun _ _ _ h => by cases h
-    rw [hf.eq] at e; cases e
-    refine ⟨fun n' hn' => ?_, .inr hlhs⟩
-    rw [hf.idx] at hn'; cases hn'
-    have := g2.next; have := g3.next
-    exact ⟨by omega, hk⟩
 
 theorem known_uconst {s : St} {d : native_String} {T : SmtType} (hb : ∀ T', ¬ X.isB (.UConst d T'))
     (hc : d ∈ s.clauses.closed) (hh : X.hid d = false) (hl : X.made d = true → d ∈ s.clauses.lhs X.made) :
@@ -1631,10 +1656,10 @@ theorem okAt_defineFresh {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv
     (hp : Free (Unclosed X s) p) (hrhs : Known X s rhs) (hre : Known X s re) {β : Type}
     {f : SmtTerm → G β} {R : St → β → Prop}
     (hf : ∀ s' v, Inv2 X s' → Grows X k s s' → Known X s' v → OkAt X k s' (f v) R)
-    (hfr : freePfx pfx = false := by decide) :
+    (hfr : freePfx pfx = false := by decide) (hfl : (pfx == "fail") = false := by decide) :
     OkAt X k s (G.fresh o pfx T >>= fun v => G.guarded p (.eq v rhs) t >>= fun _ =>
       G.meaning v re >>= fun _ => f v) R := by
-  refine okAt_bind (okAt_fresh hG hs pfx T hfr) fun s2 v hs2 g2 ⟨d, hf', hn2, hc2, hfe⟩ => ?_
+  refine okAt_bind (okAt_fresh hG hs pfx T hfr hfl) fun s2 v hs2 g2 ⟨d, hf', hn2, hc2, hfe⟩ => ?_
   have hnb := notB_fresh hG hpfx (hfe ▸ hf'.eq)
   refine okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows g2 hp)
     (.inr (.inl ⟨d, _, _, by rw [hf'.eq], hnb, fun h => absurd (hc2 ▸ h) hf'.notClosed,
@@ -1663,10 +1688,10 @@ theorem okAt_defineFreshU {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : In
     (hrk : hiddenTag t = false → CallsKnown X s rhs) {β : Type}
     {f : SmtTerm → G β} {R : St → β → Prop}
     (hf : ∀ s' v, Inv2 X s' → Grows X k s s' → Known X s' v → OkAt X k s' (f v) R)
-    (hfr : freePfx pfx = false := by decide) :
+    (hfr : freePfx pfx = false := by decide) (hfl : (pfx == "fail") = false := by decide) :
     OkAt X k s (G.fresh o pfx T >>= fun v => G.guarded p (.eq v rhs) t >>= fun _ =>
       G.meaning v re >>= fun _ => f v) R := by
-  refine okAt_bind (okAt_fresh hG hs pfx T hfr) fun s2 v hs2 g2 ⟨d, hf', hn2, hc2, hfe⟩ => ?_
+  refine okAt_bind (okAt_fresh hG hs pfx T hfr hfl) fun s2 v hs2 g2 ⟨d, hf', hn2, hc2, hfe⟩ => ?_
   have hnb := notB_fresh hG hpfx (hfe ▸ hf'.eq)
   refine okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows g2 hp)
     (.inr (.inl ⟨d, _, _, by rw [hf'.eq], hnb, fun h => absurd (hc2 ▸ h) hf'.notClosed,
@@ -1790,7 +1815,7 @@ theorem okAt_recCons {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : Sm
     | none => exact hres
     | some c => exact hG.cls _ (bad_leaf hG s1) _ _ hc hres
   refine okAt_defineFresh hG hs1 g1.next (by split <;> decide) (free_unclosed_grows g1 hp) hcls hres
-    (fun s4 v hs4 g14' hv => ?_) (by split <;> decide)
+    (fun s4 v hs4 g14' hv => ?_) (by split <;> decide) (by split <;> decide)
   have g14 := g1.trans g14'
   refine okAt_bind (okAt_noteBuild hs4 _ v (Known.grows g14' hres)) fun s5 _ hs5 g5 _ => ?_
   have hv5 := Known.grows g5 hv
@@ -1921,9 +1946,16 @@ theorem okAt_freeFail {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {p c :
     rcases hx with rfl | rfl
     · exact hp
     · exact free_not (unclosed_leaf s) hc.unclosed)
-  exact okAt_defineFreshU hG hs (Nat.le_refl _) (by decide) hp hm0 hm0 (fun h => absurd h (by decide)) fun s1 v hs1 g1 hv =>
-    okAt_bind (okAt_modifyC hs1 rfl rfl rfl (fun _ h => .inl h)) fun s2 _ hs2 g2 _ => okAt_bind (okAt_defn hs2 _ _ fun _ _ _ h => by cases h) fun s3 _ hs3 g3 _ =>
-    hf s3 v hs3 ((g1.trans g2).trans g3) (hv.grows (g2.trans g3))
+  refine okAt_bind (okAt_freshFail hG hs .Bool) fun s1 v hs1 g1 ⟨hvk, hn, hc1, d, hv, hmk, _⟩ => ?_
+  have hnot : ¬ EqForm X (.eq v (andC [p, .not c])) := fun ⟨c', T', rhs, e, hm⟩ => by
+    rw [hv] at e; cases e; rw [hmk] at hm; cases hm
+  refine okAt_bind (okAt_guarded hG hs1 _ (free_unclosed_grows g1 hp) (.inr (.inr hnot)) (fun h => by cases h)
+    (.of_not hnot)) fun s2 _ hs2 g2 _ => ?_
+  refine okAt_bind (okAt_meaning hs2 v _ (fun d' T' e hm => by rw [hv] at e; cases e; rw [hmk] at hm; cases hm)
+    (free_unclosed_grows (g1.trans g2) hm0)) fun s3 _ hs3 g3 _ => ?_
+  refine okAt_bind (okAt_modifyC hs3 rfl rfl rfl (fun _ h => .inl h)) fun s4 _ hs4 g4 _ => ?_
+  refine okAt_bind (okAt_defn hs4 _ _ fun _ _ _ h => by cases h) fun s5 _ hs5 g5 _ => ?_
+  exact hf s5 v hs5 ((((g1.trans g2).trans g3).trans g4).trans g5) (hvk s5)
 
 /-- **A quantifier keeps the state**, when what its conjuncts without variables are does: its literals
 are defined as their meanings. -/

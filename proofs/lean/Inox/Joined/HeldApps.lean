@@ -138,16 +138,19 @@ theorem heldA_graph (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B fs cs ss)
 
 end
 
-/-- A function value that a graph answers with its results has these on it. -/
-theorem resultApps_sub {O : Oracle} {P : Program} {F : Value → Prop} {G : Graph} (hO : O.Sound)
-    (hG : G.app = resultApps O P F) {f : Value} (hF : F f) (n : Int) (vs : List Value) :
+/-- A function value that a graph answers with its results has these on it, where it is applied to the arguments
+themselves. -/
+theorem resultApps_sub {O : Oracle} {P : Program} {F : Value → Prop} {q : Value → Value → Value} {G : Graph} (hO : O.Sound)
+    (hG : G.app = resultApps O P F q) {f : Value} (hF : F f) (hq : ∀ v, q f v = v) (n : Int) (vs : List Value) :
     Sub (fapply noGraph O P n f vs) (fapply G O P n f vs) := fun v h => by
-  have hx : ∃ v n, fapply noGraph O P n f vs = .Ok v := ⟨v, n, h⟩
+  have hvs : vs.map (q f) = vs := by rw [funext hq, List.map_id']
+  rw [← hvs] at h
+  have hx : ∃ v n, fapply noGraph O P n f (vs.map (q f)) = .Ok v := ⟨v, n, h⟩
   have hn : ¬ n ≤ 0 := fun hn => by
     rw [fapplyA.eq_def] at h
     simp only [dite_eq_left hn] at h
     split at h <;> cases h
-  have ha := resultApps_some (O := O) (P := P) hF
+  have ha := resultApps_some (O := O) (P := P) (q := q) hF
   rw [← hG] at ha
   unfold fapplyA
   simp only [ha, ite_eq_right hn]

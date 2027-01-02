@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Typings
 public import Inox.Joined.Down
+public import Inox.Joined.MapLookups
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -376,71 +377,6 @@ theorem field_eq_of_sel {O : Oracle} (hO : O.Sound) {Ps Q : Program} (hTW : O.Ty
     have hsv := scalarTupV_typed hO hTW _ U0 E1 u (Nat.lt_succ_self _) hu (by
       rw [hb]; simp [baseTy, scalarTups, hs])
     exact anyR_scalar hsv (vk_any.mp hv)
-
-set_option linter.unusedTactic false in
-set_option linter.unreachableTactic false in
-/-- A value of a kind that the lowering keeps is lowered to itself. -/
-theorem vk_eq_kind {K : CMap} {C : Codes} {CT : DCodes} {e : ValK} (hs : keptK e = true) :
-    ∀ {k : LK} {a b : Value}, VK K C k a b CT → e.has a → b = a := by
-  have he := keptK_ne hs
-  intro k a b h ha
-  cases k
-  case any =>
-    cases vk_any.mp h with
-    | prim _ => rfl
-    | @kind k' _ _ hk _ r =>
-      cases k' <;> simp only [LK.coll, Bool.false_eq_true] at hk
-      case data s => cases vk_data.mp r; cases e <;> first | exact absurd rfl he | simp [ValK.has] at ha
-      all_goals cases e <;> first | exact absurd rfl he | skip
-      all_goals first
-        | (obtain ⟨_, rfl⟩ := ha; simp [VK] at r)
-        | (obtain ⟨_, _, rfl, _⟩ := ha; simp [VK] at r)
-    | _ => cases e <;> first | exact absurd rfl he | simp [ValK.has] at ha
-  case data s => cases vk_data.mp h; cases e <;> first | exact absurd rfl he | simp [ValK.has] at ha
-  all_goals cases e <;> first | exact absurd rfl he | skip
-  all_goals first
-    | (obtain ⟨_, rfl⟩ := ha)
-    | (obtain ⟨_, _, rfl, _⟩ := ha)
-  all_goals simp [VK] at h
-  all_goals first
-    | exact h.2
-    | (obtain ⟨_, h⟩ := h; exact h)
-    | (subst h; rfl)
-    | (cases h; done)
-    | (obtain ⟨_, _, h, _⟩ := h; cases h; done)
-    | (obtain ⟨_, h, _⟩ := h; cases h; done)
-    | simp_all [keptK]
-
-/-- A set of values of a kind that the lowering keeps reads as the value it is lowered to at no kind of
-its own. -/
-theorem collSame_of_vk {O : Oracle} (hO : O.Sound) {K : CMap} {C : Codes} {CT : DCodes} {e : ValK}
-    (hs : keptK e = true) {u w : Value} (hu : (CollK.set e).has u)
-    (hv : VK K C .any u w CT) : (CollK.set e).shape w ∧ CollSame O (.set e) u w := by
-  have he := keptK_ne hs
-  have hpm : ∃ e' B ys, w = .SetV B ys ∧ Pm (fun x x' => VK K C e' x x' CT) (set_elems u) ys := by
-    cases vk_any.mp hv with
-    | prim h => obtain ⟨_, _, rfl, _⟩ := hu; simp [IsPrim] at h
-    | @kind k' _ _ hk _ r =>
-      cases k' <;> simp only [LK.coll, Bool.false_eq_true] at hk
-      case data s => cases vk_data.mp r; obtain ⟨_, _, h, _⟩ := hu; cases h
-      case mset =>
-        obtain ⟨_, _, rfl, _⟩ := hu
-        cases w <;> simp only [VK] at r
-        exact ⟨_, _, _, rfl, r⟩
-      obtain ⟨_, _, rfl, _⟩ := hu; simp [VK] at r
-    | _ => obtain ⟨_, _, h, _⟩ := hu; cases h
-  obtain ⟨_, xs, rfl, hxs⟩ := hu
-  obtain ⟨e', B, ys, rfl, hpm⟩ := hpm
-  simp only [set_elems] at hpm
-  have hys : ∀ y ∈ ys, y ∈ xs := fun y hy => by
-    obtain ⟨x, hx, r⟩ := hpm.2 y hy
-    rw [vk_eq_kind hs r (hxs x hx)]; exact hx
-  refine ⟨⟨B, ys, rfl⟩, collSame_set hO he ⟨_, xs, rfl, hxs⟩ ⟨B, ys, rfl, fun y hy => hxs y (hys y hy)⟩
-    fun x _ => ?_⟩
-  simp only [set_elems]
-  refine ⟨fun hm => ?_, hys x⟩
-  obtain ⟨y, hy, r⟩ := hpm.1 x hm
-  rwa [vk_eq_kind hs r (hxs x hm)] at hy
 
 /-- A value of a type that resolves, up to refinements, to a type of a kind is of that kind. -/
 theorem kind_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
@@ -962,7 +898,7 @@ theorem typing_true {R : InputRead} {L : Link} (hO : O.Sound) (hTW : O.TypingWF 
                               rw [resolve_inst hO tps4 args (env_types E2) T, hargs]
                             · cases inv4 with
                               | none =>
-                                simp only [invTail, List.isEmpty_iff] at hes
+                                simp only [invTail, invTailC, List.isEmpty_iff] at hes
                                 subst hes
                                 exact ⟨0, fun f _ => by simp only [feval_andA]⟩
                               | some f =>
@@ -1369,7 +1305,7 @@ theorem typing_trueV {R : InputRead} {L : Link} (hO : O.Sound) (hTW : O.TypingWF
                           rw [resolve_inst hO tps4 args (env_types E2) T, hargs]
                         · cases inv4 with
                           | none =>
-                            simp only [invTail, List.isEmpty_iff] at hes
+                            simp only [invTail, invTailC, List.isEmpty_iff] at hes
                             subst hes
                             exact ⟨0, fun f _ => by simp only [feval_andA]⟩
                           | some f =>

@@ -70,19 +70,40 @@ theorem CallHyp.argRun_lf (n : Nat) : ArgRun o (LF o) (fun q a => Gen.rec o n q 
 /-- `ArgRunHyp`, with lets free of calls as the property of the merged arguments. -/
 theorem CallHyp.argRunHyp (hRp : LetsTame.ReplHyp o) : ArgRunHyp o := ⟨LF o, LFSrc o, hO.argPred_lf hRp, hO.argRun_lf⟩
 
-/-- **Each call the generator's clauses print is at a merged site**, for a source without calls whose let
-values are `Bare`, or a tame one. -/
+/-- **Each call the generator's clauses print is at a merged site**, at any fuel that suffices (`FuelOk`), for a
+source without calls whose let values are `Bare`, or a tame one. -/
+theorem CallHyp.bodySites_msite_at (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
+    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀)
+    (n : Nat) (hn : FuelOk o e₀ n) :
+    ∀ q ∈ bodySites o start ((Gen.rec o n start [] e₀ none).run { next }).1
+        ((Gen.rec o n start [] e₀ none).run { next }).2.clauses,
+      MSite o start e₀ ((Gen.rec o n start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
+  Sites.bodySites_msite_at hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr n hn
+
+/-- The blockers that the paths of a body define are fresh, at any fuel that suffices (`FuelOk`). -/
+theorem CallHyp.bodyRows_blk_at (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
+    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀)
+    (n : Nat) (hn : FuelOk o e₀ n) :
+    ∀ q ∈ ((Gen.rec o n start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
+  Sites.bodyRows_blk_at hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr n hn
+
+/-- **Each call the generator's clauses print is at a merged site**, at the model's fuel where the refinements have no
+calls (`TruthPlain`). -/
 theorem CallHyp.bodySites_msite (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
-    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) :
+    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀)
+    (hP : TruthPlain o) :
     ∀ q ∈ bodySites o start ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
-  Sites.bodySites_msite hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr
+  hO.bodySites_msite_at hRp he next hfr _ (fuelOk_plain hP (Nat.le_refl _))
 
-/-- The blockers that the paths of a body define are fresh. -/
+/-- The blockers that the paths of a body define are fresh, at the model's fuel where the refinements have no calls
+(`TruthPlain`). -/
 theorem CallHyp.bodyRows_blk (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
-    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) : ∀ q ∈ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
-  Sites.bodyRows_blk hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr
+    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀)
+    (hP : TruthPlain o) :
+    ∀ q ∈ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
+  hO.bodyRows_blk_at hRp he next hfr _ (fuelOk_plain hP (Nat.le_refl _))
 
 end
 

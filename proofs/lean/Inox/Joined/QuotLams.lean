@@ -4,6 +4,7 @@ module
 public import Inox.Joined.QuotLamRens
 public import Inox.Lowered.QuotientApps
 public import Inox.Lowered.QuotientLams
+public import Inox.Joined.HoldCaps
 public import Inox.Joined.QuotCaps
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -157,12 +158,15 @@ abbrev CapArg (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (Cd : Vals) (c
   LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c x w w'
 
 /-- A value of the type `T` that a lambda of the link may capture next to quotients: a value without function
-values, of a type that is compared, or a function value that a dispatcher of the type takes codes for, one
-of `cd`. -/
+values, of a type that is compared, a function value that a dispatcher of the type takes codes for, one
+of `cd`, or a value of a datatype or a tuple type that holds such function values, related to itself as an argument. -/
 def CapAt (O : Oracle) (R : InputRead) (L : Link) (cd : Id → Value → Prop) (T : Ty) (w : Value) : Prop :=
   (O.has_type R.program (.Env [] []) w (erase T) = true ∧
     Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase T) = true ∧ FoV w) ∨
-  ∃ g' Ts U, T = .FunctionType Ts U ∧ L.appTy R g' = some T ∧ cd g' w
+  (∃ g' Ts U, T = .FunctionType Ts U ∧ L.appTy R g' = some T ∧ cd g' w) ∨
+  (Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase T) = false ∧ isArrow (erase T) = false ∧
+    TCV O R.program (erase T) w ∧
+    Inox.Quotient.ArgRel O R.program (LinkRep (Inox.Quotient.cmpSorts R.program) O R.program) (erase T) w w ∧ CodedIn cd w)
 
 /-- A value of the variable `y` that a lambda of the link may capture next to quotients: one of the type that
 the context `Γ` gives the variable, and a primitive one where it gives none. -/

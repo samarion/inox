@@ -315,13 +315,9 @@ theorem truthOf_apply_isSome (f y : SmtTerm) :
   case UConst s U => simp only [truthHead]; split <;> simp_all
   all_goals rfl
 
-/-- **Inox's operations meet what the proofs that the calls are reached need** (`Sites.Hyp`), where the refinements of the calls have no calls and no lets
-(`hplain`, which the model still needs: it fails where a refined function's refinement calls a function, or mentions a
-parameter where the call's argument has a call). -/
+/-- **Inox's operations meet what the proofs that the calls are reached need** (`Sites.Hyp`), where the
+refinements of the calls have no lets (`hlets`). -/
 theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders)
-    (hplain : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
-      Free (fun s => (inoxOps heads refs bnd).call s = true ∨ (letVarOf s).isSome) h ∧
-      Free (fun s => (inoxOps heads refs bnd).call s = true ∨ (letVarOf s).isSome) f)
     (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
       Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
       Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f) : Hyp (inoxOps heads refs bnd) where
@@ -367,7 +363,6 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : B
   repSelApp _ _ h := by cases h
   eqvApp _ _ h := by cases h
   truthApp _ h := (truthOf_call h).1
-  truthPlain := hplain
   truthLets := hlets
   truthCall _ h := (truthOf_call h).2
   noQuotArg t := rfl
@@ -406,8 +401,7 @@ theorem inoxHd_headless (heads : List (native_String × Nat)) :
     · have hm : (s, k + 1) ∈ heads := by simpa using hc
       simp only [inoxHd, List.any_eq_false, beq_iff_eq] at h
       exact (h _ hm rfl).elim
-  · exact headless_of_ne (o := inoxOps heads) (inoxOps_hyp heads _ _ (fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all)
-    (fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all)) fun s T h => hU ⟨s, T, h⟩
+  · exact headless_of_ne (o := inoxOps heads) (inoxOps_hyp heads _ _ (fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all)) fun s T h => hU ⟨s, T, h⟩
 
 
 /-- Inox's fresh symbols have generator names. -/
@@ -491,5 +485,132 @@ theorem inoxOps_replHyp (heads : List (native_String × Nat)) (refs : Refs) (bnd
         all_goals exact ht
 
 end
+
+/-! ## Functions typed by truth at no polarity (`exactlyTyped`) -/
+
+open InoxOps Sites in
+/-- The operations of Inox's encoding with the functions `exact` also typed by truth at no polarity
+(`exactlyTyped`). -/
+def inoxOpsExact (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders) (exact : native_String → Bool) :
+    Ops :=
+  { inoxOps heads refs bnd with
+    exactly := fun t => match t with
+      | .Apply f _ => match spine f with
+        | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s && exact s
+        | _ => false
+      | _ => false }
+
+open Sites in
+/-- **Setting `exactly` keeps `Hyp`**, as no field of `Hyp` reads `Ops.exactly`. -/
+theorem Hyp.withExactly {o : Ops} (h : Hyp o) (ex : SmtTerm → Bool) : Hyp { o with exactly := ex } :=
+  have hc : ∀ {f : SmtTerm}, Chain o f → Chain { o with exactly := ex } f := by
+    intro f hf
+    induction hf with
+    | leaf h1 h2 => exact .leaf h1 h2
+    | app hs _ ih => exact .app hs ih
+  have hci : ∀ {o₁ o₂ : Ops}, (∀ t, o₁.call t = o₂.call t) → ∀ {t s}, CallIn o₁ t s → CallIn o₂ t s := by
+    intro o₁ o₂ heq t s hcs
+    induction hcs with
+    | here hh => exact .here ((heq _).symm.trans hh)
+    | arg ha _ ih => exact .arg ha ih
+    | body hb _ ih => exact .body hb ih
+  { callApp := h.callApp
+    callHead := h.callHead
+    chain := fun f a hs => hc (h.chain f a hs)
+    freshLeaf := h.freshLeaf
+    freshCall := h.freshCall
+    freshHead := h.freshHead
+    guardCalls := fun t g hg s hs => hci (fun _ => rfl) (h.guardCalls t g hg s (hci (fun _ => rfl) hs))
+    guardAtom := h.guardAtom
+    specialNot := h.specialNot
+    specialExists := h.specialExists
+    specialAnd := h.specialAnd
+    specialOr := h.specialOr
+    specialBool := h.specialBool
+    quotEqEq := h.quotEqEq
+    repSelApp := h.repSelApp
+    eqvApp := h.eqvApp
+    truthApp := h.truthApp
+    truthLets := h.truthLets
+    truthCall := h.truthCall
+    noQuotArg := h.noQuotArg
+    noClass := h.noClass
+    noInv := h.noInv
+    noLift := h.noLift
+    freshSort := h.freshSort
+    freshName := h.freshName }
+
+open Sites in
+/-- **Setting `exactly` keeps `ReplHyp`**, as no field of `ReplHyp` reads `Ops.exactly`. -/
+theorem ReplHyp.withExactly {o : Ops} (h : Sites.LetsTame.ReplHyp o) (ex : SmtTerm → Bool) :
+    Sites.LetsTame.ReplHyp { o with exactly := ex } :=
+  { specialRepl := h.specialRepl
+    quotRepl := h.quotRepl
+    truthRepl := fun m bd n t hm hbd hh ht => h.truthRepl m bd n t hm hbd hh ht }
+
+open InoxOps Sites in
+/-- `inoxOpsExact` satisfies `Sites.Hyp` whenever its refinements have no lets. -/
+theorem inoxOpsExact_hyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders)
+    (exact : native_String → Bool)
+    (hlets : ∀ t h f, (inoxOpsExact heads refs bnd exact).truthOf t = some (h, f) →
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f) :
+    Hyp (inoxOpsExact heads refs bnd exact) :=
+  (inoxOps_hyp heads refs bnd hlets).withExactly _
+
+/-- `inoxOpsExact` satisfies `ReplHyp`. -/
+theorem inoxOpsExact_replHyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : Binders)
+    (exact : native_String → Bool) :
+    Sites.LetsTame.ReplHyp (inoxOpsExact heads refs bnd exact) :=
+  (inoxOps_replHyp heads refs bnd).withExactly _
+
+/-- Only calls of functions in `exact` are `exactly` typed. -/
+theorem inoxOpsExact_exactly_call {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders}
+    {exact : native_String → Bool} {t : SmtTerm} (h : (inoxOpsExact heads refs bnd exact).exactly t = true) :
+    (inoxOpsExact heads refs bnd exact).call t = true := by
+  cases t
+  case Apply f a =>
+    simp only [inoxOpsExact, inoxOps] at h ⊢
+    rcases hsp : spine f with ⟨hd, k⟩
+    cases hd
+    case UConst s U =>
+      simp only [hsp, Bool.and_eq_true] at h ⊢
+      exact h.1
+    all_goals simp [hsp] at h
+  all_goals simp [inoxOpsExact] at h
+
+/-- A term that `inoxHd` doesn't tell is not the function of a call of `inoxOpsExact`. -/
+theorem inoxHd_headless_exact (heads : List (native_String × Nat)) {refs : Refs} {bnd : Binders}
+    {exact : native_String → Bool} :
+    ∀ t, InoxOps.inoxHd heads t = false → Sites.Headless (inoxOpsExact heads refs bnd exact) t :=
+  InoxOps.inoxHd_headless heads
+
+/-- Inox's fresh symbols for `inoxOpsExact` have generator names. -/
+theorem inoxOpsExact_freshName (heads : List (native_String × Nat)) {refs : Refs} {bnd : Binders}
+    {exact : native_String → Bool} :
+    ∀ j pfx T s U, (inoxOpsExact heads refs bnd exact).fresh j pfx T = .UConst s U →
+      InoxOps.isFreshName s = true :=
+  InoxOps.inoxOps_freshName heads
+
+open InoxOps Sites in
+/-- **A call of an exactly typed refined function takes `recTruth` even at no polarity (`pol = none`).** -/
+theorem inoxOpsExact_recTail_truth {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders}
+    {exact : native_String → Bool} {f a : SmtTerm} {s : native_String} {U : SmtType} {k : Nat}
+    (hsp : spine f = (.UConst s U, k)) (hh : heads.contains (s, k + 1) = true)
+    (hnf : isFreshName s = false) (hex : exact s = true) (href : (refs s).isSome = true)
+    (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
+    (fs : List SmtTerm) (pol : Option Bool) :
+    recTail (inoxOpsExact heads refs bnd exact) r rq p fs (.Apply f a) pol =
+      recTruth (inoxOpsExact heads refs bnd exact) r rq p fs (.Apply f a) pol := by
+  have he : (inoxOpsExact heads refs bnd exact).exactly (.Apply f a) = true := by
+    simp [inoxOpsExact, hsp, hh, hnf, hex]
+  have ht : ((inoxOpsExact heads refs bnd exact).truthOf (.Apply f a)).isSome = true := by
+    rw [show (inoxOpsExact heads refs bnd exact).truthOf = (inoxOps heads refs bnd).truthOf from rfl,
+      truthOf_apply_isSome, hsp]
+    simp [truthHead, hh, hnf, href]
+  have hnoArg : (inoxOpsExact heads refs bnd exact).quotArg (.Apply f a) = none := rfl
+  unfold recTail
+  rw [hnoArg]
+  simp only [he, ht, Bool.or_true, Bool.true_and, ↓reduceIte]
 
 end Inox.Rules.Coverage.Gen

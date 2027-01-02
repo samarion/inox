@@ -88,6 +88,7 @@ termination_by sizeOf a
 inductive CollK where
   | set (k : ValK)
   | map (k w : ValK)
+  deriving DecidableEq
 
 /-- The values of a kind of collections. -/
 def CollK.has : CollK → Value → Prop

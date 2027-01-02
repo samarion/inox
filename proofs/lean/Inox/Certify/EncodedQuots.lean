@@ -703,7 +703,7 @@ theorem assumption_builts_of_encoded
     QuotientAssumption (LinkRep (cmpSorts R'.program) O R'.program) O R'.program (fieldShapes R'.program)
       (fun _ => none) (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final (R'.Answers O)
       (linkI (cmpSorts R'.program) O R')
-      (fun f => R'.props.contains f = true) ∧
+      (fun f => R'.props.contains f = true) (linkLeast (cmpSorts R'.program) O R') ∧
     (HasQuotients R'.program →
       ∀ B, R'.BuiltForm O true B →
       Inox.Joined.bodyVeqAt R'.program (encodedDecls L.N L.inv L.eq R) B.fn (O.resolve_all B.tenv B.targs) = true →
@@ -725,8 +725,8 @@ theorem assumption_builts_of_encoded
     funext v; exact propext ⟨fun h => hQ h.2.1, False.elim⟩
   let Rep := R'.reps O
   have hL : Laws O R'.program Rep := H.laws
-  have hch : Choice O R'.program (fieldShapes R'.program) Rep (leastX O R'.program (fieldShapes R'.program) Rep) := by
-    rw [leastX_eq_least hO hL]; exact choice_least hO hL
+  have hch : Choice O R'.program (fieldShapes R'.program) Rep (linkLeast (cmpSorts R'.program) O R') :=
+    choice_linkLeast hO hL
   have hdata : ∀ B, R'.BuiltForm O true B →
       Inox.Joined.bodyVeqAt R'.program dc B.fn (O.resolve_all B.tenv B.targs) = true → ∀ B' ∈ [B],
       ∃ g tparams params ptypes r body θ Os S,
@@ -769,9 +769,9 @@ theorem assumption_builts_of_encoded
       rw [hE]
       exact .inl ⟨c1, c2, v, .refl v, .inl rfl,
         ⟨.inl h6, hQ, closure_of_admitted ha, v, .refl v, .inl ⟨_, _, c3⟩⟩, c3⟩
-    have QA := assumption_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
+    have QA := assumption_of_check_congruent_at (dc := dc) (Rep := Rep) (F := R'.Answers O)
       (I := linkI (cmpSorts R'.program) O R')
-      H.check rfl hO (hT R'.program) H.laws hRe H.equal (H.decls _) K.cls rfl K.clo K.unint hN hIa
+      H.check rfl hO (hT R'.program) H.laws hRe H.equal (H.decls _) K.cls rfl K.clo K.unint hN hIa fun _ => hch
     rw [encodedDecls_A] at QA
     refine ⟨QA.anyPr _, fun hQ B hB hbb _ => ?_⟩
     have BV := builtVeq_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
@@ -782,10 +782,10 @@ theorem assumption_builts_of_encoded
     exact BV
   | false =>
     -- without variables of functions, the values of the variables hold none
-    have QA := assumption_of_check_congruent (dc := dc) (Rep := R'.reps O) (F := R'.Answers O)
+    have QA := assumption_of_check_congruent_at (dc := dc) (Rep := R'.reps O) (F := R'.Answers O)
       (I := fun _ => False)
       H.check rfl hO (hT R'.program) H.laws hRe H.equal (H.decls _) K.cls rfl K.clo K.unint hN
-      (fun _ _ _ _ _ _ _ hv => hv.elim)
+      (fun _ _ _ _ _ _ _ hv => hv.elim) fun _ => hch
     rw [encodedDecls_A] at QA
     have QA' := QA.ofNoFn (I' := linkI (cmpSorts R'.program) O R')
       fun vs bs _ ht => ?_
@@ -849,7 +849,7 @@ theorem assumption_of_encoded
     QuotientAssumption (LinkRep (cmpSorts R'.program) O R'.program) O R'.program (fieldShapes R'.program)
       (fun _ => none) (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final (R'.Answers O)
       (linkI (cmpSorts R'.program) O R')
-      (fun f => R'.props.contains f = true) :=
+      (fun f => R'.props.contains f = true) (linkLeast (cmpSorts R'.program) O R') :=
   (assumption_builts_of_encoded hO hT h is hU).1
 
 /-- The results of the function `f` of `R` aren't compared (`holdsFn`), as where it returns a lambda. -/
@@ -966,12 +966,10 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
   -- the solver reads the least members, which the constraints can't tell apart from the others
   have hch : Choice O R'.program (fieldShapes R'.program) (R'.reps O)
       (linkCh (cmpSorts R'.program) O R' (R'.Answers O)) := by
-    have e : linkCh (cmpSorts R'.program) O R' (R'.Answers O) =
-        leastX O R'.program (fieldShapes R'.program) (R'.reps O) := ite_eq_left hA.reads
-    rw [e, leastX_eq_least hO H.laws]
-    exact choice_least hO H.laws
+    rw [linkCh_least hA.reads]
+    exact choice_linkLeast hO H.laws
   exact {
-    quots := ⟨_, agreesX_leastX, hA⟩
+    quots := ⟨_, linkLeast_choice, hA⟩
     decided := fun c f tps x y _ hp => by
       change R.props.contains f = true at hp
       rw [show R.props = [] from props_of_encoded h is] at hp

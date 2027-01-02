@@ -414,11 +414,17 @@ scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`
 `Joined/QuotTypes.lean`). The arguments and results may also be of datatypes and tuples that hold function
 values and values of quotients, at any nesting (`Link.holdSorts`, `holdKB`, `Joined/HoldArgs.lean`). A
 dispatcher of scalars and of function values may give function values, also of functions that take values of
-quotients (`resCodeOk`).
+quotients (`resCodeOk`). The solver's dispatchers read a value of a quotient up to its class, and the function
+values that a function gives at two members of a class can be different ones, of different codes. The input is
+therefore read with such a function applied to the chosen members of the classes of its arguments (`argMem`,
+`Quotient/CapRep.lean`; `linkFns`, `Link.capDisp`, `Joined/QuotModel.lean`), which its congruence relates to its
+results at the arguments themselves. An input with uninterpreted functions isn't read so, as its interpretations may
+be of other types than the declared ones, and the link refuses these dispatchers there. It also refuses them at
+arguments of datatypes that hold function values (`capArgOk`).
 
 A variable of a datatype with fields of function types may have values that hold function values
-(`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes as components, at any
-nesting (`HeldAt`, `Joined/HeldAt.lean`). Each function value in such a value is congruent and has a code at each
+(`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes or function values (`Link.heldFn`) as
+components, at any nesting (`HeldAt`, `Joined/HeldAt.lean`). Each function value in such a value is congruent and has a code at each
 dispatcher of its type. Where the datatypes of these variables hold integers, Booleans, function values
 of first-order types and other such datatypes, a value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
 They may also hold other scalars, sets and maps of scalars, tuples and values of quotients (`Link.heldMix`). The
@@ -635,7 +641,11 @@ and maps of integers, Booleans, reals, strings and unsigned bit-vectors, the map
 (`capSetMap`, `Link.capsPlain`), and
 any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
 the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
-of the variable of the query (`quotCapCtx`). Those
+of the variable of the query (`quotCapCtx`). They also capture values of datatypes and tuples that hold function
+values, also next to quotients, such as `p` in `x => p` for a record `p` of a function and a quotient
+(`capMixOk`, `Joined/QuotCapSame.lean`): the closure captures the value with the chosen members of its
+quotients, field by field, which is related to the value of the query (`hold_cap_self`, `Joined/HoldCaps.lean`).
+These datatypes hold no maps next to function values, have no invariants, and represent no quotients. Those
 lifted to functions capture any variable of the query, and any term of a type that reaches no real nor
 function (`capValB`, `Certify/Lambdas.lean`): a scalar, set, map, tuple or datatype, also with quotients inside.
 The query's value of such a term need not be what a value of the input is lowered to, as with a tree that

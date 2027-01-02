@@ -743,14 +743,14 @@ theorem ck_levels : ∀ n : Nat,
           · split
             · exact ck_bind (nk_of o (hrec p fs c _).gen) fun c' _ => ck_bind (nk_of o (rk_failure _ _ _)) fun _ _ =>
                 (ihrec p fs b pol hmb).of0
-            · exact ck_fresh_bind fun n1 _ => ck_bind nk_guarded fun _ _ =>
-                ck_bind (nk_of o (rk_meaning _ trivial)) fun _ _ =>
+            · exact ck_fresh_bind fun n1 _ => 
                 ck_bind (nk_of o (rk_noteFailure _)) fun _ _ => ck_bind (nk_of o (rk_defn_imp _ _ _)) fun _ _ =>
                 ck_fresh_bind fun n2 _ => ck_fresh_bind fun n3 _ =>
                 ck_bind (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
                 ck_bind (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
                 ck_bind (nk_of o (hrec _ fs c _).gen) fun _ _ => ck_bind nk_guarded fun _ _ =>
                 ck_bind (nk_of o (hrec _ fs c _).gen) fun _ _ => ck_bind nk_guarded fun _ _ =>
+                ck_bind nk_guarded fun _ _ => ck_bind (nk_of o (rk_meaning _ trivial)) fun _ _ =>
                 (ihrec p fs b pol hmb).of0
       | none =>
       dsimp only
@@ -1487,14 +1487,14 @@ theorem rec_argConsts : ∀ n : Nat,
           · split
             · exact nl_bindK (nk_of o (hrec p fs c _).gen) fun c' _ => nl_bindK (nk_of o (rk_failure _ _ _)) fun _ _ =>
                 ihrec p fs b pol L hb
-            · exact nl_fresh_bind fun n1 hn1 => nl_bindK nk_guarded fun _ _ =>
-                nl_bindK (nk_of o (rk_meaning _ trivial)) fun _ _ =>
+            · exact nl_fresh_bind fun n1 hn1 => 
                 nl_bindK (nk_of o (rk_noteFailure _)) fun _ _ => nl_bindK (nk_of o (rk_defn_imp _ _ _)) fun _ _ =>
                 nl_fresh_bind fun n2 hn2 => nl_fresh_bind fun n3 hn3 =>
                 nl_bindK (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
                 nl_bindK (nk_of o (rk_define _ _ _ _ _ trivial)) fun _ _ =>
                 nl_bindK (nk_of o (hrec _ fs c _).gen) fun _ _ => nl_bindK nk_guarded fun _ _ =>
                 nl_bindK (nk_of o (hrec _ fs c _).gen) fun _ _ => nl_bindK nk_guarded fun _ _ =>
+                nl_bindK nk_guarded fun _ _ => nl_bindK (nk_of o (rk_meaning _ trivial)) fun _ _ =>
                 (ihrec p fs b pol L hb).mono (by omega)
       | none =>
       dsimp only
