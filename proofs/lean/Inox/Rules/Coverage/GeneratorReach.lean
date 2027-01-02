@@ -5386,18 +5386,19 @@ theorem FreshBelow.not {o : Ops} {N : Nat} {l : SmtTerm} (h : FreshBelow o N l) 
 (`Rc`) and of any arguments that it makes of theirs, has a budget `β` of at most `K`. With `3 * termSize t + K`
 below the fuel, the fuel left at a call is more than its budget, which pays for the walk of its refinement. -/
 
-/-- `y` is `x` with terms replaced, in turn (`replaceT`). -/
+/-- `y` is `x` with terms replaced by constants, in turn (`replaceT`), as `recLets` replaces marked values. -/
 inductive Rc : SmtTerm → SmtTerm → Prop
   | refl {x : SmtTerm} : Rc x x
-  | step {x y m bd : SmtTerm} {k : Nat} : Rc x y → Rc x (Gen.replaceT m bd k y)
+  | step {x y m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat} : Rc x y → Rc x (Gen.replaceT m (.UConst w U) k y)
 
 theorem Rc.trans {x y z : SmtTerm} (h : Rc x y) (h' : Rc y z) : Rc x z := by
   induction h' with
   | refl => exact h
   | step _ ih => exact .step ih
 
-theorem Rc.head {x y : SmtTerm} {m bd : SmtTerm} {k : Nat} (h : Rc (Gen.replaceT m bd k x) y) : Rc x y :=
-  (Rc.step (k := k) (m := m) (bd := bd) .refl).trans h
+theorem Rc.head {x y : SmtTerm} {m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat}
+    (h : Rc (Gen.replaceT m (.UConst w U) k x) y) : Rc x y :=
+  (Rc.step (k := k) (m := m) (w := w) (U := U) .refl).trans h
 
 def Fits (o : Ops) (β : SmtTerm → Nat) (K : Nat) (t : SmtTerm) : Prop :=
   ∀ s, CallIn o t s → ∀ s', Rc s s' → ∀ as, List.Forall₂ (Sites.Out o) (argsOf s') as → β (withArgsOf s' as) ≤ K
