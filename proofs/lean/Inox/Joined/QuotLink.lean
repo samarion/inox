@@ -8,6 +8,7 @@ public import Inox.Joined.RepLow
 public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
 public import Inox.Joined.RefParts
+public import Inox.Joined.RefHolds
 public import Inox.Joined.TypedCalls
 public import Inox.Joined.QuantTypings
 public import Inox.Joined.ElemRep
@@ -407,13 +408,34 @@ as (`holdsQ`), such as a refinement of a variable of the input that the input re
 def holdsAtom (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (c : Expr) : Bool :=
   R.final.any fun q => (finalParts q).any fun e => holdsQ R r L M (L.ctx R) e c
 
+/-- The atom `c` of a typing of the query, where `K` holds, is what the refinement of the type of the input at
+a part of a variable that the link matches with one of the query is lowered to where it holds (`holdsQ`): the
+predicate at the part of the input, where the parts selected from are of the constructors of the selections,
+as the atom where those of the query are, which `K` says. -/
+def refHold (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (K : List (Expr × Id))
+    (c : Expr) : Bool :=
+  match firstPart c with
+  | some a => match partRoot a with
+    | some y => match refVar R L y with
+      | some (x, Tx) =>
+        match inPartOf (fun y => (refVar R L y).map Prod.fst) L.κ R.ctors (L.sig R).quotf (dataOf r) a with
+        | some (ai, gs) => match inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a with
+          | some (.RefinementType z _ p) => pureIn [z] p && truthOk (L.sig R) p && boolValued p &&
+              (gs.all fun g => K.any fun q => Inox.Lowered.exprEq 1000 q.1 g.2.2.1 && q.2 == g.2.2.2) &&
+              holdsQ R r L M (L.ctx R) (guardIn gs (.Let z ai p)) (guardQ gs c)
+          | _ => false
+        | none => false
+      | none => false
+    | none => false
+  | none => false
+
 /-- The atoms of the typings of the query that are the refinements of the types of the input at parts of
 the variables that the link matches with variables of the input (`refAtom`), or that constraints of the input
 hold as (`holdsAtom`). -/
 def quotRef (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) :
     List (Expr × Id) → Expr → Bool := fun K c =>
   refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (quotCons R L) (queryVars r) (refTyOf R L) K c ||
-    holdsAtom R r L M c
+    holdsAtom R r L M c || refHold R r L M K c
 
 /-- The type and the kind of the values of the input that are lowered to `e`, a variable of the query that the link
 matches with one of the input, or a component of a tuple in one. -/
@@ -3274,9 +3296,37 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hrf : RefAtoms G O (linkProgram R r L) (.Env [] bs') (quotRef R r L M) := by
     intro K c h hK
     rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact hra K c h hK
-    · obtain ⟨B, hB⟩ := hAtoms M hHold0 c h
-      exact ⟨B, fun m hm => by rw [feval_boolA, hB m hm]⟩
+    · rcases Bool.or_eq_true_iff.mp h with h | h
+      · exact hra K c h hK
+      · obtain ⟨B, hB⟩ := hAtoms M hHold0 c h
+        exact ⟨B, fun m hm => by rw [feval_boolA, hB m hm]⟩
+    · -- the refinements of the types of the input at the parts of its variables, where they are selected
+      unfold refHold at h
+      split at h
+      · next a _ =>
+        split at h
+        · next y hy =>
+          split at h
+          · next x Tx hxv =>
+            split at h
+            · next ai gs hp =>
+              split at h
+              · next z B p hU =>
+                simp only [Bool.and_eq_true] at h
+                obtain ⟨⟨⟨⟨hpu, hok⟩, hb⟩, hgs⟩, hq⟩ := h
+                have hx := lookup_of_find? (fun _ _ _ => rfl) hxv
+                obtain ⟨v, hv, hvT⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsT x Tx hx
+                have hvT : O.has_type R.program (.Env [] (R.bindsOf vs)) v (R.tyOf x Tx) = true :=
+                  hvT.elim (·.2.1) (·.1)
+                obtain ⟨n, hn⟩ := guardIn_holds (Gs := Gs) (S := L.sig R) hO hTW hIn.refs (plainOk_plain O R)
+                  (vr := fun y => (refVar R L y).map Prod.fst) (by simp [hxv]) hv rfl hvT hy hp hU hpu hok hb
+                obtain ⟨B0, hB0⟩ := hHold0 n _ _ hq hn
+                exact ⟨B0, fun m hm => by rw [feval_boolA, guardQ_true hK gs hgs (hB0 m hm)]⟩
+              · simp at h
+            · simp at h
+          · simp at h
+        · simp at h
+      · simp at h
   -- the variables of quotients are their own classes
   -- the values of the Boolean variables that the solver assumed of its own
   have hlv : ∀ y, (coreVars r).any (·.1 == y) = true → L.pre y = none →
