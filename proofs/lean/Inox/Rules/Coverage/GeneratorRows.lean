@@ -678,12 +678,12 @@ theorem ok_rec {o : Ops} (hM : NoMerge o) (hfr : FreshConst o) : ∀ n : Nat,
               ok_bind (hrec _ _ _ _) fun _ => ok_bind (ok_guarded_other (handled_other (by simp [otherTags]))) fun _ => hrec _ _ _ _
           · split
             · exact ok_bind (hrec _ _ _ _) fun _ => ok_bind (ok_failure _ _ _ _) fun _ => hrec _ _ _ _
-            · exact ok_bind (ok_fresh _ _ _) fun f => ok_bind (ok_guarded_other hmt) fun _ =>
-                ok_bind (ok_meaning _ _) fun _ => ok_bind (ok_noteFailure _) fun _ => ok_bind (ok_defn _ _) fun _ =>
+            · exact ok_bind (ok_fresh _ _ _) fun f => ok_bind (ok_noteFailure _) fun _ => ok_bind (ok_defn _ _) fun _ =>
                 ok_bind (ok_fresh _ _ _) fun h => ok_bind (ok_fresh _ _ _) fun fl =>
                 ok_bind (ok_define _ _ _ _ _) fun _ => ok_bind (ok_define _ _ _ _ _) fun _ =>
                 ok_bind (hrec _ _ _ _) fun _ => ok_bind (ok_guarded_other (handled_other (by simp [otherTags]))) fun _ =>
-                ok_bind (hrec _ _ _ _) fun _ => ok_bind (ok_guarded_other (handled_other (by simp [otherTags]))) fun _ => hrec _ _ _ _
+                ok_bind (hrec _ _ _ _) fun _ => ok_bind (ok_guarded_other (handled_other (by simp [otherTags]))) fun _ =>
+                ok_bind (ok_guarded_other hmt) fun _ => ok_bind (ok_meaning _ _) fun _ => hrec _ _ _ _
       | none =>
       dsimp only
       cases hl : letOf e with

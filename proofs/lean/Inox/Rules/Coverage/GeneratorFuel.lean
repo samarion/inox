@@ -238,8 +238,6 @@ def stepRec (o : Ops) (F : Fam) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) 
         F.recF p fs b pol
       else do
         let f ← lift (G.fresh o "fail" .Bool)
-        lift (G.guarded p (.eq f (andC [p, .not c])) meantTag)
-        lift (G.meaning f (andC [p, .not c]))
         lift (G.noteFailure f)
         lift (G.defn (.imp f p) ("assume", "failure-path"))
         let h ← lift (G.fresh o "b" .Bool)
@@ -250,6 +248,8 @@ def stepRec (o : Ops) (F : Fam) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) 
         lift (G.guarded h x ("assume", "assumption"))
         let e' ← F.recF fl fs c (some false)
         lift (G.guarded fl (.not e') ("assume", "failure"))
+        lift (G.guarded p (.eq f (andC [p, .not e'])) meantTag)
+        lift (G.meaning f (andC [p, .not e']))
         F.recF p fs b pol
     | none =>
     match letOf e with
