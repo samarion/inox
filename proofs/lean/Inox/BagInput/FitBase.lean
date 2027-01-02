@@ -1211,9 +1211,10 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (hqF : ∀ s, C.sig.sig.eqs s ≠ none → Fo C.sig.sig (.adt s)) {V : Id → Value → Prop}
     (hQ : QuotPremises O R0.program Re.program C.names (elemsAt C) (bareOf C) (κOf C) V)
     (cS : ∀ c s fs, C.sig.sig.ctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs R0.program C.sig.sig.eqs)
-    (cP : ∀ c s fs, C.sig.sig.ctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs Re.program C.sig.sig.eqs)
+    (cP : ∀ c s fs, C.sig.sig.ctors c = some (s, fs) → CtorIn C.sig.sig.encInvs c s fs Re.program C.sig.sig.eqs)
     (pS : ∀ c s fs, C.sig.sig.pctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs R0.program)
-    (pP : ∀ c s fs, C.sig.sig.pctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs Re.program)
+    (pP : ∀ c s fs, C.sig.sig.pctors c = some (s, fs) → CtorIn C.sig.sig.encInvs c s fs Re.program)
+    (hEI : EncInvs O Re.program C.names C.sig.sig)
     (hm : ∀ f g, C.sig.sig.merge = some (f, g) → MergeIn f g (C.sig.sig.mergeTys (elemsAt C)) Re.program)
     (hd : ∀ d, C.sig.sig.drop = some d → ∃ walk, ∀ T, C.sig.sig.dropTys T = true →
       HasDrop C.names walk d (innerOf C.names d C.sig.sig.dropTys T) T Re.program ∧ closedTy T = true ∧ erase T = T)
@@ -1302,7 +1303,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
   have hKP := KeysK.pure (CSig.keysK C.sig.noPreds) (elemsAt C)
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hEq h12 hCK hSo hC hKB
-    (fun s h => let ⟨A, hA, hk, he⟩ := hqF s h; ⟨A, sigOf_fo hA, hk, elemsFo_mono (fun _ => foElem_sigOf) _ he⟩) hQ.stages cS cP pS pP (fun _ _ h1 h2 => absurd h1 h2) hm sS sP
+    (fun s h => let ⟨A, hA, hk, he⟩ := hqF s h; ⟨A, sigOf_fo hA, hk, elemsFo_mono (fun _ => foElem_sigOf) _ he⟩) hQ.stages cS cP pS pP hEI hm sS sP
     (fun i => by
       by_cases hi : i < top C
       · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)
@@ -1550,11 +1551,14 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
       (QuotV O Re.program C.names (elemsAt C) (bareOf C)) :=
     quotPremises_of_shapes (S := bareOf C) hO.toSoundRest
       (quotsCheck_sound (S := C.sig.noPreds) (Ps := R0.program) (P := Re.program) hq)
-      (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
+      (ctors_of (S := C.sig.noPreds) hc0) (ctors_of_enc (S := C.sig.noPreds) hce.1)
+  obtain ⟨hNd, hPb, -, -, -, -, -, hWb, -, -⟩ := bagsCheck_sound hb
+  rw [← hnames] at hNd hPb hWb
   obtain ⟨hB, hfx⟩ := base_bareOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hbl hkv
     (Coverage.funs_parts hok hFs).2.2 (keysBase_bareOf hel hkc hA) hCK hqF hQ
-    (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
-    (pctors_of (S := C.sig.noPreds) hc0) (pctors_of (S := C.sig.noPreds) hce)
+    (ctors_of (S := C.sig.noPreds) hc0) (ctors_of_enc (S := C.sig.noPreds) hce.1)
+    (pctors_of (S := C.sig.noPreds) hc0) (pctors_of_enc (S := C.sig.noPreds) hce.1)
+    (encInvsCheck_sound hO hNd hPb hWb hce.2)
     (fun f g h => mergeIn_of (S := C.sig.noPreds) hm hi.merges (elemsAt C) f g h)
     (drop_of_added (S := C.sig.noPreds) hm hi) (dropKey_of hdk)
     (sorts_of (S := C.sig.noPreds) hs0) (sorts_of (S := C.sig.noPreds) hse) hA hf

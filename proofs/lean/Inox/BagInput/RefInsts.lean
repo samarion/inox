@@ -226,7 +226,7 @@ def instCheck (C : Coverage) (Te : Types) (L : InstRead) (I : List SortInst) : S
     match sortDefCheck L.Ps L.P (C.sig.invs.lookup s) s with
     | some (tps, ctors) =>
       let refs := refsFor C.refs s es tps
-      args.length == tps.length && noBags C.names es && tysEq (erase_all args') (encTys C.names es) &&
+      C.sig.encInvEq s && args.length == tps.length && noBags C.names es && tysEq (erase_all args') (encTys C.names es) &&
       hasInst I (s, es, encTys C.names es, k) && L.okS.contains s && orTrees C.names L.okP s &&
       noFunsCheck L.okS.contains args && noFunsCheck (orTrees C.names L.okP) args' &&
       ((C.sig.invs.lookup s).isNone || C.ranges.any fun r => r.1 == s && tysEq r.2.1 es && kindEq r.2.2 k) &&
@@ -446,7 +446,8 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       (TeOf Te) (InstOf I) (InstPred C) (erasedSorts (bareProg R0.program)).contains
         (orTrees C.names (erasedSorts (bareProg Re.program))) s args args' k tps ∧
       ((C.sig.invs.lookup s).isNone ∨ (s, erase_all args, k) ∈ C.ranges) ∧
-      ∀ k' x p p', InstPred C s (erase_all args) tps k' x p p' → HoldsErased O R0.program p ∧ HoldsErased O Re.program p' := by
+      (∀ k' x p p', InstPred C s (erase_all args) tps k' x p p' → HoldsErased O R0.program p ∧ HoldsErased O Re.program p') ∧
+      C.sig.sig.encInvs s = C.sig.sig.invs s := by
     intro s args args' k hs
     have h := all hs
     simp only [instCheck, InstRead.of] at h
@@ -457,7 +458,8 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
     rw [sortDefCheck_bare] at hd
     obtain ⟨h1, h2, h3, h4⟩ := sortDefCheck_sound hd
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.or_eq_true, List.any_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hl, hn⟩, he⟩, hp⟩, oS⟩, oP⟩, fS⟩, fP⟩, hi⟩, hr⟩, hcs⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hE, hl⟩, hn⟩, he⟩, hp⟩, oS⟩, oP⟩, fS⟩, fP⟩, hi⟩, hr⟩, hcs⟩ := h
+    have hE := CSig.encInvEq_sound hE
     have hi : (C.sig.invs.lookup s).isNone ∨ (s, erase_all args, k) ∈ C.ranges := by
       refine hi.imp_right fun ⟨⟨s', bs, k'⟩, hm, ⟨h5, h6⟩, h7⟩ => ?_
       dsimp only at h5 h6 h7
@@ -465,8 +467,8 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       cases tysEq_eq h6
       cases kindEq_eq h7
       exact hm
-    refine ⟨tps, ⟨hl, hn, tysEq_eq he, hasInst_mem hp, oS, oP, (noFunsCheck_sound _ fS).2, (noFunsCheck_sound _ fP).2, h1, h2,
-      fun c ps hc => ?_, h4, fun hE => absurd rfl hE, fun hE => absurd rfl hE⟩, hi, fun k' x p p' hx => ?_⟩
+    refine ⟨tps, ⟨hl, hn, tysEq_eq he, hasInst_mem hp, oS, oP, (noFunsCheck_sound _ fS).2, (noFunsCheck_sound _ fP).2, h1, (by rw [hE]; exact h2),
+      fun c ps hc => ?_, h4, fun hE' => absurd hE hE', fun hE' => absurd hE hE'⟩, hi, fun k' x p p' hx => ?_, hE⟩
     · obtain ⟨ps', hc', hm⟩ := h3 c ps hc
       have h := hcs _ hm
       dsimp only at h
@@ -481,7 +483,7 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
   refine ⟨erasedSorts_bare hO, erasedSorts_trees (erasedSorts_bare hO) hB.bags hB.sort hB.wrap hB.onlyTrees hB.onlyWrap,
     by simp [orTrees], fun s args args' k hs => ?_, fun s args args' k hs g hg => ?_, fun s args args' k tps _ hl =>
       hR s _ tps (by rw [length_erase_all, hl]), fun s args args' k tps hs hd k' x p p' hx => ?_,
-      fun s args args' k tps g _ _ hg hn => absurd (hg.symm.trans hn) (Option.some_ne_none g)⟩
+      fun s args args' k tps g hs _ hg hn => Option.noConfusion (hg.symm.trans (((parts hs).choose_spec.2.2.2).trans hn))⟩
   · obtain ⟨tps, h, -⟩ := parts hs
     exact ⟨tps, { h with
       ctorS := fun c ps hc => by
@@ -493,7 +495,7 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
     rcases hi with hi | hi
     · rw [hg] at hi; cases hi
     · exact hI s _ k hi g hg
-  · obtain ⟨tps', h, -, hp⟩ := parts hs
+  · obtain ⟨tps', h, -, hp, -⟩ := parts hs
     exact hp k' x p p' ((sortDef_eq hd h.sortS).1 ▸ hx)
 
 /-- The sorts of `refInsts` that are of `SameInsts` at `sigOf C`. -/
