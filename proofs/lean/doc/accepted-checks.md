@@ -151,6 +151,27 @@ proves that it accepts, for the generator's model of Inox's templates, under the
 | `MergedSitesOk r Is` | Each merged site of a printed instance is a site of the paths, or the check of merged calls accepts it (`MergedAt`) | **Premise**, being proved. It goes through `siteAIsSite_of_kept`, which asks `KeptWays`: the way to each call of the body kept (`KeptWay`: the literals that the call is under, `WithinU`, are `KeptLit`, and the call keeps its arguments and has no marks). The lemmas on sites (`site_red_ext`, `site_red_hold`, `reachedBy_of_site_ext`, `reachedBy_of_site_hold`, `site_w_eq`, `mergedSite_of_site`, `mergedSite_of_desc`, `SiteA.site_of_kept`, `SiteA.view_of_kept`) read it only at the site's own call and otherwise pass it on, so a weaker fact can replace it. The check `keptWaysB` says so (`keptWays_of_keptWaysB`) of flatmap 29/31, lambdas 2/2, BST-1 2/3 and Formulas-1 13/19: every literal on the way to a call passes, and the instances that fail have a call whose argument is the value of a `let` with calls (`(f (ite ? …))`), which the generator replaces (`SiteA`); what it asks of the replaced call is the run's meanings |
 | `LetsTame.ReplHyp o` | The generator's replacement of let values keeps what the proof asks | Theorem for `inoxOps`: `inoxOps_replHyp` |
 
+**Calls at the sites of quantifiers' instances.**
+
+`enablesSemBP_of_printedQ` ([`GeneratorQuantInstances.lean`](../Inox/Rules/Coverage/GeneratorQuantInstances.lean))
+adds the sites of the instances of quantifiers' templates (`QuantInstance`, `genQuantTyped`). `quantCheckOn` and
+`printedThroughViewsQ_of_checkOn` ([`GeneratorQuantCheck.lean`](../Inox/Rules/Coverage/GeneratorQuantCheck.lean))
+check them. The theorem's premise for their merged sites is `QuantMergedSiteOk`, which is `MergedSiteT` of the
+instance's template with no activating call.
+
+The checker can't reach these today:
+- No call activates the instance, so `reachedBy0` can find a call at a quantifier's site only through `base` or
+  through `alls`, the bodies of the query's quantifiers.
+- So only an instance whose parent is a query expression (`ExprParent`) has a route.
+- Instances of nested quantifiers, whose parent is another quantifier's instance or a function's body, have none.
+
+No certificate has such a call:
+- The nested-quantifier certificates have no functions.
+- On the smtlib3/tip certificates, the Enables check gives the same result with and without the quantifiers'
+  sites.
+
+`QuantMergedSiteOk` stays a premise.
+
 `KeptConds` and `KeptCalls` are no premises of the theorem, and `printedCheckOn` checks neither. Where a body meets them, `keptCondsB` and `keptCallsB` say so (`keptConds_of_keptCondsB`, `keptCalls_of_keptCallsB`); `keptCondsB` checks every condition of the body, also those below which there is no call, and holds of flatmap 29/31, lambdas 2/2, BST-1 2/3 and Formulas-1 0/19 (conditions with assumption marks or with calls), where `keptWaysB`, which reads only the ways to calls, holds of Formulas-1 13/19.
 
 ## Calls whose arguments are let variables
