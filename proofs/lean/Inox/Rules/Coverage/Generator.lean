@@ -299,6 +299,9 @@ structure Ops where
   fnCall : SmtTerm → Bool := fun _ => false
   /-- the sorts that have a value for sure (`hasInstance(tpe) == Some(true)`) -/
   inhabited : SmtType → Bool := fun _ => true
+  /-- the calls of Boolean functions whose result type says what their result is, whose typing is by truth
+  (`typingByTruth(fi.tfd, fi.args).isDefined`) -/
+  byTruth : SmtTerm → Bool := fun _ => false
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -490,9 +493,10 @@ def mentions (q : SmtTerm → Bool) : Nat → SmtTerm → Bool
 /-- `quantified`: the term has a quantifier. -/
 def quantified (c : SmtTerm) : Bool := mentions isForall 1000 c
 
-/-- `polarized`: the encoding of the term depends on its polarity, as that of a quantifier or of an
-equality of values of a quotient. -/
-def polarized (o : Ops) (c : SmtTerm) : Bool := mentions (fun t => isForall t || o.quotEq t) 1000 c
+/-- `polarized`: the encoding of the term depends on its polarity, as that of a quantifier, of an
+equality of values of a quotient, or of a call whose typing is by truth. -/
+def polarized (o : Ops) (c : SmtTerm) : Bool :=
+  mentions (fun t => isForall t || o.quotEq t || o.byTruth t) 1000 c
 
 /-- `hasUnguardedOperation`: a partial operation whose definedness the facts don't give. -/
 def unguarded (o : Ops) : Nat → List SmtTerm → SmtTerm → Bool
