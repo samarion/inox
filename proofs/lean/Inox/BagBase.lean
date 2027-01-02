@@ -524,7 +524,7 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
   | @sort s args k h =>
     intro _ _
     obtain ⟨he, -, tps, h'⟩ := hF s args k h
-    simpa only [encTy] using sort_below hO h' he (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
+    simpa only [encTy] using sort_below hO h' he hB.ctorsIn (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
       (hp s args k tps h h'.len)
       (hI s args k h) fun T k h => ihn h.1 h.2.1 h.2.2
   | elem _ _ hfo ih => exact fun he hn => elem hfo (ih he hn)

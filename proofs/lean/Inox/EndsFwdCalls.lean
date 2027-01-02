@@ -493,7 +493,7 @@ theorem adt {u : Bool} {c s : Id} {fs : List (Id × Kind)} (tps tps' : List Ty) 
   split at hst
   · rename_i vs hvs
     rcases sa.2 vs hvs with ⟨vs', hR, ev⟩ | sv
-    · have hR' := Rel.adt hc hR (.inr (tps_enc C.base.sound N hE.1.2.2.1 hnb))
+    · have hR' := Rel.adt hc hR (.inr (tps_enc C.base.sound N hE.1.2.2.1 hnb)) (absurd hEi)
       exact (ev.and (C.construct_stuck (C.base.ctorS _ _ _ hc) (C.base.ctor _ _ _ hc) hEi hi hnb hE.1
         hR' hfn hst)).mono fun f h' => by simp only [fevalA, h'.1, h'.2]
     · exact sv.mono fun f h' => by simp only [fevalA, h']
@@ -516,7 +516,7 @@ theorem adtApp {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} (
   · rename_i vs hvs
     rcases sa.2 vs hvs with ⟨vs', hR, ev⟩ | sv
     · have hR' := Rel.app hc hR (tps_enc C.base.sound N hE.1.2.2.1 hnb).1
-        (tps_enc C.base.sound N hE.1.2.2.1 hnb).2
+        (tps_enc C.base.sound N hE.1.2.2.1 hnb).2 (absurd hEi)
       exact (ev.and (C.construct_stuck (C.base.pctorS _ _ _ hc) (C.base.pctor _ _ _ hc) hEi hi hnb
         hE.1 hR' hfn hst)).mono fun f h' => by simp only [fevalA, h'.1, h'.2]
     · exact sv.mono fun f h' => by simp only [fevalA, h']

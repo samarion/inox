@@ -159,10 +159,10 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) :
         rw [hB.sound.values_eq (P := P)]
         simp only [e]
       · cases he
-  | @adt c s fs tps tps' vs vs' h hr htps =>
+  | @adt c s fs tps tps' vs vs' h hr htps hd =>
     by_cases hq : S.eqs s ≠ none
     · -- the comparison of values of a sort with an equality has a result from some fuel on
-      obtain ⟨r, N0, hN0⟩ := hB.quot.total s hq _ _ _ _ (.adt h hr htps) hb
+      obtain ⟨r, N0, hN0⟩ := hB.quot.total s hq _ _ _ _ (.adt h hr htps hd) hb
       have m : Inox.Bridge.Le (O.value_eq Ps fuel (.ADTV c tps vs) b)
           (O.value_eq Ps (max fuel N0) (.ADTV c tps vs) b) :=
         Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel N0) _ _
@@ -197,7 +197,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) :
         exact e
       · simp only [hcd, dite_false] at he
         cases he
-  | @app c s fs ks tps tps' vs vs' h hr _ _ =>
+  | @app c s fs ks tps tps' vs vs' h hr _ _ _ =>
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
     cases hb with

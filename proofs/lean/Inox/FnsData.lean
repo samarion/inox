@@ -250,7 +250,7 @@ theorem fields_fwdBelow (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args :
 the predicates of the types of its fields (`PredsFwd`) and its invariant (`InvFwd`) hold of the encodings. -/
 theorem sort_fwdBelow (hO : O.Sound) (hT : O.Answered) {s : Id} {args : List Ty} {k : Kind}
     {tps : List Id} {n : Nat} {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
-    (h : SortEnc Ps P N S pred field s args k tps) (he : erase_all args = args)
+    (h : SortEnc Ps P N S pred field s args k tps) (he : erase_all args = args) (hCt : CtorsIn S P)
     (hp : PredsFwd O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hI : InvFwd O Ps P N R E T0 S s args k) (hfe : ∀ T k, field T k → erase T = T)
     (hf : ∀ T k, field T k → FwdBelow O Ps P N R E T0 S T (encTy N T) k n) :
@@ -288,6 +288,7 @@ theorem sort_fwdBelow (hO : O.Sound) (hT : O.Answered) {s : Id} {args : List Ty}
       obtain ⟨ws, vs', q, t, r⟩ := fields_fwdBelow (R := R) (E := E) (T0 := T0) hO hT h.len hp hfe hf hF vs (size hs) [] hpar
       have q := Inox.Equivalent.ev_adt (c := c) (tps := erase_all args) q
       have hr := rel_ctor (R := R) (E := E) (T0 := T0) hk he h.noBag r
+        (absurd (hCt.encInvs hk.ctor.choose_spec h.sortP))
       refine ⟨.ADTV c (erase_all args) ws, .ADTV c (erase_all (encTys N args)) vs', q, hT.has_type_up hO ?_, hr⟩
       -- the invariant holds of the equivalent value, as that one is of the type too
       have hw := (has_type_ev hT q _ _ _).symm.trans hv
@@ -365,7 +366,7 @@ the invariants of the sorts and the predicates of the types of their fields hold
 of which they hold. -/
 theorem sorts_fwdBelow (hO : O.Sound) (hT : O.Answered) {B : Ty → Kind → Prop}
     {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
-    {D : Id → List Ty → Kind → Prop} (hD : DataSortsInv O Ps P S N pred B D)
+    {D : Id → List Ty → Kind → Prop} (hD : DataSortsInv O Ps P S N pred B D) (hCt : CtorsIn S P)
     (hp : ∀ s args k, D s args k → ∀ tps, args.length = tps.length → PredsFwd O Ps P N R E T0 S
       (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hI : ∀ s args k, D s args k → InvFwd O Ps P N R E T0 S s args k)
@@ -375,13 +376,13 @@ theorem sorts_fwdBelow (hO : O.Sound) (hT : O.Answered) {B : Ty → Kind → Pro
   | 0, _, _, _, _ => fun _ h => absurd h (Nat.not_lt_zero _)
   | n + 1, s, args, k, hd => by
     obtain ⟨hea, -, tps, hE⟩ := hD s args k hd
-    refine sort_fwdBelow hO hT hE hea (hp s args k hd tps hE.len) (hI s args k hd) (fun T k h => h.2)
+    refine sort_fwdBelow hO hT hE hea hCt (hp s args k hd tps hE.len) (hI s args k hd) (fun T k h => h.2)
       fun T k h => ?_
     have := data_fwdBelow (R := R) (E := E) (T0 := T0) (tys := []) (n := n) hO hT (B := B)
       (fun t k h he => by
         rw [Inox.Bridge.resolve_empty hO]
         exact hb t k h he n)
-      (fun s args k hd => (hD s args k hd).2.1 []) (sorts_fwdBelow hO hT hD hp hI hb n) h.1 h.2
+      (fun s args k hd => (hD s args k hd).2.1 []) (sorts_fwdBelow hO hT hD hCt hp hI hb n) h.1 h.2
     rwa [Inox.Bridge.resolve_empty hO] at this
 
 end

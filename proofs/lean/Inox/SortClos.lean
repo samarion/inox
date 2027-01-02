@@ -446,7 +446,7 @@ theorem sort_clos_enc {a : Bool} {n : Nat} {tys tys' : List TypeBinding} {s : Id
     | succ n =>
     obtain ⟨fs, h1, h2, hF⟩ := hf n rfl c ps (cS' c ps hcd)
     cases hr with
-    | app h' hr htps hnb =>
+    | app h' hr htps hnb _ =>
     rw [h1] at h'
     cases h'
     subst htps
@@ -470,7 +470,8 @@ theorem sort_clos_enc {a : Bool} {n : Nat} {tys tys' : List TypeBinding} {s : Id
       simp at hs
       omega) hv
     refine ⟨.ADTV c (erase_all (O.resolve_all tys args)) ws, .ADTV c (erase_all (O.resolve_all tys' args')) vs',
-      Inox.Equivalent.ev_adt q, .app h1 hr (by rw [e1, e2]) (by rw [e1]; exact e3), fun vars' =>
+      Inox.Equivalent.ev_adt q, .app h1 hr (by rw [e1, e2]) (by rw [e1]; exact e3)
+        (absurd ((hB.ctorsIn.encInvs (.inr h1) sP).trans hi.symm)), fun vars' =>
         (sort_typed_iff hO hT sP).2 ⟨c, ps, vs', rfl, cP c ps (cS' c ps hcd), t []⟩⟩
 
 /-- A type is typed alike in all environments of types, which leave it as it is. -/
