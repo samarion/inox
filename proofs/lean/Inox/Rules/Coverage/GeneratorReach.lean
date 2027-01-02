@@ -2475,6 +2475,11 @@ def OrKept (q : SmtTerm) : Prop :=
 def quantConjs (o : Ops) (e : SmtTerm) : List (SmtTerm × List (native_String × SmtType)) :=
   forallConjuncts o (forallVars (o.liftAsm e).2).1 (forallVars (o.liftAsm e).2).2
 
+/-- No quantifier in `t` has a call (the calls of a quantifier are those of its own templates): what the values of
+lets ask, whose constants `rec` gives back (`TameAt.oq`). -/
+def QFree (o : Ops) (t : SmtTerm) : Prop :=
+  Free (fun s => isForall s = true ∧ ¬ Free (fun u => o.call u = true) s) t
+
 theorem isForall_not {e : SmtTerm} (h : isForall e = true) : ∃ x, e = .not x := by
   cases e
   case not x => exact ⟨x, rfl⟩
@@ -2489,7 +2494,7 @@ inductive TameAt (o : Ops) (st : Bool) : Bool → SmtTerm → Prop
         Free (fun t => o.call t = true) c) ∧ mentions o.special 1000 c = false ∧
         Free (fun t => (letVarOf t).isSome = true) c) →
       (∀ x v, letVarOf e = some (x, v) →
-        e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v) →
+        e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v ∧ QFree o v) →
       (∀ ms b, letOf e = some (ms, b) → ∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → NoShadow x b) →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
       (∀ x y, e = .and x y → (v = true → 2 ≤ (andParts e).length) ∧ ∀ q ∈ andParts e, AndKept q) →
@@ -2502,6 +2507,17 @@ inductive TameAt (o : Ops) (st : Bool) : Bool → SmtTerm → Prop
   | closedQ {v : Bool} {e : SmtTerm} : isForall e = true → o.special e = false →
       (∀ a ∈ argsOf e, ¬ Headless o (spine a).1 → o.call a = false → ∃ y, e = .Apply a y) →
       Free (fun t => o.call t = true) e → Free (fun t => ¬ Headless o t) e → TameAt o st v e
+  /-- a quantifier with calls (`recForall`), whose calls are all in its conjuncts with variables, which are those of
+  the templates of the quantifier, whose let forms have no calls and whose lets have `Bare` values: the
+  assumptions that it lifts and its conjuncts without variables, which `rec` walks on the path of the quantifier,
+  have no calls either -/
+  | quant {v : Bool} {e : SmtTerm} : isForall e = true → o.special e = false →
+      (∀ a ∈ argsOf e, ¬ Headless o (spine a).1 → o.call a = false → ∃ y, e = .Apply a y) →
+      ¬ Free (fun t => o.call t = true) e →
+      Free (fun s => ((letOf s).isSome = true ∧ ¬ Free (fun t => o.call t = true) s) ∨
+        ∃ x u, letVarOf s = some (x, u) ∧ ¬ Free (fun t => ¬ Headless o t) u) e →
+      (∀ a ∈ (o.liftAsm e).1, Free (fun t => o.call t = true) a) →
+      (∀ x ∈ quantConjs o e, x.2 = [] → Free (fun t => o.call t = true) x.1) → TameAt o st v e
 
 /-- `TameAt` at a term that `rec` visits: `st` says whether the conditions of assumptions have no calls even
 where `rec` walks them under the path of the assumption (`TameS o false`, see `spec_rec`). -/
@@ -2537,18 +2553,21 @@ theorem TameS.arg {e a : SmtTerm} (h : TameS o st e) (ha : a ∈ argsOf e) (hv :
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => simpa [hv] using h10 a ha
   | closedQ hf => simp [hf] at hq
+  | quant hf => simp [hf] at hq
 
 theorem TameAt.arg {v : Bool} {e a : SmtTerm} (h : TameAt o st v e) (ha : a ∈ argsOf e)
     (hq : isForall e = false := by simp [isForall, asForall]) : TameAt o st (decide (a ∈ visited e)) a := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h10 a ha
   | closedQ hf => simp [hf] at hq
+  | quant hf => simp [hf] at hq
 
 /-- The calls of a tame term are outside its quantifiers. -/
 theorem TameS.bodies {e : SmtTerm} (h : TameS o st e) : ∀ b ∈ bodiesOf e, Free (fun t => o.call t = true) b := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact fun b hb => free_weakenP (fun _ h => .inl h) (hq b hb)
   | closedQ hf => obtain ⟨x, rfl⟩ := isForall_not hf; simp [bodiesOf]
+  | quant hf => obtain ⟨x, rfl⟩ := isForall_not hf; simp [bodiesOf]
 
 /-- What `TameAt` asks of a term that `rec` visits, it asks of a term that it doesn't. -/
 theorem TameAt.anyV {e : SmtTerm} (h : TameAt o st true e) (v : Bool) : TameAt o st v e := by
@@ -2557,58 +2576,70 @@ theorem TameAt.anyV {e : SmtTerm} (h : TameAt o st true e) (v : Bool) : TameAt o
     exact .mk h1 h2 h4 hns h5 (fun x y he => ⟨fun _ => (h7 x y he).1 rfl, (h7 x y he).2⟩)
       (fun x y he => ⟨fun _ => (h8 x y he).1 rfl, (h8 x y he).2⟩) h9 hq hhd h10
   | closedQ hf hs hh hc hl => exact .closedQ hf hs hh hc hl
+  | quant hf hs hh hc hl ha hcl => exact .quant hf hs hh hc hl ha hcl
 
 theorem TameAt.heads {v : Bool} {e : SmtTerm} (h : TameAt o st v e) :
     ∀ a ∈ argsOf e, ¬ Headless o (spine a).1 → o.call a = false → ∃ y, e = .Apply a y := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact hhd
   | closedQ _ _ hh => exact hh
+  | quant _ _ hh => exact hh
 theorem TameS.special {e : SmtTerm} (h : TameS o st e) : o.special e = false := by
   cases h with
   | mk h1 => exact h1
   | closedQ _ hs => exact hs
+  | quant _ hs => exact hs
 theorem TameS.assume {e c b : SmtTerm} (h : TameS o st e) (hab : assumeOf e = some (c, b)) :
     ((st || (o.partialFns && polarized o c)) = true → Free (fun t => o.call t = true) c) ∧
       mentions o.special 1000 c = false ∧ Free (fun t => (letVarOf t).isSome = true) c := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h2 c b hab
   | closedQ hf => obtain ⟨x, rfl⟩ := isForall_not hf; simp [assumeOf] at hab
+  | quant hf => obtain ⟨x, rfl⟩ := isForall_not hf; simp [assumeOf] at hab
 theorem TameS.markShape {e v : SmtTerm} {x : native_String} (h : TameS o st e) (hv : Gen.letVarOf e = some (x, v)) :
     e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v := by
   cases h with
-  | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h4 x v hv
+  | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact (h4 x v hv).1
   | closedQ hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letVarOf] at hv
+  | quant hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letVarOf] at hv
 theorem TameS.noShadow {e b : SmtTerm} {ms : List SmtTerm} (h : TameS o st e) (hl : Gen.letOf e = some (ms, b)) :
     ∀ m ∈ ms, ∀ x v, Gen.letVarOf m = some (x, v) → NoShadow x b := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact fun m hm x v hv => hns ms b hl m hm x v hv
   | closedQ hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letOf] at hl
+  | quant hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letOf] at hl
 theorem TameS.app {f a : SmtTerm} (h : TameS o st (.Apply f a)) : o.call f = false ∧ markOf f = none := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h5 f a rfl
   | closedQ hf => simp [isForall, asForall] at hf
+  | quant hf => simp [isForall, asForall] at hf
 theorem TameS.and {x y : SmtTerm} (h : TameS o st (.and x y)) :
     2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), AndKept q := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact ⟨(h7 x y rfl).1 rfl, (h7 x y rfl).2⟩
   | closedQ hf => simp [isForall, asForall] at hf
+  | quant hf => simp [isForall, asForall] at hf
 theorem TameS.or {x y : SmtTerm} (h : TameS o st (.or x y)) :
     2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), OrKept q := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact ⟨(h8 x y rfl).1 rfl, (h8 x y rfl).2⟩
   | closedQ hf => simp [isForall, asForall] at hf
+  | quant hf => simp [isForall, asForall] at hf
 theorem TameAt.andKept {v : Bool} {x y : SmtTerm} (h : TameAt o st v (.and x y)) : ∀ q ∈ andParts (.and x y), AndKept q := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact (h7 x y rfl).2
   | closedQ hf => simp [isForall, asForall] at hf
+  | quant hf => simp [isForall, asForall] at hf
 theorem TameAt.orKept {v : Bool} {x y : SmtTerm} (h : TameAt o st v (.or x y)) : ∀ q ∈ orParts (.or x y), OrKept q := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact (h8 x y rfl).2
   | closedQ hf => simp [isForall, asForall] at hf
+  | quant hf => simp [isForall, asForall] at hf
 theorem TameS.imp {x y : SmtTerm} (h : TameS o st (.imp x y)) : OrKept y := by
   cases h with
   | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h9 x y rfl
   | closedQ hf => simp [isForall, asForall] at hf
+  | quant hf => simp [isForall, asForall] at hf
 
 theorem andParts_cases (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
   cases y
@@ -2980,6 +3011,12 @@ theorem free_sub {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : Sub
   | arg ha _ ih => exact ih (h.args _ ha)
 
 omit hO in
+/-- In a quantifier of `TameAt.quant`, the values of lets are `Bare`. -/
+theorem letsOk_of_quant {t : SmtTerm} (h : Free (fun s => ((letOf s).isSome = true ∧ ¬ Free (fun t => o.call t = true) s) ∨
+    ∃ x u, letVarOf s = some (x, u) ∧ ¬ Free (fun t => ¬ Headless o t) u) t) : LetsOk o t :=
+  free_weakenP (fun _ h => .inr h) h
+
+omit hO in
 /-- In a `Bare` term, the values of lets are `Bare`. -/
 theorem letsOk_of_bare : ∀ {t : SmtTerm}, Bare o t → LetsOk o t
   | _, .mk _ ha hb => .mk (fun ⟨_, _, hu, hnb⟩ => hnb (ha _ (mem_args_of_letVarOf hu)))
@@ -3002,6 +3039,7 @@ theorem TameAt.bare {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) :
     obtain ⟨y, rfl⟩ := hC a ha ha' hc
     exact ha' (by simpa [spine] using hh)
   | closedQ _ _ _ _ hb => exact fun _ _ => hb
+  | quant _ _ _ hnc => exact fun hn => absurd (free_of_noCall hn) hnc
 
 /-- In a tame term without calls, the values of lets are `Bare`. -/
 theorem TameAt.letsOk {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : NoCall o e → LetsOk o e := by
@@ -3010,7 +3048,7 @@ theorem TameAt.letsOk {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : NoCall
     intro hn
     refine ⟨fun ⟨x, w, hw, hb⟩ => hb ?_, fun a ha => ih a ha (fun s hs => hn s (.arg ha hs)),
       fun b hb => free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) (hq b hb)⟩
-    have he := h3 x w hw
+    have he := (h3 x w hw).1
     have hwa : w ∈ argsOf e := by rw [he]; simp [argsOf]
     have hwn : NoCall o w := fun s hs => hn s (.arg hwa hs)
     refine (h10 w hwa).bare hO hwn (Classical.byContradiction fun hh => ?_)
@@ -3021,6 +3059,7 @@ theorem TameAt.letsOk {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : NoCall
     obtain ⟨y, hy⟩ := hC w hwa hh hc
     rw [he] at hy; cases hy
   | closedQ _ _ _ _ hb => exact fun _ => letsOk_of_bare hb
+  | quant _ _ _ _ hl => exact fun _ => letsOk_of_quant hl
 
 /-- The value of the mark of a let variable in a tame term, where it is a constant, is not the function of a call:
 what the symbol bound to the variable must be where it is the value itself. -/
@@ -3028,13 +3067,23 @@ theorem TameAt.valHeadless {st v : Bool} {e w : SmtTerm} {x : native_String} (h 
     (hv : letVarOf e = some (x, w)) (hw : ∃ s T, w = .UConst s T) : Headless o w := by
   cases h with
   | mk _ _ h3 _ _ _ _ _ _ hC _ =>
-    have he := h3 x w hv
+    have he := (h3 x w hv).1
     have hwa : w ∈ argsOf e := by rw [he]; simp [argsOf]
     obtain ⟨s, T, rfl⟩ := hw
     refine Classical.byContradiction fun hh => ?_
     obtain ⟨y, hy⟩ := hC _ hwa hh (hO.not_call fun _ _ h => by cases h)
     rw [he] at hy; cases hy
   | closedQ hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letVarOf] at hv
+  | quant hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letVarOf] at hv
+
+omit hO in
+/-- The value of the mark of a let variable in a tame term has no quantifier with calls. -/
+theorem TameAt.letQFree {st v : Bool} {e w : SmtTerm} {x : native_String} (h : TameAt o st v e)
+    (hv : letVarOf e = some (x, w)) : QFree o w := by
+  cases h with
+  | mk _ _ h3 => exact (h3 x w hv).2
+  | closedQ hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letVarOf] at hv
+  | quant hf => obtain ⟨y, rfl⟩ := isForall_not hf; simp [letVarOf] at hv
 
 theorem TameS.letsOk {st : Bool} {e : SmtTerm} (h : TameS o st e) (hn : NoCall o e) : LetsOk o e :=
   TameAt.letsOk hO h hn
@@ -3046,10 +3095,13 @@ theorem exists_of_isForall {e : SmtTerm} (h : isForall e = true) : ∃ y T c, e 
   obtain ⟨y, T, c, rfl⟩ := this
   exact ⟨y, T, c, rfl⟩
 
-/-- **A tame quantifier is one without calls, in which no symbol heads a call** (`closedQ`): the existential of
-a quantifier is special, so it isn't tame. -/
-theorem TameAt.closed_of_forall {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) (hq : isForall e = true) :
-    Free (fun t => o.call t = true) e ∧ Free (fun t => ¬ Headless o t) e := by
+/-- **A tame quantifier is of `closedQ` or of `quant`**: the existential of a quantifier is special, so it isn't
+tame. -/
+theorem TameAt.forall_cases {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) (hq : isForall e = true) :
+    (Free (fun t => o.call t = true) e ∧ Free (fun t => ¬ Headless o t) e) ∨
+      (¬ Free (fun t => o.call t = true) e ∧ Free (fun s => ((letOf s).isSome = true ∧ ¬ Free (fun t => o.call t = true) s) ∨
+        ∃ x u, letVarOf s = some (x, u) ∧ ¬ Free (fun t => ¬ Headless o t) u) e ∧
+        (∀ x ∈ quantConjs o e, x.2 = [] → Free (fun t => o.call t = true) x.1)) := by
   cases h with
   | mk _ _ _ _ _ _ _ _ _ _ h10 =>
     obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hq
@@ -3057,13 +3109,25 @@ theorem TameAt.closed_of_forall {st v : Bool} {e : SmtTerm} (h : TameAt o st v e
     cases this with
     | mk h1 => simp [hO.specialExists] at h1
     | closedQ hf => simp [isForall, asForall] at hf
-  | closedQ _ _ _ hc hb => exact ⟨hc, hb⟩
+    | quant hf => simp [isForall, asForall] at hf
+  | closedQ _ _ _ hc hb => exact .inl ⟨hc, hb⟩
+  | quant _ _ _ hnc hl _ hcl => exact .inr ⟨hnc, hl, hcl⟩
 
-/-- A tame term with calls is no quantifier. -/
-theorem TameAt.notForall {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) (hn : ¬ NoCall o e) : isForall e = false := by
-  cases hq : isForall e
+/-- A tame quantifier without calls is one in which no symbol heads a call. -/
+theorem TameAt.closed_of_forall {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) (hq : isForall e = true)
+    (hc : Free (fun t => o.call t = true) e) : Free (fun t => ¬ Headless o t) e := by
+  rcases h.forall_cases hO hq with h | h
+  · exact h.2
+  · exact absurd hc h.1
+
+/-- A tame term without quantifiers with calls (`QFree`), with calls, is no quantifier. -/
+theorem TameAt.notForall {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) (hn : ¬ NoCall o e) (hq : QFree o e) :
+    isForall e = false := by
+  cases hf : isForall e
   · rfl
-  · exact absurd (noCall_of_free (h.closed_of_forall hO hq).1) hn
+  · rcases h.forall_cases hO hf with h | h
+    · exact absurd (noCall_of_free h.1) hn
+    · exact absurd ⟨hf, h.1⟩ hq.not
 
 theorem TameAt.letsOk_sub {st v : Bool} {e u : SmtTerm} (h : TameAt o st v e) (hu : SubIn e u) (hn : NoCall o u) :
     LetsOk o u := by
@@ -3075,6 +3139,7 @@ theorem TameAt.letsOk_sub {st v : Bool} {e u : SmtTerm} (h : TameAt o st v e) (h
     · cases h with
       | mk _ _ _ _ _ _ _ _ _ _ h10 => exact ih (h10 a ha) hn
       | closedQ _ _ _ _ hb => exact letsOk_of_bare (free_sub (hb.args a ha) hs)
+      | quant _ _ _ _ hl => exact letsOk_of_quant (free_sub (hl.args a ha) hs)
 
 theorem bare_fresh (n : Nat) (pfx : String) (T : SmtType) : Bare o (o.fresh n pfx T) := by
   obtain ⟨s, U, hs⟩ := hO.freshLeaf n pfx T
@@ -4870,6 +4935,55 @@ theorem spec_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {
         spec_bindT (spec_defn _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ =>
         spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
 
+omit hO in
+/-- `rec` at a quantifier is `recForall`. -/
+theorem rec_forall {n : Nat} {p e : SmtTerm} {fs : List SmtTerm} {pol : Option Bool} (hs : o.special e = false)
+    (hq : isForall e = true) :
+    rec o (n + 1) p fs e pol = recForall o (fun p a pol => rec o n p fs a pol) p e pol := by
+  obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hq
+  rw [rec]
+  simp only [hs, assumeOf, letOf, hq]
+  rfl
+
+/-- What `recForall` makes of a quantifier whose conjuncts without variables have no calls has none, and is bare
+where the quantifier is: the calls of its conjuncts with variables are those of the templates of the quantifier,
+and the clauses that hold them here are hidden. -/
+theorem spec_recForallQ {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {p e : SmtTerm} {pol : Option Bool}
+    (hr : ∀ p' a pol', NoCall o a → LetsOk o a → Spec o start e₀ N (r p' a pol') (fun _ => True)
+      (fun _ x => NoCall o x ∧ (Bare o a → Bare o x)))
+    (hcl : ∀ x ∈ quantConjs o e, x.2 = [] → Free (fun t => o.call t = true) x.1) (hle : LetsOk o e) :
+    Spec o start e₀ N (recForall o r p e pol) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
+  have hL := leafy_bare hO
+  unfold recForall
+  have hqc : quantConjs o e = forallConjuncts o (forallVars e).1 (forallVars e).2 := by
+    unfold quantConjs; rw [hO.noLift e]
+  rw [hO.noLift e]
+  dsimp only
+  refine spec_bindT (spec_mapMQ (Q := fun _ => True) fun a ha => by simp at ha) fun _ _ => ?_
+  generalize hvb : forallVars e = vb at hqc
+  obtain ⟨vs, b⟩ := vb
+  have hlb : LetsOk o b := by have := free_forallVars _ hle; rw [hvb] at this; exact this
+  have hbb : Bare o e → Bare o b := fun hbe => by have := free_forallVars _ hbe; rw [hvb] at this; exact this
+  dsimp only
+  refine spec_bindT (spec_mapMQ (Q := fun x => NoCall o x ∧ (Bare o e → Bare o x)) fun x hx => ?_) fun res hres =>
+    spec_pureT ⟨noCall_andC hO fun x hx => (hres x hx).1, fun hbe => free_andC hL fun x hx => (hres x hx).2 hbe⟩
+  obtain ⟨c, args⟩ := x
+  have hlc : LetsOk o c := forallConjuncts_closed argClosed_free (fun _ _ => letsOk_imp) (fun _ => letsOk_andC) hlb _ hx
+  have hbc : Bare o e → Bare o c := fun hbe => free_forallConjuncts hL (hbb hbe) _ hx
+  dsimp only
+  split
+  · rename_i hargs
+    have hc : NoCall o c := noCall_of_free (hcl (c, args) (by rw [hqc]; exact hx) (by simpa using hargs))
+    exact spec_post (hr p c pol hc hlc) fun _ _ h => ⟨h.1, fun hbe => h.2 (hbc hbe)⟩
+  · split
+    · exact spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨noCall_bool hO true, fun _ => free_bool hL true⟩
+    · exact spec_bindT (spec_fresh_bare hO _ _) fun i hi => spec_bindT (spec_guardedHidden _ _ rfl) fun _ _ =>
+        spec_bindT (spec_meaning _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
+    · exact spec_bindT (spec_fresh_bare hO _ _) fun i hi => spec_bindT (spec_guardedHidden _ _ rfl) fun _ _ =>
+        spec_bindT (spec_meaning _ _) fun _ _ => spec_bindT (spec_fresh_noCall hO _ _) fun _ _ =>
+        spec_bindT (spec_defn _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ =>
+        spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
+
 /-- The two paths of an assumption whose condition is polarized: where it holds and where it fails. -/
 theorem spec_twoPaths {pre : List PathRow → Prop} (hpre : Mono pre) (p f : SmtTerm) (hf : NoCall o f) {β : Type}
     {k : SmtTerm → SmtTerm → G β} {R : List PathRow → β → Prop}
@@ -6251,7 +6365,8 @@ variables before replaced (`recLets`), likewise. -/
 def LetsHyp (o : Ops) (e₀ : SmtTerm) (β : SmtTerm → Nat) (K n N : Nat) (L : List (SmtTerm × Bool)) (ms : List SmtTerm) (b : SmtTerm) :
     Prop :=
   (∀ m ∈ ms, ∃ x v, letVarOf m = some (x, v) ∧ TameS o false v ∧ 3 * termSize v + K + ms.length + 1 < n ∧
-    Ctx o e₀ L true v ∧ NoShadow x b ∧ (∀ s T, v = .UConst s T → Headless o v) ∧ (FreshBelow o N v ∧ Fits o β K v)) ∧
+    Ctx o e₀ L true v ∧ NoShadow x b ∧ ((∀ s T, v = .UConst s T → Headless o v) ∧ QFree o v) ∧
+    (FreshBelow o N v ∧ Fits o β K v)) ∧
   TameS o false b ∧ 3 * termSize b + K + ms.length + 1 < n ∧ Ctx o e₀ L true b ∧ (FreshBelow o N b ∧ Fits o β K b)
 
 /-! ### Paths through the replaced values of let variables -/
@@ -7753,6 +7868,19 @@ theorem rt_forall_eq {j : Nat} {c : SmtTerm} (h : isForall c = true) : replaceT 
   all_goals simp [isForall, asForall] at h
 
 include hm hbd in
+/-- The replacement makes no quantifier with calls. -/
+theorem qfree_rt {o : Ops} : ∀ (k : Nat) (t : SmtTerm), QFree o t → QFree o (replaceT m bd k t)
+  | k, t, h => by
+    refine ⟨fun ⟨hf, hc⟩ => ?_, fun a' ha' => ?_, fun b hb => h.bodies b (bodies_rt hbd k t b hb)⟩
+    · have hf0 := rt_forall hbd hf
+      rw [rt_forall_eq hm hf0] at hc
+      exact h.not ⟨hf0, hc⟩
+    · obtain ⟨a, ha, rfl⟩ := args_rt hbd k t a' ha'
+      exact qfree_rt (k - 1) a (h.args a ha)
+termination_by _ t => sizeOf t
+decreasing_by exact argsOf_lt ha
+
+include hm hbd in
 /-- What `q` doesn't say of a term and keeps doing so under the replacement, it doesn't say of the replaced
 term. -/
 theorem mentions_rt_false {q : SmtTerm → Bool} (hq : ∀ j u, q u = false → q (replaceT m bd j u) = false) :
@@ -8485,8 +8613,9 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
     · rw [rt_free i c (hmk.weaken fun u hu => by subst hu; exact hmv)]; exact hmk
   · -- the marks of let variables
     intro x v' hv'
-    obtain ⟨v, hv, -⟩ := letVarOf_rt hbd hv'
-    have he := h3 x v hv
+    obtain ⟨v, hv, j, hj⟩ := letVarOf_rt hbd hv'
+    obtain ⟨he, hqv⟩ := h3 x v hv
+    refine ⟨?_, hj ▸ qfree_rt hm hbd j v hqv⟩
     subst he
     rw [rt_ne hne] at hv' ⊢
     simp only [withArgsOf, argsOf, List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ,
@@ -8556,6 +8685,11 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
     obtain ⟨c0, a0, b0, hm0⟩ := hm
     rw [replaceT_forall (by intro x h; rw [hm0] at h; cases h) (by intro y T c h; rw [hm0] at h; cases h) hf k]
     exact .closedQ hf hs hh hc hb
+  | quant hf hs hh hc hl ha hcl =>
+    intro k _
+    obtain ⟨c0, a0, b0, hm0⟩ := hm
+    rw [replaceT_forall (by intro x h; rw [hm0] at h; cases h) (by intro y T c h; rw [hm0] at h; cases h) hf k]
+    exact .quant hf hs hh hc hl ha hcl
 
 end
 
@@ -9229,10 +9363,17 @@ theorem TameAt.appsUnmarked {st f : Bool} {t : SmtTerm} (h : TameAt o st f t) :
     cases h with
     | mk _ _ _ _ h5 _ _ _ _ _ _ => exact (h5 g a he).2
     | closedQ hf => subst he; simp [isForall, asForall] at hf
+    | quant hf => subst he; simp [isForall, asForall] at hf
   | arg ha hs ih =>
     cases h with
     | mk _ _ _ _ _ _ _ _ _ _ h10 => exact ih (h10 _ ha)
     | closedQ hf =>
+      intro g a' he; subst he
+      obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hf
+      simp only [argsOf, List.mem_singleton] at ha; subst ha
+      cases hs with
+      | arg hb => simp [argsOf] at hb
+    | quant hf =>
       intro g a' he; subst he
       obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hf
       simp only [argsOf, List.mem_singleton] at ha; subst ha
@@ -9453,7 +9594,7 @@ theorem letsHyp_of_letOf {n N : Nat} {L : List (SmtTerm × Bool)} {e b : SmtTerm
     have hvs := termSize_arg (t := .ite (.xor (.eq (.String x) (.String y)) (.Boolean true)) v w) (a := v) (by simp [argsOf])
     refine ⟨x, v, rfl, by simpa [visited, argsOf] using hf'.arg (a := v) (by simp [argsOf]), by omega,
       fun L' s hs hw => hctx L' s hs (.letVal hl hm (.mark (by simp [markOf, letVarOf]) hw)), ?_⟩
-    exact ⟨ht.noShadow hl _ hm x v hv, fun s T hs => hf'.valHeadless hO hv ⟨s, T, hs⟩,
+    exact ⟨ht.noShadow hl _ hm x v hv, ⟨fun s T hs => hf'.valHeadless hO hv ⟨s, T, hs⟩, hf'.letQFree hv⟩,
       (hfr.sub (LetsPaths.letOf_sub hl hm)).arg (by simp [argsOf]), (hfit.sub (LetsPaths.letOf_sub hl hm)).arg (by simp [argsOf])⟩
 
 /-- **What a let binds its variable to is a fresh symbol made from the bound on**: the symbol that `letBound`
@@ -9502,19 +9643,21 @@ theorem free_constIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hu :
 /-- **The constants of a tame term that `rec` may give back head no call**, where the term itself, if it is a
 constant, heads none: the operands but of applications are headless (`TameAt`), and so are the constants of the
 bodies of quantifiers. -/
-theorem TameAt.argC_headless {st f : Bool} {t u : SmtTerm} (h : TameAt o st f t)
+theorem TameAt.argC_headless {st f : Bool} {t u : SmtTerm} (h : TameAt o st f t) (hqf : QFree o t)
     (htop : ∀ s T, t = .UConst s T → Headless o t) (hu : ArgC t u) : Headless o u := by
   induction hu generalizing f with
   | here => exact htop _ _ rfl
   | @arg t a u ha hau ih =>
     cases hq : isForall t
     case true =>
-      exact Classical.byContradiction fun hh =>
-        free_constIn (h.closed_of_forall hO hq).2 (ArgC.arg ha hau).constIn hh
-    refine ih (h.arg (valArgs_sub ha) hq) fun s T hs => ?_
+      rcases h.forall_cases hO hq with h' | h'
+      · exact Classical.byContradiction fun hh => free_constIn h'.2 (ArgC.arg ha hau).constIn hh
+      · exact absurd ⟨hq, h'.1⟩ hqf.not
+    refine ih (h.arg (valArgs_sub ha) hq) (hqf.args _ (valArgs_sub ha)) fun s T hs => ?_
     subst hs
     cases h with
     | closedQ hf => simp [hf] at hq
+    | quant hf => simp [hf] at hq
     | mk _ _ _ _ _ _ _ _ _ hC _ =>
       refine Classical.byContradiction fun hh => ?_
       obtain ⟨y, hy⟩ := hC _ (valArgs_sub ha) hh (hO.not_call fun _ _ h => by cases h)
@@ -9525,6 +9668,7 @@ theorem TameAt.argC_headless {st f : Bool} {t u : SmtTerm} (h : TameAt o st f t)
       exact Classical.byContradiction fun hh => free_constIn (hB b hb) hbu (.inr (.inr hh))
     | closedQ _ _ _ _ hbare =>
       exact Classical.byContradiction fun hh => free_constIn hbare (ArgC.body hb hbu).constIn hh
+    | quant hf => obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hf; simp [bodiesOf] at hb
 
 /-- What the constants that `rec` gives back of a let value have: they head no call, and their fresh symbols are
 below the level. -/
@@ -9543,9 +9687,10 @@ theorem qh_fresh : QFresh o (QH o) := fun j pfx T N hj => by
   omega
 
 /-- The constants of a tame let value, whose fresh symbols are below `N`, that `rec` may give back. -/
-theorem TameAt.oq {st f : Bool} {v : SmtTerm} (h : TameAt o st f v) (htop : ∀ s T, v = .UConst s T → Headless o v)
+theorem TameAt.oq {st f : Bool} {v : SmtTerm} (h : TameAt o st f v) (hqf : QFree o v)
+    (htop : ∀ s T, v = .UConst s T → Headless o v)
     {N : Nat} (hfr : FreshBelow o N v) : OQ (QH o) N v := fun u hu => by
-  refine ⟨h.argC_headless hO htop hu, fun j pfx T s U hf hm => ?_⟩
+  refine ⟨h.argC_headless hO hqf htop hu, fun j pfx T s U hf hm => ?_⟩
   obtain ⟨s', T', rfl⟩ := hu.uconst
   simp only [mentionsName, beq_iff_eq] at hm
   subst hm
@@ -9640,7 +9785,16 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
       · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO hA (n + 1) fun m _ => hR m).1 p fs e pol hnc (ht.letsOk hO hnc))
           fun _ _ => trivial) fun _ _ h => calls_of_noCall h.1
       have hsub : ∀ a ∈ argsOf e, 3 * termSize a + K < n := fun a ha => by have := termSize_arg ha; omega
-      have hqf : isForall e = false := ht.notForall hO hnc
+      by_cases hqe : isForall e = true
+      · -- a quantifier with calls: those of its conjuncts with variables are in the templates of the quantifier
+        rcases ht.forall_cases hO hqe with hcl | ⟨_, hlq, hcl⟩
+        · exact absurd (noCall_of_free hcl.1) hnc
+        rw [rec_forall ht.special hqe]
+        exact spec_post (spec_pre (spec_recForallQ hO (fun p' a pol' ha hla =>
+          (spec_free (start := start) (e₀ := e₀) hO hA n fun m _ => hR m).1 p' fs a pol' ha hla) hcl
+          (letsOk_of_quant hlq)) fun _ _ => trivial) fun _ _ h => calls_of_noCall h.1
+      have hqf : isForall e = false := by simpa using hqe
+      clear hqe
       have hself : o.call e = true → (∃ k L₀ s, ReplL o L₀ L ∧ WithinA L₀ k true e₀ s ∧ Repl o s e ∧ o.call s = true) ∨
           ∃ x u b L₂ k₂, DeclS o e₀ L x ∧ DeclOf o x u b ∧ WithinA L₂ k₂ true u e := fun hc => by
         cases top with
@@ -10050,7 +10204,7 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
         obtain ⟨hs₂, hsub₂, hbd, -⟩ := spec_letBoundA (N := N) hO
           (pre := fun P => PathLits o start P p L ∧ CallsA o start e₀ P p (rec o n p fs v none st₀).1) (by mono)
           (fun P hp => hp.2) _ hs₁ ⟨mono_pathLits _ _ hsub₁ hp₀, hq₁⟩
-        have hnew := letBound_rec_bd hO (p := p) (fs := fs) (n := n) hs₀.2.2.2 (hv.oq hO hhd hfrv.1)
+        have hnew := letBound_rec_bd hO (p := p) (fs := fs) (n := n) hs₀.2.2.2 (hv.oq hO hhd.2 hhd.1 hfrv.1)
         have hh' := LetsHyp.step hO hRp hh hm ⟨n, p, fs, none, st₀, .inr (by simp at hfv; omega), rfl⟩ hbd hnew
         obtain ⟨hs₃, hsub₃, hq₃⟩ := hlets K _ p fs ms _ pol L hh' (fun m' hm' => hmD m' (by simp [hm']))
           (hbD.rtC (LetsTame.ite_of_letVarOf (by simp [hm])) hnew.1 1000) _ hs₂.at
@@ -10071,6 +10225,7 @@ theorem TameAt.relax {o : Ops} {st v : Bool} {e : SmtTerm} (h : TameAt o true v 
   | mk h1 h2 h4 h5 h6 h7 h8 h9 hq hC _ ih =>
     exact .mk h1 (fun c b hab => ⟨fun _ => (h2 c b hab).1 (by simp), (h2 c b hab).2⟩) h4 h5 h6 h7 h8 h9 hq hC ih
   | closedQ hf hs hh hc hb => exact .closedQ hf hs hh hc hb
+  | quant hf hs hh hc hl ha hcl => exact .quant hf hs hh hc hl ha hcl
 
 theorem asmFree_of_noCall {o : Ops} : ∀ {e : SmtTerm}, NoCall o e → AsmFree o e
   | e, h => .mk (fun c b hab => free_of_noCall (noCall_assumeOf hab h).1)
