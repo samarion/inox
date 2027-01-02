@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 08:51 (Zurich).
+Last update: January 2, 2027, 09:11 (Zurich).
 
 ## The goal
 
@@ -210,6 +210,10 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 09:11.** Joined the twenty-seventh batch: lambdas in the bodies of functions that capture a bag (`functions-on-bags`); variables of data that hold both function values
+  and quotients (`nested-quantifier-instances`); and the first step for functions that return records with bags: the encoded type gets an invariant that its bags have
+  no absent keys (`Inox/TidyInv.lean`, `records-drop-at-constructors`), one level deep for now. The one build of the batch has started; the repair of `KeptConds`
+  joins it when its thread has merged it with the rest of the generator's model.
 - **January 2, 2027, 08:51.** The twenty-sixth batch is built and measured (`38c095f71`): see [Checks](#checks). Nothing is lost. The twenty-seventh batch has, in the generator's model, quotient equalities
   without the exclusion that the theorem had (`quotient-equality-generator`) and calls in terms of declared types (`model-truth-quotients`), and refined variables whose
   predicates mention other variables, next to quotients (`refinements-next-to-quotients`). The premise `KeptConds` is repaired on `kept-conds`, which its thread joins with these.
