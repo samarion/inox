@@ -51,10 +51,10 @@ def outFs (cs : List Constructor) (ss : List ADTSort) (X ps : List Id) : List Ty
   | T :: Ts => outF cs ss X ps T && outFs cs ss X ps Ts
 end
 
-/-- The sort `s` has no invariant and no equality of its own, and fields of `outF`. -/
+/-- The sort `s` has no equality of its own, and fields of `outF`. -/
 def outSort (cs : List Constructor) (ss : List ADTSort) (X : List Id) (s : Id) : Bool :=
   match lookup_sort ss s with
-  | .Ok (.Sort _ ps none none) => cs.all fun
+  | .Ok (.Sort _ ps _ none) => cs.all fun
     | .Constructor _ s' fs => s' != s || (param_types fs).all (outF cs ss X ps)
   | _ => false
 
@@ -147,15 +147,15 @@ theorem outSorts_ok {s : Id} (hs : s ∈ outSorts cs ss) : outSort cs ss (outSor
 
 theorem outSorts_ctor {s : Id} (hs : s ∈ outSorts cs ss) {c c0 : Id} {fs : List Param}
     (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs)) :
-    ∃ s0 ps, lookup_sort ss s = .Ok (.Sort s0 ps none none) ∧
+    ∃ s0 ps inv, lookup_sort ss s = .Ok (.Sort s0 ps inv none) ∧
       ∀ F ∈ param_types fs, outF cs ss (outSorts cs ss) ps F = true := by
   have h := outSorts_ok hs
   unfold outSort at h
   split at h
-  · next s0 ps hl =>
+  · next s0 ps inv hl =>
     have hF := List.all_eq_true.1 h _ (lookup_ctor_mem' hc)
     simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at hF
-    exact ⟨s0, ps, hl, hF⟩
+    exact ⟨s0, ps, inv, hl, hF⟩
   · cases h
 
 /-- The fields of data of `outSorts` at type arguments of `outcomeTy` are of `outcomeTy`. -/
@@ -170,12 +170,11 @@ theorem outcomeTy_fields {s c : Id} {tps Fs : List Ty} (hs : s ∈ outSorts cs s
     · rename_i hcond
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
       obtain ⟨rfl, har⟩ := hcond
-      obtain ⟨s1, tparams1, hl1, hkf⟩ := outSorts_ctor hs hc
+      obtain ⟨s1, tparams1, _, hl1, hkf⟩ := outSorts_ctor hs hc
       rw [hl] at hl1
       cases hl1
-      obtain ⟨Fs', hFs', -, heq⟩ := erased_fields (fun hc =>
-        let ⟨s0, ps, hl, hF⟩ := outSorts_ctor hs hc
-        ⟨s0, ps, hl, fun F hm => outF_erasedB F (hF F hm)⟩) he hc hl har
+      obtain ⟨Fs', hFs', -, heq⟩ := erased_fields_of he hc hl har
+        fun F hm => outF_erasedB F (hkf F hm)
       rw [hF] at hFs'
       cases hFs'
       rw [heq]
