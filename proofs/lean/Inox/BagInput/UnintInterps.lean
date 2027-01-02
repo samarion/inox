@@ -103,7 +103,7 @@ theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   exact pureEnc_of_fit hel hfit.1 hO hgt har (fitBase_eqSorts hfit.2) hW
     (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
     ((instances_declared_gen hUD (declCheck_funs hdc) hgt).mono fun u h =>
-      declared_noBag hW u h) hco hd hck
+      declared_noBag hW u h) hco (fun c ts _ => fitBase_adtOk hfit.2 c ts) hd hck
 
 /-- The context without variables of an interpretation. -/
 theorem interp_ctx {gt : List Inst} {ts : List Ty} {u : Ty} {qs : List Param} {b : Expr}

@@ -75,6 +75,14 @@ structure EncCfg where
   quant : Bool := false
   /-- The types of the parameters of quantifiers that the encoder takes, where it takes quantifiers. -/
   qParamOk : Ty → Bool := fun _ => false
+  /-- Whether the sort `s` has an invariant only in the encoded program, where the encoder keeps its checked bag
+  fields free of keys of multiplicity 0 (`encChecks`). -/
+  encInv : Id → Bool := fun _ => false
+  /-- The checked bag fields of each constructor of a sort with `encInv`. -/
+  encChecks : Id → List Bool := fun _ => []
+  /-- Whether the encoder accepts a constructor call `c tps` (for sorts with `encInv`, every checked bag field must
+  have its element type in `dropTys` and `noBag`, with `drop.isSome`). -/
+  adtOk : Id → List Ty → Bool := fun _ _ => true
   /-- `elemTy` gives bags at the types of bags, possibly refined, only, of the types of their elements: the
   encoder rebuilds the components of tuples at these (`encLamBody`). -/
   elemBag : ∀ u A, elemTy u = .BagType A → ∃ t, bagElemOf u = some t ∧ A = elemTy t
@@ -296,6 +304,7 @@ def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .FunctionInvocation g tps _ => !K.callOk g tps
   | .UninterpretedCall f tps _ => !K.ucallOk f tps
+  | .ADT c tps _ => !K.adtOk c tps
   | .FiniteMap _ _ kt _ => !K.keyOk kt
   | .Forall ps _ => !(K.quant && (param_types ps).all K.qParamOk)
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _ => !K.quant
@@ -363,6 +372,13 @@ def tupleBody (drop : Id) (Ts : List (Option Ty)) (b e' : Expr) : Expr :=
   match b, e' with
   | .Tuple _, .Tuple cs => .Tuple (dropComps drop cs Ts)
   | _, _ => rebuildTuple drop Ts e'
+
+/-- The types at which the encoder drops the keys of multiplicity 0 from the fields of a constructor of a sort whose
+invariant only the encoded program has, marked `true` in `ms` and of the types `us`. -/
+def adtDropTys (N : Names) (K : EncCfg) : List Bool → List Ty → List (Option Ty)
+  | true :: ms, u :: us => rebuildT N K.dropTys (K.elemTy u) :: adtDropTys N K ms us
+  | false :: ms, _ :: us => none :: adtDropTys N K ms us
+  | _, us => us.map fun _ => none
 
 section Enc
 variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
@@ -450,7 +466,15 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
   | .RoundTowardPositive => .RoundTowardPositive
   | .RoundTowardNegative => .RoundTowardNegative
   | .RoundTowardZero => .RoundTowardZero
-  | .ADT a0 a1 a2 => .ADT a0 (encTys N a1) (encL ctx a2)
+  | .ADT a0 a1 a2 =>
+    match P, K.drop with
+    | .Program _ cs _ _ _ _, some d =>
+      match ctor_sort cs a0, type_of_list P gt sub ctx a2 with
+      | some s, some ats =>
+        if K.encInv s then .ADT a0 (encTys N a1) (dropComps d (encL ctx a2) (adtDropTys N K (K.encChecks a0) ats))
+        else .ADT a0 (encTys N a1) (encL ctx a2)
+      | _, _ => .ADT a0 (encTys N a1) (encL ctx a2)
+    | _, _ => .ADT a0 (encTys N a1) (encL ctx a2)
   | .IsConstructor a0 a1 => .IsConstructor (enc ctx a0) a1
   | .ADTSelector a0 a1 => .ADTSelector (enc ctx a0) a1
   | .Equals a0 a1 => .Equals (enc ctx a0) (enc ctx a1)
@@ -652,6 +676,51 @@ theorem tupleBody_cases (ctx : List Param) (d : Id) (Ts : List (Option Ty)) (b :
     · rename_i es _ _; exact absurd ⟨es, rfl⟩ hb
     · rfl
 
+theorem enc_adt_cases (ctx : List Param) (c : Id) (tps : List Ty) (es : List Expr) :
+    enc N K P gt sub ctx (.ADT c tps es) = .ADT c (encTys N tps) (encL N K P gt sub ctx es) ∨
+    ∃ cs s d ats, (match P with | .Program _ cs' _ _ _ _ => cs' = cs) ∧
+      K.drop = some d ∧ ctor_sort cs c = some s ∧ K.encInv s = true ∧
+      type_of_list P gt sub ctx es = some ats ∧
+      enc N K P gt sub ctx (.ADT c tps es) =
+        .ADT c (encTys N tps) (dropComps d (encL N K P gt sub ctx es) (adtDropTys N K (K.encChecks c) ats)) := by
+  cases P with
+  | Program fs cs ss is' eqv ft =>
+    cases hd : K.drop with
+    | none => exact .inl (by simp only [enc, hd])
+    | some d =>
+      cases hcs : ctor_sort cs c with
+      | none => exact .inl (by simp only [enc, hd, hcs])
+      | some s =>
+        cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+        | none => exact .inl (by simp only [enc, hd, hcs, hts])
+        | some ats =>
+          by_cases hi : K.encInv s = true
+          · exact .inr ⟨cs, s, d, ats, rfl, hd, hcs, hi, hts, by simp only [enc, hd, hcs, hts, hi, ite_true]⟩
+          · exact .inl (by simp only [enc, hd, hcs, hts, hi, ite_false])
+
+theorem enc_adt_of_false {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
+    (ctx : List Param) {c s : Id} (tps : List Ty) (es : List Expr)
+    (hcs : ctor_sort cs c = some s) (hi : K.encInv s = false) :
+    enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.ADT c tps es) =
+      .ADT c (encTys N tps) (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es) := by
+  simp only [enc]
+  cases K.drop with
+  | none => rfl
+  | some _ =>
+    simp only [hcs]
+    cases type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es <;> simp [hi]
+
+theorem enc_adt_of_true {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
+    (ctx : List Param) {c s d : Id} (tps : List Ty) (es : List Expr) {ats : List Ty}
+    (hcs : ctor_sort cs c = some s) (hd : K.drop = some d) (hi : K.encInv s = true)
+    (hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es = some ats) :
+    enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.ADT c tps es) =
+      .ADT c (encTys N tps) (dropComps d (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)
+        (adtDropTys N K (K.encChecks c) ats)) := by
+  simp only [enc, hd, hcs, hts, hi, ite_true]
+
 end Enc
 
 theorem anyL_dropComps {p : Expr → Bool} {q : Ty → Bool} {d : Id}
@@ -755,6 +824,51 @@ theorem rebuildTs_elem {N : Names} {K : EncCfg} {us : List Ty} {A : Ty}
   simp only [List.map_map, List.mem_map, Function.comp] at h
   obtain ⟨u, hu, h⟩ := h
   exact ⟨u, hu, rebuildT_elem h⟩
+
+/-- A type at which the encoder drops the keys of multiplicity 0 from a checked bag field of a constructor is the
+encoding of the element type of that bag field. -/
+theorem adtDropTys_elem {N : Names} {K : EncCfg} : ∀ {ms : List Bool} {us : List Ty} {A : Ty},
+    some A ∈ adtDropTys N K ms us →
+    ∃ u ∈ us, ∃ t, bagElemOf u = some t ∧ A = encTy N (K.elemTy t) ∧
+      K.dropTys (encTy N (K.elemTy t)) = true ∧ noBag N (K.elemTy t) = true
+  | [], _, _, h => by
+    simp only [adtDropTys, List.mem_map] at h
+    obtain ⟨_, -, h'⟩ := h; cases h'
+  | true :: _, [], _, h => by simp [adtDropTys] at h
+  | false :: _, [], _, h => by simp [adtDropTys] at h
+  | true :: ms, u :: us, A, h => by
+    simp only [adtDropTys, List.mem_cons] at h
+    rcases h with h | h
+    · exact ⟨u, List.mem_cons_self, rebuildT_elem h.symm⟩
+    · obtain ⟨u', hu', hr⟩ := adtDropTys_elem h
+      exact ⟨u', List.mem_cons_of_mem _ hu', hr⟩
+  | false :: ms, _ :: us, A, h => by
+    simp only [adtDropTys, List.mem_cons, reduceCtorEq, false_or] at h
+    obtain ⟨u', hu', hr⟩ := adtDropTys_elem h
+    exact ⟨u', List.mem_cons_of_mem _ hu', hr⟩
+
+theorem adtDropTys_getElem? {N : Names} {K : EncCfg} : ∀ {ms : List Bool} {us : List Ty} (j : Nat),
+    (adtDropTys N K ms us)[j]? = match ms[j]?, us[j]? with
+      | some true, some u => some (rebuildT N K.dropTys (K.elemTy u))
+      | _, some _ => some none
+      | _, none => none
+  | [], us, j => by
+    simp only [adtDropTys, List.getElem?_map, List.getElem?_nil]
+    cases us[j]? <;> rfl
+  | true :: ms, [], j => by
+    simp only [adtDropTys, List.getElem?_nil]
+    cases hm : (true :: ms)[j]? with
+    | none => rfl
+    | some b => cases b <;> rfl
+  | false :: ms, [], j => by
+    simp only [adtDropTys, List.getElem?_nil]
+    cases hm : (false :: ms)[j]? with
+    | none => rfl
+    | some b => cases b <;> rfl
+  | true :: _, _ :: _, 0 => by simp [adtDropTys]
+  | false :: _, _ :: _, 0 => by simp [adtDropTys]
+  | true :: ms, _ :: us, j + 1 => by simpa [adtDropTys] using adtDropTys_getElem? (ms := ms) (us := us) j
+  | false :: ms, _ :: us, j + 1 => by simpa [adtDropTys] using adtDropTys_getElem? (ms := ms) (us := us) j
 
 /-- A tuple whose bags the encoder rebuilds has a component of a type of bags, possibly refined. -/
 theorem dropTuple_bag {N : Names} {K : EncCfg} {us : List Ty} (h : dropTuple N K.dropTys (us.map K.elemTy) = true) :
@@ -1083,6 +1197,14 @@ theorem fv_rebuildTs (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) {us
   obtain ⟨u, -, t, -, rfl, -⟩ := rebuildTs_elem hA
   rw [fvT_enc]; exact hK x t
 
+/-- The types at which the encoder drops the keys of multiplicity 0 from the fields of a constructor mention no
+variables, where those of the elements don't. -/
+theorem fv_adtDropTys (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) {ms : List Bool} {us : List Ty} (x : Id) :
+    ∀ A, some A ∈ adtDropTys N K ms us → occurs_free_type x A = false := by
+  intro A hA
+  obtain ⟨_, -, t, -, rfl, -⟩ := adtDropTys_elem hA
+  rw [fvT_enc]; exact hK x t
+
 /-- The variables free in the encoding of a body are those free in the encoding of the expression. -/
 theorem fv_encLamBody (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) (ctx : List Param) (b : Expr)
     (x : Id) : occurs_free x (encLamBody N K P gt sub ctx b) = occurs_free x (enc N K P gt sub ctx b) := by
@@ -1182,7 +1304,16 @@ theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
   | .RoundTowardPositive, ctx, x => by fv_tac
   | .RoundTowardNegative, ctx, x => by fv_tac
   | .RoundTowardZero, ctx, x => by fv_tac
-  | .ADT _ a1 a2, ctx, x => by have h2 := fv_encL hK a2 ctx x; fv_tac
+  | .ADT a0 a1 a2, ctx, x => by
+    intro h
+    have h2 := fv_encL hK a2 ctx x
+    rcases enc_adt_cases N K P gt sub ctx a0 a1 a2 with he | ⟨_, _, _, _, -, -, -, -, -, he⟩
+    · rw [he] at h
+      simp only [occurs_free, fvTs_enc, Bool.or_eq_true] at h ⊢
+      exact h.imp id h2
+    · rw [he] at h
+      simp only [occurs_free, fvTs_enc, fv_dropComps (fv_adtDropTys N K hK x), Bool.or_eq_true] at h ⊢
+      exact h.imp id h2
   | .IsConstructor a0 _, ctx, x => by have h0 := fv_enc hK a0 ctx x; fv_tac
   | .ADTSelector a0 _, ctx, x => by have h0 := fv_enc hK a0 ctx x; fv_tac
   | .Equals a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; fv_tac
@@ -1500,8 +1631,17 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     invariant_ok ss gt s (erase_all (subst_types sub tps)) = true →
     (K.gen s = false → InvCall S Te true false g tps (.adt s)) ∧
     (K.gen s = true → InvCall S Te true false g tps (.app s (argKinds K s (erase_all (subst_types sub tps)))))
-  /-- The sorts that the encoding constructs have the same invariants in the encoded program as in the input. -/
-  encInv : ∀ s, S.encInvs s = S.invs s
+  /-- The sorts that the encoding constructs have the same invariants in the encoded program as in the input,
+  except those with `K.encInv s = true`, which have none in the input and whose checked bag fields are dropped. -/
+  encInv : ∀ s, if K.encInv s then S.invs s = none else S.encInvs s = S.invs s
+  /-- The checked bag fields that the encoder uses match those of the signature. -/
+  encChecks : ∀ c, K.encChecks c = S.encChecks c
+  /-- Where the encoder accepts a constructor call of a sort with `K.encInv`, it has a drop function and drops every
+  checked bag field of the constructor. -/
+  adtOk : ∀ c s tps fts, ctor_sort cs c = some s → K.encInv s = true → K.adtOk c tps = true →
+    field_types cs ss s (erase_all (subst_types sub tps)) c = some fts →
+    K.drop.isSome = true ∧
+      ∀ j, (S.encChecks c)[j]? = some true → ∃ A, (adtDropTys N K (K.encChecks c) (erase_all fts))[j]? = some (some A)
   sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
     (K.gen s = false → ∀ c fs, S.ctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
       k' = kindOf K T) ∧

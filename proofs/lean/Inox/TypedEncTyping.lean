@@ -940,6 +940,50 @@ theorem types_dropComps {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst
         · cases h
       · cases h
 
+theorem dropComps_nones {d : Id} : ∀ {cs : List Expr} {us : List Ty},
+    dropComps d cs (us.map fun _ => none) = cs
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | _ :: cs, _ :: us => by simp only [List.map_cons, dropComps, dropComps_nones (cs := cs) (us := us)]
+
+/-- The arguments of a constructor of a sort whose invariant only the encoded program has, some given to the
+function that drops keys, have the types of the fields. -/
+theorem types_dropComps_adt {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) : ∀ {ms : List Bool} {us : List Ty} {cs0 : List Expr},
+    erase_all us = us → type_of_list P' gt' s ctx cs0 = some (encTys N us) →
+    type_of_list P' gt' s ctx (dropComps d cs0 (adtDropTys N K ms us)) = some (encTys N us)
+  | _, [], cs0, _, h => by
+    cases cs0 with
+    | nil => exact h
+    | cons _ _ =>
+      simp only [type_of_list, encTys] at h
+      split at h
+      · split at h <;> cases h
+      · cases h
+  | [], u :: us, cs0, _, h => by
+    simpa only [adtDropTys, dropComps_nones] using h
+  | m :: ms, u :: us, cs0, hE, h => by
+    simp only [erase_all, List.cons.injEq] at hE
+    cases cs0 with
+    | nil => simp [type_of_list, encTys] at h
+    | cons c cs0 =>
+      simp only [type_of_list, encTys] at h
+      split at h
+      · rename_i v hv
+        split at h
+        · rename_i vs hvs
+          simp only [Option.some.injEq, List.cons.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          have ih := types_dropComps_adt hcall (ms := ms) hE.2 hvs
+          cases m with
+          | false => simp only [adtDropTys, dropComps, type_of_list, encTys, hv, ih]
+          | true =>
+            simp only [adtDropTys, dropComps, type_of_list, encTys]
+            cases hA : rebuildT N K.dropTys (K.elemTy u) with
+            | none => simp only [hv, ih]
+            | some A => simp only [type_dropCall_of hcall hE.1 hA hv, ih]
+        · cases h
+      · cases h
+
 /-- The rebuilt components of a tuple, from the one after those of `pre`, have the types of the components. -/
 theorem types_rebuildComps {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
     (hcall : DropCallTyped N K P' gt' s ctx d) {e : Expr} : ∀ (pre : List Ty) {us : List Ty}, erase_all us = us →
@@ -1679,17 +1723,39 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           split at hT
           · cases hT; rename_i h
             obtain ⟨⟨⟨hinv, hqk⟩, hat⟩, heq⟩ := h
-            obtain ⟨-, eargs⟩ := ihtl args hats
+            have heq' : ¬ sort_has_equality ss' s = true ∨
+                eq_types ss' (eq_sorts cs' ss' true) true (encTys N (erase_all fts)) = true := by
+              rw [hF.ctorEq ctor s hcs]
+              rcases heq with h | h
+              · exact .inl h
+              · exact .inr (eq_types_encTys (by simp [hw]) hF.hasEq hF.eqSorts hF.arity _ h)
             refine ⟨by simp [erase, erase_all_erase_all], ?_⟩
-            · subst hat
-              have heq' : ¬ sort_has_equality ss' s = true ∨
-                  eq_types ss' (eq_sorts cs' ss' true) true (encTys N (erase_all fts)) = true := by
-                rw [hF.ctorEq ctor s hcs]
-                rcases heq with h | h
-                · exact .inl h
-                · exact .inr (eq_types_encTys (by simp [hw]) hF.hasEq hF.eqSorts hF.arity _ h)
-              simp only [enc]; rw [type_of]
+            rcases enc_adt_cases N K (.Program fs cs ss is' eqv ft) gt sub ctx ctor tps args with
+              he | ⟨_, _, d, ats0, -, hd, -, -, hats0, he⟩
+            · obtain ⟨-, eargs⟩ := IHL args (by simp at hs; omega) _ hats
+                (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
+                (fun x hx => hag x (by rw [he]; simp [occurs_free, hx]))
+                (fun A hA => hU A (by rw [he]; exact hA))
+              subst hat
+              rw [he, type_of]
               simp only [eraseAll_subst_enc, hF.ctor ctor s hcs, hF.fields ctor s _ fts hcs hfs, eargs,
+                hF.inv ctor s _ hcs hinv, hF.eqOkC ctor s _ _ hcs hqk, erase_all_enc, encTy]
+              simp only [Bool.not_eq_true] at heq'
+              simp only [dite_eq_ite, ite_eq_left_iff, reduceCtorEq, imp_false, not_and, not_or,
+                Bool.not_eq_true]
+              rcases heq' with h | h <;> simp_all
+            · have : ats0 = ats := by rw [hats] at hats0; cases hats0; rfl
+              subst this
+              obtain ⟨her, eargs⟩ := IHL args (by simp at hs; omega) _ hats
+                (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
+                (fun x hx => hag x (by
+                  rw [he]; simp only [occurs_free, fv_dropComps (fv_adtDropTys N K hF.elemClosed x), Bool.or_eq_true]
+                  exact .inr hx))
+                (fun A hA => hU A (by rw [he]; exact tys_dropComps hA))
+              subst hat
+              have eargs' := types_dropComps_adt (hF.dropCall hd ctx') her eargs
+              rw [he, type_of]
+              simp only [eraseAll_subst_enc, hF.ctor ctor s hcs, hF.fields ctor s _ fts hcs hfs, eargs',
                 hF.inv ctor s _ hcs hinv, hF.eqOkC ctor s _ _ hcs hqk, erase_all_enc, encTy]
               simp only [Bool.not_eq_true] at heq'
               simp only [dite_eq_ite, ite_eq_left_iff, reduceCtorEq, imp_false, not_and, not_or,

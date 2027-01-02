@@ -221,6 +221,32 @@ theorem nt_rebuildTs {us : List Ty} (h : noTPs us = true) :
   obtain ⟨u, hu, t, ht, rfl, -⟩ := rebuildTs_elem hA
   exact tq_false_iff.2 (noTP_encTy N _ (hK t (noTP_bagElemOf (noTPs_of_mem h hu) ht)))
 
+omit hTy in
+theorem nt_adtDropTys {ms : List Bool} {us : List Ty} (h : noTPs us = true) :
+    ∀ A, some A ∈ adtDropTys N K ms us → tq A = false := by
+  intro A hA
+  obtain ⟨u, hu, t, ht, rfl, -⟩ := adtDropTys_elem hA
+  exact tq_false_iff.2 (noTP_encTy N _ (hK t (noTP_bagElemOf (noTPs_of_mem h hu) ht)))
+
+omit hK in
+theorem noTPs_of_type_of_list {ctx : List Param} (hc : noTPPs ctx = true) :
+    ∀ {es : List Expr} {ts : List Ty}, anyL isAsmE tq es = false →
+      type_of_list P gt sub ctx es = some ts → noTPs ts = true
+  | [], ts, _, h => by simp only [type_of_list, Option.some.injEq] at h; subst h; rfl
+  | e :: es, ts, he, h => by
+    simp only [anyL, Bool.or_eq_false_iff] at he
+    simp only [type_of_list] at h
+    cases ht : type_of P gt sub ctx e with
+    | none => simp [ht] at h
+    | some t =>
+      cases hts : type_of_list P gt sub ctx es with
+      | none => simp [ht, hts] at h
+      | some us =>
+        simp only [ht, hts, Option.some.injEq] at h
+        subst h
+        simp only [noTPs, Bool.and_eq_true]
+        exact ⟨hTy _ _ _ hc he.1 ht, noTPs_of_type_of_list hc he.2 hts⟩
+
 /-- The body of a closure, as the encoder gives it, keeps no type parameters where its encoding keeps none. -/
 theorem nt_lamBody_of {ctx : List Param} (hc : noTPPs ctx = true) {b : Expr} (hb : anyE isAsmE tq b = false)
     (ih : anyE isAsmE tq (enc N K P gt sub ctx b) = false) :
@@ -337,7 +363,18 @@ theorem nt_enc : ∀ (e : Expr) (ctx : List Param), noTPPs ctx = true →
   | .RoundTowardPositive, ctx, hc => by nt_tac
   | .RoundTowardNegative, ctx, hc => by nt_tac
   | .RoundTowardZero, ctx, hc => by nt_tac
-  | .ADT _ a1 a2, ctx, hc => by have h2 := nt_encL a2 ctx hc; nt_tac
+  | .ADT a0 a1 a2, ctx, hc => by
+    intro h
+    simp only [anyE, isAsmE, Bool.false_or, Bool.or_eq_false_iff] at h
+    have h2 := nt_encL a2 ctx hc h.2
+    rcases enc_adt_cases N K P gt sub ctx a0 a1 a2 with he | ⟨_, _, d, ats, -, -, -, -, hts, he⟩
+    · rw [he]
+      simp only [anyE, isAsmE, Bool.false_or, Bool.or_eq_false_iff]
+      exact ⟨any_encTys h.1, h2⟩
+    · rw [he]
+      have hats := noTPs_of_type_of_list hTy hc h.2 hts
+      simp only [anyE, isAsmE, Bool.false_or, Bool.or_eq_false_iff]
+      exact ⟨any_encTys h.1, anyL_dropComps (fun _ _ => rfl) (nt_adtDropTys hK hats) h2⟩
   | .IsConstructor a0 _, ctx, hc => by have h0 := nt_enc a0 ctx hc; nt_tac
   | .ADTSelector a0 _, ctx, hc => by have h0 := nt_enc a0 ctx hc; nt_tac
   | .Equals a0 a1, ctx, hc => by have h0 := nt_enc a0 ctx hc; have h1 := nt_enc a1 ctx hc; nt_tac

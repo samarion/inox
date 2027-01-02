@@ -172,6 +172,27 @@ theorem encLamBody_ann (hK : ∀ t, noTP t = true → noTP (K.elemTy t) = true) 
     obtain ⟨u, hu, t, ht, rfl, -⟩ := rebuildTs_elem hA
     simp [noTP_encTy_eq, hK t (noTP_bagElemOf (noTPs_of_mem hus hu) ht)]
 
+theorem noTPs_of_type_of_list (hcl : TypeOfSubst.closedCheck P = true)
+    (hok : instances_ok P gt gt = true) (hg : InterpsNoTPs (TypeOfSubst.progIs P)) {ctx : List Param}
+    (hctx : CtxC ctx) :
+    ∀ {es : List Expr} {ts : List Ty}, anyL isAsmE (fun t => !noTP t) es = false →
+      type_of_list P gt sub ctx es = some ts → noTPs ts = true
+  | [], ts, _, h => by simp only [type_of_list, Option.some.injEq] at h; subst h; rfl
+  | e :: es, ts, he, h => by
+    simp only [anyL, Bool.or_eq_false_iff] at he
+    simp only [type_of_list] at h
+    cases ht : type_of P gt sub ctx e with
+    | none => simp [ht] at h
+    | some t =>
+      cases hts : type_of_list P gt sub ctx es with
+      | none => simp [ht, hts] at h
+      | some us =>
+        simp only [ht, hts, Option.some.injEq] at h
+        subst h
+        simp only [noTPs, Bool.and_eq_true]
+        exact ⟨type_of_noTP_closed hcl hok hg (noTPE_of he.1) hctx ht,
+          noTPs_of_type_of_list hcl hok hg hctx he.2 hts⟩
+
 mutual
 /-- **What the encoder makes of an expression without type parameters**, in a context without type parameters, has
 no type parameters in its annotations. -/
@@ -367,9 +388,17 @@ theorem enc_ann (hK : ∀ t, noTP t = true → noTP (K.elemTy t) = true) (hcl : 
     simp_all
   | .ADT a0 a1 a2, ctx, h, hctx => by
     simp only [anyE, Bool.or_eq_false_iff] at h
-    have := encL_ann hK hcl hok hg a2 ctx (by simp_all) hctx
-    simp only [enc, anyE, Bool.or_eq_false_iff, any_encTys_eq, noTP_encTy_eq]
-    simp_all
+    have h2 := encL_ann hK hcl hok hg a2 ctx h.2 hctx
+    rcases enc_adt_cases N K P gt sub ctx a0 a1 a2 with he | ⟨_, _, d, ats, -, -, -, -, hts, he⟩
+    · rw [he]
+      simp only [anyE, Bool.or_eq_false_iff, any_encTys_eq]
+      exact ⟨h.1, h2⟩
+    · rw [he]
+      have hats := noTPs_of_type_of_list hcl hok hg hctx h.2 hts
+      simp only [anyE, Bool.or_eq_false_iff, any_encTys_eq]
+      refine ⟨h.1, anyL_dropComps (fun _ _ => rfl) (fun A hA => ?_) h2⟩
+      obtain ⟨u, hu, t, ht, rfl, -⟩ := adtDropTys_elem hA
+      simp [noTP_encTy_eq, hK t (noTP_bagElemOf (noTPs_of_mem hats hu) ht)]
   | .IsConstructor a0 a1, ctx, h, hctx => by
     simp only [anyE, Bool.or_eq_false_iff] at h
     have := enc_ann hK hcl hok hg a0 ctx (by simp_all) hctx
