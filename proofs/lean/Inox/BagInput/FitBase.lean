@@ -108,6 +108,7 @@ types of keys of maps of the first signature are types of keys of the second at 
 of `othersOk`, at kinds of `keysCov`. -/
 theorem rel_below {S S' : Sig} {R R' : Nat → Value → Value → Prop} {E E' : Nat → Value → Value → Bool}
     {n : Nat} (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors)
+    (h5 : S'.encInvs = S.encInvs) (h6 : S'.invs = S.invs) (h7 : S'.encChecks = S.encChecks)
     (hfo : ∀ i, i < n → S.foElem i = true → S'.foElem i = true)
     (hR : ∀ i, i < n → R' i = R i) (hE : ∀ i, i < n → E' i = E i)
     (hc : ∀ c s fs, S.ctors c = some (s, fs) → kindsBelow n (fs.map Prod.snd) = true)
@@ -137,15 +138,16 @@ theorem rel_below {S S' : Sig} {R R' : Nat → Value → Value → Prop} {E E' :
     intro hk hb hkc
     simp only [foKind, foKinds, kindBelow, kindsBelow, keysCov, keysCovs, Bool.and_eq_true] at hk hb hkc ihr
     exact .tupleCons (ih hk.1 hb.1 hkc.1) (ihr hk.2 hb.2 hkc.2)
-  | adt h _ htps ih =>
+  | adt h _ htps hd ih =>
     exact fun hk _ _ => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk).1 (hc _ _ _ h) (hcK _ _ _ h)) htps
+      (h5 ▸ h6 ▸ h7 ▸ hd)
   | closure | const => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ _ _ => .prim c v h
   | other a n => exact fun _ _ _ => .other a n
-  | app h _ htps hnb ih =>
+  | app h _ htps hnb hd ih =>
     intro hk hb hkc
     simp only [foKind, kindBelow, keysCov, Bool.and_eq_true] at hk hb hkc
-    refine .app (h2 ▸ h) (ih ?_ ?_ ?_) htps hnb
+    refine .app (h2 ▸ h) (ih ?_ ?_ ?_) htps hnb (h5 ▸ h6 ▸ h7 ▸ hd)
     · simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
     · simp only [kindBelow]
@@ -227,6 +229,7 @@ first-order elements, at kinds whose elements are first-order, in signatures wit
 constructors and first-order elements. -/
 theorem rel_congr_fo {S S' : Sig} {R R' : Nat → Value → Value → Prop} {E E' : Nat → Value → Value → Bool}
     (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'.foElem = S.foElem)
+    (h5 : S'.encInvs = S.encInvs) (h6 : S'.invs = S.invs) (h7 : S'.encChecks = S.encChecks)
     (hR : ∀ i, S.foElem i = true → R' i = R i) (hE : ∀ i, S.foElem i = true → E' i = E i)
     (hky : ∀ k t, S.keyTy (fun i T => T = T0 i) k t → S'.keyTy (fun i T => T = T0 i) k t)
     {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
@@ -246,14 +249,15 @@ theorem rel_congr_fo {S S' : Sig} {R R' : Nat → Value → Value → Prop} {E E
     intro hk hb
     simp only [foKind, foKinds, elemsFo, elemsFos, Bool.and_eq_true] at hk hb ihr
     exact .tupleCons (ih hk.1 hb.1) (ihr hk.2 hb.2)
-  | adt h _ htps ih => exact fun hk _ => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk).1 (hA.1 _ _ _ h hk).2) htps
+  | adt h _ htps hd ih =>
+    exact fun hk _ => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk).1 (hA.1 _ _ _ h hk).2) htps (h5 ▸ h6 ▸ h7 ▸ hd)
   | closure | const => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ _ => .prim c v h
   | other a n => exact fun _ _ => .other a n
-  | app h _ htps hnb ih =>
+  | app h _ htps hnb hd ih =>
     intro hk hb
     simp only [foKind, elemsFo, Bool.and_eq_true] at hk hb
-    refine .app (h2 ▸ h) (ih ?_ ?_) htps hnb
+    refine .app (h2 ▸ h) (ih ?_ ?_) htps hnb (h5 ▸ h6 ▸ h7 ▸ hd)
     · simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
     · simp only [elemsFo, substFields_snd]
@@ -281,9 +285,9 @@ theorem elems_refine_fo {Ps : Program} {S : Sig} {κ : Nat → Kind} {A : Id →
       intro i hi
       funext v v'
       simp only [stage]
-      exact propext ⟨fun h => rel_congr_fo (S := { S with refine := r }) (S' := S) rfl rfl rfl
+      exact propext ⟨fun h => rel_congr_fo (S := { S with refine := r }) (S' := S) rfl rfl rfl rfl rfl rfl
           (fun j hj => (ih j hj).symm) (fun _ _ => rfl) (fun _ _ h => h) hA h (hk i hi).1 (hk i hi).2,
-        fun h => rel_congr_fo (S := S) (S' := { S with refine := r }) rfl rfl rfl
+        fun h => rel_congr_fo (S := S) (S' := { S with refine := r }) rfl rfl rfl rfl rfl rfl
           (fun j hj => ih j hj) (fun _ _ => rfl) (fun _ _ h => h) hA h (hk i hi).1 (hk i hi).2⟩
   intro i hi
   funext v v'
@@ -310,10 +314,10 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
     (h : Base O Ps P N R E T0 S inv bi eq b1 b2) : Base O Ps P N R' E T0 S inv bi eq b1 b2 := by
   have mv : ∀ {A'} (hA' : S.fo A') {k v v'}, Rel O P N R E T0 S k v v' → foKind A' k = true →
       elemsFo S.foElem k = true → Rel O P N R' E T0 S k v v' := fun {_} hA' {_ _ _} hr hk he =>
-    rel_congr_fo rfl rfl rfl hR (fun _ _ => rfl) (fun _ _ h => h) hA' hr hk he
+    rel_congr_fo rfl rfl rfl rfl rfl rfl hR (fun _ _ => rfl) (fun _ _ h => h) hA' hr hk he
   have mv' : ∀ {A'} (hA' : S.fo A') {k v v'}, Rel O P N R' E T0 S k v v' → foKind A' k = true →
       elemsFo S.foElem k = true → Rel O P N R E T0 S k v v' := fun {_} hA' {_ _ _} hr hk he =>
-    rel_congr_fo rfl rfl rfl (fun i hi => (hR i hi).symm) (fun _ _ => rfl) (fun _ _ h => h) hA' hr hk he
+    rel_congr_fo rfl rfl rfl rfl rfl rfl (fun i hi => (hR i hi).symm) (fun _ _ => rfl) (fun _ _ h => h) hA' hr hk he
   exact {
     sound := h.sound, typing := h.typing, names := h.names, bags := h.bags, sort := h.sort,
     wrap := h.wrap, onlyTrees := h.onlyTrees, onlyWrap := h.onlyWrap, equals := h.equals, h12 := h.h12
@@ -485,32 +489,32 @@ theorem BaseCore.restrict {O : Oracle} {Ps P : Program} {N : Names} {R : Nat →
   { h with
     quantFo := hqf, paramFo := hpf, quot := (h.quot.mono fun s hs _ _ hr =>
       let ⟨_, hA', hk, _⟩ := h.quotFo s hs
-      rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) rfl rfl rfl rfl hA' hr hk).sig
+      rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) rfl rfl rfl rfl rfl rfl rfl hA' hr hk).sig
       (fun _ => rfl) fun _ h => h
     keyMaps := h.keyMaps.mono (fun _ h => h) (fun _ _ h => h) fun _ ⟨_, hA', hk, _⟩ _ ⟨v', hr⟩ =>
       ⟨v', rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er)
-        rfl rfl rfl rfl hA' hr hk⟩
+        rfl rfl rfl rfl rfl rfl rfl hA' hr hk⟩
     kindR := fun i hi v v' hr => by
       rcases hE i with he | ⟨he, hk⟩
       · rw [he] at hr; cases hr; assumption
       · refine h.kindR i hi v v' ?_
         show Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (ek i) v v'
-        rw [he]; exact rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) rfl rfl rfl rfl hA hr hk
+        rw [he]; exact rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) rfl rfl rfl rfl rfl rfl rfl hA hr hk
     relK := fun i hi v v' hr => by
       rcases hE i with he | ⟨he, hk⟩
       · rw [he]; exact .elem i v v' hr
       · have := h.relK i hi v v' hr
         change Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (ek i) v v' at this
         rw [he] at this
-        exact rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl hA this hk
+        exact rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl rfl rfl rfl hA this hk
     keyK := fun k ⟨A', hA', hk, hF⟩ => by
       obtain ⟨E', h'⟩ := h.keyK k ⟨A', hA', hk, hF⟩
       refine ⟨E', ?_⟩
       have e : Dom (Rel O P N R E T0 S k) = Dom (Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) k) := by
         funext v
         exact propext (exists_congr fun v' =>
-          ⟨fun hr => rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) rfl rfl rfl rfl hA' hr hk,
-            fun hr => rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl hA' hr hk⟩)
+          ⟨fun hr => rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) rfl rfl rfl rfl rfl rfl rfl hA' hr hk,
+            fun hr => rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl rfl rfl rfl hA' hr hk⟩)
       rw [e]
       exact h' }
 
@@ -521,7 +525,7 @@ theorem invAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Val
     {k : Kind} {A : Id → Bool} (hA : S.fo A) (hk : foKind A k = true)
     (h : InvAlike O Ps P N R E T0 S s args k) :
     InvAlike O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) s args k :=
-  fun g hg v v' hv => h g hg v v' (rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl hA hv hk)
+  fun g hg v v' hv => h g hg v v' (rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl rfl rfl rfl hA hv hk)
 
 /-- So do the predicates of `pred`, at kinds without functions. -/
 theorem predsAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -531,7 +535,7 @@ theorem predsAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → V
     (h : PredsAlike O Ps P N R E T0 S pred tys tys') :
     PredsAlike O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) pred tys tys' :=
   fun k x p p' hp vars vars' v v' hv =>
-    h k x p p' hp vars vars' v v' (rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl hA hv
+    h k x p p' hp vars vars' v v' (rel_ctors (S := S.withRefs ek fa ta qt fu fl tot S.foElem un lt S.elemTys S.keyTy rf er) (S' := S) rfl rfl rfl rfl rfl rfl rfl hA hv
       (hk k x p p' hp))
 
 
@@ -600,14 +604,14 @@ theorem BaseCore.restrictBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Na
   -- from `S` with `relBelow n R` to the other signature with `R`, and back
   have up : ∀ {A'} (hA' : S.fo A') {k v v'}, Rel O P N (relBelow n R) E T0 S k v v' → foKind A' k = true →
       kindBelow n k = true → Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) k v v' :=
-    fun {_} hA' {k} {_} {_} hr hk hb => rel_below (S := S) (S' := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) rfl rfl (fun i _ h => hf i h)
+    fun {_} hA' {k} {_} {_} hr hk hb => rel_below (S := S) (S' := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) rfl rfl rfl rfl rfl (fun i _ h => hf i h)
       (fun i hi => (relBelow_lt hi).symm) (fun _ _ => rfl) hc hpc (ok := fun _ => true) (pkOk := true)
       (kp := fun _ => true) (pa := true) (fun _ _ _ _ => keysCovs_true ar _ _) (fun _ _ _ _ => keysCovs_true ar _ _)
       (fun _ _ _ _ h => hkyU _ _ h) hA' hr hk hb (keysCov_true ar _ k)
   have down : ∀ {A'} (hA' : (S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er).fo A') {k v v'},
       Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) k v v' → foKind A' k = true →
       kindBelow n k = true → keysCov ok ar pkOk kp false k = true → Rel O P N (relBelow n R) E T0 S k v v' :=
-    fun hA' _ _ _ hr => rel_below (S := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) (S' := S) rfl rfl hf'
+    fun hA' _ _ _ hr => rel_below (S := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) (S' := S) rfl rfl rfl rfl rfl hf'
       (fun i hi => relBelow_lt hi) (fun _ _ => rfl) hc hpc hcK hpcK hkyD hA' hr
   exact {
     sound := h.sound, typing := h.typing, names := h.names, bags := h.bags, sort := h.sort,
@@ -681,7 +685,7 @@ theorem invAlike_below {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Va
     (hkc : keysCov ok ar pkOk kp false k = true)
     (h : InvAlike O Ps P N (relBelow n R) E T0 S s args k) :
     InvAlike O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) s args k :=
-  fun g hg v v' hv => h g hg v v' (rel_below (S := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) (S' := S) rfl rfl
+  fun g hg v v' hv => h g hg v v' (rel_below (S := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) (S' := S) rfl rfl rfl rfl rfl
     (fun i hi h => by rw [← hfe i hi]; exact h) (fun i hi => relBelow_lt hi) (fun _ _ => rfl) hc hpc hcK hpcK hkyD
     hA hv hk hb hkc)
 
@@ -703,7 +707,7 @@ theorem predsAlike_below {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → 
     (h : PredsAlike O Ps P N (relBelow n R) E T0 S pred tys tys') :
     PredsAlike O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) pred tys tys' :=
   fun k x p p' hp vars vars' v v' hv =>
-    h k x p p' hp vars vars' v v' (rel_below (S := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) (S' := S) rfl rfl
+    h k x p p' hp vars vars' v v' (rel_below (S := S.withRefs ek fa ta qt fu fl tot fe un lt et ky rf er) (S' := S) rfl rfl rfl rfl rfl
       (fun i hi h => by rw [← hfe i hi]; exact h) (fun i hi => relBelow_lt hi) (fun _ _ => rfl) hc hpc hcK hpcK hkyD
       hA hv (hk k x p p' hp).1 (hk k x p p' hp).2.1 (hk k x p p' hp).2.2)
 
@@ -1381,8 +1385,8 @@ theorem elems_refine {O : Oracle} {Ps P : Program} {N : Names} {T0 : Nat → Ty}
     | succ n ih =>
       funext i v v'
       simp only [stage, ih]
-      exact propext ⟨fun h => rel_ctors (S := { S with refine := r }) (S' := S) rfl rfl rfl rfl hA h (hk i),
-        fun h => rel_ctors (S := S) (S' := { S with refine := r }) rfl rfl rfl rfl hA h (hk i)⟩
+      exact propext ⟨fun h => rel_ctors (S := { S with refine := r }) (S' := S) rfl rfl rfl rfl rfl rfl rfl hA h (hk i),
+        fun h => rel_ctors (S := S) (S' := { S with refine := r }) rfl rfl rfl rfl rfl rfl rfl hA h (hk i)⟩
   funext i v v'
   simp only [elems, h]
 
@@ -1492,7 +1496,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
       foKind A' k = true → elemsFo C.sig.sig.foElem k = true →
       keysCov (tpOk C) C.sig.arity (pkOkOf C) (kpOf C) false k = true →
       Rel O P C.names (relBelow (top C) R) E (elemsAt C) C.sig.sig k v v' := fun {_} hA' {k _ _} hr hk he hkc =>
-    rel_below (S := sigOf C) (S' := C.sig.sig) rfl rfl (fun i hi h => by rw [← sigOf_foElem_lt hi]; exact h)
+    rel_below (S := sigOf C) (S' := C.sig.sig) rfl rfl rfl rfl rfl (fun i hi h => by rw [← sigOf_foElem_lt hi]; exact h)
       (fun i hi => relBelow_lt hi) (fun _ _ => rfl) hc0 hpc0 kC kP
       (fun _ _ hb ho h => keyTy_sigOf_back hel hpk h hb ho) (sigOf_fo hA') hr hk
       (elemsFo_below (fun i h => foElem_lt (C := C) h) k he) hkc

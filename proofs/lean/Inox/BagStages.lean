@@ -133,13 +133,13 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       (enc_lift hO hN hP (hs i) (hE i hfo) (hR i hfo) hxs henc) hc ht hto hfo
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
-  | adt h _ htps ih => exact .adt h ih htps
+  | adt h _ htps hd ih => exact .adt h ih htps hd
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp hT hb ih hv hv' hps hnb hty
   | const hb _ hp ht hty ih => exact .const hb ih hp ht hty
   | prim c v h => exact .prim c v h
   | other a n => exact .other a n
-  | app h _ htps hnb ih => exact .app h ih htps hnb
+  | app h _ htps hnb hd ih => exact .app h ih htps hnb hd
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
     exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt hkk
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
@@ -197,20 +197,20 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     obtain ⟨n, h⟩ := ih hk.1
     obtain ⟨m, h'⟩ := ihr hk.2
     exact ⟨max n m, .tupleCons (up (Nat.le_max_left ..) h) (up (Nat.le_max_right ..) h')⟩
-  | adt h _ htps ih =>
+  | adt h _ htps hd ih =>
     intro hk
     obtain ⟨n, h'⟩ := ih (by simpa only [foKind] using (hA.1 _ _ _ h (by simpa only [foKind] using hk)).1)
-    exact ⟨n, .adt h h' htps⟩
+    exact ⟨n, .adt h h' htps hd⟩
   | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => ⟨0, .prim c v h⟩
   | other a n => exact fun _ => ⟨0, .other a n⟩
-  | app h _ htps hnb ih =>
+  | app h _ htps hnb hd ih =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
     obtain ⟨n, h'⟩ := ih (by
       simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1)
-    exact ⟨n, .app h h' htps hnb⟩
+    exact ⟨n, .app h h' htps hnb hd⟩
   | @map kk kv kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
@@ -335,12 +335,12 @@ theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
     have h2 := ihr hk.2 hF.2
     simp only [contains_function, any_contains_function] at h2 ⊢
     simp [h1.1, h1.2, h2.1, h2.2]
-  | adt h _ _ ih =>
+  | adt h _ _ _ ih =>
     intro hk _
     have hc := hA.1 _ _ _ h (by simpa only [foKind] using hk)
     simpa only [contains_function] using
       ih (by simpa only [foKind] using hc.1) (by simpa only [elemsFo] using hc.2)
-  | app h _ _ _ ih =>
+  | app h _ _ _ _ ih =>
     intro hk hF
     simp only [foKind, Bool.and_eq_true] at hk
     simpa only [contains_function] using ih (by

@@ -71,7 +71,7 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
   | bag i t xs c args hxs henc hc ht hto hfo => exact .bag i t xs c args hxs (enc_oracle h henc) hc ht hto hfo
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
-  | adt hc _ htps ih => exact .adt hc ih htps
+  | adt hc _ htps hd ih => exact .adt hc ih htps hd
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp (tysAt_oracle h hT) hb ih hv hv' hps hnb (h.resolve ▸ hty)
   | const hb _ hp ht hty ih =>
@@ -79,7 +79,7 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
     rwa [← h.resolve_all]
   | prim c v hc => exact .prim c v hc
   | other a n => exact .other a n
-  | app hc _ htps hnb ih => exact .app hc ih htps hnb
+  | app hc _ htps hnb hd ih => exact .app hc ih htps hnb hd
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
     exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt hkk
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht

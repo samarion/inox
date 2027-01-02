@@ -466,7 +466,7 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       cases kindEq_eq h7
       exact hm
     refine ⟨tps, ⟨hl, hn, tysEq_eq he, hasInst_mem hp, oS, oP, (noFunsCheck_sound _ fS).2, (noFunsCheck_sound _ fP).2, h1, h2,
-      fun c ps hc => ?_, h4⟩, hi, fun k' x p p' hx => ?_⟩
+      fun c ps hc => ?_, h4, fun hE => absurd rfl hE, fun hE => absurd rfl hE⟩, hi, fun k' x p p' hx => ?_⟩
     · obtain ⟨ps', hc', hm⟩ := h3 c ps hc
       have h := hcs _ hm
       dsimp only at h
@@ -480,7 +480,8 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       exact ⟨erasedPred_bare hO h.1, erasedPred_bare hO h.2⟩
   refine ⟨erasedSorts_bare hO, erasedSorts_trees (erasedSorts_bare hO) hB.bags hB.sort hB.wrap hB.onlyTrees hB.onlyWrap,
     by simp [orTrees], fun s args args' k hs => ?_, fun s args args' k hs g hg => ?_, fun s args args' k tps _ hl =>
-      hR s _ tps (by rw [length_erase_all, hl]), fun s args args' k tps hs hd k' x p p' hx => ?_⟩
+      hR s _ tps (by rw [length_erase_all, hl]), fun s args args' k tps hs hd k' x p p' hx => ?_,
+      fun s args args' k tps g _ _ hg hn => Option.noConfusion (hg.symm.trans hn)⟩
   · obtain ⟨tps, h, -⟩ := parts hs
     exact ⟨tps, { h with
       ctorS := fun c ps hc => by

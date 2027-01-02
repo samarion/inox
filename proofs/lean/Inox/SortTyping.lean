@@ -362,6 +362,34 @@ def CtorKind (S : Sig) (c s : Id) (args : List Ty) (k : Kind) (ks : List Kind) :
   (args = [] ∧ k = .adt s ∧ ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = ks) ∨
   ∃ fs κs, k = .app s κs ∧ S.pctors c = some (s, fs) ∧ (substFields κs fs).map Prod.snd = ks
 
+/-- The constructors of the signature are those of the program `P`, at sorts with the invariants `S.encInvs`. -/
+def CtorsIn (S : Sig) (P : Program) : Prop :=
+  ∀ c s fs, S.ctors c = some (s, fs) ∨ S.pctors c = some (s, fs) → ∃ Q, CtorIn S.encInvs c s fs P Q
+
+theorem BaseCore.ctorsIn {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
+    (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) : CtorsIn S P := fun c s fs h =>
+  h.elim (fun h => ⟨_, hB.ctor c s fs h⟩) fun h => ⟨_, hB.pctor c s fs h⟩
+
+/-- A sort of the program `P` with the invariant `I` and a constructor of `CtorsIn` has `I` as `S.encInvs`. -/
+theorem CtorsIn.encInvs {S : Sig} {P : Program} (h : CtorsIn S P) {c s : Id} {fs : List (Id × Kind)}
+    (hc : S.ctors c = some (s, fs) ∨ S.pctors c = some (s, fs)) {tps : List Id} {I : Option Id}
+    (hd : SortDef P s tps I) : S.encInvs s = I := by
+  obtain ⟨Q, hq⟩ := h c s fs hc
+  cases P with
+  | Program _ cs ss _ _ _ =>
+  obtain ⟨_, _, _, _, h1⟩ := hq
+  obtain ⟨_, _, h2⟩ := hd
+  rw [h1] at h2
+  cases h2
+  rfl
+
+theorem CtorKind.ctor {S : Sig} {c s : Id} {args : List Ty} {k : Kind} {ks : List Kind} (h : CtorKind S c s args k ks) :
+    ∃ fs, S.ctors c = some (s, fs) ∨ S.pctors c = some (s, fs) := by
+  rcases h with ⟨-, -, fs, h, -⟩ | ⟨fs, -, -, h, -⟩
+  · exact ⟨fs, .inl h⟩
+  · exact ⟨fs, .inr h⟩
+
 /-- The type `F` of a field in the input, that in its encoding, `F'`, and the type `B` that `F` refines by
 predicates, if any, with their encodings (`pred`). -/
 inductive FieldEnc (N : Names) (pred : Id → Expr → Expr → Prop) : Ty → Ty → Ty → Prop where
@@ -419,11 +447,12 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 /-- Values of the fields of a constructor that relate give values that do. -/
 theorem rel_ctor {c s : Id} {args : List Ty} {k : Kind} {ks : List Kind} (h : CtorKind S c s args k ks)
     (he : erase_all args = args) (hn : noBags N args = true) {vs vs' : List Value}
-    (hr : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
+    (hr : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    (hd : S.encInvs s ≠ S.invs s → DroppedAt N (S.encChecks c) ks vs') :
     Rel O P N R E T0 S k (.ADTV c (erase_all args) vs) (.ADTV c (erase_all (encTys N args)) vs') := by
   rcases h with ⟨rfl, rfl, fs, h, rfl⟩ | ⟨fs, κs, rfl, h, rfl⟩
-  · exact .adt h hr (.inl (by simp [encTys, erase_all]))
-  · exact .app h hr (by rw [erase_all_enc]) (by rw [he]; exact hn)
+  · exact .adt h hr (.inl (by simp [encTys, erase_all])) hd
+  · exact .app h hr (by rw [erase_all_enc]) (by rw [he]; exact hn) hd
 
 /-- The invariant of the sort `s` at the type arguments `args`, if it has one, has the same truth on a value
 and on that of the encoding that it relates to, which is well-founded. -/
@@ -528,6 +557,46 @@ theorem field_refine (hO : O.Sound) {tys tys' : List TypeBinding} {F F' : Ty} {k
     obtain rfl := typed ht h'
     exact ⟨v', h, h2⟩
 
+/-- The forward direction of `FieldBelow` whose encodings are bags that the function that drops the keys of
+multiplicity 0 gives. -/
+def FieldDrop (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
+    (tys tys' : List TypeBinding) (F F' : Ty) (k : Kind) (n : Nat) : Prop :=
+  ∀ v, sizeOf v < n → Typed O Ps tys v F → ∃ v', Typed O P tys' v' F' ∧ Rel O P N R E T0 S k v v' ∧ Dropped N v'
+
+/-- `FieldDrop` at a refinement, as `field_refine`. -/
+theorem field_refine_drop (hO : O.Sound) {tys tys' : List TypeBinding} {F F' : Ty} {k : Kind} {n : Nat} {x : Id}
+    {p p' : Expr} (ih : FieldBelow O Ps P N R E T0 S tys tys' F F' k n) (ihd : FieldDrop O Ps P N R E T0 S tys tys' F F' k n)
+    (hp : ∀ vars vars' v v', Rel O P N R E T0 S k v v' →
+      O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+        O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+          O.holds Ps (.Env tys (.Binding x v :: vars)) p = O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
+    FieldDrop O Ps P N R E T0 S tys tys' (.RefinementType x F p) (.RefinementType x F' p') k n := by
+  have hp := fun vars vars' {v v'} hv => hp vars vars' v v' hv
+  have both : ∀ v v', Typed O Ps tys v F →
+      Typed O P tys' v' F' → Rel O P N R E T0 S k v v' →
+      ∃ β, (∀ vars, O.Det (.has_type Ps (.Env tys vars) v (.RefinementType x F p)) β) ∧
+        ∀ vars, O.Det (.has_type P (.Env tys' vars) v'
+          (.RefinementType x F' p')) β := fun v v' h1 h2 hR => by
+    refine ⟨true && O.holds Ps (.Env tys [.Binding x v]) p,
+      fun vars => refine_det (h1 vars) fun _ => ?_, fun vars => refine_det (h2 vars) fun _ => ?_⟩
+    · obtain ⟨w, -, e⟩ := hp vars [] hR
+      obtain ⟨-, -, e'⟩ := hp [] [] hR
+      rw [e', ← e]
+      exact hO.det_answer w
+    · obtain ⟨-, w, e⟩ := hp [] vars hR
+      rw [e]
+      exact hO.det_answer w
+  have typed : ∀ {Q tys v T} {β : Bool}, Typed O Q tys v T →
+      (∀ vars, O.Det (.has_type Q (.Env tys vars) v T) β) → β = true := fun h h' =>
+    (hO.det (h' [])).symm.trans (hO.det (h []))
+  intro v hv ht
+  have h0 := refine_typed hO (ih.steadyS v hv) ht
+  obtain ⟨v', h1, h2, hd⟩ := ihd v hv h0
+  obtain ⟨β, h, h'⟩ := both v v' h0 h1 h2
+  obtain rfl := typed ht h
+  exact ⟨v', h', h2, hd⟩
+
 theorem field_below (hO : O.Sound) {tps : List Id} {args : List Ty} {n : Nat} {k : Kind}
     (hl : args.length = tps.length) {pred : Kind → Id → Expr → Expr → Prop}
     (hp : PredsAlike O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
@@ -580,6 +649,21 @@ theorem FieldsRel.mono {rel rel' : Ty → Ty → Kind → Prop} (hr : ∀ {F F' 
   | nil => exact .nil
   | cons h _ ih => exact .cons (hr h) ih
 
+/-- The types and kinds of fields at the same position are related by `rel`. -/
+theorem FieldsRel.get {rel : Ty → Ty → Kind → Prop} {ps ps' : List Param} {ks : List Kind} (h : FieldsRel rel ps ps' ks) :
+    ∀ {j : Nat} {k : Kind} {F F' : Ty}, ks[j]? = some k → (ps.map paramTy)[j]? = some F →
+      (ps'.map paramTy)[j]? = some F' → rel F F' k := by
+  induction h with
+  | nil => intro j k F F' hk; simp at hk
+  | cons h _ ih =>
+    intro j k F F' hk hF hF'
+    cases j with
+    | zero =>
+      simp only [List.getElem?_cons_zero, List.map_cons, Option.some.injEq, paramTy] at hk hF hF'
+      subst hk hF hF'
+      exact h
+    | succ j => exact ih (by simpa using hk) (by simpa using hF) (by simpa using hF')
+
 /-- The values of the fields of a constructor relate to those of the fields of its encoding, where those of
 each field do. -/
 theorem fields_rel_below {n : Nat} {rel : Ty → Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
@@ -611,6 +695,60 @@ theorem fields_rel_below {n : Nat} {rel : Ty → Ty → Kind → Prop} {tys tys'
         obtain ⟨vs', h3, h4⟩ := i4 _ (fun v hv => hs v (List.mem_cons_of_mem _ hv)) hvs
         exact ⟨v' :: vs', .cons h1 h3, .tupleCons h2 h4⟩
 
+/-- The forward direction of `fields_rel_below` whose encodings are `Dropped` at the bags that `cks` checks, where
+the fields there have encodings that are. -/
+theorem fields_rel_drop {n : Nat} {rel : Ty → Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
+    {ks : List Kind} (h : FieldsRel rel ps ps' ks)
+    (hf : ∀ {F F' k}, rel F F' k → FieldBelow O Ps P N R E T0 S tys tys' F F' k n) :
+    ∀ {cks : List Bool}, (∀ (j i : Nat) F F', cks[j]? = some true → ks[j]? = some (Kind.bag i) →
+        (ps.map paramTy)[j]? = some F → (ps'.map paramTy)[j]? = some F' → FieldDrop O Ps P N R E T0 S tys tys' F F' (.bag i) n) →
+      ∀ vs, (∀ v ∈ vs, sizeOf v < n) → List.Forall₂ (fun v p => Typed O Ps tys v (paramTy p)) vs ps →
+        ∃ vs', List.Forall₂ (fun v p => Typed O P tys' v (paramTy p)) vs' ps' ∧
+          Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') ∧ DroppedAt N cks ks vs' := by
+  induction h with
+  | nil =>
+    intro cks _ vs _ hv
+    cases hv
+    exact ⟨[], .nil, .tupleNil, fun j i _ hk => by simp at hk⟩
+  | @cons x x' F F' k ps ps' ks h _ ih =>
+    intro cks hd vs hs hv
+    cases hv with
+    | cons hv hvs =>
+      have hs0 := hs _ List.mem_cons_self
+      have hs1 := fun v hv => hs v (List.mem_cons_of_mem _ hv)
+      have tl : ∀ cks', (∀ (j i : Nat) F F', cks'[j]? = some true → ks[j]? = some (Kind.bag i) →
+          (ps.map paramTy)[j]? = some F → (ps'.map paramTy)[j]? = some F' →
+            FieldDrop O Ps P N R E T0 S tys tys' F F' (.bag i) n) → _ := fun cks' hd' => ih (cks := cks') hd' _ hs1 hvs
+      -- the check of the head and those of the rest
+      have hd1 : ∀ (j i : Nat) F F', cks.tail[j]? = some true → ks[j]? = some (Kind.bag i) →
+          (ps.map paramTy)[j]? = some F → (ps'.map paramTy)[j]? = some F' →
+            FieldDrop O Ps P N R E T0 S tys tys' F F' (.bag i) n := fun j i F F' h1 h2 h3 h4 => by
+        cases cks with
+        | nil => simp at h1
+        | cons b cks => exact hd (j + 1) i F F' h1 (by simpa using h2) (by simpa using h3) (by simpa using h4)
+      obtain ⟨vs', h3, h4, h5⟩ := tl _ hd1
+      by_cases hb : cks.head? = some true ∧ ∃ i, k = .bag i
+      · obtain ⟨hb, i, rfl⟩ := hb
+        have hc : cks[0]? = some true := by cases cks <;> simp_all
+        obtain ⟨v', h1, h2, h0⟩ := hd 0 i F F' hc rfl rfl rfl _ hs0 hv
+        refine ⟨v' :: vs', .cons h1 h3, .tupleCons h2 h4, fun j i' hj hk => ?_⟩
+        cases j with
+        | zero => cases hk; exact ⟨v', rfl, h0⟩
+        | succ j =>
+          cases cks with
+          | nil => simp at hj
+          | cons b cks => exact h5 j i' (by simpa using hj) (by simpa using hk)
+      · obtain ⟨v', h1, h2⟩ := (hf h).fwd _ hs0 hv
+        refine ⟨v' :: vs', .cons h1 h3, .tupleCons h2 h4, fun j i' hj hk => ?_⟩
+        cases j with
+        | zero =>
+          cases hk
+          exact absurd ⟨by cases cks <;> simp_all, i', rfl⟩ hb
+        | succ j =>
+          cases cks with
+          | nil => simp at hj
+          | cons b cks => exact h5 j i' (by simpa using hj) (by simpa using hk)
+
 @[inherit_doc fields_rel_below]
 theorem fields_below {tps : List Id} {args : List Ty} {n : Nat} {pred : Kind → Id → Expr → Expr → Prop}
     {field : Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param} {ks : List Kind}
@@ -627,20 +765,21 @@ theorem fields_below {tps : List Id} {args : List Ty} {n : Nat} {pred : Kind →
 input and `args'` of the encoded program that are those of the input up to refinements. -/
 theorem rel_ctor_at {c s : Id} {args args' : List Ty} {k : Kind} {ks : List Kind} (h : CtorKind S c s args k ks)
     (he : erase_all args' = encTys N (erase_all args)) (hn : noBags N (erase_all args) = true)
-    {vs vs' : List Value} (hr : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
+    {vs vs' : List Value} (hr : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    (hd : S.encInvs s ≠ S.invs s → DroppedAt N (S.encChecks c) ks vs') :
     Rel O P N R E T0 S k (.ADTV c (erase_all args) vs) (.ADTV c (erase_all args') vs') := by
   rcases h with ⟨rfl, rfl, fs, h, rfl⟩ | ⟨fs, κs, rfl, h, rfl⟩
   · simp only [erase_all, encTys] at he
     rw [he]
-    exact .adt h hr (.inl (by simp [encTys, erase_all]))
-  · exact .app h hr he hn
+    exact .adt h hr (.inl (by simp [encTys, erase_all])) hd
+  · exact .app h hr he hn hd
 
 /-- The values of a sort below a size at the type arguments `args`, and those of the sort of the encoded
 program at the type arguments `args'`, where the values of the fields of its constructors relate, at these
 type arguments, and the invariant, if any, has the same truth on values that relate. The type arguments may be
 refined: `args'` are what the encoder makes of `args` up to refinements. -/
 theorem sort_below_at (hO : O.Sound) {s : Id} {args args' : List Ty} {k : Kind} {tps : List Id} {n : Nat}
-    (sortS : SortDef Ps s tps (S.invs s)) (sortP : SortDef P s tps (S.invs s))
+    (sortS : SortDef Ps s tps (S.invs s)) (sortP : SortDef P s tps (S.invs s)) (hCt : CtorsIn S P)
     (he : erase_all args' = encTys N (erase_all args)) (hn : noBags N (erase_all args) = true)
     (fields : ∀ {c ps}, CtorDef Ps c s ps → ∃ ps' ks, CtorDef P c s ps' ∧ CtorKind S c s args k ks ∧
       FieldsBelow O Ps P N R E T0 S (bind_types tps args []) (bind_types tps args' []) ps ps' ks n)
@@ -657,6 +796,7 @@ theorem sort_below_at (hO : O.Sound) {s : Id} {args args' : List Ty} {k : Kind} 
   have rel : ∀ {c ks vs vs'}, CtorKind S c s args k ks → Rel O P N R E T0 S (.tuple ks) (.TupleV vs)
       (.TupleV vs') → Rel O P N R E T0 S k (.ADTV c (erase_all args) vs)
         (.ADTV c (erase_all args') vs') := fun hk hr => rel_ctor_at hk he hn hr
+          (absurd (hCt.encInvs hk.ctor.choose_spec sortP))
   have wS : FieldsSteady O Ps s tps args n := fun c ps hc => by
     obtain ⟨_, _, _, _, h1, -⟩ := fields hc
     exact h1
@@ -700,17 +840,77 @@ theorem sort_below_at (hO : O.Sound) {s : Id} {args args' : List Ty} {k : Kind} 
     obtain ⟨w, _, e⟩ := hI g hg _ _ h2
     exact hO.det_true w (e.trans (hi g hg))
 
+/-- `sort_below_at` for a sort without an invariant in the input whose encoding has the invariant `g` (`Sig.encInvs`):
+the encodings of the fields that the forward direction gives are `Dropped` at the bags that `Sig.encChecks` checks,
+the invariant holds of such values, and the values of the encoding for which it holds have their checked bags
+`Dropped`. -/
+theorem sort_below_enc (hO : O.Sound) {s : Id} {args args' : List Ty} {k : Kind} {tps : List Id} {n : Nat} {g : Id}
+    (sortS : SortDef Ps s tps none) (sortP : SortDef P s tps (some g))
+    (he : erase_all args' = encTys N (erase_all args)) (hn : noBags N (erase_all args) = true)
+    (fields : ∀ {c ps}, CtorDef Ps c s ps → ∃ ps' ks, CtorDef P c s ps' ∧ CtorKind S c s args k ks ∧
+      FieldsBelow O Ps P N R E T0 S (bind_types tps args []) (bind_types tps args' []) ps ps' ks n ∧
+      ∀ vs, (∀ v ∈ vs, sizeOf v < n) → List.Forall₂ (fun v p => Typed O Ps (bind_types tps args []) v (paramTy p)) vs ps →
+        ∃ vs', List.Forall₂ (fun v p => Typed O P (bind_types tps args' []) v (paramTy p)) vs' ps' ∧
+          Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') ∧ DroppedAt N (S.encChecks c) ks vs')
+    (ctorP : ∀ c ps, CtorDef P c s ps → ∃ ps', CtorDef Ps c s ps')
+    (hWF : InvsWF O P s tps args' (some g) (n + 1))
+    (hT : ∀ c ks ps' vs', CtorKind S c s args k ks → CtorDef P c s ps' → FieldsTyped O P tps args' vs' ps' →
+      DroppedAt N (S.encChecks c) ks vs' →
+        O.Det (.invariant_holds P g args' [] (.ADTV c (erase_all args') vs')) true)
+    (hBk : ∀ c ks ps' vs', CtorKind S c s args k ks → CtorDef P c s ps' → FieldsTyped O P tps args' vs' ps' →
+      O.invariant_holds P g args' [] (.ADTV c (erase_all args') vs') = true → DroppedAt N (S.encChecks c) ks vs') :
+    TypedBelow O Ps P N R E T0 S [] [] (.ADTType s args) (.ADTType s args') k (n + 1) := by
+  have size : ∀ {c tys} {vs : List Value}, sizeOf (Value.ADTV c tys vs) < n + 1 → ∀ v ∈ vs, sizeOf v < n := by
+    intro c tys vs hs v hv
+    have := List.sizeOf_lt_of_mem hv
+    simp at hs
+    omega
+  have wS : FieldsSteady O Ps s tps args n := fun c ps hc => by
+    obtain ⟨_, _, _, _, ⟨h1, -⟩, -⟩ := fields hc
+    exact h1
+  have wP : FieldsSteady O P s tps args' n := fun c ps' hc' => by
+    obtain ⟨ps, hc⟩ := ctorP c ps' hc'
+    obtain ⟨_, _, hc2, _, ⟨-, h1, -⟩, -⟩ := fields hc
+    exact hc2.eq hc' ▸ h1
+  have jS : InvsWF O Ps s tps args none (n + 1) := fun g hg => by cases hg
+  have iS := fun vars {v} hv => sort_iff (v := v) hO sortS wS jS vars hv
+  have iP := fun vars {v} hv => sort_iff (v := v) hO sortP wP hWF vars hv
+  refine ⟨fun vars v hv => (iS vars hv).1, fun vars v hv => (iP vars hv).1, fun vars vars' v hs hv => ?_,
+    fun vars vars' v hs hv => ?_⟩
+  · obtain ⟨c, ps, vs, rfl, hc, hvs, -⟩ := (iS vars hs).2 hv
+    obtain ⟨ps', ks, hc', hk, -, h1⟩ := fields hc
+    obtain ⟨vs', h2, h3, hd⟩ := h1 vs (size hs) hvs
+    exact ⟨_, sort_true hO sortP hc' h2 (fun g' hg => by cases hg; exact hT c ks ps' vs' hk hc' h2 hd) vars',
+      rel_ctor_at hk he hn h3 fun _ => hd⟩
+  · obtain ⟨c, ps', vs, rfl, hc', hvs, hi⟩ := (iP vars' hs).2 hv
+    obtain ⟨ps, hc⟩ := ctorP c ps' hc'
+    obtain ⟨_, ks, hc2, hk, ⟨-, -, -, h1⟩, -⟩ := fields hc
+    obtain ⟨vs', h2, h3⟩ := h1 vs (size hs) (hc'.eq hc2 ▸ hvs)
+    exact ⟨_, sort_true hO sortS hc h2 (fun g hg => by cases hg) vars,
+      rel_ctor_at hk he hn h3 fun _ => hBk c ks ps' vs hk hc' hvs (hi g rfl)⟩
+
+/-- What `sort_below_enc` asks of the invariant `g` that the sort `s` has only in the encoded program, at the type
+arguments `args` of the input and `args'` of the encoded program: its truth is well-founded on the values whose fields
+are of their types, and it holds of those exactly whose fields that `encChecks` checks are `Dropped`. -/
+structure EncInvAt (O : Oracle) (P : Program) (N : Names) (S : Sig) (s : Id) (tps : List Id) (args args' : List Ty)
+    (k : Kind) (g : Id) : Prop where
+  wf : ∀ n, InvsWF O P s tps args' (some g) n
+  holds : ∀ c ks ps' vs', CtorKind S c s args k ks → CtorDef P c s ps' → FieldsTyped O P tps args' vs' ps' →
+    DroppedAt N (S.encChecks c) ks vs' → O.Det (.invariant_holds P g args' [] (.ADTV c (erase_all args') vs')) true
+  back : ∀ c ks ps' vs', CtorKind S c s args k ks → CtorDef P c s ps' → FieldsTyped O P tps args' vs' ps' →
+    O.invariant_holds P g args' [] (.ADTV c (erase_all args') vs') = true → DroppedAt N (S.encChecks c) ks vs'
+
 /-- The values of a sort below a size, and those of its encoding, where the values of its fields
 relate. -/
 theorem sort_below (hO : O.Sound) {s : Id} {args : List Ty} {k : Kind} {tps : List Id} {n : Nat}
     {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
-    (h : SortEnc Ps P N S pred field s args k tps) (he : erase_all args = args)
+    (h : SortEnc Ps P N S pred field s args k tps) (he : erase_all args = args) (hCt : CtorsIn S P)
     (hm : ∀ T k, field T k → Moves O Ps T ∧ Moves O P (encTy N T))
     (hp : PredsAlike O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hI : InvAlike O Ps P N R E T0 S s args k)
     (hf : ∀ T k, field T k → TypedBelow O Ps P N R E T0 S [] [] T (encTy N T) k n) :
     TypedBelow O Ps P N R E T0 S [] [] (.ADTType s args) (.ADTType s (encTys N args)) k (n + 1) :=
-  sort_below_at hO h.sortS h.sortP (by rw [erase_all_enc, he]) (by rw [he]; exact h.noBag)
+  sort_below_at hO h.sortS h.sortP hCt (by rw [erase_all_enc, he]) (by rw [he]; exact h.noBag)
     (fun {c ps} hc => by
       obtain ⟨ps', ks, hc', hk, hfs⟩ := h.ctorS c ps hc
       exact ⟨ps', ks, hc', hk, fields_below hfs fun h1 h2 =>

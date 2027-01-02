@@ -1781,7 +1781,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       subst htps
       have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
       obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
-        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hE hi hnb hT (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb))) hfn hv'
+        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hE hi hnb hT (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb)) (absurd hE)) hfn hv'
       exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'
@@ -1797,7 +1797,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       subst htps
       have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
       obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
-        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hE hi hnb hT (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2) hfn hv'
+        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hE hi hnb hT (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2 (absurd hE)) hfn hv'
       exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'

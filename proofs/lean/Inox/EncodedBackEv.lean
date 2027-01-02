@@ -1092,7 +1092,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       obtain ⟨mc, hmc⟩ := construct_back_ev hB hSo hF hA hle
         (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
         (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hEi hi hnb hT
-        (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb))) hfn hv'
+        (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb)) (absurd hEi)) hfn hv'
       obtain ⟨M, h1, h2⟩ : ∃ M : Int, mt ≤ M ∧ mc ≤ M := ⟨max mt mc, by omega, by omega⟩
       obtain ⟨v, ev⟩ := hmc M h2
       exact ⟨M, v, by simp only [fevalA, eval_tuple_inv (evm hO et h1)]; exact ev⟩
@@ -1138,7 +1138,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       obtain ⟨mc, hmc⟩ := construct_back_ev hB hSo hF hA hle
         (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
         (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hEi hi hnb hT
-        (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2) hfn hv'
+        (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2 (absurd hEi)) hfn hv'
       obtain ⟨M, h1, h2⟩ : ∃ M : Int, mt ≤ M ∧ mc ≤ M := ⟨max mt mc, by omega, by omega⟩
       obtain ⟨v, ev⟩ := hmc M h2
       exact ⟨M, v, by simp only [fevalA, eval_tuple_inv (evm hO et h1)]; exact ev⟩

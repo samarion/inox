@@ -385,6 +385,51 @@ theorem refArg_below (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         ((sigma_cons_typed_iff hO hTW).2 ⟨w, ws, rfl, hO.det hw, hO.det hu⟩), .tupleCons hr hR⟩
   | inst h _ => exact all (hD _ _ _ _ h)
 
+/-- The derivations of `RefArg` of bags, under refinements, whose encodings are those that the function that drops the keys
+of multiplicity 0 gives (`bagArg_drop`). -/
+inductive BagArg (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (D : Id → List Ty → List Ty → Kind → Prop) : Ty → Ty → Nat → Prop
+  | bag {i : Nat} {A A' : Ty} {k : Kind} (h : RefArg S N Te D [] A A' k) (hk : BagKind S i k) (hT : Te i (erase A)) :
+      BagArg S N Te D (.BagType A) (.ADTType N.wbag [A']) i
+  | refine {t t' : Ty} {i : Nat} {x : Id} {p p' : Expr} (h : BagArg S N Te D t t' i) (hp : S.refine Te [] (.bag i) x p p') :
+      BagArg S N Te D (.RefinementType x t p) (.RefinementType x t' p') i
+
+theorem BagArg.refArg {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {t t' : Ty}
+    {i : Nat} : BagArg S N Te D t t' i → RefArg S N Te D [] t t' (.bag i)
+  | .bag h hk hT => .bag h hk hT
+  | .refine h hp => .refine h.refArg hp
+
+/-- The values of `t` below the size `n` in the variables `vars` of the input have encodings of `t'` in the variables
+`vars'` that relate to them and are `Dropped`. -/
+def DropBelow (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (n : Nat) (t t' : Ty) (i : Nat) : Prop :=
+  ∀ vars vars' v, sizeOf v < n → O.has_type Ps (.Env [] vars) v t = true →
+    ∃ v', O.Det (.has_type P (.Env [] vars') v' t') true ∧ Rel O P N R E T0 S (.bag i) v v' ∧ Dropped N v'
+
+/-- The encodings of the values of the types of `BagArg` are `Dropped`. -/
+theorem bagArg_drop (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hTW : O.Answered) {Te : Nat → Ty → Prop}
+    (hT : TysAt O N S.quant Te T0 [] []) {D : Id → List Ty → List Ty → Kind → Prop} {n : Nat}
+    (hD : ∀ s args args' k, D s args args' k →
+      TypedBelow O Ps P N R E T0 S [] [] (.ADTType s args) (.ADTType s args') k n)
+    {t t' : Ty} {i : Nat} (h : BagArg S N Te D t t' i) : DropBelow O Ps P N R E T0 S n t t' i := by
+  have hO := hB.sound
+  have r0 := Inox.Bridge.resolve_empty hO
+  have rs0 := Inox.Bridge.resolve_all_empty hO
+  induction h with
+  | @bag i A A' k h hk hi =>
+    have eS : erase A = T0 i := by have := hT.1 i _ hi; rwa [r0, erase_erase] at this
+    have := bag_fwd hB.toBaseCore (typedBelow_of_at fun vars vars' => refArg_below hB hSo hC hTW hT hD h vars vars'
+      (.nil _ _)) hk (by rw [r0]; exact eS) (by rw [rs0]; simp only [erase_all, h.erased, eS])
+    exact fun vars vars' v hs hv => this vars vars' v (by omega) hv
+  | @refine t t' i x p p' h hp ih =>
+    intro vars vars' v hs hv
+    have a := refArg_below hB hSo hC hTW hT hD (BagArg.refArg (.refine h hp)) vars vars' (.nil _ _)
+    have hp := hB.refined _ _ _ _ _ _ hp _ _ hT vars vars' (.nil _ _)
+    obtain ⟨hv, hq⟩ := (refined_iff hO (a.wfS v hs)).1 hv
+    obtain ⟨v', hv', hr, hd⟩ := ih vars vars' v hs hv
+    obtain ⟨-, w, e⟩ := hp v v' hr
+    exact ⟨v', refine_det (γ := true) hv' fun _ => hO.det_true w (e.symm.trans hq), hr, hd⟩
+
 /-! ## Sorts at type arguments with refinements -/
 
 open Inox.Local Inox.TypeFree
@@ -436,10 +481,19 @@ structure RefInst (Ps P : Program) (S : Sig) (N : Names) (Te : Nat → Ty → Pr
   flatS : ∀ A ∈ args, NoFunTy okS A
   flatP : ∀ A ∈ args', NoFunTy okP A
   sortS : SortDef Ps s tps (S.invs s)
-  sortP : SortDef P s tps (S.invs s)
+  /-- The encoded program defines the sort with the invariant `encInvs`, which is that of the input, or one that the sort
+  has only in the encoded program. -/
+  sortP : SortDef P s tps (S.encInvs s)
   ctorS : ∀ c ps, CtorDef Ps c s ps → ∃ ps' ks, CtorDef P c s ps' ∧ CtorKind S c s args k ks ∧
     FieldsRel (InstField S N Te D (pred s (erase_all args) tps) okS okP tps args args') ps ps' ks
   ctorP : ∀ c ps, CtorDef P c s ps → ∃ ps', CtorDef Ps c s ps'
+  /-- A sort with an invariant only in the encoded program has none in the input. -/
+  encNone : S.encInvs s ≠ S.invs s → S.invs s = none
+  /-- The fields of such a sort that `encChecks` checks are bags whose encodings `BagArg` says are `Dropped`. -/
+  drops : S.encInvs s ≠ S.invs s → ∀ c ps ps' ks, CtorDef Ps c s ps → CtorDef P c s ps' → CtorKind S c s args k ks →
+    ∀ (j i : Nat) F F' B, (S.encChecks c)[j]? = some true → ks[j]? = some (Kind.bag i) → (ps.map paramTy)[j]? = some F →
+      (ps'.map paramTy)[j]? = some F' → FieldEnc N (pred s (erase_all args) tps (.bag i)) F F' B →
+        BagArg S N Te D (fieldAt tps args B) (fieldAt tps args' (encTy N B)) i
 
 /-- The sorts of `D`, at their type arguments, are of `RefInst`, where the truth of the invariants and of the predicates
 of the types of fields depends only on what the type arguments are without refinements, at which it is the same in both
@@ -460,6 +514,9 @@ structure RefSorts (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   /-- The predicates of the types of fields. -/
   moves : ∀ s args args' k tps, D s args args' k → SortDef Ps s tps (S.invs s) → ∀ k' x p p', pred s (erase_all args) tps k' x p p' →
     HoldsErased O Ps p ∧ HoldsErased O P p'
+  /-- The invariants that the sorts have only in the encoded program. -/
+  encInv : ∀ s args args' k tps g, D s args args' k → RefInst Ps P S N Te D pred okS okP s args args' k tps →
+    S.encInvs s = some g → S.invs s = none → EncInvAt O P N S s tps args args' k g
 
 /-- The values of the types of a field below a size, in the environments that bind the type arguments. -/
 theorem field_inst_below (hO : O.Sound) {tps : List Id} {args args' : List Ty} {n : Nat} {k : Kind} {okS okP : Id → Bool}
@@ -489,6 +546,33 @@ theorem field_inst_below (hO : O.Sound) {tps : List Id} {args args' : List Ty} {
         let ⟨v', h1, h2⟩ := hf.back [] [] v hv (hO.det ((dP [] v _).1 (ht [])))
         ⟨v', fun vars => (dS vars v' _).2 h1, h2⟩⟩
   | refine _ hx ih => exact field_refine hO (ih h1 h2 hf) (hp _ _ _ hx)
+
+/-- The values of the types of a field whose encodings are `Dropped`, in the environments that bind the type
+arguments. -/
+theorem field_inst_drop (hO : O.Sound) {tps : List Id} {args args' : List Ty} {n i : Nat} {okS okP : Id → Bool}
+    (hS : ErasedSorts O Ps okS) (hP : ErasedSorts O P okP) {pred : Id → Expr → Expr → Prop}
+    (hp : ∀ x p p', pred x p p' → ∀ vars vars' v v', Rel O P N R E T0 S (.bag i) v v' →
+      O.WF (.holds Ps (.Env (bind_types tps args []) (.Binding x v :: vars)) p) ∧
+        O.WF (.holds P (.Env (bind_types tps args' []) (.Binding x v' :: vars')) p') ∧
+          O.holds Ps (.Env (bind_types tps args []) (.Binding x v :: vars)) p =
+            O.holds P (.Env (bind_types tps args' []) (.Binding x v' :: vars')) p')
+    {F F' B : Ty} (h : FieldEnc N pred F F' B)
+    (h1 : plainTy okS (fun a => ((tps.zip args).lookup a).isSome) B = true)
+    (h2 : plainTy okP (fun a => ((tps.zip args').lookup a).isSome) (encTy N B) = true)
+    (hf : TypedBelow O Ps P N R E T0 S [] [] (fieldAt tps args B) (fieldAt tps args' (encTy N B)) (.bag i) n)
+    (hd : DropBelow O Ps P N R E T0 S n (fieldAt tps args B) (fieldAt tps args' (encTy N B)) i) :
+    FieldDrop O Ps P N R E T0 S (bind_types tps args []) (bind_types tps args' []) F F' (.bag i) n := by
+  induction h with
+  | @base B he =>
+    have dS := fun vars v β => (⟨det_has_type_ts (v := v) (β := β) hO hS.plain (ts_args vars h1),
+      det_has_type_ts hO hS.plain (ts_symm (ts_args (t2 := []) vars h1))⟩ : _ ↔ _)
+    have dP := fun vars v β => (⟨det_has_type_ts (v := v) (β := β) hO hP.plain (ts_args vars h2),
+      det_has_type_ts hO hP.plain (ts_symm (ts_args (t2 := []) vars h2))⟩ : _ ↔ _)
+    exact fun v hv ht =>
+      let ⟨v', h1, h2, h3⟩ := hd [] [] v hv (hO.det ((dS [] v _).1 (ht [])))
+      ⟨v', fun vars => (dP vars v' _).2 h1, h2, h3⟩
+  | refine h' hx ih =>
+    exact field_refine_drop hO (field_inst_below hO hS hP hp h' h1 h2 hf) (ih h1 h2 hf hd) (hp _ _ _ hx)
 
 /-- A program defines a sort once. -/
 theorem sortDef_eq {Q : Program} {s : Id} {tps tps' : List Id} {I I' : Option Id} (h : SortDef Q s tps I)
@@ -529,18 +613,43 @@ theorem refSorts_below (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
     rw [rs0, rs0, erase_all_erase_all]
   have eP : erase_all (O.resolve_all [] args') = erase_all (O.resolve_all [] (encTys N (erase_all args))) := by
     rw [rs0, rs0, h.erased, erase_all_enc, erase_all_erase_all]
-  refine sort_below_at hO h.sortS h.sortP h.erased h.noBag (fun {c ps} hc => ?_) h.ctorP fun g hg v v' hv => ?_
-  · obtain ⟨ps', ks, hc', hk, hfs⟩ := h.ctorS c ps hc
-    refine ⟨ps', ks, hc', hk, fields_rel_below hfs fun {F F' k'} ⟨B, h1, h2, h3, h4⟩ =>
-      field_inst_below hO hD.sortsS hD.sortsP (fun x p p' hx vars vars' v v' hv => ?_) h1 h2 h3
-        (typedBelow_of_at fun vars vars' => refArg_below hB hSo hC hTW hT ih h4 vars vars' (.nil _ _))⟩
-    obtain ⟨m1, m2⟩ := hD.moves s args args' k tps hs h.sortS k' x p p' hx
-    exact move (m1 _ _ (erasedAlike_bind hO tps _ _ eS) _) (m2 _ _ (erasedAlike_bind hO tps _ _ eP) _)
-      (hD.preds s args args' k tps hs h.len k' x p p' hx vars vars' v v' hv)
-  · obtain ⟨_, _, h1, h2, -⟩ := hD.sortsS s h.fineS
-    obtain ⟨_, _, h1', h2', -⟩ := hD.sortsP s h.fineP
-    exact move (h2 g ((sortDef_eq h1 h.sortS).2.trans hg) _ _ _ _ eS _) (h2' g ((sortDef_eq h1' h.sortP).2.trans hg) _ _ _ _ eP _)
-      (hD.invs s args args' k hs g hg v v' hv)
+  -- the predicates of the types of fields
+  have hpr : ∀ k' x p p', pred s (erase_all args) tps k' x p p' → ∀ vars vars' v v', Rel O P N R E T0 S k' v v' →
+      O.WF (.holds Ps (.Env (bind_types tps args []) (.Binding x v :: vars)) p) ∧
+        O.WF (.holds P (.Env (bind_types tps args' []) (.Binding x v' :: vars')) p') ∧
+          O.holds Ps (.Env (bind_types tps args []) (.Binding x v :: vars)) p =
+            O.holds P (.Env (bind_types tps args' []) (.Binding x v' :: vars')) p' :=
+    fun k' x p p' hx vars vars' v v' hv => by
+      obtain ⟨m1, m2⟩ := hD.moves s args args' k tps hs h.sortS k' x p p' hx
+      exact move (m1 _ _ (erasedAlike_bind hO tps _ _ eS) _) (m2 _ _ (erasedAlike_bind hO tps _ _ eP) _)
+        (hD.preds s args args' k tps hs h.len k' x p p' hx vars vars' v v' hv)
+  have fld : ∀ {F F' k'}, InstField S N Te D (pred s (erase_all args) tps) okS okP tps args args' F F' k' →
+      FieldBelow O Ps P N R E T0 S (bind_types tps args []) (bind_types tps args' []) F F' k' n :=
+    fun ⟨_, h1, h2, h3, h4⟩ => field_inst_below hO hD.sortsS hD.sortsP (hpr _) h1 h2 h3
+      (typedBelow_of_at fun vars vars' => refArg_below hB hSo hC hTW hT ih h4 vars vars' (.nil _ _))
+  by_cases hE : S.encInvs s = S.invs s
+  · refine sort_below_at hO h.sortS (hE ▸ h.sortP) hB.toBaseCore.ctorsIn h.erased h.noBag (fun {c ps} hc => ?_) h.ctorP
+      fun g hg v v' hv => ?_
+    · obtain ⟨ps', ks, hc', hk, hfs⟩ := h.ctorS c ps hc
+      exact ⟨ps', ks, hc', hk, fields_rel_below hfs fld⟩
+    · obtain ⟨_, _, h1, h2, -⟩ := hD.sortsS s h.fineS
+      obtain ⟨_, _, h1', h2', -⟩ := hD.sortsP s h.fineP
+      exact move (h2 g ((sortDef_eq h1 h.sortS).2.trans hg) _ _ _ _ eS _)
+        (h2' g ((sortDef_eq h1' h.sortP).2.trans (hE.trans hg)) _ _ _ _ eP _) (hD.invs s args args' k hs g hg v v' hv)
+  · have hn := h.encNone hE
+    cases hg : S.encInvs s with
+    | none => exact absurd (hg.trans hn.symm) hE
+    | some g =>
+    have EI := hD.encInv s args args' k tps g hs h hg hn
+    have sS : SortDef Ps s tps none := by rw [← hn]; exact h.sortS
+    have sP : SortDef P s tps (some g) := by rw [← hg]; exact h.sortP
+    refine sort_below_enc hO sS sP h.erased h.noBag (fun {c ps} hc => ?_) h.ctorP (EI.wf _) EI.holds EI.back
+    obtain ⟨ps', ks, hc', hk, hfs⟩ := h.ctorS c ps hc
+    refine ⟨ps', ks, hc', hk, fields_rel_below hfs fld, fields_rel_drop hfs fld fun j i F F' hj hk' hF hF' => ?_⟩
+    obtain ⟨B, h1, h2, h3, h4⟩ := hfs.get hk' hF hF'
+    exact field_inst_drop hO hD.sortsS hD.sortsP (hpr _) h1 h2 h3
+      (typedBelow_of_at fun vars vars' => refArg_below hB hSo hC hTW hT ih h4 vars vars' (.nil _ _))
+      (bagArg_drop hB hSo hC hTW hT ih (h.drops hE c ps ps' ks hc hc' hk j i F F' B hj hk' hF hF' h1))
 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hC : Inox.CallPred.Same S.calls Ps P)

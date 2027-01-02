@@ -462,7 +462,7 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
     | succ n ih =>
       intro s args k hd
       obtain ⟨hea, -, tps, hE⟩ := hD s args k hd
-      refine sort_fwdBelow hO hT hE hea (hpr s args k hd tps hE.len) (hI s args k hd) (fun T k h => h.2)
+      refine sort_fwdBelow hO hT hE hea hB.toBaseCore.ctorsIn (hpr s args k hd tps hE.len) (hI s args k hd) (fun T k h => h.2)
         fun T k h => ?_
       obtain ⟨h0, ht⟩ := h
       have hnd := h0.noDrops hBn

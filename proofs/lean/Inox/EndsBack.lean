@@ -1591,7 +1591,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact construct_stuck hB h0 hSo hF hasms hA ihn (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hEi hi hnb hE.1
-      (Rel.adt hc hR (.inr (tps_enc hB.sound N hE.1.2.2.1 hnb))) hfn hv'
+      (Rel.adt hc hR (.inr (tps_enc hB.sound N hE.1.2.2.1 hnb)) (absurd hEi)) hfn hv'
   | adtApp tps tps' hc ha htps hnb hi hEi iha =>
     intro hcl
     subst hcl
@@ -1606,7 +1606,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact construct_stuck hB h0 hSo hF hasms hA ihn (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hEi hi hnb hE.1
-      (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2.1 hnb).1 (tps_enc hB.sound N hE.1.2.2.1 hnb).2) hfn hv'
+      (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2.1 hnb).1 (tps_enc hB.sound N hE.1.2.2.1 hnb).2 (absurd hEi)) hfn hv'
   | app hff hcl1 hf ha ihf iha =>
     intro hcl
     subst hcl
