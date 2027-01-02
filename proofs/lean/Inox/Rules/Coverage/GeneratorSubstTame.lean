@@ -1,0 +1,334 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+public import Inox.Rules.Coverage.GeneratorCost
+import all Inox.Semantics
+import all Cpc.SmtEval
+
+@[expose] public section
+
+/-!
+# Tame templates stay tame at tame arguments
+
+A refinement of a call is its template with the arguments of the call at the parameters (`substSmt σ`). Where the
+template is tame, deep and keeps its quantifiers without calls, and its parameters are only operands of terms whose
+own conditions don't look at their operands (no connective, no function of a call, no binder, no condition of an
+assumption: `PSafe`), the refinement is tame, deep and keeps its quantifiers without calls at arguments that are
+(`ArgOk`).
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open SmtEval Smtm Inox Inox.Fresh Inox.Bridge Sites
+
+abbrev Subst := List (native_String × SmtType × SmtTerm)
+
+/-- `a` is a constant that `σ` replaces: a parameter. -/
+def Moved (σ : Subst) (a : SmtTerm) : Prop := ∃ s T, a = .UConst s T ∧ substConst σ s T ≠ .UConst s T
+
+/-- `σ` leaves the constants of `t` alone. -/
+def Fixes (σ : Subst) (t : SmtTerm) : Prop := ∀ s T, Fresh.mentions s T t = true → substConst σ s T = .UConst s T
+
+/-- The connectives, whose own conditions (`TameAt`, `condDepth`, the marks) look at their operands. -/
+def connB : SmtTerm → Bool
+  | .ite .. | .and .. | .or .. | .imp .. | .not .. | .xor .. => true
+  | _ => false
+
+/-- **Where the parameters of a template are**: only as operands of terms that are no connectives, never in the
+body of a binder or the condition of an assumption. -/
+structure PSafe (σ : Subst) (t : SmtTerm) : Prop where
+  args : ∀ u, SubB t u → ∀ a ∈ argsOf u, Moved σ a → connB u = false
+  bodies : ∀ u, SubB t u → ∀ b ∈ bodiesOf u, Fixes σ b
+  asm : ∀ u, SubB t u → ∀ c b, assumeOf u = some (c, b) → Fixes σ c
+
+theorem substSmt_of_fixes {σ : Subst} :
+    ∀ t : SmtTerm, (∀ s T, Fresh.mentions s T t = true → substConst σ s T = .UConst s T) → substSmt σ t = t := by
+  intro t ht
+  fun_induction substSmt σ t <;> simp_all [Fresh.mentions, or_imp, forall_and]
+
+theorem SubB.trans {t u w : SmtTerm} (h : SubB t u) (h' : SubB u w) : SubB t w := by
+  induction h with
+  | refl => exact h'
+  | arg ha _ ih => exact .arg ha (ih h')
+  | body hb _ ih => exact .body hb (ih h')
+
+theorem PSafe.sub {σ : Subst} {t u : SmtTerm} (h : PSafe σ t) (hs : SubB t u) : PSafe σ u :=
+  ⟨fun w hw => h.args w (hs.trans hw), fun w hw => h.bodies w (hs.trans hw), fun w hw => h.asm w (hs.trans hw)⟩
+
+theorem HeadsFixed.sub {σ : Subst} {t u : SmtTerm} (h : HeadsFixed σ t) (hs : SubB t u) : HeadsFixed σ u :=
+  fun w hw => h w (hs.trans hw)
+
+theorem Fixes.subst {σ : Subst} {t : SmtTerm} (h : Fixes σ t) : substSmt σ t = t := substSmt_of_fixes t h
+
+theorem not_moved {σ : Subst} {a : SmtTerm} (h : ¬ Moved σ a) : ∀ s T, a = .UConst s T → substConst σ s T = .UConst s T :=
+  fun s T ha => Classical.byContradiction fun hn => h ⟨s, T, ha, hn⟩
+
+section inv
+variable {σ : Subst} {d : SmtTerm}
+
+theorem subst_bool (hd : ¬ Moved σ d) {b : Bool} : substSmt σ d = .Boolean b ↔ d = .Boolean b := by
+  constructor
+  · intro h
+    cases d
+    case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+    all_goals first | (simp only [substSmt] at h; cases h; rfl) | (simp only [substSmt] at h; cases h)
+  · rintro rfl; rfl
+
+theorem subst_uconst (hd : ¬ Moved σ d) {s : native_String} {T : SmtType} :
+    substSmt σ d = .UConst s T ↔ d = .UConst s T := by
+  constructor
+  · intro h
+    cases d
+    case UConst s' T' => rw [substSmt, not_moved hd s' T' rfl] at h; exact h
+    all_goals simp only [substSmt] at h; cases h
+  · rintro rfl; rw [substSmt, not_moved hd _ _ rfl]
+
+theorem inv_and (hd : ¬ Moved σ d) {x' y' : SmtTerm} :
+    substSmt σ d = .and x' y' → ∃ x y, d = .and x y ∧ substSmt σ x = x' ∧ substSmt σ y = y' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, _, rfl, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+theorem inv_or (hd : ¬ Moved σ d) {x' y' : SmtTerm} :
+    substSmt σ d = .or x' y' → ∃ x y, d = .or x y ∧ substSmt σ x = x' ∧ substSmt σ y = y' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, _, rfl, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+theorem inv_imp (hd : ¬ Moved σ d) {x' y' : SmtTerm} :
+    substSmt σ d = .imp x' y' → ∃ x y, d = .imp x y ∧ substSmt σ x = x' ∧ substSmt σ y = y' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, _, rfl, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+theorem inv_xor (hd : ¬ Moved σ d) {x' y' : SmtTerm} :
+    substSmt σ d = .xor x' y' → ∃ x y, d = .xor x y ∧ substSmt σ x = x' ∧ substSmt σ y = y' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, _, rfl, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+theorem inv_apply (hd : ¬ Moved σ d) {x' y' : SmtTerm} :
+    substSmt σ d = .Apply x' y' → ∃ x y, d = .Apply x y ∧ substSmt σ x = x' ∧ substSmt σ y = y' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, _, rfl, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+
+theorem inv_ite (hd : ¬ Moved σ d) {x' y' z' : SmtTerm} :
+    substSmt σ d = .ite x' y' z' → ∃ x y z, d = .ite x y z ∧ substSmt σ x = x' ∧ substSmt σ y = y' ∧ substSmt σ z = z' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, _, _, rfl, rfl, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+
+theorem inv_not (hd : ¬ Moved σ d) {x' : SmtTerm} :
+    substSmt σ d = .not x' → ∃ x, d = .not x ∧ substSmt σ x = x' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+
+theorem isAndB_subst (hd : ¬ Moved σ d) : Sites.isAndB (substSmt σ d) = Sites.isAndB d := by
+  cases h : Sites.isAndB (substSmt σ d)
+  · cases d <;> simp_all [Sites.isAndB, substSmt]
+  · cases hs : substSmt σ d <;> rw [hs] at h <;>
+      first | (obtain ⟨x, y, rfl, -, -⟩ := inv_and hd hs; rfl) | simp [Sites.isAndB] at h
+
+theorem isOrB_subst (hd : ¬ Moved σ d) : Sites.isOrB (substSmt σ d) = Sites.isOrB d := by
+  cases h : Sites.isOrB (substSmt σ d)
+  · cases d <;> simp_all [Sites.isOrB, substSmt]
+  · cases hs : substSmt σ d <;> rw [hs] at h <;>
+      first | (obtain ⟨x, y, rfl, -, -⟩ := inv_or hd hs; rfl) | simp [Sites.isOrB] at h
+
+end inv
+
+section parts
+variable {σ : Subst}
+
+theorem PSafe.conn {t a : SmtTerm} (h : PSafe σ t) (hc : connB t = true) (ha : a ∈ argsOf t) : ¬ Moved σ a :=
+  fun hm => by have := h.args t .refl a ha hm; rw [hc] at this; cases this
+
+theorem andParts_single {u : SmtTerm} (h1 : Sites.isAndB u = false) (h2 : u ≠ .Boolean true) : andParts u = [u] := by
+  cases u <;> simp_all [andParts, Sites.isAndB]
+
+theorem orParts_single {u : SmtTerm} (h1 : Sites.isOrB u = false) (h2 : u ≠ .Boolean false) : orParts u = [u] := by
+  cases u <;> simp_all [orParts, Sites.isOrB]
+
+theorem andParts_subst : ∀ (t : SmtTerm), ¬ Moved σ t → PSafe σ t → andParts (substSmt σ t) = (andParts t).map (substSmt σ)
+  | t, hm, hp => by
+    cases ha : Sites.isAndB t
+    · have ha' : Sites.isAndB (substSmt σ t) = false := by rw [isAndB_subst hm, ha]
+      by_cases hb : t = .Boolean true
+      · subst hb; rfl
+      · have hb' : substSmt σ t ≠ .Boolean true := fun h => hb ((subst_bool hm).mp h)
+        rw [andParts_single ha hb, andParts_single ha' hb']; rfl
+    · obtain ⟨x, y, rfl⟩ : ∃ x y, t = .and x y := by cases t <;> simp_all [Sites.isAndB]
+      have hy : ¬ Moved σ y := hp.conn rfl (by simp [argsOf])
+      have := andParts_subst y hy (hp.sub (.arg (by simp [argsOf]) .refl))
+      simp only [substSmt, andParts, List.map_cons, this]
+termination_by t => sizeOf t
+
+theorem orParts_subst : ∀ (t : SmtTerm), ¬ Moved σ t → PSafe σ t → orParts (substSmt σ t) = (orParts t).map (substSmt σ)
+  | t, hm, hp => by
+    cases ha : Sites.isOrB t
+    · have ha' : Sites.isOrB (substSmt σ t) = false := by rw [isOrB_subst hm, ha]
+      by_cases hb : t = .Boolean false
+      · subst hb; rfl
+      · have hb' : substSmt σ t ≠ .Boolean false := fun h => hb ((subst_bool hm).mp h)
+        rw [orParts_single ha hb, orParts_single ha' hb']; rfl
+    · obtain ⟨x, y, rfl⟩ : ∃ x y, t = .or x y := by cases t <;> simp_all [Sites.isOrB]
+      have hy : ¬ Moved σ y := hp.conn rfl (by simp [argsOf])
+      have := orParts_subst y hy (hp.sub (.arg (by simp [argsOf]) .refl))
+      simp only [substSmt, orParts, List.map_cons, this]
+termination_by t => sizeOf t
+
+/-- The parts of a conjunction are its operands, or itself, so none is a parameter. -/
+theorem andParts_sub : ∀ {t p : SmtTerm}, p ∈ andParts t → SubB t p
+  | t, p, h => by
+    cases t
+    case and x y =>
+      simp only [andParts, List.mem_cons] at h
+      rcases h with rfl | h
+      · exact .arg (by simp [argsOf]) .refl
+      · exact .arg (by simp [argsOf]) (andParts_sub h)
+    case Boolean b =>
+      cases b
+      · simp only [andParts, List.mem_singleton] at h; subst h; exact .refl
+      · simp [andParts] at h
+    all_goals simp only [andParts, List.mem_singleton] at h; subst h; exact .refl
+termination_by t => sizeOf t
+
+theorem orParts_sub : ∀ {t p : SmtTerm}, p ∈ orParts t → SubB t p
+  | t, p, h => by
+    cases t
+    case or x y =>
+      simp only [orParts, List.mem_cons] at h
+      rcases h with rfl | h
+      · exact .arg (by simp [argsOf]) .refl
+      · exact .arg (by simp [argsOf]) (orParts_sub h)
+    case Boolean b =>
+      cases b
+      · simp [orParts] at h
+      · simp only [orParts, List.mem_singleton] at h; subst h; exact .refl
+    all_goals simp only [orParts, List.mem_singleton] at h; subst h; exact .refl
+termination_by t => sizeOf t
+
+theorem andParts_moved : ∀ {t p : SmtTerm}, ¬ Moved σ t → PSafe σ t → p ∈ andParts t → ¬ Moved σ p
+  | t, p, hm, hp, h => by
+    cases t
+    case and x y =>
+      simp only [andParts, List.mem_cons] at h
+      rcases h with rfl | h
+      · exact hp.conn rfl (by simp [argsOf])
+      · exact andParts_moved (hp.conn rfl (by simp [argsOf])) (hp.sub (.arg (by simp [argsOf]) .refl)) h
+    case Boolean b =>
+      cases b
+      · simp only [andParts, List.mem_singleton] at h; subst h; exact hm
+      · simp [andParts] at h
+    all_goals simp only [andParts, List.mem_singleton] at h; subst h; exact hm
+termination_by t => sizeOf t
+
+theorem orParts_moved : ∀ {t p : SmtTerm}, ¬ Moved σ t → PSafe σ t → p ∈ orParts t → ¬ Moved σ p
+  | t, p, hm, hp, h => by
+    cases t
+    case or x y =>
+      simp only [orParts, List.mem_cons] at h
+      rcases h with rfl | h
+      · exact hp.conn rfl (by simp [argsOf])
+      · exact orParts_moved (hp.conn rfl (by simp [argsOf])) (hp.sub (.arg (by simp [argsOf]) .refl)) h
+    case Boolean b =>
+      cases b
+      · simp [orParts] at h
+      · simp only [orParts, List.mem_singleton] at h; subst h; exact hm
+    all_goals simp only [orParts, List.mem_singleton] at h; subst h; exact hm
+termination_by t => sizeOf t
+
+theorem foldr_and_subst (l : List SmtTerm) :
+    (l.map (substSmt σ)).foldr SmtTerm.and (.Boolean true) = substSmt σ (l.foldr SmtTerm.and (.Boolean true)) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp only [List.map_cons, List.foldr_cons, ih, substSmt]
+
+theorem foldr_or_subst (l : List SmtTerm) :
+    (l.map (substSmt σ)).foldr SmtTerm.or (.Boolean false) = substSmt σ (l.foldr SmtTerm.or (.Boolean false)) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp only [List.map_cons, List.foldr_cons, ih, substSmt]
+
+theorem AndKept.subst {q : SmtTerm} (hm : ¬ Moved σ q) (hp : PSafe σ q) (h : Sites.AndKept q) :
+    Sites.AndKept (substSmt σ q) := by
+  intro ha
+  rw [isAndB_subst hm] at ha
+  obtain ⟨h1, h2⟩ := h ha
+  rw [andParts_subst q hm hp, foldr_and_subst, h1]
+  refine ⟨rfl, fun hm' => ?_⟩
+  obtain ⟨p, hp', he⟩ := List.mem_map.mp hm'
+  exact h2 ((subst_bool (andParts_moved hm hp hp')).mp he ▸ hp')
+
+theorem OrKept.subst {q : SmtTerm} (hm : ¬ Moved σ q) (hp : PSafe σ q) (h : Sites.OrKept q) :
+    Sites.OrKept (substSmt σ q) := by
+  intro ha
+  rw [isOrB_subst hm] at ha
+  obtain ⟨h1, h2⟩ := h ha
+  rw [orParts_subst q hm hp, foldr_or_subst, h1]
+  refine ⟨rfl, fun hm' => ?_⟩
+  obtain ⟨p, hp', he⟩ := List.mem_map.mp hm'
+  exact h2 ((subst_bool (orParts_moved hm hp hp')).mp he ▸ hp')
+
+theorem argsOf_subst {t : SmtTerm} (hm : ¬ Moved σ t) : argsOf (substSmt σ t) = (argsOf t).map (substSmt σ) := by
+  by_cases hu : ∃ s T, t = .UConst s T
+  · obtain ⟨s, T, rfl⟩ := hu
+    rw [substSmt, not_moved hm s T rfl]; rfl
+  · cases t <;> simp [substSmt, argsOf] at hu ⊢
+
+theorem bodiesOf_subst {t : SmtTerm} (hm : ¬ Moved σ t) : bodiesOf (substSmt σ t) = (bodiesOf t).map (substSmt σ) := by
+  by_cases hu : ∃ s T, t = .UConst s T
+  · obtain ⟨s, T, rfl⟩ := hu
+    rw [substSmt, not_moved hm s T rfl]; rfl
+  · exact Gen.bodiesOf_substSmt σ t fun s T h => hu ⟨s, T, h⟩
+
+theorem visited_subst {t : SmtTerm} (hm : ¬ Moved σ t) (hp : PSafe σ t) :
+    visited (substSmt σ t) = (visited t).map (substSmt σ) := by
+  by_cases hA : ∃ x y, t = .and x y
+  · obtain ⟨x, y, rfl⟩ := hA
+    have hy := isAndB_subst (σ := σ) (hp.conn rfl (a := y) (by simp [argsOf]))
+    simp only [substSmt, visited, hy]
+    split <;> rfl
+  by_cases hO : ∃ x y, t = .or x y
+  · obtain ⟨x, y, rfl⟩ := hO
+    have hy := isOrB_subst (σ := σ) (hp.conn rfl (a := y) (by simp [argsOf]))
+    simp only [substSmt, visited, hy]
+    split <;> rfl
+  have ha : isAndB t = false := by cases t <;> simp_all [isAndB]
+  have ho : isOrB t = false := by cases t <;> simp_all [isOrB]
+  rw [visited_eq ha ho, visited_eq (by rw [isAndB_subst hm, ha]) (by rw [isOrB_subst hm, ho]), argsOf_subst hm]
+
+theorem assumeOf_subst {t c' b' : SmtTerm} (hm : ¬ Moved σ t) (hp : PSafe σ t)
+    (h : assumeOf (substSmt σ t) = some (c', b')) : ∃ c b, assumeOf t = some (c, b) ∧ substSmt σ c = c' ∧ substSmt σ b = b' := by
+  obtain ⟨z', hz⟩ := LetsTame.assumeOf_some h
+  obtain ⟨x, y, z, rfl, hx, hy, -⟩ := inv_ite hm hz
+  have hxm : ¬ Moved σ x := hp.conn rfl (by simp [argsOf])
+  obtain ⟨c, d, rfl, hc, hd⟩ := inv_xor hxm hx
+  have hdm : ¬ Moved σ d := (hp.sub (.arg (by simp [argsOf]) .refl)).conn (t := .xor c d) rfl (by simp [argsOf])
+  rw [(subst_bool hdm).mp hd]
+  exact ⟨c, y, rfl, hc, hy⟩
+
+theorem markOf_subst {t : SmtTerm} (hm : ¬ Moved σ t) (hp : PSafe σ t) (h : markOf t = none)
+    (hl : letOf (substSmt σ t) = none) (hv : letVarOf (substSmt σ t) = none) : markOf (substSmt σ t) = none := by
+  refine markOf_none ?_ hl hv
+  cases ha : assumeOf (substSmt σ t) with
+  | none => rfl
+  | some p =>
+    obtain ⟨c, b, hab, -, -⟩ := assumeOf_subst hm hp ha
+    rw [markOf_of_assumeOf hab] at h; cases h
+
+end parts
+
+
+end Inox.Rules.Coverage.Gen
