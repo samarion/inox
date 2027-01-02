@@ -54,6 +54,6 @@ theorem _root_.Inox.Input.Coverage.QuotOk.ofCheck {O : Oracle} (hO : O.Sound) {L
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [programsCheck, Bool.and_eq_true] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hq, -⟩, -⟩, -⟩, hc0⟩, hce⟩, -⟩, -⟩, -⟩ := hsig
-  exact quotPremises_of_shapes hO.toSoundRest (quotsCheck_sound hq) (ctors_of hc0) (ctors_of hce)
+  exact quotPremises_of_shapes hO.toSoundRest (quotsCheck_sound hq) (ctors_of hc0) (ctors_of_enc hce.1)
 
 end Inox.BagInput
