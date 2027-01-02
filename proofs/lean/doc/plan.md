@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 13:40 (Zurich).
+Last update: January 2, 2027, 13:55 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-eighth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-ninth is being collected on `twenty-ninth-batch` |
+| Next | What `main` still lacks, see below | `lean-checker-generator-model`: the twenty-eighth batch, with all batches before it, on top of `main`, ready to open upstream; `proof-gaps` is at it. The twenty-ninth is being collected on `twenty-ninth-batch` |
 
 ## Status
 
@@ -212,6 +212,12 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 13:55.** The twenty-ninth batch is collected and being built. In the generator's model: quantifiers with calls are tame where all their calls are in conjuncts with variables (`TameAt.quant`, `spec_recForallQ`); quotient
+  equality (`model-truth-quotients`); refinements with calls where branches are merged; refinements with binders, whose templates capture no name where identifiers are unique (`truthNoCaptureB_of_unique`); and
+  the search for the templates of quantifiers, which finds all 936 instances in the certificates with nested quantifiers. In the checker: function values that take quotients and give functions are applied to
+  chosen members of the classes (`Quotient/CapTypes.lean`). On the pull request, CI refused a row of the coverage table: dropping a floating-point variable is now `unused` and no longer `drop-variables`, so the latter
+  has no witness. What is next in the model: the order of the symbols where an assumption has a failure literal, which the order in which they are made doesn't give (a level that counts the failures a meaning
+  reaches); calls of refinements at merged sites; the calls in the templates of quantifiers; and the shape of the terms that the generator makes, which holds of all 612 arguments in the certificates.
 - **January 2, 2027, 13:40.** The twenty-eighth batch is built and measured (`8a6388ead`): see [Checks](#checks). It is proposed for `main` as one commit, on `lean-checker-generator-model` (#843 on the fork, where CI runs). The slower check of sort-preserves-content-2 is partly repaired: 67 s next to the twenty-seventh checker, which takes 81 s on the same busy machine. Open in the PR: the converse still has premises on calls in the bodies of quantifiers, on refinements that call functions where branches are merged, and on merged sites (`accepted-checks.md`).
 - **January 2, 2027, 11:56.** More in the twenty-eighth batch: the generator's model reads quantifiers as the certificates print them (`asForall`), takes any budget for refinements with calls (`budget_cost`) and has
   the refinements of refined Boolean results in `inoxOps` (`Refs`); and dispatchers take data that holds function values and quotients (`RepEqual.lean`). The last changes what the theorem assumes of the function values
