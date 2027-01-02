@@ -54,6 +54,13 @@ call is listed with its declaration term `u` in `Ops.declOf x`, together with th
 `u` reaches it. It sits within `u` under the literals `L`, and it is reached under the literals of the path of `g`, then `(x, b)`
 where `b` is some value, then `L`.
 
+`MSite.truth` is a second kind for the same refinements: any call of a refinement `u` of a call `x` at a merged site, as
+`u` has it, also in a branch that evaluation doesn't take or in the body of a quantifier. The merge reruns use it
+(`RerunAt.truth`): each branch prints the refinement of its own call, so the calls of a refinement of a merged call,
+including those of other functions, rerun as the call does. The generator prints no call of this kind: it prints what
+`rec` makes of them (`MSite.decl`), which reaches them only through `pick`. `MergedSiteOk` asks only of printed calls
+(`PrintedInstance.sites`). The case is open, next to `decl`.
+
 The checker already reaches these calls, through `reachedBy0`'s base disjunct. The clause that holds `u` is a clause of the
 template's instance, such as `(=> start!0 (=> (big!0 c!0) (> (sq!0 c!0) 10)))`, so it is a base clause, and `reaches K c true`
 walks it through the implication into `u`. Two inputs check this, both accepted by the checker of twenty-fifth-batch 20040ca7c
@@ -73,7 +80,7 @@ hold of it trivially for that reason, not because Inox meets them. The walk of r
 ([`GeneratorCost.lean`](../Inox/Rules/Coverage/GeneratorCost.lean)) gives the budget from a premise on the declarations
 only, `TruthDecl`: the refinements of a call are its function's templates at the call's arguments, and the calls of a
 function's templates are of functions declared before it (`Decls.Lower`). It still takes that the generator's outputs cost
-no more than its inputs (`OutCost`, in progress). `inoxOps` now takes the refinements of the functions (`Refs`) and its `truthOf` is `typingByTruth`; `inoxOps_hyp` takes `truthPlain` of them as a premise and `inoxOps_replHyp` takes `truthRepl`. The merge reruns (`CallHyp.ckg_recTruth`) take only `Hyp.truthCalls`: the calls of a refinement are calls of the call, those of the arguments at its parameters, which `truthPlain` gives. Missing there: a refinement that calls another function, whose call at the call's arguments reruns no call of the branch that `Taken` reads (`ta`, `ea`), until `Taken` is closed over the refinements of the branch's calls. Open: dropping `truthPlain`, which `free_truth` and the specs of sources without calls still use; the refinements with binders (`Good.truth`, `Good.truthFree`, `freshenLocals`). **Not modeled**: `exactlyTyped` (`Ops.exactly` stays `false`), so the model has no call typed by truth at no polarity.
+no more than its inputs (`OutCost`, in progress). `inoxOps` now takes the refinements of the functions (`Refs`) and its `truthOf` is `typingByTruth`; `inoxOps_hyp` takes `truthPlain` of them as a premise and `inoxOps_replHyp` takes `truthRepl`. The merge reruns (`CallHyp.ckg_recTruth`) take refinements with any calls, also of other functions: their calls rerun as the call does (`RerunAt.truth`, `MSite.truth`). Open: dropping `truthPlain`, which `free_truth` and the specs of sources without calls still use; the refinements with binders (`Good.truth`, `Good.truthFree`, `freshenLocals`). **Not modeled**: `exactlyTyped` (`Ops.exactly` stays `false`), so the model has no call typed by truth at no polarity.
 
 **The leaves and binders of refinements.** A refinement is its function's template at the call's arguments, with its
 binders renamed as Inox's `freshenLocals` does (`freshenL`, [`GeneratorFreshen.lean`](../Inox/Rules/Coverage/GeneratorFreshen.lean),
