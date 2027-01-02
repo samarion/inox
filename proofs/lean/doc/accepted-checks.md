@@ -90,9 +90,7 @@ parameter occurs) and `avoidB` (no binder is renamed to a free variable of its s
 `instance_keeps_freeVars` proves that where both pass, the free variables of the arguments stay free in the instance. For
 `inoxOps` the check of a call is `truthNoCaptureB`, and `inoxOps_truth_keeps_freeVars` gives the same of its
 refinements; arguments without free variables pass the substitution's half (`noCaptureB_argSubst_closed`).
-**Open:** the driver doesn't run `truthNoCaptureB` yet (it builds `inoxOps` without refinements), and no theorem derives it
-from the model's premises, so until one of them is done, that nothing is captured is an assumption about Inox's
-identifiers. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
+`truthNoCaptureB_of_unique` ([`GeneratorUnique.lean`](../Inox/Rules/Coverage/GeneratorUnique.lean)) derives the check of every call from Inox's unique identifiers, so it is a theorem and not a check per certificate: no free variable of an argument is named as a binder of the function's templates, and `freshenLocals` renames the binders of an instance to fresh names (out of a set `N` that has the names of the variables and binders of the templates and of the arguments), a different one for each. `inoxOps_truth_keeps_freeVars_of_unique` gives the free variables of the refinements under these premises. No driver builds `inoxOps` with refinements, so there is no run of the check to add. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
 constants that `letBound` binds head no call (`Headless`), so none names a refined function.
 
 No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
