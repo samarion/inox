@@ -163,16 +163,92 @@ def cxBindings (sts : List Step) (g : Term) : List (native_String × SmtType × 
   (defBinding (Inox.Extend.mkEq g (.Boolean true))).toList ++ Inox.Bridge.plainBindings sts ++
     Inox.Bridge.guardedBindings sts g
 
+/-- `t` without the operands `true` of its conjunctions and `false` of its disjunctions, in its
+Boolean structure. -/
+def simpTF : SmtTerm → SmtTerm
+  | .and a b =>
+    let x := simpTF a
+    let y := simpTF b
+    if x = .Boolean true then y else if y = .Boolean true then x else .and x y
+  | .or a b =>
+    let x := simpTF a
+    let y := simpTF b
+    if x = .Boolean false then y else if y = .Boolean false then x else .or x y
+  | .not a => .not (simpTF a)
+  | t => t
+
+theorem typeof_or_bool_cx {x y : SmtTerm} (h : __smtx_typeof (SmtTerm.or x y) = SmtType.Bool) :
+    __smtx_typeof x = SmtType.Bool ∧ __smtx_typeof y = SmtType.Bool := by
+  simp only [__smtx_typeof, native_ite, native_Teq] at h
+  by_cases h1 : __smtx_typeof x = SmtType.Bool <;> by_cases h2 : __smtx_typeof y = SmtType.Bool <;>
+    simp_all
+
+/-- Leaving out these operands keeps the value of a Boolean term. -/
+theorem eval_simpTF (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (t : SmtTerm)
+    (h : __smtx_typeof t = .Bool) : __smtx_model_eval M (simpTF t) = __smtx_model_eval M t := by
+  have hand : ∀ a b, __smtx_model_eval M (.and a b) =
+      __smtx_model_eval_and (__smtx_model_eval M a) (__smtx_model_eval M b) := fun _ _ => by
+    simp only [__smtx_model_eval]
+  have hor : ∀ a b, __smtx_model_eval M (.or a b) =
+      __smtx_model_eval_or (__smtx_model_eval M a) (__smtx_model_eval M b) := fun _ _ => by
+    simp only [__smtx_model_eval]
+  fun_induction simpTF t with
+  | case1 a b x y hx iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_and_bool h
+    obtain ⟨vb, hvb⟩ := (hty.2 _ ((hty.1 M b hw (by rw [hb]; exact nofun)).1.trans hb))
+    have hx' : simpTF a = _ := hx
+    show __smtx_model_eval M (simpTF b) = _
+    rw [hand, ← iha ha, hx', ihb hb, hvb]
+    simp [__smtx_model_eval, __smtx_model_eval_and, SmtEval.native_and]
+  | case2 a b x y _ hy iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_and_bool h
+    obtain ⟨va, hva⟩ := (hty.2 _ ((hty.1 M a hw (by rw [ha]; exact nofun)).1.trans ha))
+    have hy' : simpTF b = _ := hy
+    show __smtx_model_eval M (simpTF a) = _
+    rw [hand, ← ihb hb, hy', iha ha, hva]
+    simp [__smtx_model_eval, __smtx_model_eval_and, SmtEval.native_and]
+  | case3 a b x y _ _ iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_and_bool h
+    show __smtx_model_eval M (.and (simpTF a) (simpTF b)) = _
+    rw [hand, hand, iha ha, ihb hb]
+  | case4 a b x y hx iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_or_bool_cx h
+    obtain ⟨vb, hvb⟩ := (hty.2 _ ((hty.1 M b hw (by rw [hb]; exact nofun)).1.trans hb))
+    have hx' : simpTF a = _ := hx
+    show __smtx_model_eval M (simpTF b) = _
+    rw [hor, ← iha ha, hx', ihb hb, hvb]
+    simp [__smtx_model_eval, __smtx_model_eval_or, SmtEval.native_or]
+  | case5 a b x y _ hy iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_or_bool_cx h
+    obtain ⟨va, hva⟩ := (hty.2 _ ((hty.1 M a hw (by rw [ha]; exact nofun)).1.trans ha))
+    have hy' : simpTF b = _ := hy
+    show __smtx_model_eval M (simpTF a) = _
+    rw [hor, ← ihb hb, hy', iha ha, hva]
+    simp [__smtx_model_eval, __smtx_model_eval_or, SmtEval.native_or]
+  | case6 a b x y _ _ iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_or_bool_cx h
+    show __smtx_model_eval M (.or (simpTF a) (simpTF b)) = _
+    rw [hor, hor, iha ha, ihb hb]
+  | case7 a iha =>
+    simp only [__smtx_model_eval]
+    rw [iha (typeof_not_bool' h)]
+  | case8 => rfl
 /-- The instance `ψd` of the definition of a literal under its guard `g` and the instance `ψ` of the
 step of its counterexample are the same, or are once the definitions that hold under `g`
 (`cxBindings`) are in place in both: the step states the instance with the definitions of the
-local symbols of its body in place, since these come after the counterexample. -/
+local symbols of its body in place, since these come after the counterexample. The two may then
+still differ by operands `true` of conjunctions and `false` of disjunctions, which `simpTF` leaves
+out in both. -/
 def sameAtB (sts : List Step) (g ψd ψ : Term) : Bool :=
   decide (ψd = ψ) ||
     (Inox.Bridge.substNB (cxBindings sts g) 8 (__eo_to_smt ψ) &&
       Inox.Bridge.substNB (cxBindings sts g) 8 (__eo_to_smt ψd) &&
-      decide (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ) =
-        Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)))
+      (decide (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ) =
+          Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)) ||
+        decide (__smtx_typeof (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ)) = .Bool) &&
+        decide (__smtx_typeof (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)) = .Bool) &&
+        decide (simpTF (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ)) =
+          simpTF (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)))))
 
 /-- Putting definitions that hold in place, `n` times, keeps the value of a term
 (`Inox.Bridge.eval_substN`). -/
@@ -233,10 +309,13 @@ theorem sameAt_eval (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {sts :
     (h : sameAtB sts g ψd ψ = true) :
     __smtx_model_eval M (__eo_to_smt ψd) = __smtx_model_eval M (__eo_to_smt ψ) := by
   simp only [sameAtB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases h with rfl | ⟨⟨h1, h2⟩, h3⟩
+  rcases h with rfl | ⟨⟨h1, h2⟩, h3 | ⟨⟨t1, t2⟩, h3⟩⟩
   · rfl
   · have hσ := cxBindings_hold hty hwf hS hg
     rw [← eval_substN_cx hσ 8 _ h1, ← eval_substN_cx hσ 8 _ h2, h3]
+  · have hσ := cxBindings_hold hty hwf hS hg
+    rw [← eval_substN_cx hσ 8 _ h1, ← eval_substN_cx hσ 8 _ h2, ← eval_simpTF hty hwf _ t1,
+      ← eval_simpTF hty hwf _ t2, h3]
 
 /-- The definition of a literal holds with an instance of the same value in the place of its own. -/
 theorem def_of_same {M : SmtModel} {g i tp ψd ψ : Term}
