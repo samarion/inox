@@ -418,7 +418,7 @@ theorem fnInst_enc (hi : InvFwdAt O Ps P N R E T0 S s args args' k)
     obtain ⟨ps', ks, hcd', hk, hF⟩ := h.ctorS c ps hcd
     obtain ⟨ws, vs', q, hr, t⟩ := (fields_encAt hB hF).2.2 [] vs (fields_size hm) hf
     have q' : equiv_value (.ADTV c (erase_all args) vs) (.ADTV c (erase_all args) ws) = true := Inox.Equivalent.ev_adt q
-    have hr' := rel_ctor_at hk h.erased h.noBag hr
+    have hr' := rel_ctor_at hk h.erased h.noBag hr (absurd (hB.ctorsIn.encInvs hk.ctor.choose_spec h.sortP.def))
     rw [has_type_ev hT q'] at hv
     obtain ⟨_, _, _, e, -, -, hiv⟩ := (adt_typed_iff hO hT h.sortS.def).1 hv
     exact ⟨_, _, q', hr', fun vars' _ => (adt_typed_iff hO hT h.sortP.def).2 ⟨c, ps', vs', rfl, hcd', t [],
@@ -449,14 +449,14 @@ theorem fnInst_det (hi : InvSameAt O Ps P N R E T0 S s args args' k)
     obtain ⟨ps, ks, hcd, hk, hF⟩ := back hcd'
     refine ⟨hF.wf [] vs' (fields_size hm), fun hf g hg => ?_⟩
     obtain ⟨vs, ws', hr, q, -⟩ := hF.exist [] [] vs' (fields_size hm) hf
-    exact wfc_sq hT (sq_inv (Inox.Equivalent.ev_adt q) P g args') (hi g hg _ _ (rel_ctor_at hk h.erased h.noBag hr)).2.1
+    exact wfc_sq hT (sq_inv (Inox.Equivalent.ev_adt q) P g args') (hi g hg _ _ (rel_ctor_at hk h.erased h.noBag hr (absurd (hB.ctorsIn.encInvs hk.ctor.choose_spec h.sortP.def)))).2.1
   · subst e
     obtain ⟨ps', ks, hcd', hk, hF⟩ := h.ctorS c ps hcd
     refine ⟨(fields_detAt hB hF).wfS hA [] vs (fields_size hm), fun hf g hg => ?_⟩
     obtain ⟨ws, vs', q, hr, -⟩ := (fields_encAt hB (a := true) (hF.mono fun h => h.mono fun h =>
       ⟨⟨h.1.erased, fun h => (by cases h), h.1.fwd⟩, fun h => (by cases h)⟩)).2.2 [] vs (fields_size hm) hf
     exact wfc_sq hT (sq_inv (Inox.Equivalent.eqv_symm (Inox.Equivalent.ev_adt q)) Ps g args)
-      (hi g hg _ _ (rel_ctor_at hk h.erased h.noBag hr)).1
+      (hi g hg _ _ (rel_ctor_at hk h.erased h.noBag hr (absurd (hB.ctorsIn.encInvs hk.ctor.choose_spec h.sortP.def)))).1
   · rw [← has_type_ev hT q] at hv
     obtain ⟨c, ps', vs', rfl, hcd', hf, hiv⟩ := (adt_typed_iff hO hT h.sortP.def).1 hv
     obtain ⟨ps, ks, hcd, hk, hF⟩ := back hcd'
@@ -473,7 +473,7 @@ theorem fnInst_det (hi : InvSameAt O Ps P N R E T0 S s args args' k)
     obtain ⟨vs, ws', hr, q, t⟩ := hF.exist [] [] vs' (fields_size hm) hf
     have q' : equiv_value (.ADTV c (erase_all args') ws') (.ADTV c (erase_all args') vs') = true :=
       Inox.Equivalent.ev_adt q
-    have hr' := rel_ctor_at hk h.erased h.noBag hr
+    have hr' := rel_ctor_at hk h.erased h.noBag hr (absurd (hB.ctorsIn.encInvs hk.ctor.choose_spec h.sortP.def))
     rw [← has_type_ev hT q'] at hv
     obtain ⟨_, _, _, e, -, -, hiv⟩ := (adt_typed_iff hO hT h.sortP.def).1 hv
     exact ⟨_, ⟨_, hr', q'⟩, (adt_typed_iff hO hT h.sortS.def).2 ⟨c, ps, vs, rfl, hcd, t, fun g hg => by

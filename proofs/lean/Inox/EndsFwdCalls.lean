@@ -346,8 +346,8 @@ theorem call_ok {g : Id} {tparams params : List Id} {body body' : Expr}
 /-- Where the input constructs no value of a datatype, because its invariant is stuck or fails,
 the encoded program constructs none on the values that relate. -/
 theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
-    {Fq Fq' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps Fq) (hc' : CtorIn S.invs c s fs P Fq')
-    {tps : List Ty} {k : Kind}
+    {Fq Fq' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps Fq) (hc' : CtorIn S.encInvs c s fs P Fq')
+    (hEi : S.encInvs s = S.invs s) {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k) (hnb : noBags N tps = true)
     {env env' : Env} (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
@@ -365,7 +365,7 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
         [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'] = .Ok r ∧
         r ≠ .BoolV true ∧ ∀ t e, r ≠ .PropV t e) →
       fconstructA A' noGraph O P f env' c (encTys N tps) vs' = .Stuck := fun f h =>
-    construct_of_call hc' hI (fails_rl (hat.callsEnc C.base A' f (env_types env') _).2 h)
+    construct_of_call hc' (hEi.trans hI) (fails_rl (hat.callsEnc C.base A' f (env_types env') _).2 h)
   have hR1 := Rel.tupleCons hR .tupleNil
   rcases hcall with h1 | ⟨r, h1, h2⟩
   · exact (C.call_stuck hFS hFP hEnc hTb hR1 hfn h1).mono fun f h' => back f (.inl h')
@@ -482,7 +482,7 @@ theorem tupleSelect {u : Bool} {t t' : Expr} {ks : List Kind} (i : Int)
 
 theorem adt {u : Bool} {c s : Id} {fs : List (Id × Kind)} (tps tps' : List Ty) {es es' : List Expr}
     (hc : S.ctors c = some (s, fs)) (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
-    (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps (.adt s))
+    (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps (.adt s)) (hEi : S.encInvs s = S.invs s)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u)
     (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.ADT c tps es) (.ADT c tps' es') := by
@@ -493,8 +493,8 @@ theorem adt {u : Bool} {c s : Id} {fs : List (Id × Kind)} (tps tps' : List Ty) 
   split at hst
   · rename_i vs hvs
     rcases sa.2 vs hvs with ⟨vs', hR, ev⟩ | sv
-    · have hR' := Rel.adt hc hR (.inr (tps_enc C.base.sound N hE.1.2.2.1 hnb))
-      exact (ev.and (C.construct_stuck (C.base.ctorS _ _ _ hc) (C.base.ctor _ _ _ hc) hi hnb hE.1
+    · have hR' := Rel.adt hc hR (.inr (tps_enc C.base.sound N hE.1.2.2.1 hnb)) (absurd hEi)
+      exact (ev.and (C.construct_stuck (C.base.ctorS _ _ _ hc) (C.base.ctor _ _ _ hc) hEi hi hnb hE.1
         hR' hfn hst)).mono fun f h' => by simp only [fevalA, h'.1, h'.2]
     · exact sv.mono fun f h' => by simp only [fevalA, h']
   · rename_i hvs
@@ -505,7 +505,7 @@ theorem adtApp {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} (
     {es es' : List Expr} (hc : S.pctors c = some (s, fs))
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ((substFields ks fs).map Prod.snd)) u)
     (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
-    (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps (.app s ks))
+    (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps (.app s ks)) (hEi : S.encInvs s = S.invs s)
     (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.ADT c tps es) (.ADT c tps' es') := by
   subst htps
@@ -516,8 +516,8 @@ theorem adtApp {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} (
   · rename_i vs hvs
     rcases sa.2 vs hvs with ⟨vs', hR, ev⟩ | sv
     · have hR' := Rel.app hc hR (tps_enc C.base.sound N hE.1.2.2.1 hnb).1
-        (tps_enc C.base.sound N hE.1.2.2.1 hnb).2
-      exact (ev.and (C.construct_stuck (C.base.pctorS _ _ _ hc) (C.base.pctor _ _ _ hc) hi hnb
+        (tps_enc C.base.sound N hE.1.2.2.1 hnb).2 (absurd hEi)
+      exact (ev.and (C.construct_stuck (C.base.pctorS _ _ _ hc) (C.base.pctor _ _ _ hc) hEi hi hnb
         hE.1 hR' hfn hst)).mono fun f h' => by simp only [fevalA, h'.1, h'.2]
     · exact sv.mono fun f h' => by simp only [fevalA, h']
   · rename_i hvs

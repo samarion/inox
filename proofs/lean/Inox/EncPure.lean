@@ -137,6 +137,25 @@ theorem pure_tupleBody {ss : List ADTSort} {d : Id} {Ts : List (Option Ty)} {b e
   · simp only [pure_expr] at he ⊢; exact pure_dropComps hA he
   · simp only [rebuildTuple, pure_expr]; exact pure_rebuildComps he 1 hA
 
+include hTy in
+theorem declared_of_type_of_list {ctx : List Param} (hc : CtxDeclared ss ctx) :
+    ∀ {es : List Expr} {ts : List Ty}, pure_exprs ss es = true → type_of_list P gt sub ctx es = some ts →
+      declared_types ss ts = true
+  | [], ts, _, h => by simp only [type_of_list, Option.some.injEq] at h; subst h; rfl
+  | e :: es, ts, hp, h => by
+    simp only [pure_exprs, Bool.and_eq_true] at hp
+    simp only [type_of_list] at h
+    cases ht : type_of P gt sub ctx e with
+    | none => simp [ht] at h
+    | some t =>
+      cases hts : type_of_list P gt sub ctx es with
+      | none => simp [ht, hts] at h
+      | some us =>
+        simp only [ht, hts, Option.some.injEq] at h
+        subst h
+        simp only [declared_types, Bool.and_eq_true]
+        exact ⟨hTy _ _ _ hc hp.1 ht, declared_of_type_of_list hc hp.2 hts⟩
+
 include hD hKd hTy in
 /-- The encoding of the body of a lambda is pure where that of the expression is. -/
 theorem pure_encLamBody {ctx : List Param} (hc : CtxDeclared ss ctx) {b : Expr} (hb : pure_expr ss b = true)
@@ -233,7 +252,18 @@ theorem pure_enc : ∀ (e : Expr) (ctx : List Param), CtxDeclared ss ctx →
   | .RoundTowardPositive, ctx => by intro hc; pu_tac
   | .RoundTowardNegative, ctx => by intro hc; pu_tac
   | .RoundTowardZero, ctx => by intro hc; pu_tac
-  | .ADT _ a1 a2, ctx => by intro hc; have h2 := pure_encL a2 ctx hc; pu_tac
+  | .ADT a0 a1 a2, ctx => by
+    intro hc h
+    simp only [pure_expr, Bool.and_eq_true] at h
+    have h1 := encTys_decl hD a1 h.1
+    have h2 := pure_encL a2 ctx hc h.2
+    rcases enc_adt_cases N K P gt sub ctx a0 a1 a2 with he | ⟨_, _, d, ats, -, -, -, -, hts, he⟩
+    · rw [he]; simp only [pure_expr, Bool.and_eq_true]; exact ⟨h1, h2⟩
+    · rw [he]; simp only [pure_expr, Bool.and_eq_true]
+      refine ⟨h1, pure_dropComps (fun A hA => ?_) h2⟩
+      obtain ⟨u, hu, t, ht, rfl, -⟩ := adtDropTys_elem hA
+      have hus := declared_of_type_of_list hTy hc h.2 hts
+      exact hD _ (hKd _ (declared_bagElemOf (declared_of_mem hus hu) ht))
   | .IsConstructor a0 _, ctx => by intro hc; have h0 := pure_enc a0 ctx hc; pu_tac
   | .ADTSelector a0 _, ctx => by intro hc; have h0 := pure_enc a0 ctx hc; pu_tac
   | .Equals a0 a1, ctx => by intro hc; have h0 := pure_enc a0 ctx hc; have h1 := pure_enc a1 ctx hc; pu_tac

@@ -323,15 +323,61 @@ theorem fieldsRel_same (hO : O.Sound) (hT : O.Answered) {rel : Ty → Ty → Kin
     · rintro ⟨_, _, e, c, d⟩; cases e; exact ⟨_, _, rfl, a.1 c, b.1 d⟩
     · rintro ⟨_, _, e, c, d⟩; cases e; exact ⟨_, _, rfl, a.2 c, b.2 d⟩
 
+/-- `fieldsRel_same` where each field may ask `X` of the value of the encoding at its position. -/
+theorem fieldsRel_same_at (hO : O.Sound) (hT : O.Answered) {rel : Ty → Ty → Kind → Prop} {e e0 e' e0' : List TypeBinding}
+    {ps ps' : List Param} {ks : List Kind} (h : FieldsRel rel ps ps' ks) {m : Nat} :
+    ∀ {X : Nat → Value → Prop}, (∀ {F F' k} (j : Nat), rel F F' k → (ps.map paramTy)[j]? = some F →
+      (ps'.map paramTy)[j]? = some F' → ks[j]? = some k → ∀ vars vars' v v', sizeOf v < m →
+        Rel O P N R E T0 S k v v' → X j v' →
+        O.has_type Ps (.Env e0 vars) v F = true → O.has_type P (.Env e0' vars') v' F' = true →
+          (O.has_type Ps (.Env e vars) v F = true ↔ O.has_type P (.Env e' vars') v' F' = true)) →
+    ∀ {vs vs' : List Value}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') → (∀ v ∈ vs, sizeOf v < m) →
+      (∀ j v', vs'[j]? = some v' → X j v') →
+      ∀ vars vars', O.params_have_types Ps (.Env e0 vars) vs ps = true →
+        O.params_have_types P (.Env e0' vars') vs' ps' = true →
+          (O.params_have_types Ps (.Env e vars) vs ps = true ↔ O.params_have_types P (.Env e' vars') vs' ps' = true) := by
+  induction h with
+  | nil =>
+    intro _ _ _ _ hr _ _ _ _ _ _
+    cases hr
+    exact ⟨fun _ => hT.params_up hO (by simp only [Oracle.rhsWith]), fun _ => hT.params_up hO (by simp only [Oracle.rhsWith])⟩
+  | @cons x x' F F' k ps ps' ks hF _ ih =>
+    intro X hf _ _ hr hs hX vars vars' hv hv'
+    cases hr with
+    | @tupleCons _ _ w w' ws ws' r1 r2 =>
+    obtain ⟨_, _, q, h1, h2⟩ := (params_parts hO hT _ _ _ _ _ _).1 hv
+    cases q
+    obtain ⟨_, _, q, h1', h2'⟩ := (params_parts hO hT _ _ _ _ _ _).1 hv'
+    cases q
+    have a := hf 0 hF rfl rfl rfl vars vars' w w' (hs _ List.mem_cons_self) r1 (hX 0 w' rfl) h1 h1'
+    have b := ih (X := fun j => X (j + 1))
+      (fun j hr' g1 g2 g3 => hf (j + 1) hr' (by simpa using g1) (by simpa using g2) (by simpa using g3)) r2
+      (fun v hv => hs v (List.mem_cons_of_mem _ hv)) (fun j v' hv => hX (j + 1) v' (by simpa using hv)) _ _ h2 h2'
+    rw [params_parts hO hT, params_parts hO hT]
+    constructor
+    · rintro ⟨_, _, e, c, d⟩; cases e; exact ⟨_, _, rfl, a.1 c, b.1 d⟩
+    · rintro ⟨_, _, e, c, d⟩; cases e; exact ⟨_, _, rfl, a.2 c, b.2 d⟩
+
 /-- The fields of values that relate at the kind of a sort. -/
 theorem rel_ctor_fields {c s : Id} {args tys tys' : List Ty} {vs vs' : List Value} {k : Kind} {ks : List Kind}
     (hk : CtorKind S c s args k ks) (hr : Rel O P N R E T0 S k (.ADTV c tys vs) (.ADTV c tys' vs')) :
     Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') := by
   rcases hk with ⟨-, rfl, fs, h, rfl⟩ | ⟨fs, κs, rfl, h, rfl⟩
   · cases hr with
-    | adt h' hr _ => rw [h'] at h; cases h; exact hr
+    | adt h' hr _ _ => rw [h'] at h; cases h; exact hr
   · cases hr with
-    | app h' hr _ _ => rw [h'] at h; cases h; exact hr
+    | app h' hr _ _ _ => rw [h'] at h; cases h; exact hr
+
+/-- The fields of values that relate at the kind of a sort whose encoding has an invariant that the input's hasn't are
+`Dropped` where `encChecks` checks them. -/
+theorem rel_ctor_dropped {c s : Id} {args tys tys' : List Ty} {vs vs' : List Value} {k : Kind} {ks : List Kind}
+    (hk : CtorKind S c s args k ks) (hr : Rel O P N R E T0 S k (.ADTV c tys vs) (.ADTV c tys' vs'))
+    (hE : S.encInvs s ≠ S.invs s) : DroppedAt N (S.encChecks c) ks vs' := by
+  rcases hk with ⟨-, rfl, fs, h, rfl⟩ | ⟨fs, κs, rfl, h, rfl⟩
+  · cases hr with
+    | adt h' _ _ hd => rw [h'] at h; cases h; exact hd hE
+  · cases hr with
+    | app h' _ _ _ hd => rw [h'] at h; cases h; exact hd hE
 
 /-- The type `F` of a field in the input and that in its encoding, `F'`, as `InstField` says, of the types of `RefSame`. -/
 def SameField (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (D : Id → List Ty → List Ty → Kind → Prop)

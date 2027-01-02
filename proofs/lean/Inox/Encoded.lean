@@ -216,6 +216,14 @@ structure Sig where
   calls : Inox.CallPred.Calls := fun _ => none
   /-- The invariants of the sorts. Those of the sorts of `sorts` are functions of `calls`. -/
   invs : Id → Option Id := fun _ => none
+  /-- The invariants of the sorts in the encoded program: those of `invs`, but at the sorts of datatypes whose fields
+  hold bags of which the encoder drops the keys of multiplicity 0 where it builds them, which have an invariant only
+  in the encoded program, that checks these fields (`Inox.Bags.invChecks`). -/
+  encInvs : Id → Option Id := invs
+  /-- For each constructor of a sort of `encInvs` that has an invariant only in the encoded program, the positions of
+  its fields (`true`) whose bags that invariant checks: where the encoder builds the constructor, it gives these to the
+  function that drops the keys of multiplicity 0 (`Encodes.adtDrop`). -/
+  encChecks : Id → List Bool := fun _ => []
   /-- The predicates that refine the types of quantified parameters on values that hold bags, given the
   types of the elements, the variables before the value that the predicate may mention with their kinds
   (none, or the components before it of a dependent tuple), the kind of the value and its variable: that
@@ -1023,6 +1031,24 @@ def RebuildComp (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (k : Kind) : Op
   | some A => ∃ i, k = .bag i ∧ S.dropTys A = true ∧ ∀ (O : Oracle), O.Sound → ∀ T0 tys tys',
       TysAt O N (fun _ => false) Te T0 tys tys' → erase_all (O.resolve_all tys' [A]) = [encTy N (T0 i)]
 
+/-- An encoded bag that the function that drops the keys of multiplicity 0 gives: a tree of unions only, that gives
+each of its keys a positive multiplicity. -/
+def Dropped (N : Names) (v : Value) : Prop := ∃ tps t, v = .ADTV N.wrap tps [t] ∧ SumTree N t
+
+/-- The values `vs` of the fields of a constructor, of the kinds `ks`, are `Dropped` at the positions of bags that
+`cks` checks. -/
+def DroppedAt (N : Names) (cks : List Bool) (ks : List Kind) (vs : List Value) : Prop :=
+  ∀ (j i : Nat), cks[j]? = some true → ks[j]? = some (.bag i) → ∃ v, vs[j]? = some v ∧ Dropped N v
+
+/-- The components `cs` of a tuple, or the arguments of a constructor, where those of an element type `some A` are given
+to `drop`, the function that drops the keys of multiplicity 0, at the type `A`. -/
+def dropComps (drop : Id) : List Expr → List (Option Ty) → List Expr
+  | c :: cs, T :: Ts => (match T with
+      | some A => .UninterpretedCall drop [A] [c]
+      | none => c) :: dropComps drop cs Ts
+  | cs, [] => cs
+  | [], _ :: _ => []
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the types
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -1197,7 +1223,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
   | adt {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {c s : Id} {fs : List (Id × Kind)}
       (tps tps' : List Ty) {es es' : List Expr} (hc : S.ctors c = some (s, fs))
       (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
-      (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps (.adt s))
+      (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps (.adt s)) (hE : S.encInvs s = S.invs s)
       (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u) :
       Encodes N S Te cl Γ (.ADT c tps es) (.ADT c tps' es') (.adt s) u
   | sel {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {s : Id} (sel : Id) {k : Kind}
@@ -1211,8 +1237,25 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (tps tps' : List Ty) {es es' : List Expr} (hc : S.pctors c = some (s, fs))
       (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple ((substFields ks fs).map Prod.snd))
         u) (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
-      (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps (.app s ks)) :
+      (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps (.app s ks)) (hE : S.encInvs s = S.invs s) :
       Encodes N S Te cl Γ (.ADT c tps es) (.ADT c tps' es') (.app s ks) u
+  /-- A constructor of a sort that has an invariant only in the encoded program, which checks the bags of the fields of
+  `encChecks`: the encoder gives these to the function that drops their keys of multiplicity 0 (`dropComps`). -/
+  | adtDrop {cl : Bool} {Γ : Id → Option Kind} {c s d : Id} {fs : List (Id × Kind)} {Ts : List (Option Ty)}
+      (tps tps' : List Ty) {es es' : List Expr} (hc : S.ctors c = some (s, fs))
+      (htps : tps' = encTys N tps) (hnb : noBags N tps = true) (hI : S.invs s = none) (hS : S.drop = some d)
+      (hTs : Inox.Bags.Pairs (RebuildComp S N Te) (fs.map Prod.snd) Ts)
+      (hck : ∀ j : Nat, (S.encChecks c)[j]? = some true → ∃ A : Ty, Ts[j]? = some (some A))
+      (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) false) :
+      Encodes N S Te cl Γ (.ADT c tps es) (.ADT c tps' (dropComps d es' Ts)) (.adt s) false
+  /-- `adtDrop`, at a sort with type arguments whose fields refer to their kinds. -/
+  | adtAppDrop {cl : Bool} {Γ : Id → Option Kind} {c s d : Id} {fs : List (Id × Kind)} {ks : List Kind}
+      {Ts : List (Option Ty)} (tps tps' : List Ty) {es es' : List Expr} (hc : S.pctors c = some (s, fs))
+      (htps : tps' = encTys N tps) (hnb : noBags N tps = true) (hI : S.invs s = none) (hS : S.drop = some d)
+      (hTs : Inox.Bags.Pairs (RebuildComp S N Te) ((substFields ks fs).map Prod.snd) Ts)
+      (hck : ∀ j : Nat, (S.encChecks c)[j]? = some true → ∃ A : Ty, Ts[j]? = some (some A))
+      (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple ((substFields ks fs).map Prod.snd)) false) :
+      Encodes N S Te cl Γ (.ADT c tps es) (.ADT c tps' (dropComps d es' Ts)) (.app s ks) false
   | selApp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {s : Id} {ks : List Kind} (sel : Id)
       {k : Kind} (he : Encodes N S Te cl Γ e e' (.app s ks) u)
       (hk : ∀ c fs, S.pctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
@@ -1515,7 +1558,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | adt {c s : Id} {fs : List (Id × Kind)} {tps tps' : List Ty} {vs vs' : List Value}
       (h : S.ctors c = some (s, fs))
       (hr : Rel O P N R E T0 S (.tuple (fs.map Prod.snd)) (.TupleV vs) (.TupleV vs'))
-      (htps : tps' = tps ∧ encTys N tps = tps ∨ tps' = encTys N tps ∧ noBags N tps = true) :
+      (htps : tps' = tps ∧ encTys N tps = tps ∨ tps' = encTys N tps ∧ noBags N tps = true)
+      (hd : S.encInvs s ≠ S.invs s → DroppedAt N (S.encChecks c) (fs.map Prod.snd) vs') :
       Rel O P N R E T0 S (.adt s) (.ADTV c tps vs) (.ADTV c tps' vs')
   | closure {Te : Nat → Ty → Prop} {cb ub : Bool} (hub : S.flatFns = true → ub = true)
       (hcb : S.totalFns = true → cb = true)
@@ -1550,7 +1594,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | app {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} {tps tps' : List Ty}
       {vs vs' : List Value} (h : S.pctors c = some (s, fs))
       (hr : Rel O P N R E T0 S (.tuple ((substFields ks fs).map Prod.snd)) (.TupleV vs)
-        (.TupleV vs')) (htps : tps' = encTys N tps) (hnb : noBags N tps = true) :
+        (.TupleV vs')) (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
+      (hd : S.encInvs s ≠ S.invs s → DroppedAt N (S.encChecks c) ((substFields ks fs).map Prod.snd) vs') :
       Rel O P N R E T0 S (.app s ks) (.ADTV c tps vs) (.ADTV c tps' vs')
   | map {kk kv : Kind} (kt kt' vt vt' : Ty) (xs xs' : List MapEntry) (d d' : Value)
       (hl : xs.length = xs'.length)
@@ -1734,6 +1779,16 @@ theorem KeyMaps.mono {O : Oracle} {Ps P P' : Program} {N : Names} {R R' : Nat �
   ⟨h1, h2.imp_right (.mono (hD k hk'))⟩
 
 open Classical in
+/-- The invariant that a sort has only in the encoded program, where the input's has none, holds from some fuel on of
+the values of its constructors whose fields of `encChecks` are bags that the function that drops the keys of
+multiplicity 0 gives (`Dropped`). -/
+def EncInvs (O : Oracle) (P : Program) (N : Names) (S : Sig) : Prop :=
+  ∀ s g, S.encInvs s = some g → S.invs s ≠ some g → S.invs s = none ∧
+    ∀ c fs, (S.ctors c = some (s, fs) ∨ S.pctors c = some (s, fs)) → ∀ (tps : List Ty) (vs : List Value),
+      (∀ j : Nat, (S.encChecks c)[j]? = some true → ∃ v, vs[j]? = some v ∧ Dropped N v) →
+      ∃ m : Int, ∀ f, m ≤ f → ∀ (A : Asm) (tys : List TypeBinding),
+        fcallA A noGraph O P f g tps tys [.ADTV c (erase_all (O.resolve_all tys tps)) vs] = .Ok (.BoolV true)
+
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,
 other than of their functions: `P` defines the datatype of the encoder as the encoder does,
 both have the same equality on the elements and on the values of other type parameters, and
@@ -1763,10 +1818,12 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' →
     ∀ fuel r, O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
   ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs
-  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs
+  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.encInvs c s fs P S.eqs
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   merge : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P
-  pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
+  pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.encInvs c s fs P
+  /-- The invariants that sorts have only in the encoded program hold of their dropped fields (`EncInvs`). -/
+  encInv : EncInvs O P N S := by intro s g h1 h2; exact absurd h1 h2
   /-- No closure is an element of a bag, whose equality would be undefined. -/
   noClosure : ∀ i, S.foElem i = true → ∀ v v', R i v v' →
     contains_function v = false ∧ contains_function v' = false
@@ -1912,9 +1969,9 @@ structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
     ∀ fuel r, O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
   passed : ∀ i, S.foElem i = false → ∀ v v', R i v v' → Passed v v'
   ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs
-  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs
+  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.encInvs c s fs P S.eqs
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
-  pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
+  pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.encInvs c s fs P
   quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
   /-- The maps of each kind compare with an equivalence (`KeyMaps`). -/
   keyMaps : KeyMaps O Ps P N R E T0 S
@@ -2117,7 +2174,7 @@ theorem rel_closure (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (k : Kind)
           (fun y z y' z' hm => ihk y z y' z' (by simp [hm]))
           fun y z y' z' hm => ihw y z y' z' (by simp [hm])]
   | tupleCons _ _ ih ihr => simpa [contains_function, any_contains_function, ih] using congrArg _ ihr
-  | adt _ _ _ ih | app _ _ _ _ ih => simpa only [contains_function] using ih
+  | adt _ _ _ _ ih | app _ _ _ _ _ ih => simpa only [contains_function] using ih
   | _ => simp only [contains_function]
 
 /-- A proposition and what the encoder makes of it, captured in related environments, relate. -/
@@ -2306,9 +2363,9 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → B
             rw [dite_eq_right_of_eq_false (eq_false hs)]
       · cases he
       · cases he
-  | @adt c s fs tps tps' vs vs' h hr htps =>
+  | @adt c s fs tps tps' vs vs' h hr htps hd =>
     by_cases hq : S.eqs s ≠ none
-    · exact hB.quot.up hB.sound hq hN (.adt h hr htps) hb he
+    · exact hB.quot.up hB.sound hq hN (.adt h hr htps hd) hb he
     simp only [ne_eq, Decidable.not_not] at hq
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
@@ -2340,7 +2397,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → B
         refine same ?_
         rw [hB.sound.value_eq (P := P)]
         simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq, hcd, dite_false]
-  | @app c s fs ks tps tps' vs vs' h hr _ _ =>
+  | @app c s fs ks tps tps' vs vs' h hr _ _ _ =>
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
     cases hb with
@@ -2730,6 +2787,61 @@ theorem shape_ev {K : Value → Prop} (hK : ∀ k k', K k → EV k k' → K k') 
     obtain ⟨_, s2⟩ := ih2 hb
     exact ⟨_, .node tps op a' b' d1 d2 _ _ s1 s2⟩
 
+theorem sumTree_ev {t t' : Value} (h : SumTree N t) (he : EV t t') : SumTree N t' := by
+  induction h generalizing t' with
+  | leaf tps =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he; rw [evs_nil_inv hws]; exact .leaf tps
+  | elem tps k n hn =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨k', ws, rfl, _, hws⟩ := evs_cons_inv hws
+    obtain ⟨w2, ws, rfl, hn2, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hn2 rfl]; exact .elem tps k' n hn
+  | node tps _ _ iha ihb =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨w, ws, rfl, hop, hws⟩ := evs_cons_inv hws
+    obtain ⟨a', ws, rfl, ha, hws⟩ := evs_cons_inv hws
+    obtain ⟨b', ws, rfl, hb, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hop rfl]; exact .node tps (iha ha) (ihb hb)
+
+theorem dropped_ev {v v' : Value} (h : Dropped N v) (he : EV v v') : Dropped N v' := by
+  obtain ⟨tps, t, rfl, ht⟩ := h
+  obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+  obtain ⟨t', ws, rfl, htt, hws⟩ := evs_cons_inv hws
+  rw [evs_nil_inv hws]; exact ⟨_, _, rfl, sumTree_ev ht htt⟩
+
+/-- A tuple of values that relates to itself has no bags, so it has none at the positions that `cks` checks. -/
+theorem droppedAt_self {O : Oracle} {P : Program} {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
+    {T0 : Nat → Ty} {S : Sig} {cks : List Bool} :
+    ∀ {ks : List Kind} {vs : List Value}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs) →
+      DroppedAt N cks ks vs := by
+  intro ks vs hr j i _ hk
+  exfalso
+  clear ‹cks[j]? = some true›
+  induction vs generalizing ks j with
+  | nil => cases hr; simp at hk
+  | cons v vs ih =>
+    cases hr with
+    | tupleCons h hr =>
+      cases j with
+      | zero => cases hk; cases h
+      | succ j => exact ih hr j (by simpa using hk)
+
+theorem evs_getElem : ∀ {vs ws : List Value} (_ : EVs vs ws) {j : Nat} {v : Value}, vs[j]? = some v →
+    ∃ w, ws[j]? = some w ∧ EV v w
+  | [], _, _, _, _, hv => by simp at hv
+  | x :: xs, ws, he, j, v, hv => by
+    obtain ⟨w, ws, rfl, hw, hws⟩ := evs_cons_inv he
+    cases j with
+    | zero => cases hv; exact ⟨w, rfl, hw⟩
+    | succ j => exact evs_getElem hws (by simpa using hv)
+
+theorem droppedAt_ev {cks : List Bool} {ks : List Kind} {vs ws : List Value} (h : DroppedAt N cks ks vs)
+    (he : EVs vs ws) : DroppedAt N cks ks ws := by
+  intro j i hj hk
+  obtain ⟨v, hv, hd⟩ := h j i hj hk
+  obtain ⟨w, hw, e⟩ := evs_getElem he hv
+  exact ⟨w, hw, dropped_ev hd e⟩
+
 theorem mult_ev (hR : O.Respects) {t t' x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m)
     (he : EV t t') : Mult O P N t' x d m := by
   induction h generalizing t' with
@@ -2843,11 +2955,12 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
     obtain ⟨w', ws', rfl, hw', hws'⟩ := evs_cons_inv hws'
     obtain ⟨hk1, hk2⟩ := hK.tuple _ _ hk
     exact .tupleCons (ih hk1 hw hw') (ihr hk2 (ev_tuple hws) (ev_tuple hws'))
-  | adt h _ htps ihr =>
+  | adt h _ htps hd ihr =>
     intro hk a' b' ha hb
     obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
     obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
     exact .adt h (ihr (hK.adt _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps
+      fun hne => droppedAt_ev (hd hne) hws'
   | closure => intro hk; exact absurd hk (hK.fn _ _)
   | const => intro hk; exact absurd hk (hK.fn _ _)
   | prim c v h =>
@@ -2855,11 +2968,12 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
     have hs : scalar v = true := by cases v <;> simp [Prim.PrimC.has] at h <;> rfl
     rw [ev_scalar ha hs, ev_scalar hb hs]; exact .prim c v h
   | other x n => intro _ a' b' ha hb; rw [ev_scalar ha rfl, ev_scalar hb rfl]; exact .other x n
-  | app h _ htps hnb ihr =>
+  | app h _ htps hnb hd ihr =>
     intro hk a' b' ha hb
     obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
     obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
     exact .app h (ihr (hK.app _ _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps hnb
+      fun hne => droppedAt_ev (hd hne) hws'
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hky ihk ihw ihd =>
     intro hk a' b' ha hb
     obtain ⟨k2, t2, ys, e, rfl, hk2, ht2, hys, hd⟩ := ev_map_inv ha
@@ -3444,7 +3558,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         simp only [Value.ADTV.sizeOf_spec] at hv
         omega
       simp only [pureKind]
-      refine .adt hc ?_ (.inl ⟨rfl, hvt⟩)
+      refine (fun hr => .adt hc hr (.inl ⟨rfl, hvt⟩) fun _ => droppedAt_self hr) ?_
       simp only [List.map_map]
       clear hlc hv ihn iha hty hc
       generalize ([] : List Binding) = vars0 at hps
@@ -3871,6 +3985,91 @@ theorem tree_size {K : Value → Prop} {t : Value} (h : Tree N K t) :
     exact .node tps op a b (mono (fun v h => ⟨h.1, Nat.lt_trans h.2 (by simp; omega)⟩) ha)
       (mono (fun v h => ⟨h.1, Nat.lt_trans h.2 (by simp; omega)⟩) hb)
 
+theorem sumTree_encodeEntries (T : Ty) : ∀ {es : List BagEntry}, (∀ y n, .BagEntry y n ∈ es → 0 < n) →
+    SumTree N (encodeEntries N T es)
+  | [], _ => .leaf _
+  | .BagEntry y n :: _, h =>
+    .node _ (.elem _ y n (h y n List.mem_cons_self))
+      (sumTree_encodeEntries T fun y' n' hm => h y' n' (List.mem_cons_of_mem _ hm))
+
+/-- The forward direction of `bag_below`, whose encodings are canonical trees, which are sums (`Dropped`). -/
+theorem bag_fwd (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} {n : Nat} (hA : TypedBelow O Ps P N R E T0 S tys tys' A A' k n)
+    (hk : BagKind S i k) (eS' : erase (O.resolve tys A) = T0 i)
+    (eP : erase_all (O.resolve_all tys' [A']) = [encTy N (T0 i)]) :
+    ∀ vars vars' v, sizeOf v < n + 1 → O.has_type Ps (.Env tys vars) v (.BagType A) = true →
+      ∃ v', O.Det (.has_type P (.Env tys' vars') v' (.ADTType N.wbag [A'])) true ∧
+        Rel O P N R E T0 S (.bag i) v v' ∧ Dropped N v' := by
+  have hO := hB.sound
+  have hfo := hk.2
+  have fwd : ∀ vars v, sizeOf v < n → O.has_type Ps (.Env tys vars) v A = true →
+      ∃ v', O.Det (.has_type P (.Env tys' []) v' A') true ∧ R i v v' := fun vars v hs h =>
+    let ⟨v', h1, h2⟩ := hA.fwd vars [] v hs h
+    ⟨v', h1, rel_bagKind hB hk h2⟩
+  have e0 : erase (T0 i) = T0 i := hB.erased i
+  have wS : ∀ vars {v : Value}, sizeOf v < n + 1 → ∀ x, sizeOf x < sizeOf v →
+      O.WF (.has_type Ps (.Env tys vars) x A) := fun vars v hv x hx => hA.wfS vars x (by omega)
+  intro vars vars' v hs hv
+  obtain ⟨b, xs, rfl, hb, hk, fuel, hd⟩ := (bag_iff hO (wS vars hs)).1 hv
+  have hs : ∀ x n', BagEntry.BagEntry x n' ∈ xs → sizeOf x < n := fun x n' h => by
+    have := bag_size b h; omega
+  have canon : ∀ ys, (∀ y m, BagEntry.BagEntry y m ∈ ys →
+      (0 < m ∧ O.has_type Ps (.Env tys vars) y A = true) ∧ sizeOf y < n) →
+      distinct_values O Ps fuel (bag_elems ys) = .Ok true → Canon (E i) (Dom (R i)) ys := by
+    intro ys
+    induction ys with
+    | nil => intro _ _; trivial
+    | cons e rest ih =>
+      cases e with
+      | BagEntry x m =>
+      intro hk hd
+      have hx := hk x m List.mem_cons_self
+      have hkr := fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
+      have toK : ∀ y m, BagEntry.BagEntry y m ∈ rest → Dom (R i) y := fun y m hy =>
+        let ⟨v', _, h⟩ := fwd vars y (hkr y m hy).2 (hkr y m hy).1.2; ⟨v', h⟩
+      have hKx : Dom (R i) x := let ⟨v', _, h⟩ := fwd vars x hx.2 hx.1.2; ⟨v', h⟩
+      simp only [bag_elems] at hd
+      rw [distinct_values, dite_eq_right (by simp [(hB.noClosure i hfo _ _ hKx.choose_spec).1]),
+        Inox.without_functions_eq fun y hy =>
+          let ⟨m, hm⟩ := Inox.mem_bag_elems hy
+          let ⟨v', h⟩ := toK y m hm
+          (hB.noClosure i hfo y v' h).1] at hd
+      split at hd
+      · next c hc =>
+        split at hd
+        · cases hd
+        · next hcf =>
+          obtain rfl : c = false := by simpa using hcf
+          exact ⟨hKx, hx.1.1, mult_zero_of_contains hO (hB.keyS i hfo) hKx toK hc, ih hkr hd⟩
+      · cases hd
+      · cases hd
+  have hcan := canon xs (fun y m h => ⟨hk y m h, hs y m h⟩) hd
+  have enc : ∀ ys, (∀ y m, BagEntry.BagEntry y m ∈ ys →
+      (0 < m ∧ O.has_type Ps (.Env tys vars) y A = true) ∧ sizeOf y < n) →
+      ∃ ys', EntriesRel (R i) ys ys' ∧ ∀ y m, BagEntry.BagEntry y m ∈ ys' →
+        0 < m ∧ O.Det (.has_type P (.Env tys' []) y A') true := by
+    intro ys
+    induction ys with
+    | nil => exact fun _ => ⟨[], .nil, fun _ _ h => by cases h⟩
+    | cons e rest ih =>
+      cases e with
+      | BagEntry x m =>
+      intro hk
+      have hx := hk x m List.mem_cons_self
+      obtain ⟨x', h1, h2⟩ := fwd vars x hx.2 hx.1.2
+      obtain ⟨rest', h3, h4⟩ := ih fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
+      refine ⟨.BagEntry x' m :: rest', .cons m h2 h3, fun y m hy => ?_⟩
+      rcases List.mem_cons.1 hy with e | hy
+      · cases e; exact ⟨hx.1.1, h1⟩
+      · exact h4 y m hy
+  obtain ⟨xs', hr, hk'⟩ := enc xs fun y m h => ⟨hk y m h, hs y m h⟩
+  exact ⟨encodeBag N (encTy N (T0 i)) xs', (has_type_bag hO hB.names hB.bags hB.sort
+      hB.wrap eP (fun y n hy => (hk' y n hy).1) (fun y n hy => (hk' y n hy).2) vars'),
+    rel_entries (hB.keyS i hfo) (hB.key i hfo) hfo b
+      (by rw [hb]; change erase (O.resolve tys A) = _; rw [eS', e0]) hr hcan
+      (fun y n hy => Int.le_of_lt (hk' y n hy).1),
+    ⟨_, _, rfl, sumTree_encodeEntries _ fun y n hy => (hk' y n hy).1⟩⟩
+
 /-- The bags of a type, in the input, and the encoder's bags of its encoding, where the values of
 the type are elements `i`. -/
 theorem bag_below (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty} {k : Kind}
@@ -3890,64 +4089,8 @@ theorem bag_below (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A
   refine ⟨fun vars v hv => bag_wf (wS vars hv), fun vars v hv => wrap_wf hO hB.names hB.bags hB.sort
     hB.onlyTrees hB.wrap hB.onlyWrap v (fun x hx => hA.wfP [] x (by omega)) vars,
     fun vars vars' v hs hv => ?_, fun vars vars' v' hs hv => ?_⟩
-  · obtain ⟨b, xs, rfl, hb, hk, fuel, hd⟩ := (bag_iff hO (wS vars hs)).1 hv
-    have hs : ∀ x n', BagEntry.BagEntry x n' ∈ xs → sizeOf x < n := fun x n' h => by
-      have := bag_size b h; omega
-    have canon : ∀ ys, (∀ y m, BagEntry.BagEntry y m ∈ ys →
-        (0 < m ∧ O.has_type Ps (.Env tys vars) y A = true) ∧ sizeOf y < n) →
-        distinct_values O Ps fuel (bag_elems ys) = .Ok true → Canon (E i) (Dom (R i)) ys := by
-      intro ys
-      induction ys with
-      | nil => intro _ _; trivial
-      | cons e rest ih =>
-        cases e with
-        | BagEntry x m =>
-        intro hk hd
-        have hx := hk x m List.mem_cons_self
-        have hkr := fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
-        have toK : ∀ y m, BagEntry.BagEntry y m ∈ rest → Dom (R i) y := fun y m hy =>
-          let ⟨v', _, h⟩ := fwd vars y (hkr y m hy).2 (hkr y m hy).1.2; ⟨v', h⟩
-        have hKx : Dom (R i) x := let ⟨v', _, h⟩ := fwd vars x hx.2 hx.1.2; ⟨v', h⟩
-        simp only [bag_elems] at hd
-        rw [distinct_values, dite_eq_right (by simp [(hB.noClosure i hfo _ _ hKx.choose_spec).1]),
-          Inox.without_functions_eq fun y hy =>
-            let ⟨m, hm⟩ := Inox.mem_bag_elems hy
-            let ⟨v', h⟩ := toK y m hm
-            (hB.noClosure i hfo y v' h).1] at hd
-        split at hd
-        · next c hc =>
-          split at hd
-          · cases hd
-          · next hcf =>
-            obtain rfl : c = false := by simpa using hcf
-            exact ⟨hKx, hx.1.1, mult_zero_of_contains hO (hB.keyS i hfo) hKx toK hc, ih hkr hd⟩
-        · cases hd
-        · cases hd
-    have hcan := canon xs (fun y m h => ⟨hk y m h, hs y m h⟩) hd
-    have enc : ∀ ys, (∀ y m, BagEntry.BagEntry y m ∈ ys →
-        (0 < m ∧ O.has_type Ps (.Env tys vars) y A = true) ∧ sizeOf y < n) →
-        ∃ ys', EntriesRel (R i) ys ys' ∧ ∀ y m, BagEntry.BagEntry y m ∈ ys' →
-          0 < m ∧ O.Det (.has_type P (.Env tys' []) y A') true := by
-      intro ys
-      induction ys with
-      | nil => exact fun _ => ⟨[], .nil, fun _ _ h => by cases h⟩
-      | cons e rest ih =>
-        cases e with
-        | BagEntry x m =>
-        intro hk
-        have hx := hk x m List.mem_cons_self
-        obtain ⟨x', h1, h2⟩ := fwd vars x hx.2 hx.1.2
-        obtain ⟨rest', h3, h4⟩ := ih fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
-        refine ⟨.BagEntry x' m :: rest', .cons m h2 h3, fun y m hy => ?_⟩
-        rcases List.mem_cons.1 hy with e | hy
-        · cases e; exact ⟨hx.1.1, h1⟩
-        · exact h4 y m hy
-    obtain ⟨xs', hr, hk'⟩ := enc xs fun y m h => ⟨hk y m h, hs y m h⟩
-    exact ⟨encodeBag N (encTy N (T0 i)) xs', (has_type_bag hO hB.names hB.bags hB.sort
-        hB.wrap eP (fun y n hy => (hk' y n hy).1) (fun y n hy => (hk' y n hy).2) vars'),
-      rel_entries (hB.keyS i hfo) (hB.key i hfo) hfo b
-        (by rw [hb]; change erase (O.resolve tys A) = _; rw [eS', e0]) hr hcan
-        (fun y n hy => Int.le_of_lt (hk' y n hy).1)⟩
+  · obtain ⟨v', a, b, -⟩ := bag_fwd hB hA hk eS' eP vars vars' v hs hv
+    exact ⟨v', a, b⟩
   · obtain ⟨c, args, rfl, hc, ht, hto⟩ := wrap_of_typed hO hB.typing hB.names hB.bags hB.sort hB.onlyTrees
       hB.wrap hB.onlyWrap hv
     have hto := hto _ eP
@@ -4648,7 +4791,7 @@ theorem rel_inst (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) (hw : ∀ d, S.s
       have hvt' : encTys N vtps = vtps := by rw [hvt]; exact encTys_resolve_pure hO N hCc hpa
       have hnb : noBags N vtps = true := by rw [hvt]; exact noBags_resolve_pure hO hw hCc hpa
       obtain ⟨pfs, hpc, hpf⟩ := hPc s tps ctors hs hp c fs (mem_of_lookup' hlc)
-      refine .app hpc ?_ hvt'.symm hnb
+      refine (fun hr => .app hpc hr hvt'.symm hnb fun _ => droppedAt_self hr) ?_
       rw [substFields_snd]
       have hC2 : CondI S (n + 1) ((paramKindsAt 0 tps).map fun p => (p.1, substKind ks p.2))
           (bind_types tps args tenv) := fun a k hk => by
@@ -5668,7 +5811,8 @@ theorem InvAt.resolveEnc (hO : O.Sound) {S : Sig} {g : Id} {tps tps0 : List Ty} 
 theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P N T0 S)
     {n : Nat} (hlt : ∀ m < n, EvalsAlike w A A' O Ps P N R E T0 S m)
     {Te : Nat → Ty → Prop} {cl u : Bool} (hw : w = true ∨ S.asms = true → cl = true) {c s : Id} {fs : List (Id × Kind)}
-    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.invs c s fs P F')
+    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.encInvs c s fs P F')
+    (hE : S.encInvs s = S.invs s)
     {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
@@ -5682,7 +5826,7 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
   obtain ⟨rfl, hinv⟩ := (construct_iff hc).1 hv
   refine ⟨rfl, ?_⟩
   cases hI : S.invs s with
-  | none => exact ⟨0, fun _ => by omega, fun f _ => construct_ctor hc' hI f env' _ _⟩
+  | none => exact ⟨0, fun _ => by omega, fun f _ => construct_ctor hc' (hE.trans hI) f env' _ _⟩
   | some g =>
     obtain ⟨r, hr, hrt⟩ := hinv g hI
     obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
@@ -5695,7 +5839,7 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
       (Env.Env _ bs) (Env.Env _ bs') hTb hl (fuel - 1) (Int.self_le_toNat _) r0 hbody
     refine ⟨max (m + 1) 1, fun h => by have := bd (hu h); omega, fun f hf => ?_⟩
     refine (construct_iff hc').2 ⟨rfl, fun g' hg' => ?_⟩
-    rw [hI] at hg'
+    rw [hE, hI] at hg'
     cases hg'
     obtain ⟨r'', e'', hev⟩ := (hat.callsEnc hB A' f _ _).2.ok
       (by rw [call_fun hFP (by omega) _ _ hbs']; exact e (f - 1) (by omega))
@@ -5729,10 +5873,10 @@ theorem innerOf_some {drop d : Id} {D : Ty → Bool} {T A : Ty} (h : innerOf N d
 theorem drop_rel_lt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) :
     ∀ (n : Nat) {i : Nat}, sizeOf (encTy N (T0 i)) < n → S.dropTys (encTy N (T0 i)) = true →
     ∀ {v v' : Value}, Rel O P N R E T0 S (.bag i) v v' →
-    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
+    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ (∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
       (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
       feval_listA A noGraph O P fuel env args = .Ok [v'] →
-      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'') ∧ Dropped N v'' := by
   intro n
   induction n with
   | zero => intro i h; omega
@@ -5767,7 +5911,7 @@ theorem drop_rel_lt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS :
         intro k hk
         have hr := hB.relK i hfo _ _ (pre_rel hk)
         rw [hkj] at hr
-        obtain ⟨v'', F, h1, h2⟩ := ih hnj hTj hr
+        obtain ⟨v'', F, h1, h2, -⟩ := ih hnj hTj hr
         exact ⟨v'', h1, F, h2⟩
       classical
       refine ⟨fun k => if h : Cod (R i) k then Classical.choose (hex k h) else k, fun k hk => ?_⟩
@@ -5787,22 +5931,23 @@ theorem drop_rel_lt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS :
         have her := (hD _ hTj).2.2
         refine hF fuel hf A env [encTy N (T0 j)] [e] ?_ (by simp only [feval_listA, he])
         rw [resolve_all_closed hB.sound _ [_] (by simp [closedTys, hcl]), erase_all, erase_all, her]
-  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
+  obtain ⟨t', hsum, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
     (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) hKE hf
     (tree_of_shape sh hto)
   obtain ⟨d1, ks1, sh1, -⟩ := hsh sh fun k _ hk => (hf k hk).1
   obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
   exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
-    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args⟩
+    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args,
+    _, _, rfl, hsum⟩
 
 /-- A call of the function that drops the keys of multiplicity 0, on an encoding of a bag, gives with enough fuel
 an encoding of the same bag. -/
 theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) {i : Nat}
     (hT : S.dropTys (encTy N (T0 i)) = true) {v v' : Value} (hR : Rel O P N R E T0 S (.bag i) v v') :
-    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
+    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ (∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
       (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
       feval_listA A noGraph O P fuel env args = .Ok [v'] →
-      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' :=
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'') ∧ Dropped N v'' :=
   drop_rel_lt hB hS _ (Nat.lt_succ_self _) hT hR
 
 /-- A component of the kind `k` of a tuple that the encoder rebuilds, under the type bindings `tys`: kept, or a bag of
@@ -5817,21 +5962,22 @@ def RebuildAt (S : Sig) (N : Names) (O : Oracle) (T0 : Nat → Ty) (tys : List T
 theorem rebuildComps_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d)
     {tys : List TypeBinding} : ∀ {ks : List Kind} {Ts : List (Option Ty)}, Inox.Bags.Pairs (RebuildAt S N O T0 tys) ks Ts →
     ∀ {vs vs' : List Value}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
-    ∃ vs'', ∃ F : Int, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'') ∧ ∀ fuel, F ≤ fuel →
+    ∃ vs'', ∃ F : Int, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'') ∧ (∀ fuel, F ≤ fuel →
       ∀ (A : Asm) (env : Env) (x : Expr) (pre : List Value), env_types env = tys →
         fevalA A noGraph O P fuel env x = .Ok (.TupleV (pre ++ vs')) →
-        feval_listA A noGraph O P fuel env (rebuildComps d x ((pre.length : Int) + 1) Ts) = .Ok vs'' := by
+        feval_listA A noGraph O P fuel env (rebuildComps d x ((pre.length : Int) + 1) Ts) = .Ok vs'') ∧
+      Inox.Bags.Pairs (fun T v => T ≠ none → Dropped N v) Ts vs'' := by
   intro ks Ts h
   induction h with
   | nil =>
     intro vs vs' hR
     cases hR
-    exact ⟨[], 0, .tupleNil, fun _ _ _ _ _ _ _ _ => by simp only [rebuildComps, feval_listA]⟩
+    exact ⟨[], 0, .tupleNil, fun _ _ _ _ _ _ _ _ => by simp only [rebuildComps, feval_listA], .nil⟩
   | @cons k T ks Ts hkT _ ih =>
     intro vs vs' hR
     cases hR with
     | @tupleCons _ _ v v' vs0 vs0' r1 r2 =>
-    obtain ⟨vs1, F1, h1, e1⟩ := ih r2
+    obtain ⟨vs1, F1, h1, e1, hd1⟩ := ih r2
     have hsel : ∀ (A : Asm) (env : Env) (x : Expr) (pre : List Value) (fuel : Int),
         fevalA A noGraph O P fuel env x = .Ok (.TupleV (pre ++ v' :: vs0')) →
         fevalA A noGraph O P fuel env (.TupleSelect x ((pre.length : Int) + 1)) = .Ok v' := by
@@ -5844,11 +5990,13 @@ theorem rebuildComps_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} 
       have := e1 fuel hf A env x (pre ++ [v']) ht (by rw [hl, List.append_assoc]; rfl)
       rwa [List.length_append, List.length_singleton, Int.natCast_add, Int.natCast_one] at this
     rcases hkT with rfl | ⟨i, A0, rfl, rfl, hT, eT⟩
-    · refine ⟨v' :: vs1, F1, .tupleCons r1 h1, fun fuel hf A env x pre ht hl => ?_⟩
+    · refine ⟨v' :: vs1, F1, .tupleCons r1 h1, fun fuel hf A env x pre ht hl => ?_,
+        .cons (fun h => absurd rfl h) hd1⟩
       simp only [rebuildComps]
       exact feval_list_cons (hsel A env x pre fuel hl) (hrest fuel hf A env x pre ht hl)
-    · obtain ⟨v'', F2, r1', e2⟩ := drop_rel hB hS hT r1
-      refine ⟨v'' :: vs1, max F1 F2, .tupleCons r1' h1, fun fuel hf A env x pre ht hl => ?_⟩
+    · obtain ⟨v'', F2, r1', e2, hd⟩ := drop_rel hB hS hT r1
+      refine ⟨v'' :: vs1, max F1 F2, .tupleCons r1' h1, fun fuel hf A env x pre ht hl => ?_,
+        .cons (fun _ => hd) hd1⟩
       simp only [rebuildComps]
       refine feval_list_cons ?_ (hrest fuel (by omega) A env x pre ht hl)
       exact e2 fuel (by omega) A env [A0] _ (by rw [ht]; exact eT)
@@ -5863,11 +6011,97 @@ theorem rebuild_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS :
       env_types env = tys → fevalA A noGraph O P fuel env e = .Ok v' →
       fevalA A noGraph O P fuel env (rebuildTuple d Ts e) = .Ok v'' := by
   obtain ⟨vs, vs', rfl, rfl⟩ := rel_tuple_inv hR rfl
-  obtain ⟨vs'', F, h1, e1⟩ := rebuildComps_rel hB hS hTs hR
+  obtain ⟨vs'', F, h1, e1, -⟩ := rebuildComps_rel hB hS hTs hR
   refine ⟨.TupleV vs'', F, h1, fun fuel hf A env e ht he => ?_⟩
   have := e1 fuel hf A env e [] ht (by simpa using he)
   simp only [List.length_nil, Int.natCast_zero, Int.zero_add] at this
   simp only [rebuildTuple, fevalA, this]
+
+theorem Pairs.getElem {α β : Type} {Q : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β}, Inox.Bags.Pairs Q l₁ l₂ →
+    ∀ {j : Nat} {a : α}, l₁[j]? = some a → ∃ b, l₂[j]? = some b ∧ Q a b
+  | _, _, .nil, _, _, h => by simp at h
+  | _, _, .cons hab _, 0, _, h => by simp only [List.getElem?_cons_zero, Option.some.injEq] at h; subst h; exact ⟨_, rfl, hab⟩
+  | _, _, .cons _ t, j + 1, _, h => by simpa using Pairs.getElem t (by simpa using h)
+
+/-- **The arguments of a constructor with dropped fields relate where the arguments do**: with enough fuel, where the
+arguments give values that relate to `vs`, the arguments with the fields of `Ts` given to the function that drops the
+keys of multiplicity 0 give values that relate to `vs` too, and those of these fields are dropped bags. -/
+theorem dropComps_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d)
+    {tys : List TypeBinding} : ∀ {ks : List Kind} {Ts : List (Option Ty)}, Inox.Bags.Pairs (RebuildAt S N O T0 tys) ks Ts →
+    ∀ {vs vs' : List Value}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    ∃ vs'', ∃ F : Int, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'') ∧ (∀ fuel, F ≤ fuel →
+      ∀ (A : Asm) (env : Env) (es : List Expr), env_types env = tys →
+        feval_listA A noGraph O P fuel env es = .Ok vs' →
+        feval_listA A noGraph O P fuel env (dropComps d es Ts) = .Ok vs'') ∧
+      Inox.Bags.Pairs (fun T v => T ≠ none → Dropped N v) Ts vs'' := by
+  intro ks Ts h
+  induction h with
+  | nil =>
+    intro vs vs' hR
+    cases hR
+    exact ⟨[], 0, .tupleNil, fun _ _ _ _ es _ he => by cases es <;> simpa [dropComps] using he, .nil⟩
+  | @cons k T ks Ts hkT _ ih =>
+    intro vs vs' hR
+    cases hR with
+    | @tupleCons _ _ v v' vs0 vs0' r1 r2 =>
+    obtain ⟨vs1, F1, h1, e1, hd1⟩ := ih r2
+    rcases hkT with rfl | ⟨i, A0, rfl, rfl, hT, eT⟩
+    · refine ⟨v' :: vs1, F1, .tupleCons r1 h1, fun fuel hf A env es ht hl => ?_, .cons (fun h => absurd rfl h) hd1⟩
+      cases es with
+      | nil => simp [feval_listA] at hl
+      | cons e es =>
+        obtain ⟨_, _, he, h1, h2⟩ := ev_cons hl
+        cases he
+        simp only [dropComps]
+        exact feval_list_cons h1 (e1 fuel hf A env es ht h2)
+    · obtain ⟨v'', F2, r1', e2, hd⟩ := drop_rel hB hS hT r1
+      refine ⟨v'' :: vs1, max F1 F2, .tupleCons r1' h1, fun fuel hf A env es ht hl => ?_, .cons (fun _ => hd) hd1⟩
+      cases es with
+      | nil => simp [feval_listA] at hl
+      | cons e es =>
+        obtain ⟨_, _, he, h1, h2⟩ := ev_cons hl
+        cases he
+        simp only [dropComps]
+        refine feval_list_cons ?_ (e1 fuel (by omega) A env es ht h2)
+        exact e2 fuel (by omega) A env [A0] _ (by rw [ht]; exact eT) (feval_list_cons h1 feval_list_nil)
+
+/-- The checked fields of values whose fields of `Ts` are dropped bags are, where the fields of `encChecks` are of `Ts`. -/
+theorem dropped_checks {S : Sig} {c : Id} {Ts : List (Option Ty)} {vs : List Value}
+    (hck : ∀ j : Nat, (S.encChecks c)[j]? = some true → ∃ A : Ty, Ts[j]? = some (some A))
+    (hd : Inox.Bags.Pairs (fun T v => T ≠ none → Dropped N v) Ts vs) :
+    ∀ j : Nat, (S.encChecks c)[j]? = some true → ∃ v, vs[j]? = some v ∧ Dropped N v := by
+  intro j hj
+  obtain ⟨A, hA⟩ := hck j hj
+  obtain ⟨v, hv, h⟩ := Pairs.getElem hd hA
+  exact ⟨v, hv, h (by simp)⟩
+
+/-- `RebuildComp` under type bindings that `TysAt` relates gives `RebuildAt`. -/
+theorem rebuildAt_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) {Te : Nat → Ty → Prop}
+    {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {ks : List Kind} {Ts : List (Option Ty)}
+    (hTs : Inox.Bags.Pairs (RebuildComp S N Te) ks Ts) : Inox.Bags.Pairs (RebuildAt S N O T0 tys') ks Ts :=
+  hTs.imp fun {k T} h => by
+    rcases T with _ | A
+    · exact .inl rfl
+    · obtain ⟨i, rfl, hA, ht⟩ := h
+      have eT := ht O hB.sound T0 _ _ hT.weak
+      exact .inr ⟨i, A, rfl, rfl, drop_ty hB hS hA eT, eT⟩
+
+/-- Where the input constructs a value of a sort with no invariant, the encoded program constructs one of its dropped
+fields from some fuel on: the invariant that the sort has only there holds of them (`Base.encInv`). -/
+theorem construct_drop (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {c s : Id} {fs : List (Id × Kind)}
+    {F' : Id → Option Id} (hc' : CtorIn S.encInvs c s fs P F') (hcs : S.ctors c = some (s, fs) ∨ S.pctors c = some (s, fs))
+    (hI : S.invs s = none) {vs : List Value} (hd : ∀ j : Nat, (S.encChecks c)[j]? = some true → ∃ v, vs[j]? = some v ∧ Dropped N v)
+    (tps : List Ty) : ∃ m : Int, ∀ f, m ≤ f → ∀ (A : Asm) (env : Env),
+      fconstructA A noGraph O P f env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+  cases hg : S.encInvs s with
+  | none => exact ⟨0, fun f _ A env => construct_ctor hc' hg f env _ _⟩
+  | some g =>
+    obtain ⟨-, h⟩ := hB.encInv s g hg (by rw [hI]; exact nofun)
+    obtain ⟨m, hm⟩ := h c fs hcs tps vs hd
+    refine ⟨m, fun f hf A env => (construct_iff hc').2 ⟨rfl, fun g' hg' => ?_⟩⟩
+    rw [hg] at hg'
+    cases hg'
+    exact ⟨_, hm f hf A (env_types env), .inl rfl⟩
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded
@@ -6975,7 +7209,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       exact ⟨v', n1, fun hu => by bnd hu, hRv, fun f hf => by simp only [fevalA, e1 f hf, hn]⟩
     · cases hv
     · cases hv
-  | adt tps tps' hc htps hnb hi _ iha =>
+  | adt tps tps' hc htps hnb hi hE _ iha =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := (iha hw).1
@@ -6988,8 +7222,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
       subst htps
-      have hR' := Rel.adt hc hR (.inr (tps_enc hO N hT.2.2.1 hnb))
-      obtain ⟨rfl, n2, bd2, e2⟩ := construct_fwd hB hF hev hw (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb
+      have hR' := Rel.adt hc hR (.inr (tps_enc hO N hT.2.2.1 hnb)) fun hne => absurd hE hne
+      obtain ⟨rfl, n2, bd2, e2⟩ := construct_fwd hB hF hev hw (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hE hi hnb
         hT hR' hfn hv
       exact ⟨_, max n1 n2, fun hu => by have := bd1 hu; have := bd2 hu; omega, hR', fun f hf => by
         simp only [fevalA, eval_tuple_inv (e1 f (by omega)), e2 f (by omega)]⟩
@@ -7028,7 +7262,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [fevalA, e1 f hf]⟩
     · cases hv
     · cases hv
-  | adtApp tps tps' hc _ htps hnb hi iha =>
+  | adtApp tps tps' hc _ htps hnb hi hE iha =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := (iha hw).1
@@ -7042,10 +7276,54 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       cases h1
       subst htps
       have hR' := Rel.app hc hR (tps_enc hO N hT.2.2.1 hnb).1 (tps_enc hO N hT.2.2.1 hnb).2
-      obtain ⟨rfl, n2, bd2, e2⟩ := construct_fwd hB hF hev hw (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb
+        fun hne => absurd hE hne
+      obtain ⟨rfl, n2, bd2, e2⟩ := construct_fwd hB hF hev hw (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hE hi hnb
         hT hR' hfn hv
       exact ⟨_, max n1 n2, fun hu => by have := bd1 hu; have := bd2 hu; omega, hR', fun f hf => by
         simp only [fevalA, eval_tuple_inv (e1 f (by omega)), e2 f (by omega)]⟩
+    · cases hv
+    · cases hv
+  | adtDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hw
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := (iha hw).1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      obtain ⟨t', n1, -, hR, e1⟩ :=
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
+      cases h1
+      subst htps
+      obtain ⟨vs'', F, hR2, e2, hd⟩ := dropComps_rel hB hS (rebuildAt_of hB hS hT hTs) hR
+      have hR' := Rel.adt hc hR2 (.inr (tps_enc hO N hT.2.2.1 hnb)) fun _ j _ hj _ => dropped_checks hck hd j hj
+      obtain ⟨rfl, -⟩ := (construct_iff (hB.ctorS _ _ _ hc)).1 hv
+      obtain ⟨m, hm⟩ := construct_drop hB (hB.ctor _ _ _ hc) (.inl hc) hI (dropped_checks hck hd) (encTys N tps)
+      exact ⟨_, max (max n1 F) m, nofun, hR', fun f hf => by
+        simp only [fevalA, e2 f (by omega) A' env' _ rfl (eval_tuple_inv (e1 f (by omega))), hm f (by omega) A' env']⟩
+    · cases hv
+    · cases hv
+  | adtAppDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hw
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := (iha hw).1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      obtain ⟨t', n1, -, hR, e1⟩ :=
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
+      cases h1
+      subst htps
+      obtain ⟨vs'', F, hR2, e2, hd⟩ := dropComps_rel hB hS (rebuildAt_of hB hS hT hTs) hR
+      have hR' := Rel.app hc hR2 (tps_enc hO N hT.2.2.1 hnb).1 (tps_enc hO N hT.2.2.1 hnb).2
+        fun _ j _ hj _ => dropped_checks hck hd j hj
+      obtain ⟨rfl, -⟩ := (construct_iff (hB.pctorS _ _ _ hc)).1 hv
+      obtain ⟨m, hm⟩ := construct_drop hB (hB.pctor _ _ _ hc) (.inr hc) hI (dropped_checks hck hd) (encTys N tps)
+      exact ⟨_, max (max n1 F) m, nofun, hR', fun f hf => by
+        simp only [fevalA, e2 f (by omega) A' env' _ rfl (eval_tuple_inv (e1 f (by omega))), hm f (by omega) A' env']⟩
     · cases hv
     · cases hv
   | @selApp cl Γ u e e' s ks sel k _ hk ihe =>
@@ -7258,7 +7536,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨v', m, -, hR, e1⟩ := ih env env' hT hΓ fuel hfn v hv
     have eT := ht O hO T0 _ _ hT.weak
-    obtain ⟨v'', F, hR', e2⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
+    obtain ⟨v'', F, hR', e2, -⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
     refine ⟨v'', max m F, nofun, hR', fun f hf => e2 f (by omega) A' env' [T] [e'] eT ?_⟩
     simp only [feval_listA, e1 f (by omega)]
   | @rebuild cl Γ d ks Ts e e' es' hS hTs _ hpf _ _ hes ih =>

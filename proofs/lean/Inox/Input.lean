@@ -857,6 +857,15 @@ structure Read where
   quants : List (Ty × Ty)
   /-- The equalities of their own of the datatypes (`datatype-equality`): the sort and the function. -/
   eqs : List (Id × Id) := []
+  /-- The datatypes that have an invariant only after the encoders, where the input's have none: the sort and the
+  function of its invariant in the encoded input (`Inox.Joined.readInput` names it after the sort). -/
+  encInvs : List (Id × Id) := []
+  /-- The constructors of these datatypes, with the positions of their fields of bags. -/
+  encChecks : List (Id × List Bool) := []
+  /-- The uninterpreted function that drops the keys of multiplicity 0 from bags after the encoders (`$drop`), and the
+  types at which the encoded terms call it. -/
+  dropId : Option Id := none
+  dropAts : List Ty := []
 
 /-- The types of the parameters of the lambdas in a term. -/
 partial def lamsIn (c : Ctx) : Sexp → List (List Ty)
@@ -1019,6 +1028,13 @@ def Table.oneInstance (cert : Sexp) (t : Table) : Table :=
     rows := t.rows.map fun (a, k, d) =>
       if bad.contains a then (a, "uninterpreted at several instances", d) else (a, k, d)
     unkeyed := t.unkeyed.filter ok }
+
+/-- The type arguments of the calls `(as f (A))` of the function `f` of one type argument in a term. -/
+def callTysOf (f : String) : Nat → Sexp → List Sexp
+  | 0, _ => []
+  | n + 1, .expr [.atom "as", .atom g, .expr [A]] => if g == f then [A] else callTysOf f n A
+  | n + 1, .expr xs => xs.flatMap (callTysOf f n)
+  | _ + 1, .atom _ => []
 
 /-- The input of a certificate as it is read, with the names `names` of the encoder where they are
 given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
@@ -1270,6 +1286,24 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let eqs := definitions.filterMap fun
     | .expr [.atom "datatype-equality", .atom sort, .atom f] => some (tin.id sort, tin.id f)
     | _ => none
+  -- the datatypes of the input without an invariant that have one after the encoders, which `Inox.Joined.readInput`
+  -- names after the sort, with the fields of bags of their constructors
+  let encInvs : List (Id × Id) := invsOut.filterMap fun (sort, _) =>
+    let s := tout.id sort
+    if invs.any (·.1 == s) || !datas.any (·.name == s) then none else some (s, s ++ "$inv")
+  let encChecks : List (Id × List Bool) := datas.flatMap fun d =>
+    if encInvs.any (·.1 == d.name) then d.ctors.map fun (c, fs) =>
+      (c, fs.map fun (_, T) => match T with | .BagType _ => true | _ => false) else []
+  -- the function that drops the keys of multiplicity 0 after the encoders, and the types at which it is called
+  let dropSym : Option String := (sectionOf certificate "source-symbols").findSome? fun
+    | .expr (.atom a :: .atom "uninterpreted" :: .atom d :: _) =>
+      if (described d).startsWith "$drop$" then some a else none
+    | _ => none
+  let dropId := dropSym.map tout.id
+  let dropAts : List Ty := match dropSym with
+    | some a => addTys [] (((encodedBodies input).map (·.2) ++ constraints.map (·.2)).flatMap (callTysOf a 1000) |>.filterMap
+        fun t => (readSortTy cout [] 100 t).filter closedTy)
+    | none => []
   { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
     unints := unints, unintTys := unintTys, invs := invs.map fun (s, f, _) => (s, f.name), eqs := eqs
     merge := merge, extEq := extEq, totalFuns := totalFuns, vars := vars
@@ -1277,7 +1311,8 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     constraints := (pairs.map fun p => readCon (·.headD (.BooleanLiteral true)) [p]) ++
       varRefs.map fun (mk, ps) => readCon mk ps
     elems := elems, calls := calls, lams := (pairs ++ refPairs).flatMap fun (i, _) => lamsIn cin i
-    quants := (pairs ++ refPairs).flatMap fun (i, e) => quantsIn cin cout i e }
+    quants := (pairs ++ refPairs).flatMap fun (i, e) => quantsIn cin cout i e
+    encInvs := encInvs, encChecks := encChecks, dropId := dropId, dropAts := dropAts }
 
 /-- A function at type arguments: at elements of bags where these are types of them. -/
 structure FunInst where
@@ -1689,7 +1724,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     { ctors := ctors, pctors := pctors, funs := [], unint := [], flat := [], sorts := []
       arities := R.inner.map fun (s, tps, _) => (s, tps.length)
       elems := E.elems.map (·, true, false), paramKind := paramKind
-      merge := R.merge, mergeAt := R.mergeAt, invs := R.invs
+      merge := R.merge, mergeAt := R.mergeAt, invs := R.invs, encInvs := R.encInvs, encChecks := R.encChecks
       -- the equalities of the sorts of the constructors, which leaves out those of the encoder
       eqs := R.eqs.filter fun (s, _) => ctors.any (·.2.1 == s) }
   -- the elements without bags, and those that quantifiers may range over
@@ -1822,9 +1857,11 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   -- the functions that drop the keys of multiplicity 0 from the bags of refined elements that functions give,
   -- with names apart from those of the uninterpreted functions and of merges
   let dropTys := dropTysOf R
-  let taken := unints.map (·.1) ++ (match R.merge with | some (f, g) => [f, g] | none => []) ++ R.funs.map (·.name)
+  let dropTys := addTys dropTys R.dropAts
+  let taken := unints.map (·.1) ++ (match R.merge with | some (f, g) => [f, g] | none => []) ++ R.funs.map (·.name) ++
+    R.dropId.toList
   let S := if dropTys.isEmpty then S else
-    { S with drop := some (freshId taken "$walk", freshId taken "$drop"), dropTys := dropTys }
+    { S with drop := some (freshId taken "$walk", R.dropId.getD (freshId taken "$drop")), dropTys := dropTys }
   -- the functions that have values in the input where their encodings do, which the predicates of
   -- refined types on values that hold bags may call, removing the others until none is removed, and
   -- these predicates

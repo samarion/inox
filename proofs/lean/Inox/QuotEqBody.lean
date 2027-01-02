@@ -129,9 +129,9 @@ def QuotV (O : Oracle) (P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig) (s 
 
 section
 variable {O : Oracle} (hO : O.SoundRest) {Ps P : Program} {N : Names} {T0 : Nat → Ty} {S : Sig}
-  (hsh : ∀ s f, S.eqs s = some f → QuotShape S Ps P s f)
+  {I : Id → Option Id} (hsh : ∀ s f, S.eqs s = some f → QuotShape S Ps P s f)
   (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-  (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
+  (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn I c s fs P S.eqs)
 include hO hsh cS cP
 
 open Classical in

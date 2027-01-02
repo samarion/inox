@@ -456,6 +456,31 @@ theorem rebuildComps_fit (hF : Fit N S Te K cs ss gt sub) {d : Id} (hd : K.drop 
       rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
       simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
 
+theorem pairs_nones : ∀ (us : List Ty),
+    Pairs (RebuildComp S N Te) (kindsOf K us) (us.map fun _ => none)
+  | [] => .nil
+  | _ :: us => .cons trivial (pairs_nones us)
+
+/-- The fields of a constructor whose keys of multiplicity 0 the encoder drops have the kinds of bags, and `drop`
+drops these keys at a type that resolves to the encoding of the type of their elements. -/
+theorem adtDropTys_fit (hF : Fit N S Te K cs ss gt sub) {d : Id} (hd : K.drop = some d) :
+    ∀ (ms : List Bool) (us : List Ty), Pairs (RebuildComp S N Te) (kindsOf K us) (adtDropTys N K ms us)
+  | _, [] => by simp only [adtDropTys, kindsOf]; exact .nil
+  | [], us => by simpa only [adtDropTys] using pairs_nones (S := S) (N := N) (Te := Te) (K := K) us
+  | false :: ms, _ :: us => by
+    simp only [adtDropTys, kindsOf]
+    exact .cons trivial (adtDropTys_fit hF hd ms us)
+  | true :: ms, u :: us => by
+    simp only [adtDropTys, kindsOf]
+    refine .cons ?_ (adtDropTys_fit hF hd ms us)
+    cases hT : rebuildT N K.dropTys (K.elemTy u) with
+    | none => trivial
+    | some A =>
+      obtain ⟨t, ht, rfl, hdt, hnt⟩ := rebuildT_elem hT
+      refine ⟨K.bag (erase t), kindOf_bagElemOf K ht, hF.dropTys _ hdt, fun O hO T0 tys tys' hT => ?_⟩
+      rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+      simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
+
 /-- The encoding of a tuple whose components at the types of elements `Ts` are given to the function that drops keys
 encodes the tuple, where the encoding of the tuple does. -/
 theorem encodes_dropComps {d : Id} (hS : S.drop = some d) {cl : Bool} {Γ : Id → Option Kind} :
@@ -1431,22 +1456,53 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           simp only [hcs, hfs, hats] at hT
           split at hT
           · cases hT; rename_i h
-            have eh := ihl args hats
-            rw [h.1.2, kindsOf_erase] at eh
-            have hnb : noBags N tps = true := noBags_of_any (by
-              simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+            simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg
+            have hadt : K.adtOk ctor tps = true := hg.1
+            have hnb : noBags N tps = true := noBags_of_any hg.2.1
             have hc := hF.ctor ctor s _ fts hcs hfs
-            simp only [enc, kindOf]
-            by_cases hg' : K.gen s = true
-            · obtain ⟨fs', hc', hfs'⟩ := hc.2 hg'
-              simp only [hg', ite_true]
-              rw [← argKinds]
-              exact .adtApp tps _ hc' (by rw [hfs']; exact eh) rfl hnb
-                fun g h' => (hF.inv s g tps ctor fts h' hfs h.1.1.1).2 hg'
-            · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')
-              simp only [hg', ite_false, Bool.false_eq_true]
-              exact .adt tps _ hc' rfl hnb (fun g h' => (hF.inv s g tps ctor fts h' hfs h.1.1.1).1 (by simpa using hg'))
-                (by rw [hfs']; exact eh)
+            simp only [kindOf]
+            by_cases hi : K.encInv s = true
+            · have hI : S.invs s = none := by simpa [hi] using hF.encInv s
+              obtain ⟨hds, hck⟩ := hF.adtOk ctor s tps fts hcs hi hadt hfs
+              obtain ⟨d, hd⟩ := Option.isSome_iff_exists.1 hds
+              have hS : S.drop = some d := hF.drop d hd
+              have he := enc_adt_of_true N K (.Program fs cs ss is' eqv ft) gt sub ctx tps args hcs hd hi
+                (by rw [← h.1.2]; exact hats)
+              have eh := IHL args (by simp at hs; omega) _ hats (by simp [hg.2.2])
+                (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
+                (hA.of fun x hx => by
+                  rw [he]; simp only [occurs_free, fv_dropComps (fv_adtDropTys N K hF.closed x), Bool.or_eq_true]
+                  exact .inr hx)
+              rw [h.1.2, kindsOf_erase] at eh
+              have hTs := adtDropTys_fit hF hd (K.encChecks ctor) (erase_all fts)
+              rw [kindsOf_erase] at hTs
+              rw [he]
+              by_cases hg' : K.gen s = true
+              · obtain ⟨fs', hc', hfs'⟩ := hc.2 hg'
+                simp only [hg', ite_true]
+                rw [← argKinds]
+                exact .adtAppDrop tps _ hc' rfl hnb hI hS (by rw [hfs']; exact hTs) hck (by rw [hfs']; exact eh)
+              · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')
+                simp only [hg', ite_false, Bool.false_eq_true]
+                exact .adtDrop tps _ hc' rfl hnb hI hS (by rw [hfs']; exact hTs) hck (by rw [hfs']; exact eh)
+            · have hi' : K.encInv s = false := Bool.eq_false_iff.2 hi
+              have hE : S.encInvs s = S.invs s := by simpa [hi'] using hF.encInv s
+              have he := enc_adt_of_false N K (.Program fs cs ss is' eqv ft) gt sub ctx tps args hcs hi'
+              have eh := IHL args (by simp at hs; omega) _ hats (by simp [hg.2.2])
+                (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
+                (hA.of fun x hx => by rw [he]; simp [occurs_free, hx])
+              rw [h.1.2, kindsOf_erase] at eh
+              rw [he]
+              by_cases hg' : K.gen s = true
+              · obtain ⟨fs', hc', hfs'⟩ := hc.2 hg'
+                simp only [hg', ite_true]
+                rw [← argKinds]
+                exact .adtApp tps _ hc' (by rw [hfs']; exact eh) rfl hnb
+                  (fun g h' => (hF.inv s g tps ctor fts h' hfs h.1.1.1).2 hg') hE
+              · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')
+                simp only [hg', ite_false, Bool.false_eq_true]
+                exact .adt tps _ hc' rfl hnb (fun g h' => (hF.inv s g tps ctor fts h' hfs h.1.1.1).1 (by simpa using hg'))
+                  hE (by rw [hfs']; exact eh)
           · cases hT
   | FunctionInvocation g tps args =>
     simp only [type_of] at hT

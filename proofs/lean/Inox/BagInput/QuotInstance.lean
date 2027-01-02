@@ -96,7 +96,7 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 programs, where the calls of the equality on their fields do. -/
 theorem ev (h : QuotCalls O Ps P N S (Rel O P N R E T0 S)) (hO : O.Sound)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs) :
+    {I : Id → Option Id} (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn I c s fs P S.eqs) :
     ∀ s, S.eqs s ≠ none → ∀ a a' b b', Rel O P N R E T0 S (.adt s) a a' →
       Rel O P N R E T0 S (.adt s) b b' → ∀ r,
         Inox.Quotient.Ev (fun m => O.value_eq Ps m a b) r ↔
@@ -133,7 +133,7 @@ theorem ev (h : QuotCalls O Ps P N S (Rel O P N R E T0 S)) (hO : O.Sound)
 the same fuel in both programs, where the calls of the equality on their fields do. -/
 theorem ok (h : QuotCalls O Ps P N S (Rel O P N R E T0 S)) (hO : O.Sound)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs) :
+    {I : Id → Option Id} (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn I c s fs P S.eqs) :
     ∀ s, S.eqs s ≠ none → ∀ B, S.nb B → B s = true → ∀ a a' b b' m r,
       Rel O P N R E T0 S (.adt s) a a' → Rel O P N R E T0 S (.adt s) b b' →
         O.value_eq Ps m a b = .Ok r → O.value_eq P m a' b' = .Ok r := by
@@ -167,7 +167,7 @@ theorem ofShapes (hO : O.Sound) {F : Id → List Ty → Option (List Inox.Quotie
     {Rep : Id → List Ty → Value → Prop} (hL : Inox.Quotient.Laws O Ps Rep)
     (Sh : Id → Inox.Quotient.Shape)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
+    {I : Id → Option Id} (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn I c s fs P S.eqs)
     (dom : ∀ n s, S.eqs s ≠ none → ∀ a a',
       Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (.adt s) a a' →
         Inox.Quotient.HasS O Ps F Rep (Sh s) a)
@@ -191,7 +191,7 @@ theorem ofTyped (hO : O.Sound) {Ec : Bool → Id → Bool} (hC : Inox.Quotient.S
     (hR : ∀ f tps x, Inox.Quotient.TypedRep (Inox.Quotient.CmpArgs Ec) O Ps f tps x → Rep f tps x)
     (T : Id → Ty) (hT : ∀ s, S.eqs s ≠ none → Inox.Quotient.cmpT Ec false (T s) = true)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
+    {I : Id → Option Id} (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn I c s fs P S.eqs)
     (dom : ∀ n s, S.eqs s ≠ none → ∀ a a',
       Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (.adt s) a a' →
         Inox.Quotient.HasE O Ps (T s) a)
@@ -255,7 +255,7 @@ theorem _root_.Inox.Input.Coverage.QuotOk.ofTyped {O : Oracle} (hO : O.Sound) {C
     (cS : ∀ c s fs, C.plain.sig.sig.ctors c = some (s, fs) →
       CtorIn C.plain.sig.sig.invs c s fs R0.program C.plain.sig.sig.eqs)
     (cP : ∀ c s fs, C.plain.sig.sig.ctors c = some (s, fs) →
-      CtorIn C.plain.sig.sig.invs c s fs Re.program C.plain.sig.sig.eqs)
+      CtorIn C.plain.sig.sig.encInvs c s fs Re.program C.plain.sig.sig.eqs)
     (dom : ∀ n s, C.plain.sig.sig.eqs s ≠ none → ∀ a a',
       Rel O Re.program C.names (stage O R0.program Re.program C.names (elemTy C.elems) C.plain.sig.sig
         (elemKindAt C.plain.sig) n) (fun _ => veq O R0.program) (elemTy C.elems) C.plain.sig.sig
@@ -273,12 +273,12 @@ theorem coverCheck_ctors {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (∀ c s fs, C.plain.sig.sig.ctors c = some (s, fs) →
       CtorIn C.plain.sig.sig.invs c s fs R0.program C.plain.sig.sig.eqs) ∧
     ∀ c s fs, C.plain.sig.sig.ctors c = some (s, fs) →
-      CtorIn C.plain.sig.sig.invs c s fs Re.program C.plain.sig.sig.eqs := by
+      CtorIn C.plain.sig.sig.encInvs c s fs Re.program C.plain.sig.sig.eqs := by
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [programsCheck, Bool.and_eq_true] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hc0⟩, hce⟩, -⟩, -⟩, -⟩ := hsig
-  exact ⟨ctors_of hc0, ctors_of hce⟩
+  exact ⟨ctors_of hc0, ctors_of_enc hce.1⟩
 
 /-- `Coverage.QuotOk.ofTyped`, with the constructors of the coverage in both programs from
 `coverCheck`. -/

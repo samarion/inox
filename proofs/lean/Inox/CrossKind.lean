@@ -202,19 +202,19 @@ theorem cross_rel (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {X : Id → 
     simp only [all_same_upto_with, Bool.and_eq_true] at h
     exact .tupleCons (ih1 hk.1 g1 ta1 tb1 h.1)
       (ih2 hk.2 g2 (.tuple ta2) (.tuple tb2) (by rw [same_upto_tuple hd]; exact h.2))
-  | adt hc hr ht ih =>
+  | adt hc hr ht hd' ih =>
     intro hk T b b' hb ta tb h
     cases hb with
-    | adt gc gr gt =>
+    | adt gc gr gt _ =>
     obtain ⟨rfl, rfl, h, hf⟩ := cross_adt (C := S.ctors) hX hd (fun h => .inl h) hk hc ta tb h
     rw [hc] at gc
     cases gc
     obtain ⟨_, t1, t2⟩ := hf
-    exact .adt hc (ih (by simpa only [crossK] using h.1) gr (.tuple t1) (.tuple t2) h.2) ht
-  | app hc hr ht hn ih =>
+    exact .adt hc (ih (by simpa only [crossK] using h.1) gr (.tuple t1) (.tuple t2) h.2) ht hd'
+  | app hc hr ht hn hd' ih =>
     intro hk T b b' hb ta tb h
     cases hb with
-    | app gc gr gt gn =>
+    | app gc gr gt gn _ =>
     simp only [crossK, Bool.and_eq_true] at hk
     obtain ⟨rfl, rfl, h, hf⟩ := cross_adt (C := S.pctors) hX hd (fun h => .inr h) hk.1 hc ta tb h
     rw [hc] at gc
@@ -223,7 +223,7 @@ theorem cross_rel (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {X : Id → 
     exact .app hc (ih (by
       simp only [crossK, crossKs_iff, List.mem_map, substFields] at h ⊢
       rintro _ ⟨_, ⟨f, hf, rfl⟩, rfl⟩
-      exact crossK_subst hk.2 _ (h.1 _ ⟨f, hf, rfl⟩)) gr (.tuple t1) (.tuple t2) h.2) ht hn
+      exact crossK_subst hk.2 _ (h.1 _ ⟨f, hf, rfl⟩)) gr (.tuple t1) (.tuple t2) h.2) ht hn hd'
   | _ => intro hk; simp [crossK] at hk
 
 /-- A value of a kind without functions is the same as itself. -/

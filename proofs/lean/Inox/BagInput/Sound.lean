@@ -743,7 +743,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, hm⟩, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk, hkc⟩ := hpr
   have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
     unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
-  rw [hnames] at hI hR hQ hCK ⊢
+  rw [hnames] at hI hR hQ hCK hce ⊢
   obtain ⟨hN, hP, hS, hE, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   have ok := fun i => by
     have h := elemOk_all hel i
@@ -753,7 +753,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     hO hTW hN hP hS hW hoT hoW hE h12 hCK hSo hC
     (keysBase_of hkc (fo_of hfo) (fun i => elemKind_or _ (elemOk_all hel i)))
     (quotFo_of hfo) hQ.stages
-    (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
+    (ctors_of hc0) (ctors_of_enc hce.1) (pctors_of hc0) (pctors_of_enc hce.1) (encInvsCheck_sound hO hN hP hW hce.2)
     (fun f g h => mergeIn_of hm hi.merges _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
     (fo_of hfo) (fun i hi => ⟨(ok i).1.1.2, (foElemsOk_sound (foElemsOk_of hel)).2.1 i hi⟩)

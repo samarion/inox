@@ -56,10 +56,10 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
   induction h
   case adt =>
     exact Encodes.adt _ _ ‹_› ‹_› ‹_›
-      (fun g hg => invCall_mono (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg) (fun h => by cases h)) ‹_›
+      (fun g hg => invCall_mono (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg) (fun h => by cases h)) ‹_› ‹_›
   case adtApp =>
     exact Encodes.adtApp _ _ ‹_› ‹_› ‹_› ‹_›
-      (fun g hg => invCall_mono (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg) (fun h => by cases h))
+      (fun g hg => invCall_mono (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg) (fun h => by cases h)) ‹_›
   case lambda =>
     exact Encodes.lambda ‹_› (fun h => ‹_ ∨ _ → _› (h.imp id (fun h => by cases h))) _ ‹_› ‹_› ‹_›
       ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
@@ -115,6 +115,8 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     | (apply Encodes.mapMergeOp <;> cl_close)
     | (apply Encodes.drop <;> cl_close)
     | (apply Encodes.rebuild <;> cl_close)
+    | (apply Encodes.adtDrop <;> cl_close)
+    | (apply Encodes.adtAppDrop <;> cl_close)
     | (apply Encodes.app <;> cl_close)
     | (apply Encodes.forallUnused <;> cl_close)
     | (apply Encodes.propNot <;> cl_close)
@@ -189,10 +191,10 @@ theorem Encodes.unflat {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : 
   induction h
   case adt =>
     exact Encodes.adt _ _ ‹_› ‹_› ‹_›
-      (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg)) ‹_›
+      (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg)) ‹_› ‹_›
   case adtApp =>
     exact Encodes.adtApp _ _ ‹_› ‹_› ‹_› ‹_›
-      (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg))
+      (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg)) ‹_›
   case lambda =>
     rename_i hub hcb _ _ _ _ _ _ _ hΓ hfree hfree' hp hb hps hnb hty hlt _
     exact Encodes.lambda (fun h => hub (h.imp id (fun h => by cases h))) hcb _ hΓ hfree hfree'
@@ -252,6 +254,8 @@ theorem Encodes.unflat {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : 
     | (apply Encodes.mapMergeOp <;> u_close)
     | (apply Encodes.drop <;> u_close)
     | (apply Encodes.rebuild <;> u_close)
+    | (apply Encodes.adtDrop <;> u_close)
+    | (apply Encodes.adtAppDrop <;> u_close)
     | (apply Encodes.app <;> u_close)
     | (apply Encodes.propNot <;> u_close)
     | (apply Encodes.propImplies <;> u_close)

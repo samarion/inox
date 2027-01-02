@@ -183,6 +183,21 @@ theorem nth_back : ∀ {vs vs' : List Value}, vs.length = vs'.length → ∀ {i 
       obtain ⟨v, hv⟩ := nth_back (vs := ws) (by simpa using hl) h
       exact ⟨v, by simp [nth, hi, hv]⟩
 
+/-- Where the arguments of a constructor with dropped fields give values, the arguments do. -/
+theorem dropComps_ok {A : Asm} {Q : Program} {fuel : Int} {env : Env} {d : Id} :
+    ∀ {Ts : List (Option Ty)} {es : List Expr} {vs : List Value},
+    feval_listA A noGraph O Q fuel env (dropComps d es Ts) = .Ok vs →
+    ∃ ws, feval_listA A noGraph O Q fuel env es = .Ok ws
+  | [], es, vs, h => ⟨vs, by cases es <;> simpa [dropComps] using h⟩
+  | _ :: _, [], vs, h => ⟨[], by simp [feval_listA]⟩
+  | T :: Ts, e :: es, vs, h => by
+    simp only [dropComps] at h
+    obtain ⟨v, vs', -, h1, h2⟩ := ev_cons h
+    obtain ⟨ws, hws⟩ := dropComps_ok h2
+    cases he : fevalA A noGraph O Q fuel env e with
+    | Ok w => exact ⟨w :: ws, feval_list_cons he hws⟩
+    | _ => cases T <;> simp [fevalA, feval_listA, he] at h1
+
 theorem list_of_tuple {A : Asm} {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
     {t : Value} (h : fevalA A noGraph O Q fuel env (.Tuple es) = .Ok t) :
     ∃ ts, feval_listA A noGraph O Q fuel env es = .Ok ts ∧ t = .TupleV ts := by
@@ -837,8 +852,8 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
         ∀ fuel : Int, fuel ≤ m → ∀ v', fevalA A' noGraph O P fuel env' e' = .Ok v' →
           ∃ v, fevalA A noGraph O Ps fuel env e = .Ok v)
     {Te : Nat → Ty → Prop} {cl u : Bool} (hu : Conv S w u cl) {c s : Id} {fs : List (Id × Kind)}
-    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.invs c s fs P F')
-    {tps : List Ty} {k : Kind}
+    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.encInvs c s fs P F')
+    (hE : S.encInvs s = S.invs s) {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
@@ -846,7 +861,7 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
     {v' : Value} (hv : fconstructA A' noGraph O P fuel env' c (encTys N tps) vs' = .Ok v') :
     ∃ v, fconstructA A noGraph O Ps fuel env c tps vs = .Ok v := by
   refine ⟨_, (construct_iff hc).2 ⟨rfl, fun g hI => ?_⟩⟩
-  obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g hI
+  obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g (hE.trans hI)
   obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
     inv_body hB hF (hi g hI) hnb hT
   obtain ⟨r0', hr0, hev0⟩ := (hat.callsEnc hB A' fuel _ _).1.ok hr
@@ -1754,7 +1769,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       · cases hv'
     · cases hv'
     · cases hv'
-  | adt tps tps' hc htps hnb hi ha iha =>
+  | adt tps tps' hc htps hnb hi hE ha iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1766,11 +1781,11 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       subst htps
       have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
       obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
-        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb hT (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb))) hfn hv'
+        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hE hi hnb hT (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb)) (absurd hE)) hfn hv'
       exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'
-  | adtApp tps tps' hc ha htps hnb hi iha =>
+  | adtApp tps tps' hc ha htps hnb hi hE iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1782,8 +1797,34 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       subst htps
       have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
       obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
-        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hT (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2) hfn hv'
+        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hE hi hnb hT (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2 (absurd hE)) hfn hv'
       exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
+    · cases hv'
+    · cases hv'
+  | adtDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next vs' hvs' =>
+      obtain ⟨ws, hws⟩ := dropComps_ok hvs'
+      obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hws)
+      obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
+      exact ⟨_, by simp only [fevalA, hts]; exact construct_ctor (hB.ctorS _ _ _ hc) hI _ _ _ _⟩
+    · cases hv'
+    · cases hv'
+  | adtAppDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next vs' hvs' =>
+      obtain ⟨ws, hws⟩ := dropComps_ok hvs'
+      obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hws)
+      obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
+      exact ⟨_, by simp only [fevalA, hts]; exact construct_ctor (hB.pctorS _ _ _ hc) hI _ _ _ _⟩
     · cases hv'
     · cases hv'
   | sel sel he hk ihe =>

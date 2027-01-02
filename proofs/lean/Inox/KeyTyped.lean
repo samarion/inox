@@ -231,7 +231,7 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
         obtain ⟨⟨_, h1m⟩, ⟨_, hsm⟩⟩ := count_cons hm
         refine .tuple (.cons (ih hfo.1 h1 he.1 h1m) (typed_tuple (ihr hfo.2 (.tuple hs) ?_ (by rw [count_tuple]; exact hsm))))
         simp only [erase, he.2]
-  | adt hc hr _ ih =>
+  | adt hc hr _ _ ih =>
     intro hfo t ht he j m hm
     cases ht with
     | bag h => cases h
@@ -252,7 +252,7 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
     cases ht with
     | tparam => rw [count_upto.eq_def] at hm; cases hm
     | bag h => cases h
-  | app hc hr _ _ ih =>
+  | app hc hr _ _ _ ih =>
     intro hfo t ht he j m hm
     cases ht with
     | bag h => cases h

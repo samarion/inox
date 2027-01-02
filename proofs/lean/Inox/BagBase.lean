@@ -524,7 +524,7 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
   | @sort s args k h =>
     intro _ _
     obtain ⟨he, -, tps, h'⟩ := hF s args k h
-    simpa only [encTy] using sort_below hO h' he (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
+    simpa only [encTy] using sort_below hO h' he hB.ctorsIn (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
       (hp s args k tps h h'.len)
       (hI s args k h) fun T k h => ihn h.1 h.2.1 h.2.2
   | elem _ _ hfo ih => exact fun he hn => elem hfo (ih he hn)
@@ -628,9 +628,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.encInvs c s fs P S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
-    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.encInvs c s fs P) (hEI : EncInvs O P N S)
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
@@ -712,7 +712,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       b2 := {
     sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
     onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, counts := hCK
-    ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
+    ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP, encInv := hEI
     erased := erased, noBag := noBag
     closed := closed, funEq := hfe, elemTys := het
     ext := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i hi a a' b b' h1 h2
@@ -789,9 +789,9 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.encInvs c s fs P S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
-    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.encInvs c s fs P) (hEI : EncInvs O P N S)
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
@@ -825,7 +825,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hef : ∀ f, S.erased f = true → O.Respects ∧
       ∀ As, Inox.TypeFree.CallsErased As noGraph O Ps f ∧ Inox.TypeFree.CallsErased As noGraph O P f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hKB hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hKB hqF hqs cS cP pS pP hEI hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
 
 end
 

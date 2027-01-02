@@ -262,8 +262,9 @@ theorem primKind_ne_bag (k : Inox.Prim.PrimK) (i : Nat) : Kind.bag i ≠ primKin
 theorem wrap_tps_closed {cl : Bool} {Γ : Id → Option Kind} {b t : Expr} {tps : List Ty} {i : Nat} {u : Bool}
     (h : Encodes C.names (sigOf C) (teOf C) cl Γ b (.ADT C.names.wrap tps [t]) (.bag i) u)
     (hi : noTP (elemsAt C i) = true) : ∀ T ∈ tps, noTP T = true := by
-  cases h
-  case primOp => rename_i hk _; exact absurd hk (primKind_ne_bag _ _)
+  generalize hx : Expr.ADT C.names.wrap tps [t] = x at h
+  cases h <;> cases hx
+  case primOp => rename_i hk _ _; exact absurd hk (primKind_ne_bag _ _)
   all_goals simp only [List.mem_singleton, forall_eq]
   all_goals first
     | (rw [← refines_noTP ‹Refines _ _›, noTP_encTy_eq, teOf_noTP ‹teOf C _ _›]; exact hi)
@@ -352,6 +353,14 @@ theorem rebuildComps_teC (hel : elemsOk C.plain = true) : ∀ {ks : List Kind} {
       have hc : noTP A = true := by simpa using hT A List.mem_cons_self
       exact ⟨i, rfl, hA, dropAt_teC hel hc ht⟩
 
+theorem anyL_dropComps_inv {q : Ty → Bool} {d : Id} : ∀ {cs : List Expr} {Ts : List (Option Ty)},
+    cs.length = Ts.length → anyL (fun _ => false) q (dropComps d cs Ts) = false →
+    anyL (fun _ => false) q cs = false ∧ ∀ A, some A ∈ Ts → q A = false
+  | [], [], _, _ => ⟨rfl, by simp⟩
+  | c :: cs, T :: Ts, hl, h => by
+    have ih := anyL_dropComps_inv (q := q) (d := d) (cs := cs) (Ts := Ts) (by simpa using hl)
+    cases T <;> simp_all [dropComps, anyL, anyE]
+
 local macro "sb" : tactic => `(tactic| first
   | assumption
   | (apply_assumption <;> simp_all [anyE, anyL, anyPairs, anyPairs_append]))
@@ -433,16 +442,36 @@ theorem Encodes.teC (hel : elemsOk C.plain = true) {cl : Bool} {Γ : Id → Opti
     have hb'' : anyE (fun _ => false) (fun t => !noTP t) b'' = false := by simp_all [anyE, anyL]
     exact .mult i ⟨hT, hTc⟩ hk (ihe (by simp_all [anyE]) (by simp_all [anyE, anyL]))
       (ihb (by simp_all [anyE]) (operand_ann ob hb hi hb'')) ob
-  case adt cl Γ u c s fs tps tps' es es' hc htps hnb hi ha iha =>
+  case adt cl Γ u c s fs tps tps' es es' hc htps hnb hi hEi ha iha =>
     intro h1 h2
     have htc : ∀ t ∈ tps, noTP t = true := noTPs_of_any (by simp_all [anyE])
-    exact .adt tps tps' hc htps hnb (fun g hg => InvCall.teC (hi g hg) htc)
+    exact .adt tps tps' hc htps hnb (fun g hg => InvCall.teC (hi g hg) htc) hEi
       (iha (by simp_all [anyE]) (by simp_all [anyE]))
-  case adtApp cl Γ u c s fs ks tps tps' es es' hc ha htps hnb hi iha =>
+  case adtDrop cl Γ c s d fs Ts tps tps' es es' hc htps hnb hI hS hTs hck ha iha =>
+    intro h1 h2
+    have hl : es'.length = Ts.length := by
+      have := Encodes.tuple_length' ha rfl rfl
+      have := Inox.Bags.pairs_length hTs
+      simp only [List.length_map] at *
+      omega
+    obtain ⟨h2e, h2T⟩ := anyL_dropComps_inv (q := fun t => !noTP t) (d := d) hl (by simp_all [anyE])
+    exact .adtDrop tps tps' hc htps hnb hI hS (rebuildComps_teC hel h2T hTs) hck
+      (iha (by simp_all [anyE]) (by simpa [anyE] using h2e))
+  case adtAppDrop cl Γ c s d fs ks Ts tps tps' es es' hc htps hnb hI hS hTs hck ha iha =>
+    intro h1 h2
+    have hl : es'.length = Ts.length := by
+      have := Encodes.tuple_length' ha rfl rfl
+      have := Inox.Bags.pairs_length hTs
+      simp only [List.length_map] at *
+      omega
+    obtain ⟨h2e, h2T⟩ := anyL_dropComps_inv (q := fun t => !noTP t) (d := d) hl (by simp_all [anyE])
+    exact .adtAppDrop tps tps' hc htps hnb hI hS (rebuildComps_teC hel h2T hTs) hck
+      (iha (by simp_all [anyE]) (by simpa [anyE] using h2e))
+  case adtApp cl Γ u c s fs ks tps tps' es es' hc ha htps hnb hi hEi iha =>
     intro h1 h2
     have htc : ∀ t ∈ tps, noTP t = true := noTPs_of_any (by simp_all [anyE])
     exact .adtApp tps tps' hc (iha (by simp_all [anyE]) (by simp_all [anyE])) htps hnb
-      (fun g hg => InvCall.teC (hi g hg) htc)
+      (fun g hg => InvCall.teC (hi g hg) htc) hEi
   case callPoly cl Γ u f is tps ks k es es' hf hts hnb hu hcl ha iha =>
     intro h1 h2
     have htc : ∀ t ∈ tps, noTP t = true := noTPs_of_any (by simp_all [anyE])

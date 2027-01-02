@@ -668,6 +668,32 @@ noncomputable def qParamOkOf (C : Coverage) (t : Ty) : Bool :=
   | some k => kindEq k (kindOf (K0 C) (erase t))
   | none => false
 
+/-- Whether every field marked `true` in `ms` has a bag kind `.bag i` with `i < top C` whose element type is in
+`dropTys` and `noBag`. -/
+noncomputable def adtChecksOk (C : Coverage) (ms : List Bool) (ks : List Kind) : Bool :=
+  (List.range ms.length).all fun j =>
+    !(ms[j]? == some true) || match ks[j]? with
+      | some (.bag i) => decide (i < top C) && C.sig.sig.dropTys (encTy C.names (elemsAt C i)) &&
+          noBag C.names (elemsAt C i)
+      | _ => false
+
+/-- Whether the encoder accepts a constructor call `c tps`: for a sort with an invariant only in the encoded program,
+`drop` is present and every field marked by `encChecks` is a bag whose element type is in `dropTys` and `noBag`. -/
+noncomputable def adtOkOf (C : Coverage) (c : Id) (tps : List Ty) : Bool :=
+  let check (s : Id) (ks : List Kind) : Bool :=
+    if (C.sig.invs.lookup s).isNone && (C.sig.encInvs.lookup s).isSome then
+      C.sig.sig.drop.isSome && adtChecksOk C ((C.sig.encChecks.lookup c).getD []) ks
+    else true
+  match C.sig.pctors.lookup c with
+  | some (s, fs) =>
+    if genOf C s then check s ((substFields (argKinds (K0 C) s (erase_all tps)) fs).map Prod.snd)
+    else match C.sig.ctors.lookup c with
+      | some (s', fs') => check s' (fs'.map Prod.snd)
+      | none => true
+  | none => match C.sig.ctors.lookup c with
+    | some (s, fs) => check s (fs.map Prod.snd)
+    | none => true
+
 /-- `K0` with the elements and the calls that the encoder takes. -/
 noncomputable def K_of (C : Coverage) : EncCfg :=
   { K0 C with
@@ -679,7 +705,10 @@ noncomputable def K_of (C : Coverage) : EncCfg :=
     dropTys := C.sig.sig.dropTys
     keyOk := keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true)
     quant := true
-    qParamOk := qParamOkOf C }
+    qParamOk := qParamOkOf C
+    encInv := fun s => (C.sig.invs.lookup s).isNone && (C.sig.encInvs.lookup s).isSome
+    encChecks := fun c => (C.sig.encChecks.lookup c).getD []
+    adtOk := adtOkOf C }
 
 theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
   kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl rfl t
@@ -3245,15 +3274,109 @@ def UnintDeclGen (C : Coverage) (R0 : InputRead) : Prop :=
 
 theorem UnintDecl.gen (h : UnintDecl C R0) : UnintDeclGen C R0 := fun f us ts u hd => .inl (h f us ts u hd)
 
+/-- Computable version of `adtChecksOk`, reading element types from `C.elems` under `i < top C`. -/
+def adtChecksOkC (C : Coverage) (ms : List Bool) (ks : List Kind) : Bool :=
+  (List.range ms.length).all fun j =>
+    !(ms[j]? == some true) || match ks[j]? with
+      | some (.bag i) => decide (i < top C) && C.sig.dropTys.any (tyEq (encTy C.names (elemTy C.elems i))) &&
+          noBag C.names (elemTy C.elems i)
+      | _ => false
+
+theorem adtChecksOk_of_C {C : Coverage} {ms : List Bool} {ks : List Kind}
+    (h : adtChecksOkC C ms ks = true) : adtChecksOk C ms ks = true := by
+  simp only [adtChecksOkC, adtChecksOk, List.all_eq_true] at h ⊢
+  intro j hj
+  have h' := h j hj
+  by_cases hm : (ms[j]? == some true) = true
+  · simp only [hm, Bool.not_true, Bool.false_or] at h' ⊢
+    cases hk : ks[j]? with
+    | none => simp [hk] at h'
+    | some k =>
+      cases k with
+      | bag i =>
+        simp only [hk, Bool.and_eq_true, decide_eq_true_eq] at h' ⊢
+        refine ⟨⟨h'.1.1, ?_⟩, ?_⟩
+        · simpa [elemsAt, h'.1.1, CSig.sig] using h'.1.2
+        · simpa [elemsAt, h'.1.1] using h'.2
+      | _ => simp [hk] at h'
+  · simp [hm]
+
+/-- Whether the coverage accepts arbitrary pure closures constructing values of declared types: either there are no
+sorts with an invariant only in the encoded program, or every such sort is non-generic (no type parameters) and `drop`
+covers all of its marked bag fields. Analogous to `valsPlainCheck` (`Fit.lean:651`): `dropInterpsOf` only defines
+`$drop` on finite `C.sig.dropTys`, so a polymorphic tidy sort cannot be constructed at arbitrary declared types in an
+unconstrained pure closure. -/
+def encInvsPureCheck (C : Coverage) : Bool :=
+  C.sig.encInvs.isEmpty || (C.sig.drop.isSome && C.sig.encInvs.all fun (s, _) =>
+    (C.sig.invs.lookup s).isNone && !genOf C s &&
+      C.sig.ctors.all fun (c, s', fs) =>
+        s' != s || adtChecksOkC C ((C.sig.encChecks.lookup c).getD []) (fs.map Prod.snd))
+
 /-- The definitions of the input `R0`, but its functions, are those of the signature of the coverage, with the
 kinds that `K_of C` gives their types, and so are the types of functions that quantifiers range over. -/
 def fitBase (C : Coverage) (R0 : InputRead) : Bool :=
-  (C.sig.totalFns && dropElemsCheck C) && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
+  (C.sig.totalFns && (dropElemsCheck C && encInvsPureCheck C)) && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
     C.sig.ctors.all (fun e => genOf C e.2.1 || entryOk C R0.ctors R0.sorts false e) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) &&
     C.sig.invs.all (fun e => if genOf C e.1 then invGenIn R0 e else invIn C e) &&
     C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C) &&
     eqSortsCheck C R0.ctors R0.sorts
+
+theorem fitBase_adtOk {R0 : InputRead} (hf : fitBase C R0 = true) (c : Id) (tps : List Ty) :
+    (K_of C).adtOk c tps = true := by
+  simp only [fitBase, Bool.and_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hdr⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hf
+  have hp := hdr.2
+  simp only [encInvsPureCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
+  show adtOkOf C c tps = true
+  unfold adtOkOf
+  rcases hp with hnil | ⟨hdrop, hall⟩
+  · cases C.sig.pctors.lookup c with
+    | none => cases C.sig.ctors.lookup c <;> simp [hnil]
+    | some p =>
+      obtain ⟨s, fs⟩ := p
+      by_cases hg : genOf C s = true
+      · simp [hg, hnil]
+      · cases C.sig.ctors.lookup c <;> simp [hg, hnil]
+  · have hcheck : ∀ (s : Id) (ks : List Kind),
+        ((C.sig.invs.lookup s).isNone = true → (C.sig.encInvs.lookup s).isSome = true →
+          adtChecksOk C ((C.sig.encChecks.lookup c).getD []) ks = true) →
+        (if (C.sig.invs.lookup s).isNone && (C.sig.encInvs.lookup s).isSome then
+          C.sig.sig.drop.isSome && adtChecksOk C ((C.sig.encChecks.lookup c).getD []) ks
+        else true) = true := by
+      intro s ks hks
+      by_cases hc : ((C.sig.invs.lookup s).isNone && (C.sig.encInvs.lookup s).isSome) = true
+      · simp only [hc, ite_true, Bool.and_eq_true]
+        simp only [Bool.and_eq_true] at hc
+        exact ⟨by simpa [CSig.sig] using hdrop, hks hc.1 hc.2⟩
+      · simp [hc]
+    have hctorOk : ∀ s fs, C.sig.ctors.lookup c = some (s, fs) →
+        (if (C.sig.invs.lookup s).isNone && (C.sig.encInvs.lookup s).isSome then
+          C.sig.sig.drop.isSome && adtChecksOk C ((C.sig.encChecks.lookup c).getD []) (fs.map Prod.snd)
+        else true) = true := by
+      intro s fs hl
+      refine hcheck s (fs.map Prod.snd) fun _ he => ?_
+      obtain ⟨g, hg⟩ := Option.isSome_iff_exists.1 he
+      have hrow := (hall (s, g) (lookup_mem hg)).2 (c, s, fs) (lookup_mem hl)
+      simp only [Bool.or_eq_true, bne_self_eq_false, Bool.false_or] at hrow
+      exact adtChecksOk_of_C hrow
+    cases hpct : C.sig.pctors.lookup c with
+    | none =>
+      cases hct : C.sig.ctors.lookup c with
+      | none => rfl
+      | some p => exact hctorOk p.1 p.2 hct
+    | some p =>
+      obtain ⟨s, fs⟩ := p
+      by_cases hg : genOf C s = true
+      · simp only [hg, ite_true]
+        refine hcheck s _ fun _ he => ?_
+        obtain ⟨g, hg'⟩ := Option.isSome_iff_exists.1 he
+        have hng := (hall (s, g) (lookup_mem hg')).1.2
+        simp [hg] at hng
+      · simp only [hg, Bool.false_eq_true, ite_false]
+        cases hct : C.sig.ctors.lookup c with
+        | none => rfl
+        | some q => exact hctorOk q.1 q.2 hct
 
 /-- **The calls of a function `g` of the input are in `sigOf C`**, at any type arguments `tps` of the
 types `itps` as many as its type parameters. -/
@@ -3405,6 +3528,52 @@ theorem qParamOkOf_sound (hel : elemsOk C.plain = true) {t : Ty} (h : qParamOkOf
       simp [CSig.noPreds] at hm
   · cases h
 
+theorem kindsOf_getElem? (K : EncCfg) : ∀ (us : List Ty) (j : Nat),
+    (kindsOf K us)[j]? = us[j]?.map (kindOf K)
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: us, j + 1 => kindsOf_getElem? K us j
+
+theorem kindOf_erased_bag_inv (K : EncCfg) {u : Ty} {i : Nat} (he : erase u = u) (h : kindOf K u = .bag i) :
+    ∃ t, u = .BagType t ∧ erase t = t ∧ K.bag t = i := by
+  cases u <;> simp_all [erase, kindOf]
+
+theorem erased_of_mem_all : ∀ {us : List Ty} {u : Ty}, erase_all us = us → u ∈ us → erase u = u
+  | _ :: us, u, h, hu => by
+    simp only [erase_all, List.cons.injEq] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact erased_of_mem_all h.2 hu
+
+theorem adtChecksOk_sound (hel : elemsOk C.plain = true) {ms : List Bool} {us : List Ty}
+    (h : adtChecksOk C ms (kindsOf (K_of C) (erase_all us)) = true) {j : Nat} (hj : ms[j]? = some true) :
+    ∃ A, (adtDropTys C.names (K_of C) ms (erase_all us))[j]? = some (some A) := by
+  have hlt : j < ms.length := by
+    by_contra hn; simp [List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hj
+  have hrow := List.all_eq_true.1 h j (List.mem_range.2 hlt)
+  simp only [hj, beq_self_eq_true, Bool.not_true, Bool.false_or] at hrow
+  rw [kindsOf_getElem?] at hrow
+  cases hu : (erase_all us)[j]? with
+  | none => simp [hu] at hrow
+  | some u =>
+    simp only [hu, Option.map_some] at hrow
+    cases hk : kindOf (K_of C) u with
+    | bag i =>
+      simp only [hk, Bool.and_eq_true, decide_eq_true_eq] at hrow
+      obtain ⟨⟨hi, hdt⟩, hnb⟩ := hrow
+      have heu : erase u = u := erased_of_mem_all (erase_all_erase_all us) (List.mem_of_getElem? hu)
+      obtain ⟨t, rfl, het, hbi⟩ := kindOf_erased_bag_inv (K_of C) heu hk
+      have hbi' : bagOf C t = i := by simpa [K_of, K0, het] using hbi
+      have hmem : (i, t) ∈ C.elems := hbi' ▸ bagOf_lt (hbi'.symm ▸ hi)
+      have heq : elemsAt C i = t := by
+        simp only [elemsAt, hi, ↓reduceIte]
+        exact (elems_plain hel (i, t) hmem).2
+      rw [heq] at hdt hnb
+      refine ⟨encTy C.names t, ?_⟩
+      rw [adtDropTys_getElem?, hj, hu]
+      simp [K_of, K0, het, rebuildT, hdt, hnb]
+    | _ => simp [hk] at hrow
+
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
@@ -3413,29 +3582,10 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
   simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hdr⟩, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
   have hgen : ∀ s, (K_of C).gen s = genOf C s := fun _ => rfl
-  refine
-    { totalFns := by simpa [sigOf, CSig.sig] using htot
-      flatFns := rfl
-      ctor := ?_
-      inv := ?_
-      sel := ?_
-      call := hcall
-      ucall := hucall
-      bagOp := fun t hok => teOf_eq hel (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
-      bagLit := fun base hok => ?_
-      bagKind := fun t hok => ?_
-      cmp := fun ps hp h => ?_
-      closed := fun x t => fv_erase x t
-      fresh := fun x e h => h ▸ freshOf_not_free e
-      merge := fun f h => by simp [K_of, K0] at h
-      mergeTys := fun h => by simp [K_of, K0] at h
-      drop := fun _ h => h
-      dropTys := fun _ h => h
-      lam := fun _ _ => trivial
-      keyTy := fun _ h => keyTy_sigOf h
-      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn)
-      quant := fun _ h => qParamOkOf_sound hel h }
-  · -- constructors
+  have hctor : ∀ c s tps fts, ctor_sort R0.ctors c = some s → field_types R0.ctors R0.sorts s tps c = some fts →
+      ((K_of C).gen s = false → ∃ fs, (sigOf C).ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf (K_of C) fts) ∧
+      ((K_of C).gen s = true → ∃ fs, (sigOf C).pctors c = some (s, fs) ∧
+        (substFields (argKinds (K_of C) s tps) fs).map Prod.snd = kindsOf (K_of C) fts) := by
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
     split at hcs
@@ -3489,6 +3639,81 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
             rw [substFields_snd, argKinds_params (hin' rfl) hlen, pkinds_subst C hlen _ _ (fieldsOf_kinds hfo)]
       · cases hfs
     · cases hcs
+  refine
+    { totalFns := by simpa [sigOf, CSig.sig] using htot
+      flatFns := rfl
+      ctor := hctor
+      encInv := fun s => ?_
+      encChecks := fun _ => rfl
+      adtOk := fun c s tps fts hcs hi hadt hfs => ?_
+      inv := ?_
+      sel := ?_
+      call := hcall
+      ucall := hucall
+      bagOp := fun t hok => teOf_eq hel (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
+      bagLit := fun base hok => ?_
+      bagKind := fun t hok => ?_
+      cmp := fun ps hp h => ?_
+      closed := fun x t => fv_erase x t
+      fresh := fun x e h => h ▸ freshOf_not_free e
+      merge := fun f h => by simp [K_of, K0] at h
+      mergeTys := fun h => by simp [K_of, K0] at h
+      drop := fun _ h => h
+      dropTys := fun _ h => h
+      lam := fun _ _ => trivial
+      keyTy := fun _ h => keyTy_sigOf h
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr.1 h hn)
+      quant := fun _ h => qParamOkOf_sound hel h }
+  · -- encInv
+    by_cases hi : (K_of C).encInv s = true
+    · simp only [hi, ite_true]
+      simp only [K_of, Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isSome_iff_ne_none] at hi
+      exact hi.1
+    · simp only [hi, ite_false]
+      have hi' : ¬ ((C.sig.invs.lookup s).isNone = true ∧ (C.sig.encInvs.lookup s).isSome = true) := by
+        simpa [K_of, Bool.and_eq_true] using hi
+      show (match C.sig.invs.lookup s with | some g => some g | none => C.sig.encInvs.lookup s) = C.sig.invs.lookup s
+      cases h1 : C.sig.invs.lookup s with
+      | some _ => rfl
+      | none =>
+        cases h2 : C.sig.encInvs.lookup s with
+        | none => rfl
+        | some _ => exact absurd ⟨by simp [h1], by simp [h2]⟩ hi'
+  · -- adtOk
+    rw [subst_nils] at hfs
+    simp only [K_of, Bool.and_eq_true] at hi
+    have hct := hctor c s (erase_all tps) fts hcs hfs
+    have harg : argKinds (K0 C) s (erase_all tps) = argKinds (K_of C) s (erase_all tps) := by
+      simp only [argKinds, kindsOf_congr (K := K0 C) (K' := K_of C) rfl rfl rfl rfl]
+      rfl
+    have hres : C.sig.sig.drop.isSome = true ∧
+        adtChecksOk C ((C.sig.encChecks.lookup c).getD []) (kindsOf (K_of C) fts) = true := by
+      unfold adtOkOf at hadt
+      by_cases hg : genOf C s = true
+      · obtain ⟨fs, hl, hks⟩ := hct.2 (by simpa [hgen] using hg)
+        change C.sig.pctors.lookup c = some (s, fs) at hl
+        simp only [hl, hg, ite_true, hi.1, hi.2, Bool.and_self] at hadt
+        rw [harg, hks] at hadt
+        exact Bool.and_eq_true_iff.1 hadt
+      · have hgf : genOf C s = false := Bool.eq_false_iff.2 hg
+        obtain ⟨fs, hl, hks⟩ := hct.1 (by simpa [hgen] using hgf)
+        change C.sig.ctors.lookup c = some (s, fs) at hl
+        cases hp : C.sig.pctors.lookup c with
+        | none =>
+          simp only [hp, hl, hi.1, hi.2, Bool.and_self, ite_true] at hadt
+          rw [hks] at hadt
+          exact Bool.and_eq_true_iff.1 hadt
+        | some p =>
+          obtain ⟨s', fs'⟩ := p
+          obtain ⟨_, _, _, _, _, hc', -⟩ := entry_of (hpe _ (lookup_mem hp))
+          unfold ctor_sort at hcs
+          rw [hc'] at hcs
+          cases hcs
+          simp only [hp, hgf, Bool.false_eq_true, ite_false, hl, hi.1, hi.2, Bool.and_self, ite_true] at hadt
+          rw [hks] at hadt
+          exact Bool.and_eq_true_iff.1 hadt
+    refine ⟨hres.1, fun j hj => adtChecksOk_sound hel ?_ hj⟩
+    rwa [kindsOf_erase]
   · -- invariants
     intro s g tps c fts hg hfs hio
     refine ⟨fun hgn => ?_, fun hgn => ?_⟩

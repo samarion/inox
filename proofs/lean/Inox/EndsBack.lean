@@ -496,7 +496,7 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ 
     (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
     (hlt : ∀ m < n, SB O Ps P N R E T0 S A A' m) {Te : Nat → Ty → Prop} {u : Bool} {c s : Id}
     {fs : List (Id × Kind)} {Fq Fq' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps Fq)
-    (hc' : CtorIn S.invs c s fs P Fq')
+    (hc' : CtorIn S.encInvs c s fs P Fq') (hEi : S.encInvs s = S.invs s)
     {tps : List Ty} {k : Kind} (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k)
     (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
@@ -505,7 +505,7 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ 
     (hfn : fuel ≤ n)
     (hv : fconstructA A' noGraph O P fuel env' c (encTys N tps) vs' = .Stuck) :
     fconstructA A noGraph O Ps fuel env c tps vs = .Stuck := by
-  rw [construct_eq hc'] at hv
+  rw [construct_eq hc', hEi] at hv
   rw [construct_eq hc]
   cases hI : S.invs s with
   | none => rw [hI] at hv; cases hv
@@ -822,6 +822,81 @@ theorem entries_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       rw [a]
       exact Back.stuck
     | OutOfFuel => exact Back.oof
+
+theorem Back.ok' {α : Type} {Rk : α → α → Prop} {a b : α} (h : Rk a b) : Back Rk (.Ok a) (.Ok b) :=
+  ⟨fun e => (nomatch e), fun _ e => .inr ⟨_, rfl, by cases e; exact h⟩⟩
+
+/-- `Back` of a list of arguments, from the facts of its first one and `Back` of the others. -/
+theorem back_cons {A A' : Asm} {fuel : Int} {env env' : Env} {β : Type} {Q : β → Value → Prop} {T : β} {Ts : List β}
+    {x c' : Expr} {xs cs' : List Expr}
+    (hc : fevalA A noGraph O Ps fuel env x = .Stuck ∨ fevalA A' noGraph O P fuel env' c' = .OutOfFuel ∨
+      ∃ v w, fevalA A noGraph O Ps fuel env x = .Ok v ∧ fevalA A' noGraph O P fuel env' c' = .Ok w ∧ Q T w)
+    (hr : Back (fun _ ws => Inox.Bags.Pairs Q Ts ws) (feval_listA A noGraph O Ps fuel env xs)
+      (feval_listA A' noGraph O P fuel env' cs')) :
+    Back (fun _ ws => Inox.Bags.Pairs Q (T :: Ts) ws) (feval_listA A noGraph O Ps fuel env (x :: xs))
+      (feval_listA A' noGraph O P fuel env' (c' :: cs')) := by
+  rcases hc with h | h | ⟨v, w, h1, h2, hw⟩
+  · rw [Inox.Prim.listA_cons_stuck.2 (.inl h)]; exact Back.stuck
+  · rw [Inox.Prim.listA_cons_oof.2 (.inl h)]; exact Back.oof
+  · rcases Back.cases hr with ⟨e3, e4⟩ | e3 | ⟨_, e3, e4⟩ | ⟨_, ws, e3, e4, hws⟩
+    · rw [Inox.Prim.listA_cons_stuck.2 (.inr ⟨⟨_, h1⟩, e4⟩)]; exact Back.stuck
+    · rw [Inox.Prim.listA_cons_oof.2 (.inr ⟨⟨_, h2⟩, e3⟩)]; exact Back.oof
+    · rw [Inox.Prim.listA_cons_stuck.2 (.inr ⟨⟨_, h1⟩, e4⟩)]; exact Back.stuck
+    · rw [feval_list_cons h1 e4, feval_list_cons h2 e3]; exact Back.ok' (Inox.Bags.Pairs.cons hw hws)
+
+/-- The arguments of a constructor with dropped fields (`dropComps`), read one by one: where the encoded ones are
+stuck, the input's are, and where the encoded ones give values, the input's are stuck or give values, and the
+dropped fields are dropped bags. -/
+theorem dropList_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.eqs s = none) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
+    {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) {d : Id} (hS : S.drop = some d) :
+    ∀ {ks : List Kind} {Ts : List (Option Ty)}, Inox.Bags.Pairs (RebuildAt S N O T0 (env_types env')) ks Ts →
+    ∀ {es es' : List Expr}, EachStuck O Ps P N R E T0 S A A' n Te Γ ks es es' →
+    Back (fun _ vs'' => Inox.Bags.Pairs (fun T v => T ≠ none → Dropped N v) Ts vs'')
+      (feval_listA A noGraph O Ps fuel env es) (feval_listA A' noGraph O P fuel env' (dropComps d es' Ts)) := by
+  intro ks Ts h
+  induction h with
+  | nil =>
+    intro es es' he
+    cases es <;> cases es' <;> try exact (he : False).elim
+    simp only [dropComps, feval_listA]
+    exact Back.ok' (Rk := fun (_ : List Value) (vs'' : List Value) =>
+      Inox.Bags.Pairs (fun T v => T ≠ none → Dropped N v) [] vs'') (a := []) .nil
+  | @cons k T ks Ts hkT _ ih =>
+    intro es es' he
+    cases es <;> cases es' <;> try exact (he : False).elim
+    rename_i x xs x' xs'
+    obtain ⟨⟨_, hx⟩, cx, hxs⟩ := he
+    have Bx := back_of hB h0 hSo hF hasms hA hx hE (cx _ _ hE fuel hfn)
+    have IH := ih hxs
+    rcases hkT with rfl | ⟨i, A0, rfl, rfl, hT, eT⟩
+    · refine back_cons (c' := x') ?_ IH
+      rcases Back.cases Bx with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hR⟩
+      · exact .inl e2
+      · exact .inr (.inl e1)
+      · exact .inl e2
+      · exact .inr (.inr ⟨v, v', e2, e1, fun h => absurd rfl h⟩)
+    · refine back_cons (c' := .UninterpretedCall d [A0] [x']) ?_ IH
+      rcases Back.cases Bx with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hR⟩
+      · exact .inl e2
+      · exact .inr (.inl (by simp only [fevalA, feval_listA, e1]))
+      · exact .inl e2
+      obtain ⟨v'', F, -, e3, hd⟩ := drop_rel hB hS hT hR
+      have m1 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+        (Int.le_max_left fuel F) x' env'
+      rw [e1] at m1
+      have e1' : fevalA A' noGraph O P (max fuel F) env' x' = .Ok v' := by
+        rcases m1 with h | h
+        · cases h
+        · exact h
+      have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+        (Int.le_max_left fuel F) (.UninterpretedCall d [A0] [x']) env'
+      rw [e3 _ (Int.le_max_right _ _) A' env' [A0] [x'] eT (by simp only [feval_listA, e1'])] at hmo
+      rcases hmo with h | h
+      · exact .inr (.inl h)
+      · exact .inr (.inr ⟨v, v'', e2, h.symm, fun _ => hd⟩)
 
 /-- **Where an encoding with the converse is stuck, the expression of the input is stuck at the
 same fuel.** -/
@@ -1502,7 +1577,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
           ⟨.of hB.sound hTu.1 hTu.2 (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
       · exact uninterp_stuck hIS hrS e2 hf0 (bind_all_stuck (rel_tuple_len hR) hbs')
     · rw [uninterp_oof e1 hf0] at hv'; cases hv'
-  | adt tps tps' hc htps hnb hi ha iha =>
+  | adt tps tps' hc htps hnb hi hEi ha iha =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -1515,9 +1590,9 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · simp only [e1, reduceCtorEq] at hv'
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
-    exact construct_stuck hB h0 hSo hF hasms hA ihn (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb hE.1
-      (Rel.adt hc hR (.inr (tps_enc hB.sound N hE.1.2.2.1 hnb))) hfn hv'
-  | adtApp tps tps' hc ha htps hnb hi iha =>
+    exact construct_stuck hB h0 hSo hF hasms hA ihn (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hEi hi hnb hE.1
+      (Rel.adt hc hR (.inr (tps_enc hB.sound N hE.1.2.2.1 hnb)) (absurd hEi)) hfn hv'
+  | adtApp tps tps' hc ha htps hnb hi hEi iha =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -1530,8 +1605,8 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · simp only [e1, reduceCtorEq] at hv'
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
-    exact construct_stuck hB h0 hSo hF hasms hA ihn (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hE.1
-      (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2.1 hnb).1 (tps_enc hB.sound N hE.1.2.2.1 hnb).2) hfn hv'
+    exact construct_stuck hB h0 hSo hF hasms hA ihn (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hEi hi hnb hE.1
+      (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2.1 hnb).1 (tps_enc hB.sound N hE.1.2.2.1 hnb).2 (absurd hEi)) hfn hv'
   | app hff hcl1 hf ha ihf iha =>
     intro hcl
     subst hcl
@@ -2190,7 +2265,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · exact e2
     exfalso
     have eT := ht O hB.sound T0 _ _ hE.1.weak
-    obtain ⟨v'', F, -, hF⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
+    obtain ⟨v'', F, -, hF, -⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
     have m1 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
       (Int.le_max_left fuel F) e' env'
     rw [e1] at m1
@@ -2235,6 +2310,60 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
       (Int.le_max_left fuel F) (rebuildTuple d Ts e') env'
     rw [hF _ (Int.le_max_right _ _) A' env' e' rfl e1'] at hmo
     rw [show fevalA A' noGraph O P fuel env' (rebuildTuple d Ts e') = _ from hv'] at hmo
+    rcases hmo with h | h <;> cases h
+  | @adtDrop _ _ c _ d _ Ts tps tps' _ es' hc htps hnb hI hS hTs hck ha iha =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    subst htps
+    have Bl := dropList_back hB h0 hSo hF hasms hA hE hfn hS (rebuildAt_of hB hS hE.1 hTs)
+      ((iha rfl).2 _ _ _ rfl rfl rfl)
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Bl with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs'', e1, e2, hd⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    exfalso
+    simp only [e1] at hv'
+    obtain ⟨m, hm⟩ := construct_drop hB (hB.ctor _ _ _ hc) (.inl hc) hI (dropped_checks hck hd) (encTys N tps)
+    have m2 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel m) (.Tuple (dropComps d es' Ts)) env'
+    simp only [fevalA, e1] at m2
+    have hl : feval_listA A' noGraph O P (max fuel m) env' (dropComps d es' Ts) = .Ok vs'' := by
+      rcases m2 with h | h
+      · cases h
+      · split at h <;> simp_all
+    have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel m) (.ADT c (encTys N tps) (dropComps d es' Ts)) env'
+    simp only [fevalA, e1, hv', hl, hm _ (Int.le_max_right _ _) A' env'] at hmo
+    rcases hmo with h | h <;> cases h
+  | @adtAppDrop _ _ c _ d _ _ Ts tps tps' _ es' hc htps hnb hI hS hTs hck ha iha =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    subst htps
+    have Bl := dropList_back hB h0 hSo hF hasms hA hE hfn hS (rebuildAt_of hB hS hE.1 hTs)
+      ((iha rfl).2 _ _ _ rfl rfl rfl)
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Bl with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs'', e1, e2, hd⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    exfalso
+    simp only [e1] at hv'
+    obtain ⟨m, hm⟩ := construct_drop hB (hB.pctor _ _ _ hc) (.inr hc) hI (dropped_checks hck hd) (encTys N tps)
+    have m2 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel m) (.Tuple (dropComps d es' Ts)) env'
+    simp only [fevalA, e1] at m2
+    have hl : feval_listA A' noGraph O P (max fuel m) env' (dropComps d es' Ts) = .Ok vs'' := by
+      rcases m2 with h | h
+      · cases h
+      · split at h <;> simp_all
+    have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel m) (.ADT c (encTys N tps) (dropComps d es' Ts)) env'
+    simp only [fevalA, e1, hv', hl, hm _ (Int.le_max_right _ _) A' env'] at hmo
     rcases hmo with h | h <;> cases h
   | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
     intro hcl

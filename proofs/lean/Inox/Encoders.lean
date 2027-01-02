@@ -36,6 +36,7 @@ where `<elem>` is `(Elem k v)` when `v` is a positive literal, `(Elem k 0)` when
 literal, and `(Elem k (ite (> v 0) v 0))` otherwise, and where the operand `<b>` is the tree `t` when
 `b` is encoded as `(Bag t)`, `(ite c <b1> <b2>)` when `b` is `(ite c b1 b2)`, and `(tree b)`
 otherwise. With `map-merge`, `(map.merge mask m1 m2)` is the call of the encoder's `mapMerge`.
+A bag of a field of a constructor may be `($drop <b>)`, the bag `<b>` without its empty keys.
 The symbols of an encoder are those of the sources that stand for an identifier of its name that
 the input doesn't have, and the source definitions of the datatypes `Bag` and `BagTree` and of the
 functions `get`, `treeGet`, `sameOn`, `equals` and `inv` must be those of the encoder.
@@ -311,6 +312,15 @@ mutual
 /-- Checks that `o` is what the encoders make of `i`, where the variables that `i` binds face
 those that `bound` gives. -/
 partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
+  let bags := r.encoders.contains "bags"
+  -- a bag field of a constructor that keeps its bags tidy: `$drop` leaves out the empty keys
+  match bags, o with
+  | true, .expr [.expr [.atom "as", d, .expr [_]], o2] =>
+    if r.theory d "uninterpreted" "$drop" then r.relate i o2 bound else r.relate0 i o bound
+  | _, _ => r.relate0 i o bound
+
+/-- `relate` where `o` is not a tidy bag. -/
+partial def relate0 (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
   let bags := r.encoders.contains "bags"
   let all (xs ys : List Sexp) : Lower Unit :=
     if xs.length != ys.length then no i o

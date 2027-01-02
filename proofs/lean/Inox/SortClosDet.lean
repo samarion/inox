@@ -298,7 +298,7 @@ theorem sort_clos_det {a : Bool} {n : Nat} {tys tys' : List TypeBinding} {s : Id
   · obtain ⟨c, ps, vs', rfl, hcd, hv⟩ := (sort_typed_iff hO hT sP).1 hv
     have hcp := cP' c ps hcd
     cases hr with
-    | @app _ _ _ _ us _ _ _ h' hr htps hnb =>
+    | @app _ _ _ _ us _ _ _ h' hr htps hnb _ =>
     obtain ⟨_, e, hE2⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
     cases e
     obtain ⟨m, fs, h1, h2, h3, hF⟩ := fields hs hcp
@@ -318,7 +318,8 @@ theorem sort_clos_det {a : Bool} {n : Nat} {tys tys' : List TypeBinding} {s : Id
     obtain ⟨m, fs, h1, h2, h3, hF⟩ := fields hs hcp
     obtain ⟨vs, ws', hr, q, t⟩ := hF.exist [] [] vs' h1 hv
     exact ⟨.ADTV c (erase_all (O.resolve_all tys args)) vs, ⟨.ADTV c (erase_all (O.resolve_all tys' args')) ws',
-      .app h2 hr (by rw [e1, e2]) (by rw [e1]; exact e3), Inox.Equivalent.ev_adt q⟩,
+      .app h2 hr (by rw [e1, e2]) (by rw [e1]; exact e3)
+        (absurd ((hB.ctorsIn.encInvs (.inr h2) sP).trans hi.symm)), Inox.Equivalent.ev_adt q⟩,
       (sort_typed_iff hO hT sS).2 ⟨c, ps, vs, rfl, cS c ps hcp, t⟩⟩
   · obtain ⟨c, ps, vs, rfl, hcd, hv⟩ := (sort_typed_iff hO hT sS).1 hv
     have hcp := cS' c ps hcd
