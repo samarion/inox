@@ -270,52 +270,10 @@ theorem linked_andG (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm} {x' : SmtT
   rw [out_keep hx ho] at h
   rw [plainOf_unmarked (hu q hq)]; exact dec_of_holds_andC hF hw h q hq
 
-theorem orParts_foldr : ∀ {xs : List SmtTerm}, (∀ x ∈ xs, x ≠ .Boolean false) →
-    orParts (xs.foldr .or (.Boolean false)) = xs
-  | [], _ => by simp [orParts]
-  | x :: xs, h => by
-    simp only [List.foldr_cons, orParts]
-    rw [orParts_foldr fun y hy => h y (by simp [hy])]
-
-/-- Where the negation of a disjunction holds, the negation of each of its operands does. -/
 theorem holds_negate_of_orC (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm} (h : Holds K (w (notC (orC g)))) :
     ∀ q ∈ g, orFlat q = [q] → q ≠ .Boolean false →
-      Holds K (w (negate 1000 q)) ∨ Holds K (w (negate 999 q)) := by
-  rw [orC_eq] at h
-  have hno : ∀ x ∈ simpler (.Boolean false) (.Boolean true) (g.flatMap orFlat), x ≠ .Boolean false := by
-    intro x hx
-    unfold simpler at hx
-    simp only [List.mem_eraseDups] at hx
-    have : x ∈ List.filter (· != SmtTerm.Boolean false) (g.flatMap orFlat) := by
-      split at hx
-      · exact List.mem_of_mem_take hx
-      · exact hx
-    simpa using (List.mem_filter.mp this).2
-  have hres : ∀ x ∈ simpler (.Boolean false) (.Boolean true) (g.flatMap orFlat),
-      Holds K (w (negate 1000 x)) ∨ Holds K (w (negate 999 x)) := by
-    generalize simpler (.Boolean false) (.Boolean true) (g.flatMap orFlat) = xs at h hno ⊢
-    rcases xs with _ | ⟨y, _ | ⟨z, zs⟩⟩
-    · simp
-    · intro x hx; simp only [List.mem_singleton] at hx; subst hx; exact .inl h
-    · intro x hx
-      refine .inr ?_
-      have h' : Holds K (w (negate 1000 ((y :: z :: zs).foldr .or (.Boolean false)))) := h
-      simp only [List.foldr_cons] at h'
-      unfold negate at h'
-      simp only at h'
-      have hp : orParts (.or y (.or z (zs.foldr .or (.Boolean false)))) = y :: z :: zs := by
-        have := orParts_foldr (xs := y :: z :: zs) hno
-        simpa using this
-      rw [hp] at h'
-      exact holds_andC hF hw h' _ (List.mem_map_of_mem hx)
-  intro q hq hf hq0
-  have hmem : q ∈ g.flatMap orFlat := List.mem_flatMap.mpr ⟨q, hq, by simp [hf]⟩
-  rcases simpler_complete hmem hq0 with ht | hq'
-  · rcases hres _ ht with h | h <;>
-    · simp only [negate, Bool.not_true] at h
-      rw [hw.bool] at h
-      exact (not_holds_false hF h).elim
-  · exact hres _ hq'
+      Holds K (w (negate 1000 q)) ∨ Holds K (w (negate 999 q)) := fun q hq hf =>
+  holds_negate_of_orC_flat hF hw h q (List.mem_flatMap.mpr ⟨q, hq, by simp [hf]⟩)
 
 /-- A group of operands of a disjunction that the generator keeps, where its negation holds: each operand is
 false, and where it is a negation `(not y)`, `y` is true. -/
@@ -345,15 +303,157 @@ theorem linked_orG (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm} {x' : SmtTe
       · simp only [negate] at h; exact h.dec
     · simp at hl
 
+/-- The negations of `x` that the blockers of a disjunction state are read by the check. -/
+def NegOk (x : SmtTerm) : Prop := negClear 1000 x = true ∧ negClear 999 x = true
+
+/-- What the check asks of a literal `l` that a place is under: its condition kept, with no marks, and so as the
+only operand of a conjunction where it is true, or of a disjunction where it is false, where its negation and
+those of the operands that `orC` reads of it are read by the check (`neg`, `negClear`). -/
+def KeptLit (o : Ops) (neg : SmtTerm → Bool) (l : SmtTerm × Bool) : Prop :=
+  (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = true → ∀ fs, Keep o fs (andC [l.1])) ∧
+    (l.2 = false → neg l.1 = true ∧ (∀ x ∈ orFlat l.1, NegOk x ∧ ∀ z ∈ orFlat x, NegOk z) ∧
+      ∀ fs, Keep o fs (orC [l.1]))
+
+theorem plainly_bool (hO : Hyp o) (b : Bool) : Plainly o (.Boolean b) := by
+  refine ⟨?_, hO.noQuotArg _, hO.noClass _, hO.noInv _, hO.truth_of_app fun _ _ h => by cases h⟩
+  cases h : o.quotEq (.Boolean b)
+  · rfl
+  · obtain ⟨_, _, h'⟩ := hO.quotEqEq _ h; cases h'
+
+theorem keep_bool (hO : Hyp o) (b : Bool) (fs : List SmtTerm) : Keep o fs (.Boolean b) :=
+  .op (hO.specialBool b) rfl rfl rfl (plainly_bool hO b) (by simp [argsOf])
+
+theorem orC_not (y : SmtTerm) : orC [.not y] = .not y := by
+  rw [orC_eq]
+  have : simpler (.Boolean false) (.Boolean true) ([SmtTerm.not y].flatMap orFlat) = [.not y] := by
+    simp [simpler, orFlat, List.eraseDups_cons]
+  rw [this]
+
+theorem mem_orLits {q : SmtTerm} {l : SmtTerm × Bool} (h : l ∈ orLits q) :
+    l = (q, false) ∨ ∃ y, q = .not y ∧ l = (y, true) := by
+  unfold orLits at h
+  simp only [List.mem_cons] at h
+  rcases h with rfl | h
+  · exact .inl rfl
+  · split at h
+    · next y => simp only [List.mem_singleton] at h; exact .inr ⟨y, rfl, h⟩
+    · simp at h
+
+theorem dec_false_of_orFlat (hw : Homo w) {q : SmtTerm} (h : ∀ x ∈ orFlat q, Dec K (w x) false) :
+    Dec K (w q) false := by
+  by_cases hor : ∃ a b, q = .or a b
+  · obtain ⟨a, b, rfl⟩ := hor
+    exact of_orParts (P := fun t => Dec K (w t) false) (fun a b ha hb => by rw [hw.or]; exact .orF ha hb)
+      (by rw [hw.bool]; exact .lit false) h
+  · have : orFlat q = [q] := by
+      unfold orFlat; split
+      · exact absurd ⟨_, _, rfl⟩ hor
+      · rfl
+    exact h q (by rw [this]; simp)
+
+/-- Where the negation of what `orC` makes of `g` holds, each literal of an operand has its value. -/
+theorem dec_false_of_negH (hF : NoFalse K) (hw : Homo w) {x : SmtTerm} (hx : NegOk x)
+    (h : Holds K (w (negate 1000 x)) ∨ Holds K (w (negate 999 x))) : Dec K (w x) false := by
+  rcases h with h' | h'
+  · exact dec_of_holds_negate hF hw 1000 x hx.1 h'
+  · exact dec_of_holds_negate hF hw 999 x hx.2 h'
+
+/-- Where the negations of the operands that `orC` reads of `g` hold, or those of their own operands, each literal
+of an operand has its value. -/
+theorem dec_of_negs (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm}
+    (hflat : NegsOf K w g) {q : SmtTerm} (hq : q ∈ g) {l : SmtTerm × Bool} (hl : l ∈ orLits q)
+    (hu : Unmarked l.1) (hn : l.2 = false → ∀ x ∈ orFlat l.1, NegOk x ∧ ∀ z ∈ orFlat x, NegOk z) :
+    Dec K (w (plainOf l.1)) l.2 := by
+  rw [plainOf_unmarked hu]
+  rcases mem_orLits hl with rfl | ⟨y, rfl, rfl⟩
+  · have hx : ∀ x ∈ orFlat q, Dec K (w x) false := by
+      intro x hx
+      by_cases h0 : x = .Boolean false
+      · subst h0; rw [hw.bool]; exact .lit false
+      obtain ⟨h1, h2⟩ := hn rfl x hx
+      rcases hflat x (List.mem_flatMap.mpr ⟨q, hq, hx⟩) h0 with h' | h'
+      · exact dec_false_of_negH hF hw h1 h'
+      · refine dec_false_of_orFlat hw fun z hz => ?_
+        by_cases hz0 : z = .Boolean false
+        · subst hz0; rw [hw.bool]; exact .lit false
+        exact dec_false_of_negH hF hw (h2 z hz) (h' z hz hz0)
+    exact dec_false_of_orFlat hw hx
+  · have hm : SmtTerm.not y ∈ g.flatMap orFlat := List.mem_flatMap.mpr ⟨_, hq, by simp [orFlat]⟩
+    rcases hflat (.not y) hm nofun with h' | h'
+    · rcases h' with h' | h' <;>
+      · simp only [negate] at h'; exact h'.dec
+    · rcases h' (.not y) (by simp [orFlat]) nofun with h' | h' <;>
+      · simp only [negate] at h'; exact h'.dec
+
+theorem dec_of_holds_notC_orC (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm}
+    (h : Holds K (w (notC (orC g)))) {q : SmtTerm} (hq : q ∈ g) {l : SmtTerm × Bool} (hl : l ∈ orLits q)
+    (hu : Unmarked l.1) (hn : l.2 = false → ∀ x ∈ orFlat l.1, NegOk x ∧ ∀ z ∈ orFlat x, NegOk z) :
+    Dec K (w (plainOf l.1)) l.2 :=
+  dec_of_negs hF hw (fun x hx h0 => .inl (holds_negate_of_orC_flat hF hw h x hx h0)) hq hl hu hn
+
+/-- **The literal of an operand of a group of a conjunction, where what the run made of the group holds.** -/
+theorem dec_of_andRun (hO : Hyp o) (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm} {x' : SmtTerm}
+    (ho : Out o (andC g) x') (hr : AndRun g x') {q : SmtTerm} (hq : q ∈ g) (hk : ∀ fs, Keep o fs (andC [q]))
+    (hu : Unmarked q) (hc : Holds K (w x')) : Dec K (w (plainOf q)) true := by
+  rw [plainOf_unmarked hu]
+  rcases hr with hA | hB
+  · rcases hA q hq with h | h | h
+    · rw [← h] at ho; rw [out_keep hk ho] at hc; exact dec_of_holds_andC hF hw hc q (by simp)
+    · have : Holds K (w (andC [q])) := by rw [h, hw.bool]; exact .tt
+      exact dec_of_holds_andC hF hw this q (by simp)
+    · rw [h] at ho; rw [out_keep (keep_bool hO false) ho, hw.bool] at hc; exact absurd hc (not_holds_false hF)
+  · exact dec_of_holds_andC hF hw (hB K w hF hw hc) q hq
+
+/-- **The literals of an operand of a group of a disjunction, where the negation of what the run made of the
+group holds.** -/
+theorem dec_of_orRun (hO : Hyp o) (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm} {x' : SmtTerm}
+    (ho : Out o (orC g) x') (hr : OrRun g x') {q : SmtTerm} (hq : q ∈ g) {l : SmtTerm × Bool} (hl : l ∈ orLits q)
+    (hk : ∀ fs, Keep o fs (orC [q])) (hu : Unmarked l.1)
+    (hn : l.2 = false → ∀ x ∈ orFlat l.1, NegOk x ∧ ∀ z ∈ orFlat x, NegOk z)
+    (hc : Holds K (w (notC x'))) : Dec K (w (plainOf l.1)) l.2 := by
+  rcases hr with hA | hB
+  · rcases hA q hq with h | h | h
+    · rw [← h] at ho; rw [out_keep hk ho] at hc
+      exact dec_of_holds_notC_orC hF hw hc (by simp) hl hu hn
+    · rcases mem_orLits hl with rfl | ⟨y, rfl, rfl⟩
+      · rw [plainOf_unmarked hu]
+        rw [orC_eq] at h
+        generalize hS : simpler (.Boolean false) (.Boolean true) ([q].flatMap orFlat) = S at h
+        have hall : ∀ x ∈ orFlat q, x = .Boolean false := by
+          intro x hx
+          rcases S with _ | ⟨a, _ | ⟨b, t⟩⟩
+          · exact eq_unit_of_simpler_nil hS x (by simpa using hx)
+          · exfalso
+            simp only at h
+            subst h
+            have : SmtTerm.Boolean false ∉ simpler (.Boolean false) (.Boolean true) ([q].flatMap orFlat) := by
+              unfold simpler; simp only [List.mem_eraseDups]
+              intro hm
+              have : SmtTerm.Boolean false ∈ List.filter (· != SmtTerm.Boolean false) ([q].flatMap orFlat) := by
+                split at hm
+                · exact List.mem_of_mem_take hm
+                · exact hm
+              simp at this
+            rw [hS] at this; simp at this
+          · simp [orOf] at h
+        exact dec_false_of_orFlat hw fun x hx => by rw [hall x hx, hw.bool]; exact .lit false
+      · rw [orC_not] at h; cases h
+    · rw [h] at ho; rw [out_keep (keep_bool hO true) ho] at hc
+      have : notC (SmtTerm.Boolean true) = .Boolean false := rfl
+      rw [this, hw.bool] at hc; exact absurd hc (not_holds_false hF)
+  · exact dec_of_negs hF hw (hB K w hF hw hc) hq hl hu hn
+
+theorem keep_orC_lit (hO : Hyp o) {neg : SmtTerm → Bool} {q : SmtTerm} {l : SmtTerm × Bool} (hl : l ∈ orLits q)
+    (hk : KeptLit o neg l) : ∀ fs, Keep o fs (orC [q]) := by
+  rcases mem_orLits hl with rfl | ⟨y, rfl, rfl⟩
+  · exact hk.2.2.2 rfl |>.2.2
+  · intro fs; rw [orC_not]; exact .not (hO.specialNot y) (hk.1 fs)
+
 /-- **The links of the conditions that the generator keeps**: the source conditions that a site is under are
-kept, and so are the groups of the operands of the conjunctions and the disjunctions that the generator splits
-them into, where one of their operands is among them. -/
-theorem linkedIn_of_kept (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × Bool)}
-    (hk : ∀ l ∈ U, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → negClear 1000 l.1 = true))
-    (hand : ∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) → ∀ fs, Keep o fs (andC g))
-    (hor : ∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
-      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
-        negClear 1000 q = true ∧ negClear 999 q = true) :
+kept (`KeptLit`); the runs of the groups of the operands of the conjunctions and disjunctions give the rest
+(`AndRun`, `OrRun`). -/
+theorem linkedIn_of_kept (hO : Hyp o) (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × Bool)}
+    (hk : ∀ l ∈ U, KeptLit o (negClear 1000) l) :
     ∀ c extra, Origin o c extra → LinkedIn K w U c extra := by
   intro c extra ho hc l hl hu
   cases ho with
@@ -362,26 +462,19 @@ theorem linkedIn_of_kept (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × Bo
     exact linked_pos (hk _ hu).1 (hk _ hu).2.1 ho hc _ (by simp)
   | neg ho =>
     simp only [List.mem_singleton] at hl; subst hl
-    exact linked_neg hF hw (hk _ hu).1 (hk _ hu).2.1 ((hk _ hu).2.2 rfl) ho hc _ (by simp)
-  | @andG g x' ho =>
+    exact linked_neg hF hw (hk _ hu).1 (hk _ hu).2.1 ((hk _ hu).2.2.2 rfl).1 ho hc _ (by simp)
+  | @andG g x' ho hr =>
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hl
-    have hkeep := hand g _ ho ⟨q, hq, hu⟩
-    rw [out_keep hkeep ho] at hc
-    rw [plainOf_unmarked (hk _ hu).2.1]
-    exact dec_of_holds_andC hF hw hc q hq
-  | @orG g x' ho =>
-    obtain ⟨h1, h2⟩ := hor g _ ho ⟨l, hl, hu⟩
-    exact linked_orG hF hw h1 h2 ho hc l hl
+    exact dec_of_andRun hO hF hw ho hr hq ((hk _ hu).2.2.1 rfl) (hk _ hu).2.1 hc
+  | @orG g x' ho hr =>
+    obtain ⟨q, hq, hl⟩ := List.mem_flatMap.mp hl
+    exact dec_of_orRun hO hF hw ho hr hq hl (keep_orC_lit hO hl (hk _ hu)) (hk _ hu).2.1
+      (fun h => ((hk _ hu).2.2.2 h).2.1) hc
 
-/-- **`linkedIn_of_kept`, under the literals and the conditions that their negations give** (`withNeg`), where
-the negated conditions are `negClear` or `negBack`. -/
-theorem linkedInTo_of_kept (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × Bool)}
-    (hk : ∀ l ∈ U, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧
-      (l.2 = false → (negClear 1000 l.1 || negBack l.1) = true))
-    (hand : ∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) → ∀ fs, Keep o fs (andC g))
-    (hor : ∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
-      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
-        negClear 1000 q = true ∧ negClear 999 q = true) :
+/-- **`linkedIn_of_kept`, under the literals and the conditions that their negations give** (`withNeg`), where the
+negated conditions are `negClear` or `negBack`. -/
+theorem linkedInTo_of_kept (hO : Hyp o) (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × Bool)}
+    (hk : ∀ l ∈ U, KeptLit o (fun x => negClear 1000 x || negBack x) l) :
     ∀ c extra, Origin o c extra → LinkedInTo K (withNeg K) w U c extra := by
   intro c extra ho hc l hl hu
   cases ho with
@@ -390,16 +483,14 @@ theorem linkedInTo_of_kept (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × 
     exact (linked_pos (hk _ hu).1 (hk _ hu).2.1 ho hc _ (by simp)).mono (withNeg_sub K)
   | neg ho =>
     simp only [List.mem_singleton] at hl; subst hl
-    exact linked_neg_to hF hw (hk _ hu).1 (hk _ hu).2.1 ((hk _ hu).2.2 rfl) ho U hc _ (by simp) hu
-  | @andG g x' ho =>
+    exact linked_neg_to hF hw (hk _ hu).1 (hk _ hu).2.1 ((hk _ hu).2.2.2 rfl).1 ho U hc _ (by simp) hu
+  | @andG g x' ho hr =>
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hl
-    have hkeep := hand g _ ho ⟨q, hq, hu⟩
-    rw [out_keep hkeep ho] at hc
-    rw [plainOf_unmarked (hk _ hu).2.1]
-    exact (dec_of_holds_andC hF hw hc q hq).mono (withNeg_sub K)
-  | @orG g x' ho =>
-    obtain ⟨h1, h2⟩ := hor g _ ho ⟨l, hl, hu⟩
-    exact (linked_orG hF hw h1 h2 ho hc l hl).mono (withNeg_sub K)
+    exact (dec_of_andRun hO hF hw ho hr hq ((hk _ hu).2.2.1 rfl) (hk _ hu).2.1 hc).mono (withNeg_sub K)
+  | @orG g x' ho hr =>
+    obtain ⟨q, hq, hl⟩ := List.mem_flatMap.mp hl
+    exact (dec_of_orRun hO hF hw ho hr hq hl (keep_orC_lit hO hl (hk _ hu)) (hk _ hu).2.1
+      (fun h => ((hk _ hu).2.2.2 h).2.1) hc).mono (withNeg_sub K)
 
 /-- **The literals of the blockers on a path give the source conditions of the path their values**: where the
 literals `K` make the blocker `g` hold, and the definition of each blocker makes its path and its condition hold
@@ -726,17 +817,35 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
     ⟨L, hwi⟩, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 
-/-- **The conditions that the places of `e₀` are under are kept** (`Keep`), as they are, with no marks, and so are
-the groups that the generator splits the conjunctions and disjunctions among them into (`andC g`, `orC g`), where
-one of their operands is among them. Where a condition isn't kept, the generator puts a fresh symbol in its
-place: gap 7. -/
+theorem andC_single {q : SmtTerm} (hq : andFlat q = [q]) : andC [q] = q := by
+  rw [andC_eq]
+  have : [q].flatMap andFlat = [q] := by simp [hq]
+  rw [this]
+  by_cases ht : q = .Boolean true
+  · subst ht; rfl
+  · have hS : simpler (.Boolean true) (.Boolean false) [q] = [q] := by
+      unfold simpler
+      have hf : [q].filter (· != .Boolean true) = [q] := by simp [ht]
+      simp only [hf]
+      split
+      · rename_i i _
+        cases i <;> rfl
+      · rfl
+    rw [hS]
+
+/-- **A condition that is kept, with no marks, is kept where it is true** (`KeptLit`), where `andC` reads it as it
+is: so the places below a true condition without calls are under kept conditions, whatever the calls of the
+places are. -/
+theorem keptLit_pos {o : Ops} {neg : SmtTerm → Bool} {q : SmtTerm} (hk : ∀ fs, Keep o fs q) (hu : Unmarked q)
+    (hq : andFlat q = [q]) : KeptLit o neg (q, true) :=
+  ⟨hk, hu, fun _ fs => by rw [andC_single hq]; exact hk fs, fun h => by cases h⟩
+
+/-- **The conditions that the places of `e₀` are under are kept** (`KeptLit`): as they are, with no marks, and
+as the only operands of a conjunction or a disjunction. Where a condition isn't kept, the generator puts a fresh
+symbol in its place: gap 7. The groups of the conjunctions and disjunctions that the generator splits are the
+run's (`AndRun`, `OrRun`), so this asks nothing of the other operands. -/
 def KeptConds (o : Ops) (e₀ : SmtTerm) : Prop :=
-  ∀ U s, WithinU U true e₀ s →
-    (∀ l ∈ U, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → negClear 1000 l.1 = true)) ∧
-    (∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) → ∀ fs, Keep o fs (andC g)) ∧
-    (∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
-      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
-        negClear 1000 q = true ∧ negClear 999 q = true)
+  ∀ U s, WithinU U true e₀ s → ∀ l ∈ U, KeptLit o (negClear 1000) l
 
 /-- **`site_red` for the generator's paths**: their blockers are fresh (`bodyRows_blk`), and the conditions are
 kept (`KeptConds`). -/
@@ -751,8 +860,7 @@ theorem site_red_kept {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTer
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
   site_red hO p hw hcl hrow (rowConst_of_blk hwc hblk)
-    (fun U s hu _ _ c _ extra _ ho => linkedIn_of_kept (noFalse_of_clashK hcl) hw (hkept U s hu).1
-      (hkept U s hu).2.1 (hkept U s hu).2.2 c extra ho) hs
+    (fun U s hu _ _ c _ extra _ ho => linkedIn_of_kept hO (noFalse_of_clashK hcl) hw (hkept U s hu) c extra ho) hs
 
 /-- **`site_red`, under the literals and the conditions that their negations give** (`withNeg`), where these don't
 clash. -/
@@ -779,17 +887,12 @@ theorem site_red_neg {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm
 /-- `KeptConds`, where a condition that a place is under where it is false is one whose negation the check reads
 (`negClear`), or reads back (`negBack`). -/
 def KeptCondsNeg (o : Ops) (e₀ : SmtTerm) : Prop :=
-  ∀ U s, WithinU U true e₀ s →
-    (∀ l ∈ U, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → (negClear 1000 l.1 || negBack l.1) = true)) ∧
-    (∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) → ∀ fs, Keep o fs (andC g)) ∧
-    (∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
-      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
-        negClear 1000 q = true ∧ negClear 999 q = true)
+  ∀ U s, WithinU U true e₀ s → ∀ l ∈ U, KeptLit o (fun x => negClear 1000 x || negBack x) l
 
 theorem KeptConds.neg {o : Ops} {e₀ : SmtTerm} (h : KeptConds o e₀) : KeptCondsNeg o e₀ := by
-  intro U s hu
-  obtain ⟨h1, h2, h3⟩ := h U s hu
-  exact ⟨fun l hl => ⟨(h1 l hl).1, (h1 l hl).2.1, fun hv => by simp [(h1 l hl).2.2 hv]⟩, h2, h3⟩
+  intro U s hu l hl
+  obtain ⟨h1, h2, h3, h4⟩ := h U s hu l hl
+  exact ⟨h1, h2, h3, fun hv => ⟨by simp [(h4 hv).1], (h4 hv).2⟩⟩
 
 /-- **`site_red_kept`, under the literals and the conditions that their negations give** (`withNeg`), where these
 don't clash, and the conditions are kept (`KeptCondsNeg`). -/
@@ -805,8 +908,7 @@ theorem site_red_kept_neg {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → Sm
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
   have hF : NoFalse (p.withNorm (p.under (w g))) := fun h => noFalse_of_clashK hcl (withNeg_sub _ _ h)
   site_red_neg hO p hw hcl hrow (rowConst_of_blk hwc hblk)
-    (fun U s hu _ _ c _ extra _ ho => linkedInTo_of_kept hF hw (hkept U s hu).1
-      (hkept U s hu).2.1 (hkept U s hu).2.2 c extra ho) hs
+    (fun U s hu _ _ c _ extra _ ho => linkedInTo_of_kept hO hF hw (hkept U s hu) c extra ho) hs
 
 end Sites
 

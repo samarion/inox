@@ -99,6 +99,8 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   eq : I.e ∈ (pathsOf r).eqs
   term : __eo_to_smt I.e.term = .eq I.lhs (plainOf I.e₀)
   means : I.MeansOk r
+  /-- the two views agree on the subterms of the body, which mentions no symbol of the template -/
+  wv : ∀ x, SubIn I.e₀ x → I.w (plainOf x) = I.v (plainOf x)
 
 /-- **The first definition of the symbol of a meaning, among steps of the certificate that contain the instance's,
 is the printed meaning.** -/
@@ -169,7 +171,8 @@ the conditions and calls of the bodies of its instances are kept, and their merg
 theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp : PrintedThroughViews r Is)
     (hk : ∀ I ∈ Is, KeptConds I.o I.e₀ ∧ KeptCalls I.o I.e₀) (hm : MergedSitesOk r Is)
     (hR : ∀ I ∈ Is, ArgRunHyp I.o)
-    (hRp : ∀ I ∈ Is, LetsTame.ReplHyp I.o) (hfr : ∀ I ∈ Is, FreshBelow I.o I.next I.e₀) :
+    (hRp : ∀ I ∈ Is, LetsTame.ReplHyp I.o) (hfr : ∀ I ∈ Is, FreshBelow I.o I.next I.e₀)
+    (hD : ∀ I ∈ Is, Tame I.o I.e₀ → Deep I.e₀) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true := by
   intro pre c bs post he hc
@@ -180,13 +183,13 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
   have ok := hp.1 I hI
   have hms : MSite I.o I.start I.e₀ I.run.2.clauses g fi :=
     bodySites_msite ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
-      (ok.tame.imp id TameAt.relax) I.next (hfr I hI) _ hs
+      (ok.tame.imp id fun h => ⟨h.relax, hD I hI h⟩) I.next (hfr I hI) _ hs
   rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with
     ⟨hq2, hsite⟩ | hM
   swap
   · exact .inr (.inl hM)
   exact .inr (.inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
-    hR I hI, hRp I hI, hfr I hI, ok.tame, ok.printed, hsts, hs, fun _ => .inl hsite, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
+    hR I hI, hRp I hI, hfr I hI, ok.tame.imp id (fun h => ⟨h, hD I hI h⟩), ok.printed, hsts, hs, fun _ => .inl hsite, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
     (hk I hI).1, (hk I hI).2⟩)
 
 end Sites

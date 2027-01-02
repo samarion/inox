@@ -146,7 +146,7 @@ theorem site_red_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTe
   obtain ⟨U, hU, hwu⟩ := Within.used hwi
   have hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
       LinkedIn (p.withNorm (p.under (w g))) v U c extra := fun _ _ c _ extra _ ho =>
-    linkedIn_of_kept hF hv (hkept U _ hwu).1 (hkept U _ hwu).2.1 (hkept U _ hwu).2.2 c extra ho
+    linkedIn_of_kept hO hF hv (hkept U _ hwu) c extra ho
   refine ⟨U, _, fun x b hx => red_of_dec_clash hcl
     ((dec_of_under_exp p hF hv hvs hsc hrow hexp hlink hL (x, b) (hU _ hx) hx).mono hK), hwu.within.reach hf, hc,
     ⟨L, hwi⟩, fun hk hu => ?_⟩
@@ -280,7 +280,7 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
         ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
           Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧
-          ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
+          ((NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) ∧
           PrintedExp w v (genBody o start call e₀ failing next).1 sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
             ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
@@ -301,7 +301,7 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
   · exact .inr (.inl h)
   obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, hR, hRp, hfr, he, hpr, hd, hsite, hm, hv, hvs, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id TameAt.relax) next hfr _ hsite) with hA | hM
+  rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id fun h => ⟨h.1.relax, h.2⟩) next hfr _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
   refine .inr (.inr ⟨o, w, v, start, e₀, g, fi, _, j, e, lhs, hO, hv, hvs, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
