@@ -42,3 +42,38 @@ One refusal of `genericB` also has its reason in the semantics. The type binding
 uninterpreted sort. With `g : () → U`, where `U` is an uninterpreted sort, and `def mk() = (x: Int) => { val y = g(); (z: Int) => y }`, the closure of
 the outer lambda with `U` bound to `Int` is admitted, but what it returns isn't: it captures a value of the sort `U`, where the type of `y` resolves to `Int`. So evaluation leaves the admitted values,
 and the check can't ask less (`opsClosed`) unless the semantics lets a closure only bind type parameters that no uninterpreted sort is named as.
+
+## Calls in terms that a template takes from a declaration
+
+Inox's generator takes some terms from declarations rather than from the body it encodes. One is the refinement of a callee's
+result type, for a call typed by truth (`typing-by-truth`: `call => holds`, `!call => fails`, or at no polarity
+`call => typing`, `!call => !typing`). The other is the equivalence of a quotient sort, at the representatives of an equality.
+The model's site kind for their calls is `MSite.decl`. Its anchor is a call at a site under `g`, or what `rec` made of a term at a
+place that the path of `g` reaches, in the source or in a declaration term of another anchor, so nested ones come for free. The
+call is listed with its declaration term `u` in `Ops.declOf x`, together with the value `b` of `x` under which the clause holding
+`u` reaches it. It sits within `u` under the literals `L`, and it is reached under the literals of the path of `g`, then `(x, b)`
+where `b` is some value, then `L`.
+
+No certificate needs a new checker rule for these yet. Of the six certificates with typing-by-truth clauses, five
+(exactly-typed-unfolded, refined-boolean-results, split-preserves-content, MergeSort2-0 and -1) hold no call in those clauses
+besides the typed call itself. Their refinements are quantifiers, which the clause encodes as `true` or `inst!k`, and the
+quantifier's own template holds their calls. In matchers-of-callees, the one such call, `content!0 l!0` from the result
+refinement of `contains`, is reached by `reachedBy0`'s base disjunct, because the query evaluates `(content l)` at the same
+arguments.
+
+When a certificate does need it, the planned checker side is:
+- A certificate field for the result refinement of a function, such as `Sig.retProp : Option (Id × SmtTerm)`, holding the bound
+  variable and the translated prop. It is linked to the program by a premise, or checked against the source read back
+  (Sources/ReadBack), saying that it is `tr` of the prop of the `RefinementType` that the program declares as the result.
+- A fourth disjunct of `reachedBy0`: a call `p.2` of `J` whose guard `K` makes true, whose result refinement, substituted at
+  `p.2`'s arguments, reaches `c` under `K ++ [(p.2, b)]` (`reachesW`).
+- For quotients, the quotient table already names the equivalence function, so the equivalence call at the representatives
+  needs no new data.
+
+Soundness: the refinement is not run by `feval`. `has_type` on `RefinementType x u prop` asks the oracle
+`holds P (env_bind env x v) prop`. The right side of `holds` in `Oracle.rhsWith` (Semantics.lean, `Question.holds`) is
+`∃ fuel v, eval_with O qa P true fuel env prop = Ok v ∧ value_holds_with O qa P v`. So with `O.Sound`, on a well-founded question
+(`Oracle.Sound.det`, `Answered.holds_up`), a true `holds` gives a run of the prop with `x` bound to the call's value, and that run
+goes through the calls on its path. The premise is that the call's result is known to have its declared type (from the program's
+typing or the typing of calls), so that `holds` is asked at all. The argument works for either value of a Boolean result, and it
+works the same way for the call of a quotient's equivalence.
