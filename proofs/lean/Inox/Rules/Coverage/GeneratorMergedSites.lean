@@ -52,6 +52,10 @@ theorem CallHyp.argPred_lf (hRp : LetsTame.ReplHyp o) : ArgPred o (LF o) (LFSrc 
   src _ _ h := .inl h
   srcMono _ _ _ hN h := h.imp id fun h => ⟨h.1, h.2.mono hN⟩
   tame _ _ h hfr := .inr ⟨h, hfr⟩
+  letFree _ _ h := .inl (h.weaken fun u hu => by
+    rcases hu with ⟨hl, -⟩ | ⟨x, v, hv, -⟩
+    · exact .inr hl
+    · exact .inl (by simp [hv]))
   free _ h hl := badLet_of_noCall h hl
   leaf f hfa hfb := freeX_of_args iteMarks_badLet (fun _ _ _ h => by subst h; simp [argsOf] at hfa) hfb (by simp [hfa])
   app _ _ hf hx := freeX_apply iteMarks_badLet hf hx
