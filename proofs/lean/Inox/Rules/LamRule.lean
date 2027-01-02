@@ -58,15 +58,28 @@ set_option linter.concreteInstances false
 
 /-! ## The facts -/
 
+/-- The terms that are known under `prem`, with the definitions of constants. -/
+def _root_.Inox.Bridge.Paths.underDefs (p : Paths) (prem : SmtTerm) : List (SmtTerm × Bool) :=
+  p.under prem ++ p.defs.map fun d => (.eq d.1 d.2, true)
+
+/-- The conjuncts of `g` are definitions of constants, which hold everywhere. -/
+def _root_.Inox.Bridge.Paths.settled (p : Paths) (g : SmtTerm) : Bool :=
+  conjunctsTrueIn (p.defs.map fun d => (.eq d.1 d.2, true)) (.Boolean true) g
+
+/-- The calls `J`, without the guards that are definitions of constants (`Paths.settled`). -/
+def settledCalls (p : Paths) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  J.map fun q => if p.settled q.1 then (.Boolean true, q.2) else q
+
+/-- The term `g` is the negation of definitions of constants (`Paths.settled`), which holds nowhere. -/
+def _root_.Inox.Bridge.Paths.never (p : Paths) (g : SmtTerm) : Bool := match g with
+  | .not g => p.settled g
+  | _ => false
+
 /-- `call` is called where `prem` holds: evaluation goes through it, or it is a call of a start
 that holds. -/
 def reachedIn (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) : Bool :=
   callReached p J prem call ||
-    J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.under prem) prem j.1
-
-/-- The terms that are known under `prem`, with the definitions of constants. -/
-def _root_.Inox.Bridge.Paths.underDefs (p : Paths) (prem : SmtTerm) : List (SmtTerm × Bool) :=
-  p.under prem ++ p.defs.map fun d => (.eq d.1 d.2, true)
+    J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.underDefs prem) prem j.1
 
 /-- Under `prem`, the lambda of `q` is known and `u` is its code, or a constant that a definition
 makes it. -/
@@ -92,7 +105,7 @@ def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
 
 /-- What of `reachedIn` reads the calls of `J` alone. -/
 def reachedQuick (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) : Bool :=
-  J.contains (prem, call) || J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.under prem) prem j.1
+  J.contains (prem, call) || J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.underDefs prem) prem j.1
 
 /-- `lamUnfoldAtB`, where `h` is the head of the applications of the lambda of `q`. The calls of `J` are asked
 before evaluation is followed (`reachedBy`). -/
@@ -543,6 +556,37 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
 
+theorem kSound_underDefs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    {prem : SmtTerm} (hK : KSound M (p.under prem)) : KSound M (p.underDefs prem) := by
+  intro d hd
+  rcases List.mem_append.mp hd with hd | hd
+  · exact hK d hd
+  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
+    exact hctx.defs e he
+
+theorem settled_eval (hty : LogosTyping) {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) {g : SmtTerm}
+    (h : p.settled g = true) : __smtx_model_eval M g = SmtValue.Boolean true :=
+  eval_of_conjunctsTrueIn hty hctx.wf (fun _ hd => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
+    exact hctx.defs e he) (by simp [__smtx_model_eval]) h
+
+theorem never_eval (hty : LogosTyping) {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) {g : SmtTerm}
+    (h : p.never g = true) : __smtx_model_eval M g ≠ SmtValue.Boolean true := by
+  unfold Inox.Bridge.Paths.never at h
+  split at h
+  · rw [__smtx_model_eval, settled_eval hty hctx h]
+    simp [__smtx_model_eval_not, native_not]
+  · cases h
+
+/-- The calls of `settledCalls` have values where those of `J` do. -/
+theorem inv_settledCalls [G.Reads] (hty : LogosTyping) {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) : Inv G O P D S M (settledCalls p J) := by
+  intro q hq hg
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hq
+  split at hg
+  · next h => rw [ite_eq_left h]; exact hJ j hj (settled_eval hty hctx h)
+  · next h => rw [ite_eq_right h]; exact hJ j hj hg
+
 theorem called_of_reachedIn [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
     {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) {prem call : SmtTerm}
@@ -552,15 +596,7 @@ theorem called_of_reachedIn [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : 
   have hTW := C.hTW
   rcases h with h | ⟨j, hj, rfl, h⟩
   · exact called_of_callReached C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ hq h
-  · exact hJ j hj (eval_of_conjunctsTrueIn C.hty hctx.wf (kSound_under_prem C.hty hctx hq) hq h)
-
-theorem kSound_underDefs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
-    {prem : SmtTerm} (hK : KSound M (p.under prem)) : KSound M (p.underDefs prem) := by
-  intro d hd
-  rcases List.mem_append.mp hd with hd | hd
-  · exact hK d hd
-  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
-    exact hctx.defs e he
+  · exact hJ j hj (eval_of_conjunctsTrueIn C.hty hctx.wf (kSound_underDefs hctx (kSound_under_prem C.hty hctx hq)) hq h)
 
 /-- What `lamIsB` says in a model of the paths. -/
 theorem lamIs_spec (hty : LogosTyping) (hD : dataCheck D = true) {p : Paths} {M : SmtModel}

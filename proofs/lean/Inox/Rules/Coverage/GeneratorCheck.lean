@@ -533,7 +533,7 @@ def keepOpB (o : Ops) : SmtTerm → Bool
   | .not x => !o.special (.not x) && keepOpB o x
   | e => !o.special e && (assumeOf e).isNone && (letOf e).isNone && opCase e && !o.quotEq e &&
       (o.quotArg e).isNone && (o.classOf e).isNone && !(o.partialFns && o.construction e && (o.guard e).isSome) &&
-      (argsOf e).attach.all fun ⟨a, _⟩ => keepOpB o a
+      (o.truthOf e).isNone && (argsOf e).attach.all fun ⟨a, _⟩ => keepOpB o a
 termination_by e => sizeOf e
 decreasing_by
   all_goals first
@@ -547,8 +547,8 @@ theorem keep_of_keepOpB {o : Ops} (fs : List SmtTerm) : ∀ {e : SmtTerm}, keepO
     · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
       exact .not h.1 (keep_of_keepOpB fs h.2)
     · simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none, List.all_eq_true] at h
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hc⟩, hq⟩, hqa⟩, hcl⟩, hg⟩, hargs⟩ := h
-      exact .op hs ha hl hc ⟨hq, hqa, hcl, hg⟩ fun a h => keep_of_keepOpB fs (hargs ⟨a, h⟩ (List.mem_attach _ _))
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hc⟩, hq⟩, hqa⟩, hcl⟩, hg⟩, ht⟩, hargs⟩ := h
+      exact .op hs ha hl hc ⟨hq, hqa, hcl, hg, ht⟩ fun a h => keep_of_keepOpB fs (hargs ⟨a, h⟩ (List.mem_attach _ _))
 termination_by e => sizeOf e
 decreasing_by
   all_goals first
@@ -679,15 +679,14 @@ theorem keptConds_of_keptCondsB {o : Ops} {e₀ : SmtTerm} (h : keptCondsB o e�
 depth of their conditions. -/
 def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
     Bool :=
-  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀) && Fs.all (deepB ·.e₀) &&
-    Fs.all (keptCondsB o ·.e₀)
+  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀) && Fs.all (deepB ·.e₀)
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
     (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨hok, hen⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨hok, hen⟩, -⟩, -⟩ := h
   refine ⟨fun I hI => ?_, fun pre c bs post hfr hc b hb q hq hqc => ?_⟩
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact ok_of_okB hO hhd (hok F hF)
@@ -711,8 +710,8 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 
-/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**: the check reads that the
-conditions and the calls of the bodies of its instances are kept (`keptCondsB`, `keptCallsB`). -/
+/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions of
+the bodies of its instances are kept (the check reads that their calls are, `keptCallsB`). -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
@@ -721,11 +720,7 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
-  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) (fun I hI => by
-    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    unfold printedCheckOn at h
-    simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact ⟨keptConds_of_keptCondsB (h.2 F hF), keptCalls_of_keptCallsB (h.1.1.2 F hF)⟩) hm (fun I hI => by
+  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) hm (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hR) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
@@ -733,11 +728,11 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact freshBelow_of_okB hnm (h.1.1.1.1 F hF)) fun I hI _ => by
+    exact freshBelow_of_okB hnm (h.1.1.1 F hF)) fun I hI _ => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact deep_of_deepB (h.1.2 F hF)
+    exact deep_of_deepB (h.2 F hF)
 
 /-- `enablesSemBP_of_checkOn` for a program of `CallHyp`, whose merged arguments rerun the calls of their
 branches (`CallHyp.argRunHyp`). -/

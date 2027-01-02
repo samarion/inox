@@ -78,6 +78,42 @@ theorem pickConst_mean_ite {w v : SmtTerm → SmtTerm} (hv : Homo v) {x m b1 ta 
   rw [pickConst_of_head hdl hs, hm, hv.ite, pickTop_of_condVal hc]
   cases u <;> rfl
 
+/-- What lies within a term is a subterm of it. -/
+theorem within_subIn {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : Within L top e s) :
+    SubIn e s := by
+  induction h with
+  | here => exact .refl
+  | fn _ ih => exact .arg (by simp [argsOf]) ih
+  | arg _ ih => exact .arg (by simp [argsOf]) ih
+  | mark hm _ ih => exact .arg (markOf_mem_argsOf hm) ih
+  | iteCond _ _ ih => exact .arg (by simp [argsOf]) ih
+  | iteThen _ _ _ ih => exact .arg (by simp [argsOf]) ih
+  | iteElse _ _ _ ih => exact .arg (by simp [argsOf]) ih
+  | andL _ ih => exact .arg (by simp [argsOf]) ih
+  | andR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | orL _ ih => exact .arg (by simp [argsOf]) ih
+  | orR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | impL _ ih => exact .arg (by simp [argsOf]) ih
+  | impR _ _ ih => exact .arg (by simp [argsOf]) ih
+  | op ha _ ih => exact .arg (entered_sub_argsOf ha) ih
+
+/-- **At a site, the call through the naming view is the call at the parameters** (`w fi = σ fi`), where the two
+views agree on the calls of the body (`hwv`: the body mentions no symbol that the template makes) and the
+parameters on its subterms (`hσ`): a candidate that the check matches through the view at a site that isn't
+merged is the site's call. -/
+theorem site_w_eq {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTerm} (hv : Homo v)
+    {start e₀ g fi : SmtTerm} {P : List PathRow} (hvs : v start = w start) (hsc : ∃ s T, w start = .UConst s T)
+    (hcl : clashK (p.withNorm (p.under (w g))) = false)
+    (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
+    (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
+    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀)
+    (hwv : ∀ L s, Within L true e₀ s → w (plainOf s) = v (plainOf s))
+    {σ : List (native_String × SmtType × SmtTerm)} (hσ : ∀ x, SubIn e₀ x → substSmt σ (plainOf x) = v (plainOf x))
+    (hs : Site o start e₀ P g fi) : w fi = substSmt σ fi := by
+  obtain ⟨_, s, _, _, hc, ⟨L', hwi⟩, hfi⟩ := site_red_exp hO p hv hvs hsc hcl hrow hexp hkept hs
+  obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
+  rw [hfi hk hu, hwv L' s hwi, hσ s (within_subIn hwi)]
+
 end
 
 end Sites

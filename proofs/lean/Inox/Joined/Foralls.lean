@@ -6240,6 +6240,34 @@ def guardedLams (R : InputRead) (r : TermSteps) : List (Id × List Param × Expr
   let Qc := ofConstraints Rf.length ((queryOf r.tuples (Inox.Bridge.appIds r) r.query).filter (!trueFirst ·))
   (Rf.zip Qc).flatMap fun (q, q') => (pairs 1000 q (dropPremises 100 q')).lams
 
+/-- The expression of the input that the term `u` of the query may have the value of (`unlink`), where the constants that
+`r` defines and that the link relates to no variable stand for their definitions, `n` deep. -/
+def termExpr (R : InputRead) (r : TermSteps) (L : Link) (n : Nat) (u : Smtm.SmtTerm) : Expr :=
+  let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
+  let ds := r.fresh.filterMap fun
+    | .define k rhs => (asConst (__eo_to_smt k)).map fun c => (idOf c.1, Inox.Bridge.backG tups {} [] (__eo_to_smt rhs))
+    | _ => none
+  let e := n.fold (init := Inox.Bridge.backG tups {} [] u) fun _ _ e =>
+    match (fvE e).eraseDups.filterMap fun z => if (L.pre z).isSome then none else (ds.lookup z).map (z, ·) with
+    | [] => e
+    | σ => (substExE σ e).getD e
+  unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf (fun _ => none) (fun _ => false) 1000 e
+
+/-- The lambdas of `lifted`, of the bodies of functions, at the values that they capture where the certificate defines
+constants as the calls of the functions that lift them: with these constants, and with the expressions of the values
+(`termExpr`) in the places of the variables that they capture. -/
+def liftedAt (R : InputRead) (r : TermSteps) (L : Link) (lifted : List Lifted) : List (Id × List Param × Expr) :=
+  if lifted.isEmpty then [] else r.fresh.filterMap fun
+    | .define k rhs => do
+      let (y, _) ← asConst (__eo_to_smt k)
+      let us ← callArgs rhs
+      let f ← headOf (__eo_to_smt rhs)
+      let (_, ds, ps, b, xs) ← lifted.find? fun l => nm l.1 == f
+      if us.length != xs.length then failure
+      let b ← substExE ((xs.zip us).map fun ((x, _), u) => (x, termExpr R r L 20 (__eo_to_smt u))) (letsE ds b)
+      some (idOf y, ps, b)
+    | _ => none
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -6452,6 +6480,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
         ds'.all fun d => !xs.any (·.1 == d.1) with
     | some (ds', _, _) => (c, ds', ps, b, xs)
     | none => (c, ds, ps, b, xs)
+  -- the solver's lambdas for the operations of these lambdas that the certificate has no equation of are the query's
+  -- own, at what the lambdas capture where it names them
+  let lamsC := if r.lambdas.isEmpty then lamsC else
+    lamsC ++ (unstatedOps eqsL named (readApps certificate checked R) (F.lams ++ liftedAt R r L lifted)).filter
+      fun (y, ps, b) => (Γt.lookup y matches some .IntegerType) && !lamsC.any (·.1 == y) &&
+        (fvE b).all (fun x => (param_ids ps).contains x || R.vars.any (·.1 == x)) && (L.lamTy R r ps b none true).isSome
   let lifted := atInstances R r L lifted
   let lamsL : List (Id × List Param × Expr × List (Id × Ty)) := lifted.map fun (c, ds, ps, b, xs) =>
     (c, ps, letsE ds b, xs)

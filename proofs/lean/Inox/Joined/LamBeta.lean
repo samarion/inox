@@ -714,8 +714,9 @@ def opsIn : Nat → Expr → List (List Nat × Expr)
 
 /-- `asApplied` where the operation is `c` in the query, whose variables `ps` are the parameters: the
 other operands are those of `t`, and `tyOf` gives the types of the parameters from those of the query
-and the operands. An application of a lambda is none of the query. -/
-def asAppliedIn (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) : Option Expr := do
+and the operands, and `same` which constructors and functions of the input and of the query may be the same. An
+application of a lambda is none of the query. -/
+def asAppliedIn (same : Id → Id → Bool) (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) : Option Expr := do
   let es ← match t with
     | .Application (.Lambda _ _) _ => none
     | t => opArgs t
@@ -724,8 +725,13 @@ def asAppliedIn (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) 
       some [a, b]
     | .Application _ _, .FunctionInvocation _ _ es' | .UninterpretedCall _ _ _, .FunctionInvocation _ _ es' =>
       some es'
+    | .ADT c _ _, .ADT c' _ es' => if same c c' then some es' else none
+    | .FunctionInvocation f _ _, .FunctionInvocation f' _ es' => if same f f' then some es' else none
     | _, _ => none
   if es.length != es'.length then failure
+  -- the same constants, such as the operation that an encoded bag is the result of
+  if (es.zip es').any fun (e, e') => (match e' with | .IntegerLiteral _ | .BooleanLiteral _ => true | _ => false) &&
+    !exprEq 1000 e e' then failure
   let xs := (es.zip es').map fun (e, e') => match e' with
     | .Variable x => (e, if (ps.lookup x).isSome then some x else none)
     | _ => (e, none)

@@ -182,6 +182,14 @@ theorem keeps_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) :
 theorem keeps_noteRead (p re rep : SmtTerm) : Keeps o A (G.noteRead p re rep) (fun _ => True) :=
   fun _ => ⟨ggrows_of_eq (Nat.le_refl _) rfl, trivial⟩
 
+theorem keeps_typing (p re : SmtTerm) (t : QTyping) : Keeps o A (G.typing p re t) (fun _ => True) :=
+  keeps_modifyC fun _ => rfl
+
+theorem keeps_notePolarized (d : SmtTerm) (k : Option Bool) : Keeps o A (G.notePolarized o d k) (fun _ => True) := by
+  unfold G.notePolarized; split
+  · exact fun _ => ⟨ggrows_of_eq (Nat.le_refl _) rfl, trivial⟩
+  · exact keeps_pure trivial
+
 /-- `own` changes only the constructions and the reads of quotients. -/
 theorem keeps_own {α : Type} {m : G α} {Q : α → Prop} (hm : Keeps o A m Q) : Keeps o A (G.own m) Q :=
   fun s => hm { s with builds := [], reads := [] }
@@ -249,6 +257,31 @@ theorem keeps_quotRep (re : SmtTerm) : Keeps o A (quotRep o p re) (fun _ => True
     · exact keeps_bind (keeps_fresh _ _) fun _ _ => keeps_bind (keeps_guarded _ _ hp) fun _ _ =>
         keeps_bind (keeps_meaning _ _) fun _ _ => keeps_bind (keeps_readValue hp _) fun _ _ =>
         keeps_bind (keeps_noteRead _ _ _) fun _ _ => keeps_pure trivial
+
+theorem keeps_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool} (hr : ∀ a, Keeps o A (r a) (fun _ => True))
+    (hq : ∀ a q, Keeps o A (rq a q) (fun _ => True)) : Keeps o A (recTruth o r rq p fs e pol) (fun _ => True) := by
+  unfold recTruth
+  refine keeps_bind (keeps_recOp hp hr) fun call _ => ?_
+  split
+  · exact keeps_pure trivial
+  · split
+    · exact keeps_bind (hq _ _) fun _ _ => keeps_bind (keeps_guarded _ _ hp) fun _ _ => keeps_pure trivial
+    · exact keeps_bind (hq _ _) fun _ _ => keeps_bind (keeps_guarded _ _ hp) fun _ _ => keeps_pure trivial
+    · exact keeps_bind (hq _ _) fun _ _ => keeps_bind (keeps_guarded _ _ hp) fun _ _ =>
+        keeps_bind (keeps_guarded _ _ hp) fun _ _ => keeps_pure trivial
+
+theorem keeps_recTail {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool} (hr : ∀ a, Keeps o A (r a) (fun _ => True))
+    (hq : ∀ a q, Keeps o A (rq a q) (fun _ => True)) : Keeps o A (recTail o r rq p fs e pol) (fun _ => True) := by
+  unfold recTail
+  split
+  · exact keeps_bind (hr _) fun x' _ => keeps_bind (keeps_quotRep hp x') fun _ _ => keeps_pure trivial
+  · split
+    · exact keeps_recTruth hp hr hq
+    · split
+      · exact keeps_recCons hp hr
+      · exact keeps_recOp hp hr
 
 theorem keeps_letBound (re : SmtTerm) : Keeps o A (letBound o p re) (fun _ => True) := by
   unfold letBound
@@ -498,13 +531,7 @@ theorem keeps_levels (o : Ops) : ∀ n : Nat,
       cases e
       all_goals try dsimp only
       all_goals first
-        | with_reducible exact keeps_recOp (A := (· = p)) (p := p) rfl (fun a => hrec p fs a none)
-        | (split
-           · exact keeps_bind (hrec p fs _ none) fun x' _ =>
-               keeps_bind (keeps_quotRep (A := (· = p)) (p := p) rfl x') fun _ _ => keeps_pure trivial
-           · split
-             · exact keeps_recCons (A := (· = p)) (p := p) rfl fun a => hrec p fs a none
-             · exact keeps_recOp (A := (· = p)) (p := p) rfl fun a => hrec p fs a none)
+        | exact keeps_recTail (A := (· = p)) (p := p) rfl (fun a => hrec p fs a none) (fun a q => hrec p fs a q)
         | skip
       case eq a b =>
         cases hq : o.quotEq (.eq a b)
@@ -513,15 +540,10 @@ theorem keeps_levels (o : Ops) : ∀ n : Nat,
             keeps_bind (keeps_fresh _ _) fun qe _ =>
             keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_bind (keeps_meaning _ _) fun _ _ =>
             keeps_bind (hrec p fs _ none) fun r1 _ => keeps_bind (hrec p fs _ none) fun r2 _ =>
-            keeps_bind (hrec p fs _ none) fun d _ => keeps_bind (keeps_guarded _ _ rfl) fun _ _ =>
+            keeps_bind (hrec p fs _ _) fun d _ => keeps_bind (keeps_notePolarized _ _) fun _ _ =>
+            keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_bind (keeps_typing _ _ _) fun _ _ =>
             keeps_pure trivial
-        · dsimp only
-          split
-          · exact keeps_bind (hrec p fs _ none) fun x' _ =>
-              keeps_bind (keeps_quotRep (A := (· = p)) (p := p) rfl x') fun _ _ => keeps_pure trivial
-          · split
-            · exact keeps_recCons (A := (· = p)) (p := p) rfl fun a => hrec p fs a none
-            · exact keeps_recOp (A := (· = p)) (p := p) rfl fun a => hrec p fs a none
+        · exact keeps_recTail (A := (· = p)) (p := p) rfl (fun a => hrec p fs a none) (fun a q => hrec p fs a q)
       case «forall» x T b => exact keeps_recForall (A := (· = p)) (p := p) rfl fun a pol' => hrec p fs a pol'
       case not x => exact keeps_bind (hrec p fs x _) fun _ _ => keeps_pure trivial
       case imp l r =>
