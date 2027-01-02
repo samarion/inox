@@ -99,7 +99,7 @@ theorem lambda_encodes (hF : Fit N S Te K cs ss gt sub) {ctx ps : List Param} {b
     rw [hk]; simp [ctxKinds, ht]
   · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).1
   · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).2
-  · refine encLamBody_encodes hF hb hgb (enc_encodes hF hb hgb (by simpa only [bagsOk] using hbo) ?_)
+  · refine encLamBody_encodes hF hb hgb (enc_encodes hF hb hgb (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) ?_)
     intro x t hx ht
     dsimp only
     rw [ctx_type_zip x _ _ ctx hlen] at ht

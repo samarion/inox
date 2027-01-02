@@ -207,7 +207,7 @@ local macro "ihp" a:term:max h:term:max : term => `(IHP $a (by simp at hs; omega
 
 set_option maxHeartbeats 4000000 in
 /-- Both lemmas at once, by induction on the size of the expression. -/
-theorem typed_lt
+theorem typed_lt (hlr : ∀ u, K.lamRes u = true)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
     (hgt : InstResults (noBag N) gt)
     (hsub : CtxNoBag N sub) : ∀ n (e : Expr), sizeOf e < n → ∀ (ctx : List Param) (T : Ty),
@@ -450,7 +450,7 @@ theorem typed_lt
         · exact hctx x u hx
       have eb := IH b (by simp at hs; omega) _ _ hctx'
         (by simp only [anyE, Bool.or_eq_false_iff] at hg; simp [hg]) hb
-      exact ⟨by simp [noBag, hts, eb.1], fun h => by simp only [bagsOk]; exact eb.2 h⟩
+      exact ⟨by simp [noBag, hts, eb.1], fun h => by simp only [bagsOk, hb, hlr, Bool.and_true]; exact eb.2 h⟩
   | Assume a b =>
     simp only [type_of] at hT
     split at hT
@@ -831,12 +831,12 @@ theorem noBag_type_of {p : Expr → Bool}
     (hctx : ∀ x u, ctx_type ctx x = some u → noBag N u = true)
     (hg : anyE p (nbq N) e = false)
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) : noBag N T = true :=
-  (typed_lt (K := anyCfg) hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg hT).1
+  (typed_lt (K := anyCfg) (fun _ => rfl) hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg hT).1
 
 /-- An expression that type checks, without propositions (`gapFree`, at any configuration `K'`),
 passes `bagsOk` at a configuration `K` that takes the bags of the types with an equality without the
 datatype of the encoder, under the hypotheses of `noBag_type_of`. -/
-theorem bagsOk_of_typed {K' : EncCfg} (hq : K'.quant = false)
+theorem bagsOk_of_typed {K' : EncCfg} (hq : K'.quant = false) (hlr : ∀ u, K.lamRes u = true)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
     (hgt : InstResults (noBag N) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → noBag N u = true)
@@ -847,7 +847,7 @@ theorem bagsOk_of_typed {K' : EncCfg} (hq : K'.quant = false)
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) :
     bagsOk K (.Program fs cs ss is' eqv ft) gt sub ctx e = true := by
   have hg' : anyE (gapE K') (nbq N) e = false := by simpa [gapFree] using hg
-  exact (typed_lt (K := K) hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg' hT).2
+  exact (typed_lt (K := K) hlr hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg' hT).2
     ⟨gapE_of_propE K' hq, hK⟩
 
 /-- `bagsOk_of_typed` at the configuration of a coverage, where the sorts of the program satisfy
@@ -862,7 +862,7 @@ theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg} (hq : K'.quant = false)
     (hg : gapFree C.names K' e = true)
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) :
     bagsOk (K_of C) (.Program fs cs ss is' eqv ft) gt sub ctx e = true := by
-  refine bagsOk_of_typed hq hcs hgt hsub (fun t hn hb => ?_) hctx hg hT
+  refine bagsOk_of_typed hq (fun _ => rfl) hcs hgt hsub (fun t hn hb => ?_) hctx hg hT
   simp only [bag_elem_type] at hb
   show okTy C (erase t) = true
   exact okTy_eq_type hgen hn hb

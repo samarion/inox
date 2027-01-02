@@ -131,8 +131,8 @@ theorem interp_enc_body (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     simp only [bodyCtx, subst_nils, hq, hts, QEquiv.append_params_nil']
   obtain ⟨hg, hbo, -⟩ := interp_enc hO h hfit hpl har hdc hUD hco hgt hd hts hu hq hp hT []
     (interp_ctx hts hu hq hp hT)
-  simp only [env_subst, bagsOk] at hbo
-  exact ⟨gapFree_body hg, by rwa [show append_params _ [] = _ from hbody] at hbo⟩
+  simp only [env_subst, bagsOk, Bool.and_eq_true] at hbo
+  exact ⟨gapFree_body hg, by rw [show append_params _ [] = _ from hbody] at hbo; exact hbo.1⟩
 
 /-- The closure of an interpretation of the input that type checks is one that the encoder covers. It
 relates to the closure of its encoding, and that one checks in the encoded program. -/
@@ -263,7 +263,8 @@ theorem interp_rel_q (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   have hboL : bagsOk (K_of C) R0.program gt (env_subst O []) [] (.Lambda qs b) = true := by
     simp only [bagsOk, env_subst]
     rw [← hbody] at hbo
-    simpa [bodyCtx] using hbo
+    simp only [Bool.and_eq_true]
+    exact ⟨by simpa [bodyCtx] using hbo, by split <;> rfl⟩
   obtain ⟨Te, hTe, hF, hA⟩ := closureFit_nil_of hel (hfit.1 gt hgt) hO
   have hr := closure_rel (O := O) (P := Re.program) (R := relAt O C R0 Re) (E := fun _ => veq O R0.program)
     hF (by simp only [env_subst]; rw [hbody]; exact hT) hgL hboL (vars := []) (vars' := []) hTe (hA qs (List.all_eq_true.2 hpk))
@@ -1207,8 +1208,8 @@ theorem interp_tidy (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   simp only [tidyInterp, Bool.or_eq_true] at ht
   rcases ht with ht | ht
   · exact .free ht
-  · have hDB := isDropCallAt_sound (encLamBody_isDropCallAt (K := K_of C) hT (erase_erase _) ht (S := sigOf C)
-      rfl (fun _ _ _ => rfl) (fun _ => rfl))
+  · have hDB := isDropCallAt_sound (Pe := Re.program) (encLamBody_isDropCallAt (K := K_of C) hT (erase_erase _) ht (S := sigOf C)
+      rfl (fun _ _ _ => rfl) (fun _ => rfl) rfl (fun _ _ _ => rfl))
     obtain ⟨d, hdd, -⟩ := id hDB
     obtain ⟨w, hw⟩ := hD d hdd
     refine Sums.tidy (sums_of_dropBody (ts := erase_all (paramTysOf T)) hO (bagsCheck_sound hb).1 hw

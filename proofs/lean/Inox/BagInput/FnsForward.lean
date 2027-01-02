@@ -43,7 +43,7 @@ abbrev EncChk (O : Oracle) (R0 Re : InputRead) (N : Bags.Names) (S : Sig) (L : L
 abbrev QLDS (O : Oracle) (Pi Pe : Program) (L' : List LambdaEntry) (ss : List ADTSort) (N : Bags.Names)
     (S : Sig) (ps : List Param) (b : Expr) (ctx : List Param) (tys : List TypeBinding) (ps' : List Param)
     (b' : Expr) (tys' : List TypeBinding) : Prop :=
-  QLD O Pi Pe L' ss N ps b ctx tys ps' b' tys' ∧ QLS O Pi N S ps b ctx tys ps' b' tys'
+  QLD O Pi Pe L' ss N ps b ctx tys ps' b' tys' ∧ QLS O Pi Pe N S ps b ctx tys ps' b' tys'
 
 /-- The hooks of `value_rel` for `EncChk`, under instances `gt` of the input. -/
 abbrev AdmHooks (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry)

@@ -155,10 +155,10 @@ theorem lamTypedCheck_withSub {N : Names} {P Pe : Program} {Gi Ge : List Inst}
   exact h1
 
 /-- `lamDropCheck` of entries without type parameters holds at any substitution. -/
-theorem lamDropCheck_withSub {N : Names} {S : Sig} {P : Program} {Gi : List Inst}
+theorem lamDropCheck_withSub {N : Names} {S : Sig} {P Pe : Program} {Gi : List Inst}
     {Cc : List (LambdaEntry × LamCert)} (hcl : certClosed N Cc = true)
-    (ht : lamDropCheck N S P Gi Cc = true) (s : List Param) :
-    lamDropCheck N S P Gi (Cc.map (withSub s)) = true := by
+    (ht : lamDropCheck N S P Pe Gi Cc = true) (s : List Param) :
+    lamDropCheck N S P Pe Gi (Cc.map (withSub s)) = true := by
   simp only [lamDropCheck] at ht ⊢
   simp only [certClosed, List.all_eq_true, List.forall_mem_map] at hcl ht ⊢
   rintro ⟨⟨ps, b, ctx⟩, c⟩ hp
@@ -186,7 +186,7 @@ def lamsEncCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re
     (Gi Ge : List Inst) (Le : List LambdaEntry) (Cc : List (LambdaEntry × LamCert)) : Bool :=
   lamsCheckC C C.sig (closedElems C) g R0.program Gi Le Cc &&
     lamTypedCheck C.names R0.program Gi Re.program Ge Cc && certClosed C.names Cc &&
-    lamDropCheck C.names C.sig.sig R0.program Gi Cc
+    lamDropCheck C.names C.sig.sig R0.program Re.program Gi Cc
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}

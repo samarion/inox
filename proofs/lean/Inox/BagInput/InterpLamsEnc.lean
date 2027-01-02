@@ -265,7 +265,7 @@ theorem interpLamsEnc_of (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : Fi
       unfold dropBodyOk
       cases hda : dropsAt C.names (sigOf C) (.FunctionType [] (erase u))
       · simp
-      · rw [encLamBody_isDropCallAt hU0 (erase_erase u) hda rfl (fun _ _ _ => rfl) (fun _ => rfl)]
+      · rw [encLamBody_isDropCallAt hU0 (erase_erase u) hda rfl (fun _ _ _ => rfl) (fun _ => rfl) rfl (fun _ _ _ => rfl)]
         rfl
   refine ⟨Te, true, false, ctxKinds (K_of C) [], _, _, encTBs C.names tys, hEnc,
     tysAt_free hO hTe (tysRel_of_declared hO hW hd), fun hcmp => ?_, fun x kx hx _ => by simp [ctxKinds, ctx_type] at hx,

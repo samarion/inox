@@ -589,7 +589,7 @@ def lamPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re
     !anyE isQ (fun _ => false) (.Lambda ps b) &&
     (C.sig.cmpArgs.isEmpty || !mentionsInP xs ps || paramTysOk C.sig (param_types ps) && keyOksC C (param_types ps)) &&
     (match type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b with
-      | some U0 => dropPolyOk C.names C.sig.sig U0 c.body' || noDropPoly C.names C.sig.sig U0
+      | some U0 => dropPolyOk Re.program C.names C.sig.sig U0 c.body' || noDropPoly C.names C.sig.sig U0
       | none => false)
 
 /-- `lamPolyCheck` of each entry of a certificate of lambdas with type parameters. -/

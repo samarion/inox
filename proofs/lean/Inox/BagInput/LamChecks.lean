@@ -94,16 +94,16 @@ def QLt (O : Oracle) (N : Bags.Names) (S : Sig) (Pi Pe : Program) (Le : List Lam
           some (encTy N U)) ∧
     ∀ gt0 U, instances_ok Pi gt0 gt0 = true →
       type_of Pi gt0 (env_subst O tys) (lamBodyCtx (env_subst O tys) ps ctx) b = some U →
-      dropBodyOk N S U b' = true
+      dropBodyOk Pe N S U b' = true
 
 /-- Whether the encoded bodies of the entries of a certificate call the function that drops keys where
 the types of the closures of the entries are of `dropsAt`, at the types of the bodies of the entries
 under the instances `Gi`. -/
-def lamDropCheck (N : Bags.Names) (S : Sig) (Pi : Program) (Gi : List Inst) (C : List (LambdaEntry × LamCert)) :
+def lamDropCheck (N : Bags.Names) (S : Sig) (Pi Pe : Program) (Gi : List Inst) (C : List (LambdaEntry × LamCert)) :
     Bool :=
   C.all fun p => match p.1 with
     | .LambdaEntry ps b ctx => match type_of Pi Gi p.2.sub (lamBodyCtx p.2.sub ps ctx) b with
-      | some U => dropBodyOk N S U p.2.body'
+      | some U => dropBodyOk Pe N S U p.2.body'
       | none => true
 
 theorem lamEnc_mono {O : Oracle} {N : Bags.Names} {S : Sig} {T0 : Nat → Ty} {K : EncCfg} {P : Program}
@@ -123,7 +123,7 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Inst}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)} {Pe : Program} {Gi Ge : List Inst}
     (h : lamsCheck N S Te g K P gt Le C = true) (hGi : InstsHold P Gi) (hGe : InstsHold Pe Ge)
-    (ht : lamTypedCheck N P Gi Pe Ge C = true) (hdc : lamDropCheck N S0 P Gi C = true)
+    (ht : lamTypedCheck N P Gi Pe Ge C = true) (hdc : lamDropCheck N S0 P Pe Gi C = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hTy : TysAt O N S0.quant (TeOf Te) T0 tys (encTBs N tys))
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
@@ -292,7 +292,7 @@ theorem qLt_qLD (hO : O.Sound)
 that drops keys. -/
 theorem qLt_qLS {S : Sig} {Pi Pe : Program} {Le : List LambdaEntry} {ps : List Param} {b : Expr}
     {ctx : List Param} {tys : List TypeBinding} {ps' : List Param} {b' : Expr} {tys' : List TypeBinding}
-    (h : QLt O N S Pi Pe Le ps b ctx tys ps' b' tys') : QLS O Pi N S ps b ctx tys ps' b' tys' :=
+    (h : QLt O N S Pi Pe Le ps b ctx tys ps' b' tys') : QLS O Pi Pe N S ps b ctx tys ps' b' tys' :=
   fun gt0 _ U hok0 hU hd => dropBodyOk_sound (h.2.2.2.2 gt0 U hok0 hU) hd
 
 end
@@ -315,7 +315,7 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) R0.program gt Le Cc = true)
     (hGi : InstsHold R0.program Gi) (hGe : InstsHold Re.program Ge)
     (hlt : lamTypedCheck C.names R0.program Gi Re.program Ge Cc = true)
-    (hdc : lamDropCheck C.names C.sig.sig R0.program Gi Cc = true)
+    (hdc : lamDropCheck C.names C.sig.sig R0.program Re.program Gi Cc = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : TysRel C.names tys (encTBs C.names tys))
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :

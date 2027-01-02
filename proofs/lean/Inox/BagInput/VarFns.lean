@@ -1198,7 +1198,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
     (fun t k h => by
       simp only [Bool.and_eq_true] at h
       exact ⟨(posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h.1).move (sigOf_extends hfa),
-        (noDrops_congr (S := sigOf C) (S' := C.sig.sig) rfl rfl t).trans h.2⟩)
+        (noDrops_congr (S := sigOf C) (S' := C.sig.sig) rfl rfl rfl t).trans h.2⟩)
     (F := dataSorts C R0.program Re.program) fun e he => (hall e he).1).move
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   intro s args k hd

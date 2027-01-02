@@ -469,20 +469,22 @@ end
 
 mutual
 /-- `noDrops` is the same at signatures that drop alike. -/
-theorem noDrops_congr {S S' : Sig} (hd : S.drop = S'.drop) (ht : S.dropTys = S'.dropTys) :
+theorem noDrops_congr {S S' : Sig} (hd : S.drop = S'.drop) (ht : S.dropTys = S'.dropTys)
+    (hr : S.rebuildSorts = S'.rebuildSorts) :
     ∀ t, noDrops N S t = noDrops N S' t
   | .FunctionType ts u => by
-    simp only [noDrops, Inox.Bags.dropsAt, hd, ht, noDrops_congr hd ht u]
-  | .TupleType ts => by simp only [noDrops, noDropsAll_congr hd ht ts]
-  | .SetType t => by simp only [noDrops, noDrops_congr hd ht t]
-  | .MapType t u => by simp only [noDrops, noDrops_congr hd ht t, noDrops_congr hd ht u]
+    simp only [noDrops, Inox.Bags.dropsAt, hd, ht, hr, noDrops_congr hd ht hr u]
+  | .TupleType ts => by simp only [noDrops, noDropsAll_congr hd ht hr ts]
+  | .SetType t => by simp only [noDrops, noDrops_congr hd ht hr t]
+  | .MapType t u => by simp only [noDrops, noDrops_congr hd ht hr t, noDrops_congr hd ht hr u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
   | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _ | .ADTType _ _
   | .RefinementType _ _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => rfl
-theorem noDropsAll_congr {S S' : Sig} (hd : S.drop = S'.drop) (ht : S.dropTys = S'.dropTys) :
+theorem noDropsAll_congr {S S' : Sig} (hd : S.drop = S'.drop) (ht : S.dropTys = S'.dropTys)
+    (hr : S.rebuildSorts = S'.rebuildSorts) :
     ∀ ts, noDropsAll N S ts = noDropsAll N S' ts
   | [] => rfl
-  | t :: ts => by simp only [noDropsAll, noDrops_congr hd ht t, noDropsAll_congr hd ht ts]
+  | t :: ts => by simp only [noDropsAll, noDrops_congr hd ht hr t, noDropsAll_congr hd ht hr ts]
 end
 
 /-- The functions of a type of `PosTy` give tidy values, or bags whose encodings drop their keys of multiplicity 0. -/

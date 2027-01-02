@@ -37,38 +37,45 @@ def SumsQ (P : Program) (N : Names) (S : Sig) (T : Ty) (v' : Value) : Prop :=
   dropsAt N S (erase T) = true → ∀ O' : Oracle, O'.Sound → Sums O' P N (erase T) v'
 
 /-- The encoded bodies `b'` of lambdas whose bodies are of the type `U` that `dropsAt` takes: calls of the function that
-drops keys, at the encoding of the type of the elements, for bags, and tuples whose components at the bags that the
-encoder rebuilds are such calls (`DropComp`), for tuples. -/
-def DropBody (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Prop :=
+drops keys, at the encoding of the type of the elements, for bags, tuples whose components at the bags that the
+encoder rebuilds are such calls (`DropComp`), for tuples, and constructors whose arguments at the bags of the encoder
+are such calls at the fields of the encoded program `Pe`, under conditionals and bindings (`DropLit`), for datatypes. -/
+def DropBody (Pe : Program) (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Prop :=
   ∃ d, S.drop = some d ∧
     ((∃ A args, U = .BagType A ∧ b' = .UninterpretedCall d [encTy N A] args) ∨
-      (∃ us cs, U = .TupleType us ∧ b' = .Tuple cs ∧ Pairs (DropComp d) cs (us.map (rebuildT N S.dropTys))))
+      (∃ us cs, U = .TupleType us ∧ b' = .Tuple cs ∧ Pairs (DropComp d) cs (us.map (rebuildT N S.dropTys))) ∨
+      (∃ s us, U = .ADTType s us ∧ DropLit Pe N S.dropTys d s b'))
 
 /-- What the encoded closures of the entries of lambdas give `SumsQ`: where the body of the entry is
 of a type that `dropsAt` takes under instances that `instances_ok` accepts, the encoded body is of `DropBody`. -/
-def QLS (O : Oracle) (Pi : Program) (N : Names) (S : Sig) (ps : List Param) (b : Expr)
+def QLS (O : Oracle) (Pi Pe : Program) (N : Names) (S : Sig) (ps : List Param) (b : Expr)
     (ctx : List Param) (tys : List TypeBinding) (_ps' : List Param) (b' : Expr)
     (_tys' : List TypeBinding) : Prop :=
   ∀ gt0 ts U, instances_ok Pi gt0 gt0 = true →
     type_of Pi gt0 (env_subst O tys) (append_params (zip_params (param_ids ps)
       (erase_all (subst_types (env_subst O tys) (param_types ps)))) (entryCtx O tys ctx)) b = some U →
-    dropsAt N S (.FunctionType ts U) = true → DropBody N S U b'
+    dropsAt N S (.FunctionType ts U) = true → DropBody Pe N S U b'
 
 /-- The results of the types of functions that `dropsAt` takes: bags of elements at whose encoding the signature drops
-keys, or tuples that the encoder rebuilds. -/
+keys, tuples that the encoder rebuilds, or datatypes of the sorts of `Sig.rebuildSorts` at types without bags. -/
 theorem dropsAt_fn {N : Names} {S : Sig} {ts : List Ty} {u : Ty}
     (h : dropsAt N S (.FunctionType ts u) = true) :
     (∃ A d, u = .BagType A ∧ S.drop = some d ∧ S.dropTys (encTy N A) = true) ∨
-      (∃ us d, u = .TupleType us ∧ S.drop = some d ∧ dropTuple N S.dropTys us = true) := by
+      (∃ us d, u = .TupleType us ∧ S.drop = some d ∧ dropTuple N S.dropTys us = true) ∨
+      (∃ s us d, u = .ADTType s us ∧ S.drop = some d ∧ S.rebuildSorts s = true ∧ bagFrees us = true) := by
   cases u <;> simp only [dropsAt, Bool.false_eq_true] at h
   · rename_i us
     simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
     obtain ⟨⟨d, hd⟩, ht⟩ := h
-    exact .inr ⟨us, d, rfl, hd, ht⟩
+    exact .inr (.inl ⟨us, d, rfl, hd, ht⟩)
   · rename_i A
     simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
     obtain ⟨⟨⟨d, hd⟩, ht⟩, -⟩ := h
     exact .inl ⟨A, d, rfl, hd, ht⟩
+  · rename_i s us
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
+    obtain ⟨⟨⟨d, hd⟩, hs⟩, hu⟩ := h
+    exact .inr (.inr ⟨s, us, d, rfl, hd, hs, hu⟩)
 
 theorem dropsAt_noBag {N : Names} {S : Sig} {ts : List Ty} {A : Ty}
     (h : dropsAt N S (.FunctionType ts (.BagType A)) = true) : noBag N A = true := by
@@ -123,17 +130,87 @@ theorem dropCompsOk_of_pairs {d : Id} : ∀ {cs : List Expr} {Ts : List (Option 
     simp only [dropCompsOk, beq_self_eq_true, Inox.Input.tyEq, tyBeq_refl, Bool.true_and]
     exact dropCompsOk_of_pairs t
 
-/-- Whether `b'` is of `DropBody` at `U`, where `U` is of bags or of tuples. -/
-def isDropCallAt (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Bool :=
+/-- Whether the argument `e` of a constructor at a field of type `F` is of `FieldDrop`. -/
+def fieldDropOk (N : Names) (D : Ty → Bool) (d : Id) (e : Expr) (F : Ty) : Bool :=
+  match wbagElem N F with
+  | none => true
+  | some Y => D Y && match e with
+    | .UninterpretedCall d' [T] _ => d' == d && Inox.Input.tyEq T Y
+    | _ => false
+
+theorem fieldDropOk_sound {N : Names} {D : Ty → Bool} {d : Id} {e : Expr} {F : Ty}
+    (h : fieldDropOk N D d e F = true) : FieldDrop N D d e F := by
+  intro Y hY
+  simp only [fieldDropOk, hY, Bool.and_eq_true] at h
+  refine ⟨h.1, ?_⟩
+  have h2 := h.2
+  split at h2
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h2
+    obtain ⟨rfl, hT⟩ := h2
+    rw [Inox.Input.tyEq_eq hT]
+    exact ⟨_, rfl⟩
+  · cases h2
+
+/-- Whether the arguments `es` of a constructor are of `FieldDrop` at the types `fs` of its fields. -/
+def fieldDropsOk (N : Names) (D : Ty → Bool) (d : Id) : List Expr → List Ty → Bool
+  | [], [] => true
+  | e :: es, F :: fs => fieldDropOk N D d e F && fieldDropsOk N D d es fs
+  | _, _ => false
+
+theorem fieldDropsOk_sound {N : Names} {D : Ty → Bool} {d : Id} :
+    ∀ {es : List Expr} {fs : List Ty}, fieldDropsOk N D d es fs = true → Pairs (FieldDrop N D d) es fs
+  | [], [], _ => .nil
+  | _ :: _, _ :: _, h => by
+    simp only [fieldDropsOk, Bool.and_eq_true] at h
+    exact .cons (fieldDropOk_sound h.1) (fieldDropsOk_sound h.2)
+  | [], _ :: _, h | _ :: _, [], h => by simp [fieldDropsOk] at h
+
+/-- Whether the encoded body `b'` of a lambda that gives values of the sort `s` is of `DropLit` in the encoded program
+`Pe`. -/
+def dropLitOk (Pe : Program) (N : Names) (D : Ty → Bool) (d s : Id) : Expr → Bool
+  | .ADT c tps es => closedTys tps && match Pe with
+    | .Program _ cs ss _ _ _ => match field_types cs ss s (erase_all tps) c with
+      | some fs => fieldDropsOk N D d es fs
+      | none => true
+  | .IfExpr _ a b => dropLitOk Pe N D d s a && dropLitOk Pe N D d s b
+  | .Let _ _ b => dropLitOk Pe N D d s b
+  | _ => false
+
+theorem dropLitOk_sound {Pe : Program} {N : Names} {D : Ty → Bool} {d s : Id} (b' : Expr)
+    (h : dropLitOk Pe N D d s b' = true) : DropLit Pe N D d s b' := by
+  cases b' with
+  | ADT c tps es =>
+    simp only [dropLitOk, Bool.and_eq_true] at h
+    refine .adt h.1 ?_
+    have h2 := h.2
+    revert h2
+    cases Pe with
+    | Program _ cs ss _ _ _ =>
+    intro h2 fs hfs
+    simp only [hfs] at h2
+    exact fieldDropsOk_sound h2
+  | IfExpr _ a b =>
+    simp only [dropLitOk, Bool.and_eq_true] at h
+    exact .ite (dropLitOk_sound a h.1) (dropLitOk_sound b h.2)
+  | Let _ _ b =>
+    simp only [dropLitOk] at h
+    exact .letE (dropLitOk_sound b h)
+  | _ => simp [dropLitOk] at h
+
+/-- Whether `b'` is of `DropBody` at `U`, where `U` is of bags, of tuples or of datatypes. -/
+def isDropCallAt (Pe : Program) (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Bool :=
   match b', U with
   | .UninterpretedCall d [T] _, .BagType A => S.drop == some d && Inox.Input.tyEq T (encTy N A)
   | .Tuple cs, .TupleType us => match S.drop with
     | some d => dropCompsOk d cs (us.map (rebuildT N S.dropTys))
     | none => false
+  | _, .ADTType s _ => match S.drop with
+    | some d => dropLitOk Pe N S.dropTys d s b'
+    | none => false
   | _, _ => false
 
-theorem isDropCallAt_sound {N : Names} {S : Sig} {U : Ty} {b' : Expr} (h : isDropCallAt N S U b' = true) :
-    DropBody N S U b' := by
+theorem isDropCallAt_sound {Pe : Program} {N : Names} {S : Sig} {U : Ty} {b' : Expr}
+    (h : isDropCallAt Pe N S U b' = true) : DropBody Pe N S U b' := by
   unfold isDropCallAt at h
   split at h
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -141,17 +218,21 @@ theorem isDropCallAt_sound {N : Names} {S : Sig} {U : Ty} {b' : Expr} (h : isDro
     exact ⟨_, h.1, .inl ⟨_, _, rfl, rfl⟩⟩
   · split at h
     · rename_i d hd
-      exact ⟨d, hd, .inr ⟨_, _, rfl, rfl, dropCompsOk_sound h⟩⟩
+      exact ⟨d, hd, .inr (.inl ⟨_, _, rfl, rfl, dropCompsOk_sound h⟩)⟩
+    · cases h
+  · split at h
+    · rename_i d hd
+      exact ⟨d, hd, .inr (.inr ⟨_, _, rfl, dropLitOk_sound _ h⟩)⟩
     · cases h
   · cases h
 
 /-- Whether the encoded body `b'` of a lambda whose body is of the type `U` is of `DropBody`, where `dropsAt` takes the
 type of the lambda. -/
-def dropBodyOk (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Bool :=
-  isDropCallAt N S U b' || !dropsAt N S (.FunctionType [] U)
+def dropBodyOk (Pe : Program) (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Bool :=
+  isDropCallAt Pe N S U b' || !dropsAt N S (.FunctionType [] U)
 
-theorem dropBodyOk_sound {N : Names} {S : Sig} {U : Ty} {b' : Expr} {ts : List Ty}
-    (h : dropBodyOk N S U b' = true) (hd : dropsAt N S (.FunctionType ts U) = true) : DropBody N S U b' := by
+theorem dropBodyOk_sound {Pe : Program} {N : Names} {S : Sig} {U : Ty} {b' : Expr} {ts : List Ty}
+    (h : dropBodyOk Pe N S U b' = true) (hd : dropsAt N S (.FunctionType ts U) = true) : DropBody Pe N S U b' := by
   simp only [dropBodyOk, Bool.or_eq_true, Bool.not_eq_true'] at h
   rcases h with h | h
   · exact isDropCallAt_sound h
@@ -181,6 +262,7 @@ def noDropPoly (N : Names) (S : Sig) (U0 : Ty) : Bool :=
   S.drop.isNone || match U0 with
     | .BagType A => noTP A && !S.dropTys (encTy N (erase (subst_type [] A)))
     | .TupleType us => us.all (noDropComp N S)
+    | .ADTType s _ => !S.rebuildSorts s
     | .TypeParameter _ | .RefinementType _ _ _ | .SigmaType _ _ => false
     | _ => true
 
@@ -204,14 +286,16 @@ theorem noDropPoly_subst {N : Names} {S : Sig} {U0 : Ty} (h : noDropPoly N S U0 
     · rename_i A
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
       rw [subst_type_noTP σ [] A h.1, h.2, Bool.and_false, Bool.false_and]
+    · simp only [Bool.not_eq_true'] at h
+      simp [h]
 
 /-- Whether the encoded body `b'` of a lambda whose body has the type `U0`, which mentions no type parameters, is of
 `isDropCallAt` at it. -/
-def dropPolyOk (N : Names) (S : Sig) (U0 : Ty) (b' : Expr) : Bool :=
-  noTP U0 && isDropCallAt N S (erase (subst_type [] U0)) b'
+def dropPolyOk (Pe : Program) (N : Names) (S : Sig) (U0 : Ty) (b' : Expr) : Bool :=
+  noTP U0 && isDropCallAt Pe N S (erase (subst_type [] U0)) b'
 
-theorem dropPolyOk_subst {N : Names} {S : Sig} {U0 : Ty} {b' : Expr} (h : dropPolyOk N S U0 b' = true)
-    (σ : List Param) : isDropCallAt N S (erase (subst_type σ U0)) b' = true := by
+theorem dropPolyOk_subst {Pe : Program} {N : Names} {S : Sig} {U0 : Ty} {b' : Expr}
+    (h : dropPolyOk Pe N S U0 b' = true) (σ : List Param) : isDropCallAt Pe N S (erase (subst_type σ U0)) b' = true := by
   simp only [dropPolyOk, Bool.and_eq_true] at h
   rw [subst_type_noTP σ [] U0 h.1]
   exact h.2
@@ -229,12 +313,15 @@ theorem encLamBody_drop {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} 
 
 /-- **The encoding of the body of a lambda is of `isDropCallAt`** at its type where `dropsAt` takes the type of
 the lambda, for an encoder that drops keys where the signature does. -/
-theorem encLamBody_isDropCallAt {N : Names} {S : Sig} {K : EncCfg} {P : Program} {gt : List Inst}
+theorem encLamBody_isDropCallAt {Pe : Program} {N : Names} {S : Sig} {K : EncCfg} {P : Program} {gt : List Inst}
     {sub ctx : List Param} {b : Expr} {U : Ty} {ts : List Ty} (ht : type_of P gt sub ctx b = some U)
     (hU : erase U = U) (hd : dropsAt N S (.FunctionType ts U) = true) (hKd : K.drop = S.drop)
-    (hKt : ∀ d, S.drop = some d → ∀ T, K.dropTys T = S.dropTys T) (hKe : ∀ t, K.elemTy t = erase t) :
-    isDropCallAt N S U (encLamBody N K P gt sub ctx b) = true := by
-  rcases dropsAt_fn hd with ⟨A, d, rfl, hdd, hdt⟩ | ⟨us, d, rfl, hdd, hdt⟩
+    (hKt : ∀ d, S.drop = some d → ∀ T, K.dropTys T = S.dropTys T) (hKe : ∀ t, K.elemTy t = erase t)
+    (hl : K.lamRes U = true) (hKl : ∀ s us, K.lamRes (.ADTType s us) = true → S.rebuildSorts s = false) :
+    isDropCallAt Pe N S U (encLamBody N K P gt sub ctx b) = true := by
+  rcases dropsAt_fn hd with ⟨A, d, rfl, hdd, hdt⟩ | ⟨us, d, rfl, hdd, hdt⟩ | ⟨s, us, d, rfl, -, hs, -⟩
+  rotate_right
+  · rw [hKl s us hl] at hs; cases hs
   · have hA : erase A = A := by simpa only [erase, Ty.BagType.injEq] using hU
     obtain ⟨args, he⟩ := encLamBody_drop (N := N) ht (hKd.trans hdd)
       (by rw [hKt d hdd, hKe, hA]; exact hdt) (by rw [hKe, hA]; exact dropsAt_noBag hd)
@@ -263,20 +350,27 @@ theorem sums_of_dropBody {O : Oracle} {P : Program} {N : Names} {S : Sig} (hO : 
     {w d : Id} (hw : DropOnly N w d S.dropTys P)
     (hres : ∀ T, S.dropTys T = true → closedTy T = true ∧ erase T = T)
     (hcl : ∀ Y, S.dropTys (.ADTType N.wbag [Y]) = true → S.dropTys Y = true) {ts : List Ty} {U : Ty} {b' : Expr}
-    (hd : dropsAt N S (.FunctionType ts U) = true) (hdd : S.drop = some d) (hDB : DropBody N S U b')
+    (hd : dropsAt N S (.FunctionType ts U) = true) (hdd : S.drop = some d) (hDB : DropBody P N S U b')
     {ps : List Param} {env : Env} : Sums O P N (.FunctionType ts U) (.ClosureV ps b' env) := by
   obtain ⟨d', hdd', hDB⟩ := hDB
   rw [hdd] at hdd'; cases hdd'
-  rcases hDB with ⟨A, args, rfl, rfl⟩ | ⟨us, cs, rfl, rfl, hp⟩
-  · obtain ⟨A', d', hu', -, hdt⟩ | ⟨_, _, hu', -⟩ := dropsAt_fn hd
+  rcases hDB with ⟨A, args, rfl, rfl⟩ | ⟨us, cs, rfl, rfl, hp⟩ | ⟨s, us, rfl, hl⟩
+  · obtain ⟨A', d', hu', -, hdt⟩ | ⟨_, _, hu', -⟩ | ⟨_, _, _, hu', -⟩ := dropsAt_fn hd
     · cases hu'
       exact sums_drop_closure hO hN hw hres hcl hdt
     · cases hu'
-  · obtain ⟨_, _, hu', -⟩ | ⟨us', d', hu', -, hdt⟩ := dropsAt_fn hd
+    · cases hu'
+  · obtain ⟨_, _, hu', -⟩ | ⟨us', d', hu', -, hdt⟩ | ⟨_, _, _, hu', -⟩ := dropsAt_fn hd
     · cases hu'
     · cases hu'
       simp only [dropTuple, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hdt
       exact sums_tuple_closure hO hN hw hres hcl (fun t ht => (hdt.2 t ht).imp id fun h => ⟨Inox.Input.tyEq_eq h.1, h.2⟩) hp
+    · cases hu'
+  · obtain ⟨_, _, hu', -⟩ | ⟨_, _, hu', -⟩ | ⟨s', us', d', hu', -, -, hus⟩ := dropsAt_fn hd
+    · cases hu'
+    · cases hu'
+    · cases hu'
+      exact sums_lit_closure hO hN hw hres hcl hus hl
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -336,9 +430,10 @@ theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOn
     (hcl : ∀ d, S.drop = some d → ∀ Y, S.dropTys (.ADTType N.wbag [Y]) = true → S.dropTys Y = true)
     (hKd : K.drop = S.drop)
     (hKt : ∀ d, S.drop = some d → ∀ T, K.dropTys T = S.dropTys T) (hKe : ∀ t, K.elemTy t = erase t)
+    (hKl : ∀ s us, K.lamRes (.ADTType s us) = true → S.rebuildSorts s = false)
     (hgt : instances_ok (Pin fs cs ss is' eqv ft) gt gt = true) :
     QHooks O P N R E T0 S K fs cs ss is' eqv ft gt L (SumsQ P N S)
-      (QLS O (Pin fs cs ss is' eqv ft) N S) where
+      (QLS O (Pin fs cs ss is' eqv ft) P N S) where
   base t v v' hb _ _ hd := by
     cases t <;> simp_all [base_value, dropsAt, erase]
   tuple _ _ _ _ _ _ hd := by simp [erase, dropsAt] at hd
@@ -356,9 +451,15 @@ theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOn
       split at hty
       · rename_i t ht; rw [ht]; simp only [decide_eq_true_eq] at hty; rw [hty]
       · cases hty
-    have hDB : DropBody N S (erase u) b' := by
-      rcases hcase with ⟨-, -, -, -, -, -, -, rfl⟩ | ⟨-, ctx, -, -, rfl, hq⟩
-      · exact isDropCallAt_sound (encLamBody_isDropCallAt htb (Inox.Semantics.erase_erase u) hd hKd hKt hKe)
+    have hDB : DropBody P N S (erase u) b' := by
+      rcases hcase with ⟨-, -, -, -, hbo, -, -, rfl⟩ | ⟨-, ctx, -, -, rfl, hq⟩
+      · have hl : K.lamRes (erase u) = true := by
+          simp only [bagsOk, Bool.and_eq_true] at hbo
+          have h2 := hbo.2
+          rw [htb] at h2
+          exact h2
+        exact isDropCallAt_sound
+          (encLamBody_isDropCallAt htb (Inox.Semantics.erase_erase u) hd hKd hKt hKe hl hKl)
       · exact hq gt (erase_all ts) (erase u) hgt htb hd
     obtain ⟨d, hdd, -⟩ := id hDB
     obtain ⟨w, hw⟩ := hD d hdd

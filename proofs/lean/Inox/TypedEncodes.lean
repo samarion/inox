@@ -1721,7 +1721,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         rw [hk]; exact hA _ t hc.2 ht
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).1
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).2
-      · refine wrap (IH b (by simp at hs; omega) _ _ _ hb hgb (by simpa only [bagsOk] using hbo) ?_)
+      · refine wrap (IH b (by simp at hs; omega) _ _ _ hb hgb (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) ?_)
         intro x t hx ht
         dsimp only
         rw [ctx_type_zip x _ _ ctx hlen] at ht

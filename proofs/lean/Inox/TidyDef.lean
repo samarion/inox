@@ -258,10 +258,12 @@ def dropTuple (N : Names) (D : Ty → Bool) (ts : List Ty) : Bool :=
 /-- The types of functions without refinements whose encodings drop the keys of multiplicity 0 from the bags they
 give: those whose results are bags of elements at whose encoded type the signature has a function that does, where
 the type of the elements doesn't mention the datatype of the encoder, or tuples that the encoder rebuilds with the keys
-dropped from such bags (`dropTuple`). -/
+dropped from such bags (`dropTuple`), or datatypes of sorts whose values the closures of these functions build with
+the keys dropped from their bags (`Sig.rebuildSorts`), at types that have no bags. -/
 def dropsAt (N : Names) (S : Sig) : Ty → Bool
   | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A) && noBag N A
   | .FunctionType _ (.TupleType ts) => S.drop.isSome && dropTuple N S.dropTys ts
+  | .FunctionType _ (.ADTType s ts) => S.drop.isSome && S.rebuildSorts s && bagFrees ts
   | _ => false
 
 end Inox.Bags

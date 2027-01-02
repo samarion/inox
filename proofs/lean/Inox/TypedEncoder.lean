@@ -61,6 +61,9 @@ structure EncCfg where
   elemOk : Ty → Bool := fun _ => true
   /-- The types that the encoder takes as those of the parameters of lambdas. -/
   paramOk : Ty → Bool := fun _ => true
+  /-- The types of the bodies of the lambdas that the encoder takes: not those of the datatypes whose values it gives
+  the closures of the functions that drop keys only as constructors with the keys dropped (`Sig.rebuildSorts`). -/
+  lamRes : Ty → Bool := fun _ => true
   /-- The kinds of the bags in the values of a datatype at erased type arguments that depend on these. -/
   inner : Id → List Ty → List Kind := fun _ _ => []
   /-- The calls that the encoder takes, by function and type arguments as written. -/
@@ -810,7 +813,11 @@ noncomputable def bagsOk (ctx : List Param) : Expr → Bool
       | some t => .Param y t :: ctx
       | none => ctx) b
   | .Lambda ps b => bagsOk (append_params (zip_params (param_ids ps)
-      (erase_all (subst_types sub (param_types ps)))) ctx) b
+      (erase_all (subst_types sub (param_types ps)))) ctx) b &&
+      (match type_of P gt sub (append_params (zip_params (param_ids ps)
+        (erase_all (subst_types sub (param_types ps)))) ctx) b with
+      | some u => K.lamRes u
+      | none => true)
   | .FiniteBag es base => K.elemOk (erase (subst_type sub base)) && bagsOkP ctx es
   | .BagAdd b e => bagOkAt K P gt sub ctx b && bagsOk ctx b && bagsOk ctx e
   | .MultiplicityInBag e b => bagOkAt K P gt sub ctx b && bagsOk ctx e && bagsOk ctx b

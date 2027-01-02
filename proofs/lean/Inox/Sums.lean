@@ -420,6 +420,148 @@ theorem sums_rebuild_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {
       (.ClosureV ps (rebuildTuple drop (us.map (rebuildT N D)) e) env) :=
   sums_tuple_closure hO hN hD hres hcl hus (rebuildComps_dropComp 1 _)
 
+theorem construct_tps {A : Asm} {G : Graph} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
+    {r : Value} (h : fconstructA A G O P fuel env c tps vs = .Ok r) :
+    r = .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs := by
+  rw [fconstructA] at h
+  repeat' (split at h)
+  all_goals first | (cases h; rfl) | cases h
+
+/-- The type of the elements of the encoder's bags that a type is, under refinements. -/
+def wbagElem (N : Names) : Ty → Option Ty
+  | .ADTType s [Y] => if s = N.wbag then some Y else none
+  | .RefinementType _ X _ => wbagElem N X
+  | _ => none
+
+theorem wsum_of_wbagElem_none {v : Value} : ∀ (F : Ty), wbagElem N F = none → WSum N F v
+  | .ADTType s [Y], h => by
+    simp only [wbagElem] at h
+    split at h
+    · cases h
+    · next hs => simp only [WSum]; intro e; exact absurd e hs
+  | .RefinementType _ X _, h => by simp only [wbagElem] at h; simp only [WSum]; exact wsum_of_wbagElem_none X h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ | .TupleType _, _ | .SetType _, _
+  | .BagType _, _ | .MapType _ _, _ | .FunctionType _ _, _ | .ADTType _ [], _
+  | .ADTType _ (_ :: _ :: _), _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp [WSum]
+
+theorem wsum_of_wbagElem_some {v : Value} {Y : Ty}
+    (hv : ∃ tps t, v = .ADTV N.wrap tps [t] ∧ SumTree N t ∧ ∀ k ∈ tkeys N t, WSum N Y k) :
+    ∀ (F : Ty), wbagElem N F = some Y → WSum N F v
+  | .ADTType s [Y'], h => by
+    simp only [wbagElem] at h
+    split at h
+    · cases h; simp only [WSum]; exact fun _ => hv
+    · cases h
+  | .RefinementType _ X _, h => by simp only [wbagElem] at h; simp only [WSum]; exact wsum_of_wbagElem_some hv X h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .PropType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ [], h
+  | .ADTType _ (_ :: _ :: _), h | .PiType _ _, h | .SigmaType _ _, h => by simp [wbagElem] at h
+
+/-- The argument `e` of a constructor at a field of type `F` calls the function that drops the keys of multiplicity 0
+from the bags of elements `Y` when `F` is a bag of the encoder of elements `Y`, at which `D` takes `Y`. -/
+def FieldDrop (N : Names) (D : Ty → Bool) (drop : Id) (e : Expr) (F : Ty) : Prop :=
+  ∀ Y, wbagElem N F = some Y → D Y = true ∧ ∃ args, e = .UninterpretedCall drop [Y] args
+
+/-- The values of such arguments are of `WSum` at the types of their fields. -/
+theorem fieldDrops_wsum (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {A : Asm} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {fs : List Ty} {vs : List Value}, Pairs (FieldDrop N D drop) es fs →
+      feval_listA A noGraph O P fuel env es = .Ok vs → ∀ F v, (F, v) ∈ fs.zip vs → WSum N F v
+  | [], [], vs, .nil, h => by rw [ev_nil h]; simp
+  | e :: es, F :: fs, vs, .cons he hes, h => by
+    have hres0 : ∀ T, D T = true → erase_all (O.resolve_all [] [T]) = [T] := fun T hT => by
+      rw [resolve_all_closed hO [] [T] (by simp [closedTys, (hres T hT).1]), erase_all, erase_all, (hres T hT).2]
+    obtain ⟨r, rs', rfl, h1, h2⟩ := ev_cons h
+    intro F' v' hm
+    simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · cases hY : wbagElem N F' with
+      | none => exact wsum_of_wbagElem_none F' hY
+      | some Y =>
+        obtain ⟨hDY, args, rfl⟩ := he Y hY
+        obtain ⟨T, eT, hT', hd⟩ := drop_deep hD hN hres0 h1
+        rw [resolve_all_closed hO _ [_] (by simp [closedTys, (hres _ hDY).1]), erase_all, erase_all,
+          (hres _ hDY).2] at eT
+        simp only [List.cons.injEq, and_true] at eT
+        subst eT
+        exact wsum_of_wbagElem_some (deepSum_wsum hcl (fun T h => (hres T h).2) _ hDY hd) F' hY
+    · exact fieldDrops_wsum hO hN hD hres hcl hes h2 F' v' hm
+
+/-- The arguments `es` of a constructor `c` at the type arguments `tps` of the sort `s` are of `FieldDrop` at the types
+of its fields in the program `P`. -/
+def FieldDrops (P : Program) (N : Names) (D : Ty → Bool) (drop s : Id) (tps : List Ty) (c : Id) (es : List Expr) :
+    Prop :=
+  match P with
+  | .Program _ cs ss _ _ _ => ∀ fs, field_types cs ss s tps c = some fs → Pairs (FieldDrop N D drop) es fs
+
+/-- The bodies that give values of the sort `s` whose bags drop the keys of multiplicity 0: constructors at closed type
+arguments whose arguments are of `FieldDrops`, under conditionals and bindings. -/
+inductive DropLit (P : Program) (N : Names) (D : Ty → Bool) (drop s : Id) : Expr → Prop
+  | adt {c : Id} {tps : List Ty} {es : List Expr} (htc : closedTys tps = true)
+      (h : FieldDrops P N D drop s (erase_all tps) c es) : DropLit P N D drop s (.ADT c tps es)
+  | ite {cnd a b : Expr} (ha : DropLit P N D drop s a) (hb : DropLit P N D drop s b) :
+      DropLit P N D drop s (.IfExpr cnd a b)
+  | letE {x : Id} {v b : Expr} (hb : DropLit P N D drop s b) : DropLit P N D drop s (.Let x v b)
+
+/-- The values of such bodies are of `FieldSums`. -/
+theorem dropLit_fieldSums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {A : Asm} {fuel : Int} {s : Id} :
+    ∀ {e : Expr} {env : Env} {r : Value}, DropLit P N D drop s e → fevalA A noGraph O P fuel env e = .Ok r →
+      ∀ c tps vs, r = .ADTV c tps vs → FieldSums P N s tps c vs
+  | _, env, r, .adt (c := c0) (tps := tps0) (es := es) htc hfd, h => by
+    simp only [fevalA] at h
+    split at h
+    · rename_i rs hrs
+      have hrv := construct_tps h
+      rw [resolve_all_closed hO _ tps0 htc] at hrv
+      subst hrv
+      intro c' tps' vs' e
+      simp only [Value.ADTV.injEq] at e
+      obtain ⟨rfl, rfl, rfl⟩ := e
+      have hfd' := @fieldDrops_wsum O _ N hO hN walk drop D hD hres hcl
+      revert hfd hfd'
+      cases P with
+      | Program _ cs ss _ _ _ =>
+      intro hfd hfd'
+      exact fun fs hfs => hfd' (hfd fs hfs) hrs
+    · cases h
+    · cases h
+  | _, env, r, .ite ha hb, h => by
+    obtain ⟨b, -, h⟩ := ev_if h
+    cases b
+    · exact dropLit_fieldSums hO hN hD hres hcl hb h
+    · exact dropLit_fieldSums hO hN hD hres hcl ha h
+  | _, env, r, .letE hb, h => by
+    obtain ⟨w, -, h⟩ := ev_let h
+    exact dropLit_fieldSums hO hN hD hres hcl hb h
+
+/-- **A closure whose body builds values of a datatype whose bags drop the keys of multiplicity 0 is of `Sums`** at a
+type of functions that give that datatype at types that have no bags, where the body is of `DropLit`, as
+`sums_drop_closure`. -/
+theorem sums_lit_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts us : List Ty} {s : Id}
+    (hus : bagFrees us = true) {e : Expr} (he : DropLit P N D drop s e) {ps : List Param} {env : Env} :
+    Sums O P N (.FunctionType ts (.ADTType s us)) (.ClosureV ps e env) := by
+  refine .fn fun qa _ vs n r hr => ?_
+  rw [← Inox.Encoded.fapply_with] at hr
+  cases env with
+  | Env tys vars =>
+  rw [fapplyA] at hr
+  dsimp only at hr
+  split at hr
+  · cases hr
+  split at hr
+  · exact .adt hus (dropLit_fieldSums hO hN hD hres hcl he hr)
+  · cases hr
+  · cases hr
+
 end
 
 end Inox.Bags

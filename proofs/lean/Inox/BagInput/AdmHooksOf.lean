@@ -158,7 +158,7 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooks O C R0 Re Ls (QLDS O R0.program Re.program Ls R0.sorts C.names (sigOf C)) gt := fun gt hgt =>
   QHooks.and ((admHooksD_of hO hTW hR hok h hi hc hb hpf hef hdc hUD hIF gt hgt).ofQL fun _ _ _ _ _ _ _ h => h.1)
-    ((qHooksS (bagsCheck_sound hb).1 hD (dropRes_of_cover h hi) (dropCl_of_cover h) hKd hKt (fun _ => rfl) hgt).ofQL fun _ _ _ _ _ _ _ h => h.2)
+    ((qHooksS (bagsCheck_sound hb).1 hD (dropRes_of_cover h hi) (dropCl_of_cover h) hKd hKt (fun _ => rfl) (fun _ _ _ => rfl) hgt).ofQL fun _ _ _ _ _ _ _ h => h.2)
 
 end
 
