@@ -700,7 +700,7 @@ theorem inputSolution_addCopy {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
   obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
   have hx := (inputSolution_addVars hO hTW hR hsol (fun T hT => (hTs T hT).1) hlen hxs hfr hbs).1
   have : KeepsAdmitted O (R.addVars (param_ids ps) (param_types ps)).program := hK
-  have : InterpsOk O (R.addVars (param_ids ps) (param_types ps)) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+  have : InterpsOk O (R.addVars (param_ids ps) (param_types ps)) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
   obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp true _ (R := R.addVars (param_ids ps) (param_types ps)) hTW hR hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
@@ -733,7 +733,7 @@ theorem inputSolution_addCopies {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) 
     obtain ⟨qs, ws, hsh⟩ := addCopy_shape R e
     have hP : (R.addCopy e).program = R.program := by rw [hsh]; rfl
     have : KeepsAdmitted O (R.addCopy e).program := hP ▸ hK
-    have : InterpsOk O (R.addCopy e) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+    have : InterpsOk O (R.addCopy e) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
     obtain ⟨ys, hy⟩ := inputSolution_addCopies hO hRsp es (hP ▸ hTW) (hP ▸ hR) hx
     exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
@@ -763,13 +763,13 @@ theorem inputSolution_failedTwice {O : Oracle} (hO : O.Sound) (hEC : O.ExtCohere
   obtain ⟨qs, ws, hsh⟩ := failedAll_shape n R
   have hP : (R.failedAll n).program = R.program := by rw [hsh]; rfl
   have : KeepsAdmitted O (R.failedAll n).program := hP ▸ hK
-  have : InterpsOk O (R.failedAll n) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+  have : InterpsOk O (R.failedAll n) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
   obtain ⟨ys, hy⟩ := inputSolution_addCopies hO hRsp R.opened.failQuants (hP ▸ hTW) (hP ▸ hR) hx
   obtain ⟨qs', ws', hsh'⟩ := addCopies_shape R.opened.failQuants (R.failedAll n)
   have hP' : ((R.failedAll n).addCopies R.opened.failQuants).program = R.program := by rw [hsh']; exact hP
   have : KeepsAdmitted O ((R.failedAll n).addCopies R.opened.failQuants).program := hP' ▸ hK
   have : InterpsOk O ((R.failedAll n).addCopies R.opened.failQuants) := by
-    rw [hsh', hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+    rw [hsh', hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
   obtain ⟨zs, hz⟩ := inputSolution_failedFrom hO hRsp n (hP' ▸ hTW) (hP' ▸ hR) hy
   exact ⟨xs ++ (ys ++ zs), by rw [← List.append_assoc, ← List.append_assoc]; exact hz⟩
 
