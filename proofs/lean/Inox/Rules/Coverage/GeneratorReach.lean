@@ -1937,7 +1937,7 @@ inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
       MSite o start e₀ c g fi
   /-- a call at a site under `g` is at a merged site under each guard `b` that goes through `g`, which implies `g`:
   the clauses that `rec` adds when it runs again on what it made of a term are under blockers below its path -/
-  | desc {g b fi : SmtTerm} : Through c g b → SiteA o start e₀ c.paths g fi → MSite o start e₀ c b fi
+  | desc {g b fi : SmtTerm} : Through c g b → SiteD o start e₀ c.paths g fi → MSite o start e₀ c b fi
   /-- a term in a term `u` that the template takes from a declaration at what the generator made `x` (`DeclOf`),
   with the arguments that the generator made, where `x` is at a merged site under `g` (a call, or such a term
   itself; `declAt`: at a place of `e₀` that the path of `g` reaches). It is reached under the literals of the path of `g`, then `(x, b)`
