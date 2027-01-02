@@ -126,28 +126,31 @@ theorem interp_codeTy [PerLink O R L] [KeepsAdmitted O R.program] (hO : O.Sound)
 
 omit [FunTyping] [ByResults] in
 /-- Where the graph of the input answers the closure of an interpretation by its results, the calls of the
-uninterpreted function are the applications of its closure at any type. -/
+uninterpreted function are the applications of its closure at any type, where the graph applies function values to
+the arguments as they are. -/
 theorem unintEvalAt_class {ch : Value → Value} {A : Id → Option (List Ty)} {F : Value → Prop} {f f' : Id}
     {θ θ' : List Ty} {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr} {T : Ty}
-    (hi : lookup_interpretation R.interps f θ = .Ok (.Interpretation f' θ' ps pts rt b))
+    (hq : ∀ f, Inox.Quotient.capsArgs ch f = false) (hi : lookup_interpretation R.interps f θ = .Ok (.Interpretation f' θ' ps pts rt b))
     (h1 : F (interpClo (.Interpretation f' θ' ps pts rt b))) (h2 : F (interpClosure T ps b)) (n : Int)
     (vs : List Value) :
     unintEvalAt (classGraph O R.program ch A F) O R.program n f θ vs =
       fapply (classGraph O R.program ch A F) O R.program n (interpClosure T ps b) vs := by
+  have hqi : ∀ f v, Inox.Quotient.argMem R.program ch f v = v := fun f v => by simp [Inox.Quotient.argMem, hq f]
   have hu : (classGraph O R.program ch A F).unint f θ =
-      resultApps O R.program F (interpClo (.Interpretation f' θ' ps pts rt b)) := by
+      resultApps O R.program F (Inox.Quotient.argMem R.program ch) (interpClo (.Interpretation f' θ' ps pts rt b)) := by
     simp only [classGraph, resultUnints, InputRead.program, Inox.Quotient.interps, hi]
   have ha : (classGraph O R.program ch A F).app (interpClosure T ps b) =
-      resultApps O R.program F (interpClosure T ps b) := rfl
-  have e : resultApps O R.program F (interpClo (.Interpretation f' θ' ps pts rt b)) =
-      resultApps O R.program F (interpClosure T ps b) := by
+      resultApps O R.program F (Inox.Quotient.argMem R.program ch) (interpClosure T ps b) := rfl
+  have e : resultApps O R.program F (Inox.Quotient.argMem R.program ch) (interpClo (.Interpretation f' θ' ps pts rt b)) =
+      resultApps O R.program F (Inox.Quotient.argMem R.program ch) (interpClosure T ps b) := by
     classical
     rw [Inox.Quotient.resultApps_some h1, Inox.Quotient.resultApps_some h2]
     have key : ∀ {g g' : List Value → Int → Result Value}, g = g' →
         (fun vs => if h : ∃ v n, g vs n = Result.Ok v then Result.Ok h.choose else Result.OutOfFuel) =
           fun vs => if h : ∃ v n, g' vs n = Result.Ok v then Result.Ok h.choose else Result.OutOfFuel :=
       fun h => h ▸ rfl
-    exact congrArg some (key (funext fun vs => funext fun n => fapply_interpClo n T f' θ' ps pts rt b vs))
+    exact congrArg some (key (funext fun vs => funext fun n => by
+      rw [List.map_id'' (hqi _), List.map_id'' (hqi _)]; exact fapply_interpClo n T f' θ' ps pts rt b vs))
   rw [Inox.Quotient.resultApps_some h2] at ha e
   rw [e] at hu
   obtain ⟨Ts, hT⟩ := interpClosure_clo T ps b
@@ -189,12 +192,14 @@ theorem unintSem_apply {f f' : Id} {θ' : List Ty} {ps : List Id} {pts : List Ty
   · cases hv
 
 /-- **The graph `unintsBy` gives what the lowering of the calls of uninterpreted functions asks** (`UnintLow`),
-where the graph of the input answers their interpretations by their results and, under partial functions,
+where the graph of the input answers their interpretations by their results, which it applies to the arguments as
+they are, and, under partial functions,
 the link names no instances at type arguments, which may have no interpretation. -/
 theorem unintLow_of [PerLink O R L] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hU : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true) {C : Codes} (hC : C.code = (codesT O R.program cd).code)
     {Cd : Vals} {ch : Value → Value} {A : Id → Option (List Ty)} {F : Value → Prop}
+    (hq : ∀ p ∈ L.υ, ∀ f, Inox.Quotient.capsArgs ch f = false)
     (hlo : ∀ p ∈ L.υ, R.loose (interpTy R (L.fn p.1) (L.unintTargs p.1)) = false ∧
       (R.total = true ∨ L.θs.lookup p.1 = none))
     (hF : ∀ f c g i, (f, c) ∈ L.υ → L.ψ.lookup f = some g →
@@ -234,8 +239,8 @@ theorem unintLow_of [PerLink O R L] [KeepsAdmitted O R.program] (hO : O.Sound) (
   obtain ⟨B, hB, hb⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g) (C := C)
     (show C.code _ = _ by rw [hC]; exact hB0) hb0 (linkCT_ct hdT _)
   refine ⟨_, _, B, _, h1, hB, hb, by rw [hG _ _ hm, hw], rfl, fun m vs r h => ?_, fun m vs h => ?_, fun h0 m vs r h => ?_⟩
-  · rw [← h, unintEvalAt_class hi h3 h2]
-  · rw [← h, unintEvalAt_class hi h3 h2]
+  · rw [← h, unintEvalAt_class (hq _ hm) hi h3 h2]
+  · rw [← h, unintEvalAt_class (hq _ hm) hi h3 h2]
   · rw [h0] at hi
     exact ⟨m, unintSem_apply hi h⟩
 

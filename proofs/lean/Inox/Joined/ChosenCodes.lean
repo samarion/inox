@@ -2,6 +2,8 @@
 module
 
 public import Inox.Joined.DefCodes
+public import Inox.Joined.OneType
+public import Inox.Joined.TcvEquiv
 public import Inox.Lowered.QuotientTypes
 import all Inox.Semantics
 import all Cpc.Logos
@@ -34,6 +36,21 @@ variable (E : Bool → Id → Bool) (O : Oracle) (P : Program)
 
 /-- The representations of the quotients of `P` that Stainless proves the laws for. -/
 abbrev LinkRep : Id → List Ty → Value → Prop := TypedRep (CmpArgs E) O P
+
+/-- The function value is one of type-checked closures of a type of `CapTy`. -/
+def CapFn (f : Value) : Prop :=
+  ∃ Ts U, erase_all Ts = Ts ∧ erase U = U ∧ TCVA (.none O) P (.FunctionType Ts U) f ∧ CapTy P Ts U
+
+open Classical in
+/-- `CapFn`, as a Boolean. -/
+noncomputable def capFn (f : Value) : Bool := decide (CapFn O P f)
+
+variable {O P} in
+theorem capFn_ev (hO : O.SoundRest) {v w : Value} (h : equiv_value v w = true) : capFn O P v = capFn O P w := by
+  have go : ∀ {v w : Value}, equiv_value v w = true → CapFn O P v → CapFn O P w := by
+    rintro v w h ⟨Ts, U, h1, h2, h3, h4⟩
+    exact ⟨Ts, U, h1, h2, tcva_ev hO askEv_none h3 (Equivalent.eqv_symm h), h4⟩
+  exact decide_eq_decide.2 ⟨go h, go (Equivalent.eqv_symm h)⟩
 
 /-- The least member of the class of a value of a quotient of `P`, under `XEq`, where the equivalences
 may be predicates. -/

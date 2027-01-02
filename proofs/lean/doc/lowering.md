@@ -414,7 +414,13 @@ scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`
 `Joined/QuotTypes.lean`). The arguments and results may also be of datatypes and tuples that hold function
 values and values of quotients, at any nesting (`Link.holdSorts`, `holdKB`, `Joined/HoldArgs.lean`). A
 dispatcher of scalars and of function values may give function values, also of functions that take values of
-quotients (`resCodeOk`).
+quotients (`resCodeOk`). The solver's dispatchers read a value of a quotient up to its class, and the function
+values that a function gives at two members of a class can be different ones, of different codes. The input is
+therefore read with such a function applied to the chosen members of the classes of its arguments (`argMem`,
+`Quotient/CapRep.lean`; `linkFns`, `Link.capDisp`, `Joined/QuotModel.lean`), which its congruence relates to its
+results at the arguments themselves. An input with uninterpreted functions isn't read so, as its interpretations may
+be of other types than the declared ones, and the link refuses these dispatchers there. It also refuses them at
+arguments of datatypes that hold function values (`capArgOk`).
 
 A variable of a datatype with fields of function types may have values that hold function values
 (`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes as components, at any

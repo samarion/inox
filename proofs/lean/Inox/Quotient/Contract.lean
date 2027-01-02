@@ -92,21 +92,22 @@ noncomputable def resultGraph (O : Oracle) (P : Program) (A : Id → Option (Lis
     if h : ∃ v n, fcall noGraph O P n f θ [] vs = .Ok v then .Ok h.choose else .OutOfFuel
 
 open Classical in
-/-- The results that the function values of which `F` holds have in `P` with some fuel. -/
-noncomputable def resultApps (O : Oracle) (P : Program) (F : Value → Prop) (f : Value) :
+/-- The results that the function values of which `F` holds have in `P` with some fuel, each where `q` replaces the
+arguments. -/
+noncomputable def resultApps (O : Oracle) (P : Program) (F : Value → Prop) (q : Value → Value → Value) (f : Value) :
     Option (List Value → Result Value) :=
   if F f then some fun vs =>
-    if h : ∃ v n, fapply noGraph O P n f vs = .Ok v then .Ok h.choose else .OutOfFuel
+    if h : ∃ v n, fapply noGraph O P n f (vs.map (q f)) = .Ok v then .Ok h.choose else .OutOfFuel
   else none
 
-theorem resultApps_none (O : Oracle) (P : Program) :
-    resultApps O P (fun _ => False) = fun _ => none := by
+theorem resultApps_none (O : Oracle) (P : Program) (q : Value → Value → Value) :
+    resultApps O P (fun _ => False) q = fun _ => none := by
   funext f; simp [resultApps]
 
 open Classical in
-theorem resultApps_some {O : Oracle} {P : Program} {F : Value → Prop} {f : Value} (hF : F f) :
-    resultApps O P F f = some fun vs =>
-      if h : ∃ v n, fapply noGraph O P n f vs = .Ok v then .Ok h.choose else .OutOfFuel := by
+theorem resultApps_some {O : Oracle} {P : Program} {F : Value → Prop} {q : Value → Value → Value} {f : Value} (hF : F f) :
+    resultApps O P F q f = some fun vs =>
+      if h : ∃ v n, fapply noGraph O P n f (vs.map (q f)) = .Ok v then .Ok h.choose else .OutOfFuel := by
   simp only [resultApps, hF, ite_true]
 
 /-- The graph answers the uninterpreted functions as it does the closures of their interpretations. -/
@@ -122,26 +123,28 @@ theorem Unints.of_unfolds (P : Program) {G : Graph} [h : G.Unfolds] : Unints P G
 
 /-- The results that the uninterpreted functions of `P` have in `P`, where `F` holds of the closures of their
 interpretations. -/
-noncomputable def resultUnints (O : Oracle) (P : Program) (F : Value → Prop) (f : Id) (θ : List Ty) :
+noncomputable def resultUnints (O : Oracle) (P : Program) (F : Value → Prop) (q : Value → Value → Value) (f : Id)
+    (θ : List Ty) :
     Option (List Value → Result Value) :=
   match lookup_interpretation (interps P) f θ with
-  | .Ok i => resultApps O P F (Inox.Joined.interpClo i)
+  | .Ok i => resultApps O P F q (Inox.Joined.interpClo i)
   | _ => none
 
-theorem resultUnints_none (O : Oracle) (P : Program) :
-    resultUnints O P (fun _ => False) = fun _ _ => none := by
+theorem resultUnints_none (O : Oracle) (P : Program) (q : Value → Value → Value) :
+    resultUnints O P (fun _ => False) q = fun _ _ => none := by
   funext f θ; simp only [resultUnints, resultApps_none]; split <;> rfl
 
 open Classical in
 /-- The graph that reads the members that `ch` chooses, and answers the functions `A`, the
 function values of which `F` holds, and the uninterpreted functions with such interpretations, with their
-results. The closures of `F` capture the members of the classes of values that `ch` chooses (`capMem`). -/
+results. The closures of `F` capture the members of the classes of values that `ch` chooses (`capMem`), and those
+of `capsArgs` are applied to them (`argMem`). -/
 noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value)
     (A : Id → Option (List Ty)) (F : Value → Prop := fun _ => False) : Graph where
   clo v := if F v then mapCaps (capMem P ch) v else v
   call f := (readGraph P ch f).or (resultGraph O P A f)
-  app := resultApps O P F
-  unint := resultUnints O P F
+  app := resultApps O P F (argMem P ch)
+  unint := resultUnints O P F (argMem P ch)
   sel := (readGraph P ch).sel
 
 theorem unints_classGraph (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty))
@@ -333,13 +336,13 @@ theorem fapplyA_app {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {
     fapplyA A G O P n f vs = if n ≤ 0 then .OutOfFuel else g vs := by
   unfold fapplyA; simp only [h]
 
-/-- What the graph answers for a function value of `F` is a result of its applications, and where one
-has a result the graph answers it. -/
+/-- What the graph answers for a function value of `F` is a result of its applications to the members of `argMem` of
+the arguments, and where one has a result the graph answers it. -/
 theorem classGraph_applied {O : Oracle} {P : Program} {ch : Value → Value}
     {A : Id → Option (List Ty)} {F : Value → Prop} (hO : O.Sound) {f : Value} (hF : F f) {X : Asm}
     {n : Int} {vs : List Value} {v : Value} :
     fapplyA X (classGraph O P ch A F) O P n f vs = .Ok v ↔
-      0 < n ∧ ∃ m, fapply noGraph O P m f vs = .Ok v := by
+      0 < n ∧ ∃ m, fapply noGraph O P m f (vs.map (argMem P ch f)) = .Ok v := by
   rw [fapplyA_app (resultApps_some hF)]
   by_cases hn : n ≤ 0
   · simp [hn, show ¬ 0 < n by omega]
@@ -350,7 +353,7 @@ theorem classGraph_applied {O : Oracle} {P : Program} {ch : Value → Value}
       · rename_i hv; cases h; exact hv.choose_spec
       · cases h
     · rintro ⟨m, hm⟩
-      have hv : ∃ v n, fapply noGraph O P n f vs = .Ok v := ⟨v, m, hm⟩
+      have hv : ∃ v n, fapply noGraph O P n f (vs.map (argMem P ch f)) = .Ok v := ⟨v, m, hm⟩
       rw [dite_eq_left hv]
       obtain ⟨k, hk⟩ := hv.choose_spec
       have h1 := (FMono.fapply_mono_all hO (Int.le_max_left m k) _ _).ok hm

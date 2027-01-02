@@ -385,7 +385,7 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     hC.ctorInj (dataFo_link L R)
   have hGFs : SemCalls (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R) (codesT O R.program cd)
       (CodeTy O R L) (linkCT O cd R L) :=
-    ⟨hGFs0, hAppSem, fun f g hfg => by
+    ⟨hGFs0, fun g ks k hg _ => hAppSem g ks k hg, fun f g hfg => by
         obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hfg
         obtain rfl : q.1 = f := by simpa using List.find?_some hq
         have hm := List.mem_of_find?_eq_some hq
@@ -396,7 +396,7 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         cases b with
         | false => exact hb
         | true => exact absurd ⟨v, hv⟩ (hbi.mp rfl),
-      fun u c g ks k h hk fuel vs vs' v hHas hvks hv => by
+      fun u c g ks k h hk _ fuel vs vs' v hHas hvks hv => by
       simp only [Link.sig] at h
       split at h
       · next c0 g0 hc hg hθ =>

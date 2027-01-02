@@ -56,7 +56,8 @@ variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd
   {CT : DCodes} {cd : Ty → Value → Int}
 
 /-- The graph `G` answers the dispatchers of `S` with the lowering of the results of the applications
-that they are lowered from, on the graph `Gs` and in the semantics, and gets stuck where these do. -/
+that they are lowered from, on the graph `Gs`, and in the semantics where these are scalars, and gets stuck where
+these do. -/
 structure AppsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) : Prop where
   ok : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
@@ -67,7 +68,7 @@ structure AppsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Code
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       ∀ fuel, fapply Gs O Ps fuel w vs = .Stuck →
         ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Stuck
-  sem : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
+  sem : ∀ g ks k, S.apps g = some (ks, k) → k.primLike = true → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       ∀ fuel r, apply O Ps true fuel w vs = .Ok r → Has S.kinds Cd k r ∧
         ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
@@ -76,6 +77,6 @@ structure AppsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Code
 theorem FirstOrder.appsOk (hS : FirstOrder S) : AppsOk Gs G O Ps S C Cd CT where
   ok g _ _ h := by rw [hS.apps] at h; cases h
   stuck g _ _ h := by rw [hS.apps] at h; cases h
-  sem g _ _ h := by rw [hS.apps] at h; cases h
+  sem g _ _ h _ := by rw [hS.apps] at h; cases h
 
 end Inox.Joined

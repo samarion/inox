@@ -532,6 +532,20 @@ theorem deepBy_of_has {T : Id → List Ty → Option (Id × List Inox.Lowered.LK
     | adt hx hh' => exact (h2.part (.tuple hx (.refl _))) ps b e hh'
   | _ => simp [clsLK] at hk
 
+/-- The values of kinds whose values are typed and hold closures of lambdas of `C` only are and do so position by position. -/
+theorem typedDeep_args {O : Oracle} {P : Program} {T : Id → List Ty → Option (Id × List Inox.Lowered.LK)}
+    {Cd : Inox.Lowered.Vals} {C : List Param → Expr → Prop} {τ : Inox.Lowered.LK → Ty} :
+    ∀ {ks : List Inox.Lowered.LK} {vs : List Value}, (∀ i ∈ ks, ∀ v, Inox.Lowered.Has T Cd i v → TCV O P (τ i) v ∧ DeepBy C v) →
+      Inox.Lowered.Has T Cd (.tuple ks) (.TupleV vs) → TCVL O P (ks.map τ) vs ∧ ∀ x ∈ vs, DeepBy C x
+  | [], _, _, .tupleNil => ⟨.nil, fun _ h => by cases h⟩
+  | _ :: _, _, hq, .tupleCons h hs => by
+    obtain ⟨a, b⟩ := hq _ (.head _) _ h
+    obtain ⟨c, d⟩ := typedDeep_args (fun i hi => hq i (.tail _ hi)) hs
+    refine ⟨.cons a c, fun x hx => ?_⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact b
+    · exact d x hx
+
 /-- The input has function values where the solver answers the applications of some. -/
 theorem InputRead.hasFns_of_answers {O : Oracle} {R : InputRead} {v : Value} (h : R.Answers O v) :
     R.hasFns = true := by
@@ -613,9 +627,9 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
   these are congruent, and the solver answers their applications by the results. The equivalences that
   the reader doesn't read as predicates (`R.props`) give Booleans. The members of the classes that the
   solver reads are the least ones of the classes of the values of the types of their sorts, and any of
-  the others. -/
-  quots : ∃ ch, Inox.Quotient.AgreesX O R.program (fieldShapes R.program)
-      (LinkRep (cmpSorts R.program) O R.program) ch ∧
+  the others. Function values that take values of quotients and give values that hold function values are applied to
+  these members (`linkFns`). -/
+  quots : ∃ ch, LinkChoice (cmpSorts R.program) O R ch ∧
     QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
       (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
       (linkI (cmpSorts R.program) O R)
@@ -999,15 +1013,18 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       rw [hc])
     simp only [Bool.or_eq_true, Option.isNone_iff_eq_none, hne, false_or, Bool.and_eq_true] at h
     exact h
+  have hQt0 : QuotKinds R.program (L.ctorKinds R) (typedInsts R L es).contains (L.instTargs R) L.srt := by
+    simp only [quotLinkCheck, Bool.and_eq_true] at hq
+    exact quotKinds_of_check hTab hq.1.1.1.1.1.1.1.1.1.1.2.2
+  have hKt0 : KindTys R.program (L.ctorKinds R) (typedInsts R L es).contains (L.instTargs R) L.srt := by
+    simp only [quotLinkCheck, Bool.and_eq_true] at hq
+    exact kindTys_of_check hTab (fun s h => List.contains_iff_mem.mp h) hq.1.1.1.1.1.1.1.1.1.1.2.2
   have hqc := fun H => capSame_quot (es := es) (F := R.Answers O) off hTW hlc tC H (sortsCmp_cmpSorts t2)
     (fun c f tps x hc hp hx => hA.boolRep hc hp hx)
-    (by
-      simp only [quotLinkCheck, Bool.and_eq_true] at hq
-      exact quotKinds_of_check hTab hq.1.1.1.1.1.1.1.1.1.1.2.2)
-    (by
-      simp only [quotLinkCheck, Bool.and_eq_true] at hq
-      exact kindTys_of_check hTab (fun s h => List.contains_iff_mem.mp h) hq.1.1.1.1.1.1.1.1.1.1.2.2)
+    hQt0 hKt0
     hD hDi hN.cov (fun ts u h => by simp [InstTy, detB] at h) (fun _ h1 h2 h3 => ⟨⟨h1, h2⟩, h3⟩)
+  have hqm := fun H => capMembers_link (r := r) (es := es) (F := R.Answers O) hTW (sortsCmp_cmpSorts t2)
+    (fun c f tps x hc hp hx => hA.boolRep hc hp hx) hQt0 hKt0 hD hDi H
   refine quot_model off hful hO hRsp hL hTF hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2) rfl
     (fun s hs => t3 s (List.contains_iff_mem.mp hs))
     (fun x hx T hT => by
@@ -1019,7 +1036,11 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     hFc0 hFn0 hRI
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN.cov ?_ ?_ ?_ ?_
     (constructsTyped_flat (B := fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f)
-      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ tRd ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
+      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ tRd ?_ ?_ hqc hqm (fun k T hc => by
+      simp only [capKdOk, Bool.and_eq_true] at hc
+      rw [tyBeq_eq _ _ hc.1.1.1.1.2]
+      exact ⟨⟨⟨hc.1.1.1.2.1.1, hc.1.1.1.2.1.2⟩, eqCovB_ok hc.1.1.1.2.2⟩, fun v hv => contains_function_of_noFn
+        (Inox.Quotient.noFn_hasE (fun _ _ _ _ _ h h' => (hD _ _ _ _ _ h h').2) hv hc.1.1.1.2.1.1)⟩) ?_ ?_ hOwnS hdflt hInvS
     (fun H => refsHold_of_reps hO hTW (by rw [linkCodes_of_eq hHQ]; exact hRT) hSol H) hUp
   · intro g ks k hg hdd hcg i hi hdt hac
     have hx := Link.apps_disp hFO hg
@@ -1078,23 +1099,49 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       cases hfv : R.takesFns with
       | true => exact .inl rfl
       | false =>
-      have hks : clsLKs (L.clsSorts R) ks = true ∧ erase (L.dTy R g) =
+      have hks : (clsLKs (L.clsSorts R) ks = true ∨ ∀ i ∈ ks, capArgOk R L es i = true) ∧ erase (L.dTy R g) =
           .FunctionType (clsTys (L.fnTys R) (L.clsTyD R) ks) (clsTy (L.fnTys R) (L.clsTyD R) k) := by
         simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
         have h := hq.2.1.1 _ (Link.apps_disp hFO hg)
         simp only [hg, dispAt, hcg, ite_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-        exact ⟨h.2.1.1.1.1, clsTyB_spec h.2.1.1.2⟩
+        exact ⟨h.2.1.1.1.imp (fun h => h.1.2) fun h => List.all_eq_true.1 h.2, clsTyB_spec h.2.1.2⟩
       have hTyC := (clsTys_link (clsDataB_of_check hq)).1
-      have hvs' : DeepBy R.Coded (.TupleV vs) := deepBy_of_has hTyC.kinds (fun g' w' hw' => by
-        rcases hw'.2.1.1 with h | ⟨_, _, _, -, -, h⟩
-        · rw [hfv] at h; cases h
-        · exact h) hvs (by simpa only [clsLK] using hks.1)
+      have hdc : ∀ g' w', (quotVals (cmpSorts R.program) O R L es (R.Answers O)).code g' w' → DeepBy R.Coded w' :=
+        fun g' w' hw' => by
+          rcases hw'.2.1.1 with h | ⟨_, _, _, -, -, h⟩
+          · rw [hfv] at h; cases h
+          · exact h
+      obtain ⟨hTa, hvs'⟩ : TCVL O R.program (clsTys (L.fnTys R) (L.clsTyD R) ks) vs ∧ ∀ x ∈ vs, DeepBy R.Coded x := by
+        rcases hks.1 with hk | hk
+        · exact ⟨tcvs_cls (O := O) (Ps := R.program) (τc := L.fnTys R) (T := (L.sig R).kinds)
+            (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O)) hTyC
+            (fun g v hv => (codeTy_val hv.1).1) hk hvs, fun x hx =>
+            (deepBy_of_has hTyC.kinds hdc hvs (by simpa only [clsLK] using hk)).part (.tuple hx (.refl _))⟩
+        rw [clsTys_map]
+        refine typedDeep_args (fun i hi v hv => ?_) hvs
+        rcases capArgOk_spec (hk i hi) with hs | ⟨hb, hc⟩
+        · have hk1 : clsLKs (L.clsSorts R) [i] = true := by
+            rcases hs with rfl | rfl | ⟨g, _, _, rfl, -⟩ <;> rfl
+          refine ⟨?_, deepBy_of_has hTyC.kinds hdc hv (by simpa only [clsLKs, Bool.and_true] using hk1)⟩
+          have h := tcvs_cls (O := O) (Ps := R.program) (τc := L.fnTys R) (T := (L.sig R).kinds)
+            (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O)) hTyC
+            (fun g v hv => (codeTy_val hv.1).1) hk1 (.tupleCons hv .tupleNil)
+          cases h with | cons h _ => exact h
+        · -- a value of quotients, which holds no function value
+          simp only [capKdOk, Bool.and_eq_true] at hc
+          simp only [holdBaseB, Bool.and_eq_true] at hb
+          have ht := tyBeq_eq _ _ hc.1.1.1.1.2
+          have a := hasE_of_has hQt0 hKt0 (fun _ h => h) hc.1.1.1.1.1.2.1 hc.1.1.1.1.1.2.2 hv
+          have b := stored_of_has (σ := L.srt) (D := L.instTargs R) (O := O) (Ps := R.program) (fun _ h => h)
+            hc.1.1.1.1.1.2.1 hc.1.1.1.1.1.2.2 hv
+          have e : clsTy (L.fnTys R) (L.clsTyD R) i = Inox.Lowered.kindTy L.srt (L.instTargs R) i := clsTy_rep hb.1.1
+          have hN1 := eqCovB_ok hc.1.1.1.2.2
+          rw [e]
+          exact ⟨tcv_of_hasE hO hTW hN.cov a b (by rw [ht]; exact ⟨⟨hc.1.1.1.2.1.1, hc.1.1.1.2.1.2⟩, hN1⟩), deepBy_foV (foV_of_hasE hN.cov
+            (fun ts u h => by simp [InstTy, detB] at h) a (by rw [ht]; exact ⟨⟨hc.1.1.1.2.1.1, hc.1.1.1.2.1.2⟩, hN1⟩))⟩
       have hTw : TCV O R.program (.FunctionType (clsTys (L.fnTys R) (L.clsTyD R) ks)
           (clsTy (L.fnTys R) (L.clsTyD R) k)) w :=
         hks.2 ▸ (codeTy_val hj.1.1).1
-      have hTa := tcvs_cls (O := O) (Ps := R.program) (τc := L.fnTys R) (T := (L.sig R).kinds)
-        (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O)) hTyC
-        (fun g v hv => (codeTy_val hv.1).1) hks.1 hvs
       simp only [hfv, Bool.false_or, Bool.and_eq_true] at hgate
       have : EvalLams (.lamsBy R.Coded O R.program) R.program := evalLams_lamsBy (lamsClosedL_coded hgate.1)
       have : EvalInterps (.lamsBy R.Coded O R.program) O R.program :=
@@ -1103,7 +1150,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         rcases hj.1.2.1.1 with h | ⟨_, _, _, -, -, h⟩
         · rw [hfv] at h; cases h
         · exact h
-      have hd := deepBy_apply hO hTw hdw hTa (fun x hx => hvs'.part (.tuple hx (.refl _)))
+      have hd := deepBy_apply hO hTw hdw hTa hvs'
         (Inox.Truth.fapply_sound_guarded hO hTW hr)
       have hpart : ∀ {y}, ValPart r y → HeldIn r y := fun {y} hy => by
         induction hy with
@@ -1125,7 +1172,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
           simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
           have h := hq.2.1.1 _ (Link.apps_disp hFO hg)
           simp only [hg, dispAt, hcg, ite_true, Bool.and_eq_true] at h
-          have hTg := clsTyB_spec h.2.1.1.2
+          have hTg := clsTyB_spec h.2.1.2
           obtain ⟨Tg, hTg', -, hwt, -⟩ := hj.1.1
           have hwt := hwt hclg []
           rw [show erase Tg = erase (L.dTy R g) by simp only [Link.dTy, hTg', Option.getD_some], hTg] at hwt
@@ -1315,7 +1362,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   · -- the refinements of the results of the uninterpreted functions
     intro m xs y pred hm n c g ts u hυ hg hfm hθ hdT hF he hcg hdd us hus hl hz k v hv
     have hdTE := hdT
-    refine uref_holds hO hRsp hTW InterpsOk.typed hheld hHG hRR tR hm hfm hθ (fun {ps U} hT => ?_) hF hv
+    refine uref_holds hO hRsp (fun hne f => by
+      rw [linkCh_choice.2]; simp only [linkFns, List.isEmpty_eq_false_iff.2 hne, Bool.false_and]) hTW InterpsOk.typed hheld hHG hRR tR hm hfm hθ (fun {ps U} hT => ?_) hF hv
     rw [interpTy_at hT, he, erase] at hdT
     simp only [Ty.FunctionType.injEq, erase_params_eq_all] at hdT
     obtain ⟨rfl, -⟩ := hdT

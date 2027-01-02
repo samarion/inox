@@ -2782,20 +2782,20 @@ theorem eval_unint_sem {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {
 
 /-- What the graph answers of the calls of functions of the input that `gfuns` gives a free
 function, of the applications of function values by the functions of `apps`, and of the
-applications of the codes that `unints` gives uninterpreted functions, is their value in the
-semantics, where they have one, and the functions of `nf` hold nowhere where these have one. -/
+applications of the codes that `unints` gives uninterpreted functions, where the last two are scalars, is their
+value in the semantics, where they have one, and the functions of `nf` hold nowhere where these have one. -/
 def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) : Prop :=
   (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs vs' v,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
     call O Ps true fuel f tps tenv vs = .Ok v →
     Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ ∃ gg, G g = some gg ∧ gg vs' = .Ok v') ∧
-  (∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
+  (∀ g ks k, S.apps g = some (ks, k) → k.primLike = true → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       ∀ fuel r, apply O Ps true fuel w vs = .Ok r → Has S.kinds Cd k r ∧
         ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r') ∧
   (∀ f g, S.nf f = some g → FailsOf G f g) ∧
-  ∀ u c g ks k, S.unints u = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs vs' r,
+  ∀ u c g ks k, S.unints u = some (c, g) → S.apps g = some (ks, k) → k.primLike = true → ∀ fuel vs vs' r,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       unintSem O Ps fuel u vs = .Ok r → Has S.kinds Cd k r ∧
         ∃ r', VK S.cmap C k r r' CT ∧ ∃ j gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -2963,7 +2963,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
           rw [← hce] at hb
           obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
           obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
-            hGFs.2.1 g ks kr hg _ hcd j _ hc hb ws vs' hh hvrs f0 w0 hf0
+            hGFs.2.1 g ks kr hg hkp _ hcd j _ hc hb ws vs' hh hvrs f0 w0 hf0
           have hpv := has_primLike hkp hkr
           obtain rfl := vk_primLike_eq hkp rr
           obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
@@ -2989,7 +2989,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
         obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
         obtain ⟨hkr, r', rr, j, gc, hgc, hgcv, gg, hgg, hggv⟩ :=
-          hGFs.2.2.2 u _ _ ks kr hu hg f0 ws vs' w0 hh hvrs hf0
+          hGFs.2.2.2 u _ _ ks kr hu hg hkp f0 ws vs' w0 hh hvrs hf0
         have hpv := has_primLike hkp hkr
         obtain rfl := vk_primLike_eq hkp rr
         obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0

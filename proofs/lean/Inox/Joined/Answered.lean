@@ -233,8 +233,8 @@ theorem AppsOk.answered (h : AppsOk Gs G O Ps S C Cd CT) (hA : ∀ g, A g = true
   stuck g ks k hg w hw j B hj hB vs vs' hv hvs n hr :=
     let ⟨gg, h3, h4⟩ := h.stuck g ks k hg w hw j B hj hB vs vs' hv hvs n hr
     ⟨gg, ansGraph_some hA h3, h4⟩
-  sem g ks k hg w hw j B hj hB vs vs' hv hvs n r hr :=
-    let ⟨h1, r', h2, gg, h3, h4⟩ := h.sem g ks k hg w hw j B hj hB vs vs' hv hvs n r hr
+  sem g ks k hg hkp w hw j B hj hB vs vs' hv hvs n r hr :=
+    let ⟨h1, r', h2, gg, h3, h4⟩ := h.sem g ks k hg hkp w hw j B hj hB vs vs' hv hvs n r hr
     ⟨h1, r', h2, gg, ansGraph_some hA h3, h4⟩
 
 omit [G.Unfolds] [S.Applies Gs] in

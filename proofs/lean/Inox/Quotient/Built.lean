@@ -209,14 +209,16 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     by_cases hF : F f
     · obtain ⟨-, m, hm⟩ := (classGraph_applied hO hF).1 hv
       exact apply_ok hO (calls_chosen hO hL h hch) (Asm.Le.refl _)
-        (fun _ => fundamental hO hL h.ok (calls_chosen hO hL h hch) _) hn hf hr hm
+        (fun _ => fundamental hO hL h.ok (calls_chosen hO hL h hch) _) hn hf
+        (by simpa using args_class hO hL h hch hF (.inr rfl) (.inl rfl) hr) hm
     · have hF' : F f' := by
         rcases ha with ⟨hD, -⟩ | ha | ha
         · exact absurd (h.fnAns hn hD) hF
         · exact absurd (by simp [classGraph, resultApps, hF]) ha
         · by_contra hF; exact ha (by simp [classGraph, resultApps, hF])
       obtain ⟨w, hw, r⟩ := apply_ok hO c1 (Asm.Le.refl _)
-        (fun _ => fundamental hO hL h.ok c1 _) hn hf hr hv
+        (fun _ => fundamental hO hL h.ok c1 _) hn hf
+        (by simpa using args_class hO hL h hch hF' (.inl rfl) (.inr rfl) hr) hv
       exact ⟨w, ⟨1, fun m hm => (classGraph_applied hO hF').2 ⟨by omega, hw.at⟩⟩, r⟩
   · intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, -⟩ := r_rep_of hO hs hr
