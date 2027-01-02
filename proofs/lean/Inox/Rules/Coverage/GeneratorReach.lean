@@ -327,6 +327,20 @@ theorem mergedAt_of_leaves (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTe
   rw [mergeGate_of_or _ c hK, reachedMerged_of_leaves s p _ _ J c hK h]
   simp
 
+/-- `MergedAt` where the literals make a disjunction true, the definition of the merged blocker, and in each of its
+cases the check of merged calls accepts, a merge less deep, under the literals of the case, given those that the
+case adds (`reachedMergedN`): a merged call whose branches are themselves merged calls. -/
+theorem mergedAt_of_cases (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) {K : List (SmtTerm × Bool)}
+    (c : SmtTerm) {x y : SmtTerm} (hK : (.or x y, true) ∈ K)
+    (h : ∀ u ∈ orLeaves (.or x y),
+      reachedMergedN s p p.mergeDefs p.norm J c p.mergeDefs.size
+        (K ++ p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2))
+        ((p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2)).filter fun l => !K.contains l) = true) :
+    MergedAt s p J K c := by
+  unfold MergedAt
+  rw [mergeGate_of_or _ c hK, reachedMerged, reachedMergedN_of_cases s p _ _ J c _ hK h]
+  simp
+
 /-- **The check of an `Enables` step accepts** where, under each blocker, for each call that the target guards,
 the literals clash (`clashK`, the path can't be taken) `reachedBy` finds the call, or the check of
 merged calls does (`MergedAt`). -/
