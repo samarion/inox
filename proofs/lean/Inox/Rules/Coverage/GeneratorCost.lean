@@ -80,6 +80,111 @@ theorem spine_substSmt (σ : List (native_String × SmtType × SmtTerm)) (f : Sm
     (h : substSmt σ (spine f).1 = (spine f).1) : spine (substSmt σ f) = spine f :=
   spine_substSmt_aux σ _ f (Nat.lt_succ_self _) h
 
+theorem costS_uconst (o : Ops) (C : SmtTerm → Nat → Nat) (σ : List (native_String × SmtType × SmtTerm)) (m : Nat)
+    (s : native_String) (T : SmtType) :
+    costS o C σ m (.UConst s T) = if (σ.find? (fun e => e.1 == s && e.2.1 == T)).isSome then m else
+      1 + (if o.call (.UConst s T) then C (spine (.UConst s T)).1 0 else 0) := by
+  rw [costS, costW_eq]; simp [argsOf]
+
+/-- `costS` grows with the cost of the parameters, where `C` does. -/
+theorem costS_mono {o : Ops} {C : SmtTerm → Nat → Nat} (hC : ∀ f m m', m ≤ m' → C f m ≤ C f m')
+    {σ : List (native_String × SmtType × SmtTerm)} {m m' : Nat} (hm : m ≤ m') :
+    ∀ t, costS o C σ m t ≤ costS o C σ m' t
+  | t => by
+    by_cases hu : ∃ s T, t = .UConst s T
+    · obtain ⟨s, T, rfl⟩ := hu
+      rw [costS_uconst, costS_uconst]; split <;> omega
+    have hu' : ∀ s T, t ≠ .UConst s T := fun s T h => hu ⟨s, T, h⟩
+    rw [costS_eq o C σ m t hu', costS_eq o C σ m' t hu']
+    have hsum : ((argsOf t).map (costS o C σ m)).sum ≤ ((argsOf t).map (costS o C σ m')).sum :=
+      Sites.LetsTame.sum_map_le fun a _ => costS_mono hC hm a
+    split
+    · have := hC (spine t).1 _ _ hsum; omega
+    · omega
+termination_by t => sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
+/-- `costS` reads `C` only at the functions of the calls of the term, and `σ` only for which constants it binds. -/
+theorem costS_congr {o : Ops} {C C' : SmtTerm → Nat → Nat} {σ σ' : List (native_String × SmtType × SmtTerm)}
+    (hk : ∀ s T, (σ.find? (fun e => e.1 == s && e.2.1 == T)).isSome = (σ'.find? (fun e => e.1 == s && e.2.1 == T)).isSome)
+    (m : Nat) : ∀ t, (∀ u, SubIn t u → o.call u = true → C (spine u).1 = C' (spine u).1) →
+      costS o C σ m t = costS o C' σ' m t
+  | t, hC => by
+    by_cases hu : ∃ s T, t = .UConst s T
+    · obtain ⟨s, T, rfl⟩ := hu
+      rw [costS_uconst, costS_uconst, hk]
+      split
+      · rfl
+      · split
+        · next hc => rw [hC _ .refl hc]
+        · rfl
+    have hu' : ∀ s T, t ≠ .UConst s T := fun s T h => hu ⟨s, T, h⟩
+    rw [costS_eq o C σ m t hu', costS_eq o C' σ' m t hu']
+    have hsum : ((argsOf t).map (costS o C σ m)).sum = ((argsOf t).map (costS o C' σ' m)).sum := by
+      congr 1
+      exact List.map_congr_left fun a ha => costS_congr hk m a fun u hu => hC u (.arg ha hu)
+    rw [hsum]
+    split
+    · next hc => rw [hC _ .refl hc]
+    · rfl
+termination_by t => sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
+theorem costW_sub (o : Ops) (C : SmtTerm → Nat → Nat) {t u : SmtTerm} (h : SubIn t u) : costW o C u ≤ costW o C t := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | arg ha _ ih => exact Nat.le_trans ih (Nat.le_of_lt (costW_arg o C ha))
+
+/-! ## The declarations: templates of refinements in a declaration order -/
+
+/-- The refinements' templates of the functions, in the order of `rank`, with the parameters (`keys`, the constants
+that the templates' instances substitute). -/
+structure Decls where
+  rank : SmtTerm → Nat
+  tmpl : SmtTerm → SmtTerm × SmtTerm
+  keys : SmtTerm → List (native_String × SmtType × SmtTerm)
+
+/-- The cost of the refinements of a function where its parameters cost `m`, to the depth `k` of the order. -/
+def Decls.C (o : Ops) (D : Decls) : Nat → SmtTerm → Nat → Nat
+  | 0 => fun _ _ => 0
+  | k + 1 => fun F m => 4 * (costS o (D.C o k) (D.keys F) m (D.tmpl F).1 + costS o (D.C o k) (D.keys F) m (D.tmpl F).2)
+
+/-- The cost of the refinements of `F`, at the depth of its rank. -/
+def Decls.cost (o : Ops) (D : Decls) (F : SmtTerm) (m : Nat) : Nat := D.C o (D.rank F + 1) F m
+
+theorem Decls.C_mono (o : Ops) (D : Decls) : ∀ k F m m', m ≤ m' → D.C o k F m ≤ D.C o k F m'
+  | 0, _, _, _, _ => Nat.le_refl _
+  | k + 1, F, m, m', hm => by
+    simp only [Decls.C]
+    have h1 := costS_mono (o := o) (σ := D.keys F) (D.C_mono o k) hm (D.tmpl F).1
+    have h2 := costS_mono (o := o) (σ := D.keys F) (D.C_mono o k) hm (D.tmpl F).2
+    omega
+
+theorem Decls.cost_mono (o : Ops) (D : Decls) (F : SmtTerm) {m m' : Nat} (hm : m ≤ m') : D.cost o F m ≤ D.cost o F m' :=
+  D.C_mono o _ F m m' hm
+
+/-- The calls of the templates are of functions of lower rank. -/
+def Decls.Lower (o : Ops) (D : Decls) : Prop :=
+  ∀ F u, (SubIn (D.tmpl F).1 u ∨ SubIn (D.tmpl F).2 u) → o.call u = true → D.rank (spine u).1 < D.rank F
+
+/-- **The cost of a function's refinements doesn't depend on the depth, past its rank.** -/
+theorem Decls.C_stable {o : Ops} {D : Decls} (hD : D.Lower o) :
+    ∀ k G, D.rank G < k → D.C o k G = D.cost o G := by
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ih =>
+    intro G hG
+    obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+    funext m
+    simp only [Decls.cost, Decls.C]
+    have hk : ∀ s T, ((D.keys G).find? (fun e => e.1 == s && e.2.1 == T)).isSome =
+        ((D.keys G).find? (fun e => e.1 == s && e.2.1 == T)).isSome := fun _ _ => rfl
+    have hc : ∀ u, (SubIn (D.tmpl G).1 u ∨ SubIn (D.tmpl G).2 u) → o.call u = true →
+        D.C o k' (spine u).1 = D.C o (D.rank G) (spine u).1 := fun u hu hcu => by
+      have hr := hD G u hu hcu
+      rw [ih k' (by omega) _ (by omega), ih (D.rank G) (by omega) _ hr]
+    rw [costS_congr hk m _ (fun u hu => hc u (.inl hu)), costS_congr hk m _ (fun u hu => hc u (.inr hu))]
+
 section
 variable {o : Ops} (hO : Hyp o) {C : SmtTerm → Nat → Nat} (hC : ∀ f m m', m ≤ m' → C f m ≤ C f m')
 include hO hC
@@ -123,6 +228,34 @@ theorem costW_subst {σ : List (native_String × SmtType × SmtTerm)} {m : Nat}
     · omega
 termination_by t => sizeOf t
 decreasing_by exact argsOf_lt ‹_›
+
+omit hC in
+/-- **A refinement costs less than a quarter of its call**: the refinement of a call of `F` is an instance of the
+template of `F`, whose parameters are bound to subterms of the call's arguments and are not applied. -/
+theorem Decls.refine_lt {D : Decls} (hD : D.Lower o) {x u t : SmtTerm} (hc : o.call x = true)
+    {σ : List (native_String × SmtType × SmtTerm)}
+    (hk : ∀ s T, (σ.find? (fun e => e.1 == s && e.2.1 == T)).isSome =
+      ((D.keys (spine x).1).find? (fun e => e.1 == s && e.2.1 == T)).isSome)
+    (hσ : ∀ e ∈ σ, ∃ a ∈ argsOf x, SubIn a e.2.2)
+    (ht : t = (D.tmpl (spine x).1).1 ∨ t = (D.tmpl (spine x).1).2) (hu : u = substSmt σ t) (hH : HeadsFixed σ t) :
+    4 * costW o (D.cost o) u < costW o (D.cost o) x := by
+  have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
+  set F := (spine x).1
+  set m := ((argsOf x).map (costW o (D.cost o))).sum
+  have hσ' : ∀ e ∈ σ, costW o (D.cost o) e.2.2 ≤ m := fun e he => by
+    obtain ⟨a, ha, hs⟩ := hσ e he
+    exact Nat.le_trans (costW_sub o _ hs) (Sites.le_sum_of_mem (List.mem_map_of_mem ha))
+  have h1 := costW_subst hO hC hσ' t hH
+  have hcg : ∀ v, SubIn t v → o.call v = true → D.cost o (spine v).1 = D.C o (D.rank F) (spine v).1 :=
+    fun v hv hcv => (D.C_stable hD _ _ (hD F v (ht.elim (fun e => .inl (e ▸ hv)) fun e => .inr (e ▸ hv)) hcv)).symm
+  rw [costS_congr hk m t hcg] at h1
+  have hx : D.cost o F m = D.C o (D.rank F + 1) F m := rfl
+  simp only [Decls.C] at hx
+  rw [costW_eq o _ x]
+  simp only [hc, ↓reduceIte]
+  rw [show D.cost o (spine x).1 ((argsOf x).map (costW o (D.cost o))).sum = D.cost o F m from rfl, hx]
+  subst hu
+  rcases ht with rfl | rfl <;> omega
 
 end
 
