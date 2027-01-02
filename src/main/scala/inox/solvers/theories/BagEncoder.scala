@@ -247,11 +247,14 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Sym
   lazy val PosID  = FreshIdentifier("$pos")
   lazy val DropID = FreshIdentifier("$drop")
 
-  /** `$pos[T](b)`: whether the tree `b` is made of unions only and gives each of its keys a
-    * positive multiplicity. */
-  lazy val Pos = mkFunDef(PosID)("T") { case Seq(aT) => (
-    Seq("b" :: Tree(aT)), BooleanType(), {
-    case Seq(b) =>
+  /** `$pos[T](t)`: whether the tree `t` is made of unions only and gives each of its keys a
+    * positive multiplicity. It has the type parameter and the tree parameter of `treeGet`, whose
+    * names the checker reads. */
+  lazy val Pos: FunDef = {
+    val aT = TreeGet.tparams.head.tp
+    val param = TreeGet.params(1)
+    val b = param.toVariable
+    new FunDef(PosID, TreeGet.tparams, Seq(param), BooleanType(),
       IfExpr(IsConstructor(b, NodeID),
         IfExpr(Equals(ADTSelector(b, op), IntegerLiteral(UnionOp)),
           IfExpr(FunctionInvocation(PosID, Seq(aT), Seq(ADTSelector(b, left))),
@@ -260,8 +263,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees)(symbols: trees.Sym
           BooleanLiteral(false)),
         IfExpr(IsConstructor(b, ElemID),
           LessThan(IntegerLiteral(0), ADTSelector(b, value)),
-          BooleanLiteral(true)))
-  })
+          BooleanLiteral(true))), Seq())
   }
 
   // `$drop` is an uninterpreted function, which the checker interprets as a walk of the tree that
