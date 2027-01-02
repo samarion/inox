@@ -126,9 +126,9 @@ structure SizeOk (o : Ops) (μ : SmtTerm → Nat) : Prop where
   orFloor : ∀ x y, μ (orOf (orParts (.or x y))) ≤ μ (.or x y)
   impFloor : ∀ l r, μ (orOf [.not l, r]) ≤ μ (.imp l r)
   implies : ∀ l r l' r', μ l' ≤ μ l → μ r' ≤ μ r → μ (impliesC 1000 l' r') ≤ μ (.imp l r)
-  quant : ∀ x T b (mf : SmtTerm → Bool) (ys : List SmtTerm),
-    List.Forall₂ (fun c y => μ y ≤ max 1 (μ c)) (guardedConjs mf [] (andParts (forallVars (.forall x T b)).2)) ys →
-      μ (andC ys) ≤ μ (.forall x T b)
+  quant : ∀ e (mf : SmtTerm → Bool) (ys : List SmtTerm), isForall e = true →
+    List.Forall₂ (fun c y => μ y ≤ max 1 (μ c)) (guardedConjs mf [] (andParts (forallVars e).2)) ys →
+      μ (andC ys) ≤ μ e
 
 section
 variable {o : Ops} {μ : SmtTerm → Nat} (hμ : SizeOk o μ)
@@ -236,13 +236,13 @@ theorem ao_recOrImp {n : Nat} {p : SmtTerm} {fs : List SmtTerm} {pol : Option Bo
     · exact ao_bind (ao_fresh hμ hfresh) fun r hr => ao_then fun _ => ao_then fun _ => ao_pure hr
 
 theorem ao_recForall (hlift : ∀ e, o.liftAsm e = ([], e)) {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm}
-    {p : SmtTerm} {x : native_String} {T : SmtType} {b : SmtTerm} {pol : Option Bool}
-    (hle : LetsOk o (.forall x T b)) (hr : ∀ c pol', LetsOk o c → AllOut (r p c pol') (μ · ≤ μ c)) :
-    AllOut (recForall o r p (.forall x T b) pol) (μ · ≤ μ (.forall x T b)) := by
+    {p e : SmtTerm} {pol : Option Bool} (hf : isForall e = true)
+    (hle : LetsOk o e) (hr : ∀ c pol', LetsOk o c → AllOut (r p c pol') (μ · ≤ μ c)) :
+    AllOut (recForall o r p e pol) (μ · ≤ μ e) := by
   unfold recForall
   rw [hlift]
   simp only [List.mapM_nil, pure_bind]
-  generalize hfv : forallVars (.forall x T b) = vb
+  generalize hfv : forallVars e = vb
   obtain ⟨vs, b'⟩ := vb
   have hlb : LetsOk o b' := by have := free_forallVars _ hle; rw [hfv] at this; exact this
   dsimp only
@@ -259,7 +259,7 @@ theorem ao_recForall (hlift : ∀ e, o.liftAsm e = ([], e)) {r : SmtTerm → Smt
         ao_rest (Nat.le_trans hi (Nat.le_trans (hμ.bool true) (Nat.le_max_left _ _)))
       · refine ao_bind (Q := (μ · ≤ μ (.Boolean true))) (ao_fresh hμ hfresh) fun i hi => ?_
         ao_rest (Nat.le_trans hi (Nat.le_trans (hμ.bool true) (Nat.le_max_left _ _)))
-  · refine hμ.quant x T b (fun e => o.partialFns && !o.pureE e) res ?_
+  · refine hμ.quant e (fun e => o.partialFns && !o.pureE e) res hf ?_
     rw [hfv]
     unfold forallConjuncts at hres
     exact List.forall₂_map_left_iff.mp hres
@@ -378,10 +378,10 @@ theorem rec_outSize : ∀ n : Nat,
         · dsimp only
           refine ao_then fun _ => ao_then fun _ => ao_bind (Q := (μ · ≤ μ (.eq a b))) (ao_fresh hμ hfresh) fun qe hqe => ?_
           ao_rest hqe
-      case «forall» x T b =>
-        exact ao_recForall hμ hfresh hO.noLift he fun c pol' hc => ihrec p fs c pol' hc
       case not x =>
-        exact ao_bind (harg p fs _ (.not x) he x (by simp [argsOf])) fun x' hx' =>
+        split
+        · exact ao_recForall hμ hfresh hO.noLift (by assumption) he fun c pol' hc => ihrec p fs c pol' hc
+        · exact ao_bind (harg p fs _ (.not x) he x (by simp [argsOf])) fun x' hx' =>
           ao_pure (hμ.op (.not x) [x'] hs (fun _ _ h => by cases h) (fun _ _ h => by cases h) (.cons hx' .nil))
       case imp l r =>
         split
@@ -560,8 +560,8 @@ theorem outCost_bool (b : Bool) : outCost o C (.Boolean b) = 1 := by
 theorem outCost_uconst (s : native_String) (T : SmtType) : outCost o C (.UConst s T) = 1 := by
   rw [outCost_of_nonApp hO fun _ _ h => by cases h]; simp [argsOf, bodiesOf, glueW]
 
-theorem outCost_forall (x : native_String) (T : SmtType) (b : SmtTerm) :
-    outCost o C (.forall x T b) = 1 + (outCost o C b + 1) * (2 * outCost o C b + 8) := by
+theorem outCost_exists (x : native_String) (T : SmtType) (b : SmtTerm) :
+    outCost o C (.exists x T b) = 1 + (outCost o C b + 1) * (2 * outCost o C b + 8) := by
   rw [outCost_of_nonApp hO fun _ _ h => by cases h]; simp [argsOf, bodiesOf, glueW]
 
 theorem outCost_foldr_and : ∀ (xs : List SmtTerm),
@@ -718,29 +718,38 @@ theorem outCost_impliesC_le : ∀ (n : Nat) (l r : SmtTerm),
       exact aux _ _ _
     · rw [outCost_imp hO]
 
-theorem outCost_forallVars_le (t : SmtTerm) : outCost o C (forallVars t).2 ≤ outCost o C t := by
-  rcases forallVars_cases t with h | ⟨x, T, b, rfl⟩
-  · rw [h]
-  · have ih := outCost_forallVars_le b
-    have : (forallVars (.forall x T b)).2 = (forallVars b).2 := rfl
-    rw [this, outCost_forall hO]
-    have : outCost o C b + 1 ≤ (outCost o C b + 1) * (2 * outCost o C b + 8) := Nat.le_mul_of_pos_right _ (by omega)
+/-- The chain of existentials of a quantifier costs more than its body. -/
+theorem outCost_existsOf (P : SmtTerm) : ∀ vs : List (native_String × SmtType),
+    outCost o C P + 1 ≤ outCost o C (existsOf vs (.not P))
+  | [] => by simp only [existsOf, List.foldr_nil]; rw [outCost_not hO]; omega
+  | (x, T) :: vs => by
+    have ih := outCost_existsOf P vs
+    have h : existsOf ((x, T) :: vs) (.not P) = .exists x T (existsOf vs (.not P)) := rfl
+    rw [h, outCost_exists hO]
+    have : outCost o C (existsOf vs (.not P)) + 1 ≤
+        (outCost o C (existsOf vs (.not P)) + 1) * (2 * outCost o C (existsOf vs (.not P)) + 8) :=
+      Nat.le_mul_of_pos_right _ (by omega)
     omega
-termination_by sizeOf t
 
 /-- **The parts of the body of a quantifier that `rec` gives back cost no more than the quantifier.** -/
-theorem outCost_quant (x : native_String) (T : SmtType) (b : SmtTerm) (mf : SmtTerm → Bool) (ys : List SmtTerm)
+theorem outCost_quant (e : SmtTerm) (mf : SmtTerm → Bool) (ys : List SmtTerm) (hf : isForall e = true)
     (hys : List.Forall₂ (fun c y => outCost o C y ≤ max 1 (outCost o C c))
-      (guardedConjs mf [] (andParts (forallVars (.forall x T b)).2)) ys) :
-    outCost o C (andC ys) ≤ outCost o C (.forall x T b) := by
-  generalize hP : andParts (forallVars (.forall x T b)).2 = P at hys
+      (guardedConjs mf [] (andParts (forallVars e).2)) ys) :
+    outCost o C (andC ys) ≤ outCost o C e := by
+  obtain ⟨⟨vs, P0⟩, hq⟩ := Option.isSome_iff_exists.mp hf
+  rw [forallVars_of_some hq] at hys
+  obtain ⟨rfl, hne⟩ := asForall_eq hq
+  match vs, hne with
+  | (x, T) :: vs, _ =>
+  show _ ≤ outCost o C (.not (.exists x T (existsOf vs (.not P0))))
+  generalize hB : existsOf vs (.not P0) = B
+  have hPB := outCost_existsOf hO (o := o) (C := C) P0 vs
+  rw [hB] at hPB
+  generalize hP : andParts P0 = P at hys
   let S := (P.map fun q => 1 + outCost o C q).sum
-  have hSb : S ≤ outCost o C b + 1 := by
-    have h1 := andParts_sum_le hO (o := o) (C := C) (forallVars (.forall x T b)).2
-    have h2 := outCost_forallVars_le hO (o := o) (C := C) (.forall x T b)
-    have h3 : (forallVars (.forall x T b)).2 = (forallVars b).2 := rfl
-    have h4 := outCost_forallVars_le hO (o := o) (C := C) b
-    rw [hP] at h1; rw [h3] at h1; omega
+  have hSb : S ≤ outCost o C B := by
+    have h1 := andParts_sum_le hO (o := o) (C := C) P0
+    rw [hP] at h1; omega
   have hc : ∀ c ∈ guardedConjs mf [] P, outCost o C c ≤ 5 + 2 * S := by
     intro c hc
     rcases guardedConjs_shape [] P hc with hc | ⟨bs, q, rfl, hbs, hq⟩
@@ -754,8 +763,8 @@ theorem outCost_quant (x : native_String) (T : SmtType) (b : SmtTerm) (mf : SmtT
   rw [guardedConjs_length] at hsum
   have hlen : P.length ≤ S := length_le_sum P
   have h1 := outCost_andC_le hO (o := o) (C := C) ys
-  rw [outCost_forall hO]
-  have : P.length * (6 + 2 * S) ≤ (outCost o C b + 1) * (2 * outCost o C b + 8) :=
+  rw [outCost_not hO, outCost_exists hO]
+  have : P.length * (6 + 2 * S) ≤ (outCost o C B + 1) * (2 * outCost o C B + 8) :=
     Nat.mul_le_mul (by omega) (by omega)
   omega
 
@@ -925,7 +934,7 @@ theorem outCost_sizeOk : SizeOk o (outCost o C) where
   implies l r l' r' hl hr := by
     have := outCost_impliesC_le hO (o := o) (C := C) 1000 l' r'
     rw [outCost_imp hO]; omega
-  quant x T b mf ys hys := outCost_quant hO x T b mf ys hys
+  quant e mf ys hf hys := outCost_quant hO e mf ys hf hys
 
 /-- **What the generator makes of a source costs no more than it.** -/
 theorem Sites.Out.outCost_le {x c : SmtTerm} (hx : LetsOk o x) (h : Sites.Out o x c) : outCost o C c ≤ outCost o C x :=
