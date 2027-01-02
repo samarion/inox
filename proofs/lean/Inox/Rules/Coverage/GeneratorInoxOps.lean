@@ -119,9 +119,15 @@ def spineHead : SmtTerm → SmtTerm
 
 end InoxOps
 
+/-- The refinements of the functions whose results are of a refined Boolean type (`typingByTruth`): for the name
+of a function, its parameters and its two templates, where the call holds and where it doesn't (`{ r | r == p }`
+gives `p` and `!p`, any other refinement itself at `r = true` and at `r = false`). -/
+abbrev Refs := native_String → Option (List (native_String × SmtType) × SmtTerm × SmtTerm)
+
 open InoxOps in
-/-- The operations of Inox's encoding for the functions `heads`, of their arities. -/
-def inoxOps (heads : List (native_String × Nat)) : Ops where
+/-- The operations of Inox's encoding for the functions `heads`, of their arities, whose results have the
+refinements `refs` (by default none). -/
+def inoxOps (heads : List (native_String × Nat)) (refs : Refs := fun _ => none) : Ops where
   call t := match t with
     | .Apply f _ => match spine f with
       | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
@@ -149,15 +155,25 @@ def inoxOps (heads : List (native_String × Nat)) : Ops where
     | .Apply f _ => !chainB f
     | _ => false
   fresh n pfx T := .UConst (freshName n pfx) T
+  /- `typingByTruth(fi.tfd, fi.args)`: the templates of the function at the arguments of the call. -/
+  truthOf t := match t with
+    | .Apply f _ => match spine f with
+      | (.UConst s _, k) => if heads.contains (s, k + 1) && !isFreshName s then
+          (refs s).map fun r =>
+            let σ := (r.1.zip (spineOf t).2).map fun q => (q.1.1, q.1.2, q.2)
+            (substSmt σ r.2.1, substSmt σ r.2.2)
+        else none
+      | _ => none
+    | _ => none
 
 /-- The fresh symbols of Inox's operations are constants of their sorts. -/
-theorem inoxOps_fresh (heads : List (native_String × Nat)) :
-    ∀ n pfx T, ∃ d, (inoxOps heads).fresh n pfx T = .UConst d T :=
+theorem inoxOps_fresh (heads : List (native_String × Nat)) (refs : Refs) :
+    ∀ n pfx T, ∃ d, (inoxOps heads refs).fresh n pfx T = .UConst d T :=
   fun _ _ _ => ⟨_, rfl⟩
 
 /-- **No fresh symbol of Inox's operations is made twice**: each tells its number and its prefix. -/
-theorem inoxOps_fresh_inj (heads : List (native_String × Nat)) :
-    ∀ n m p q T T', (inoxOps heads).fresh n p T = (inoxOps heads).fresh m q T' → n = m ∧ p = q := by
+theorem inoxOps_fresh_inj (heads : List (native_String × Nat)) (refs : Refs) :
+    ∀ n m p q T T', (inoxOps heads refs).fresh n p T = (inoxOps heads refs).fresh m q T' → n = m ∧ p = q := by
   intro n m p q T T' h
   exact InoxOps.freshName_inj (SmtTerm.UConst.inj h).1
 
@@ -165,7 +181,7 @@ namespace InoxOps
 
 open Sites
 
-variable {heads : List (native_String × Nat)}
+variable {heads : List (native_String × Nat)} {refs : Refs}
 
 theorem isCall_of_spine {s : native_String} {T : SmtType} : ∀ {f : SmtTerm},
     (spine f).1 = .UConst s T → isCall f = true
@@ -175,8 +191,8 @@ theorem isCall_of_spine {s : native_String} {T : SmtType} : ∀ {f : SmtTerm},
     all_goals simp_all [spine, isCall]
 termination_by f => sizeOf f
 
-theorem chain_of_chainB {heads : List (native_String × Nat)} :
-    ∀ {f : SmtTerm}, chainB f = true → Chain (inoxOps heads) f
+theorem chain_of_chainB {heads : List (native_String × Nat)} {refs : Refs} :
+    ∀ {f : SmtTerm}, chainB f = true → Chain (inoxOps heads refs) f
   | f, h => by
     cases f
     case Apply g b =>
@@ -185,15 +201,15 @@ theorem chain_of_chainB {heads : List (native_String × Nat)} :
     all_goals (simp only [chainB, Bool.and_eq_true, List.isEmpty_iff] at h; exact .leaf h.1 h.2)
 termination_by f => sizeOf f
 
-theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) (s : SmtTerm)
-    (hs : CallIn (inoxOps heads) g s) : CallIn (inoxOps heads) t s := by
-  have hne : ∀ c, CallIn (inoxOps heads) (.Numeral c) s → False := fun c h => by
+theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads refs).guard t = some g) (s : SmtTerm)
+    (hs : CallIn (inoxOps heads refs) g s) : CallIn (inoxOps heads refs) t s := by
+  have hne : ∀ c, CallIn (inoxOps heads refs) (.Numeral c) s → False := fun c h => by
     cases h with
     | here hc => simp [inoxOps] at hc
     | arg ha _ => simp [argsOf] at ha
     | body hb _ => simp [bodiesOf] at hb
-  have htester : ∀ sn dd i x, CallIn (inoxOps heads) (.Apply (.DtTester sn dd i) x) s →
-      CallIn (inoxOps heads) x s := fun sn dd i x h => by
+  have htester : ∀ sn dd i x, CallIn (inoxOps heads refs) (.Apply (.DtTester sn dd i) x) s →
+      CallIn (inoxOps heads refs) x s := fun sn dd i x h => by
     cases h with
     | here hc => simp [inoxOps, spine] at hc
     | arg ha h =>
@@ -205,7 +221,7 @@ theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) (s : 
         | body hb _ => simp [bodiesOf] at hb
       · exact h
     | body hb _ => simp [bodiesOf] at hb
-  have hdiv : ∀ d, CallIn (inoxOps heads) (.not (.eq d (.Numeral 0))) s → CallIn (inoxOps heads) d s := by
+  have hdiv : ∀ d, CallIn (inoxOps heads refs) (.not (.eq d (.Numeral 0))) s → CallIn (inoxOps heads refs) d s := by
     intro d h
     cases h with
     | here hc => simp [inoxOps] at hc
@@ -221,7 +237,7 @@ theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) (s : 
         · exact (hne _ h).elim
       | body hb _ => simp [bodiesOf] at hb
     | body hb _ => simp [bodiesOf] at hb
-  have hfalse : CallIn (inoxOps heads) (.Boolean false) s → False := fun h => by
+  have hfalse : CallIn (inoxOps heads refs) (.Boolean false) s → False := fun h => by
     cases h with
     | here hc => simp [inoxOps] at hc
     | arg ha _ => simp [argsOf] at ha
@@ -244,7 +260,7 @@ theorem guard_calls (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) (s : 
        · cases h; exact .arg (by simp [argsOf]) (hdiv _ hs))
     | cases h
 
-theorem guard_atom (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) : Atom g := by
+theorem guard_atom (t g : SmtTerm) (h : (inoxOps heads refs).guard t = some g) : Atom g := by
   unfold inoxOps at h
   dsimp only at h
   split at h
@@ -262,8 +278,27 @@ theorem guard_atom (t g : SmtTerm) (h : (inoxOps heads).guard t = some g) : Atom
        · cases h; exact ⟨rfl, (fun c hc => by cases hc; rfl), nofun⟩)
     | cases h
 
-/-- **Inox's operations meet what the proofs that the calls are reached need.** -/
-theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) where
+/-- Only calls are typed by truth. -/
+theorem truthOf_call {t : SmtTerm} (h : ((inoxOps heads refs).truthOf t).isSome = true) :
+    (∃ g a, t = .Apply g a) ∧ (inoxOps heads refs).call t = true := by
+  cases t
+  case Apply g a =>
+    refine ⟨⟨g, a, rfl⟩, ?_⟩
+    revert h
+    simp only [inoxOps]
+    generalize spine g = sp
+    obtain ⟨hd, k⟩ := sp
+    cases hd <;> simp
+    split <;> simp_all
+  all_goals simp only [inoxOps, Option.isSome_none, Bool.false_eq_true] at h
+
+/-- **Inox's operations meet what the proofs that the calls are reached need** (`Sites.Hyp`), where the refinements of the calls have no calls and no lets
+(`hplain`, which the model still needs: it fails where a refined function's refinement calls a function, or mentions a
+parameter where the call's argument has a call). -/
+theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs)
+    (hplain : ∀ t h f, (inoxOps heads refs).truthOf t = some (h, f) →
+      Free (fun s => (inoxOps heads refs).call s = true ∨ (letVarOf s).isSome) h ∧
+      Free (fun s => (inoxOps heads refs).call s = true ∨ (letVarOf s).isSome) f) : Hyp (inoxOps heads refs) where
   callApp t h := by
     unfold inoxOps at h
     dsimp only at h
@@ -292,7 +327,7 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
       | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
       | _ => false) = false
     have hsp : spine f = (.UConst (freshName n pfx) T, (spine f).2) := by
-      rw [← show (inoxOps heads).fresh n pfx T = .UConst (freshName n pfx) T from rfl, ← h]
+      rw [← show (inoxOps heads refs).fresh n pfx T = .UConst (freshName n pfx) T from rfl, ← h]
     rw [hsp]
     simp [isFreshName_freshName]
   guardCalls := guard_calls
@@ -304,9 +339,9 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   quotEqEq t h := by cases h
   repSelApp _ _ h := by cases h
   eqvApp _ _ h := by cases h
-  truthApp t h := by cases h
-  truthPlain _ _ _ h := by cases h
-  truthCall _ h := by cases h
+  truthApp _ h := (truthOf_call h).1
+  truthPlain := hplain
+  truthCall _ h := (truthOf_call h).2
   noQuotArg t := rfl
   noClass t := rfl
   noInv t := by simp [inoxOps]
@@ -324,7 +359,7 @@ def inoxHd (heads : List (native_String × Nat)) : SmtTerm → Bool
 
 /-- A term that `inoxHd` doesn't tell is not the function of a call. -/
 theorem inoxHd_headless (heads : List (native_String × Nat)) :
-    ∀ t, inoxHd heads t = false → Headless (inoxOps heads) t := by
+    ∀ t, inoxHd heads t = false → Headless (inoxOps heads refs) t := by
   intro t h
   by_cases hU : ∃ s T, t = .UConst s T
   · obtain ⟨s, T, rfl⟩ := hU
@@ -343,12 +378,12 @@ theorem inoxHd_headless (heads : List (native_String × Nat)) :
     · have hm : (s, k + 1) ∈ heads := by simpa using hc
       simp only [inoxHd, List.any_eq_false, beq_iff_eq] at h
       exact (h _ hm rfl).elim
-  · exact headless_of_ne (inoxOps_hyp heads) fun s T h => hU ⟨s, T, h⟩
+  · exact headless_of_ne (o := inoxOps heads) (inoxOps_hyp heads _ fun _ _ _ h => by simp only [inoxOps, Option.map_none] at h; split at h <;> (try split at h) <;> simp_all) fun s T h => hU ⟨s, T, h⟩
 
 
 /-- Inox's fresh symbols have generator names. -/
 theorem inoxOps_freshName (heads : List (native_String × Nat)) :
-    ∀ j pfx T s U, (inoxOps heads).fresh j pfx T = .UConst s U → isFreshName s = true := by
+    ∀ j pfx T s U, (inoxOps heads refs).fresh j pfx T = .UConst s U → isFreshName s = true := by
   intro j pfx T s U h
   cases h
   exact isFreshName_freshName j pfx
@@ -379,9 +414,12 @@ theorem chainB_rt {m bd : SmtTerm} (hm : ∃ c x y, m = .ite c x y) :
       rw [rt_leaf hm h0]; exact h
 
 /-- **Inox's operations keep the terms that aren't special** under the replacement of a let variable. -/
-theorem inoxOps_replHyp (heads : List (native_String × Nat)) : ReplHyp (inoxOps heads) where
+theorem inoxOps_replHyp (heads : List (native_String × Nat)) (refs : Refs)
+    (hrepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true → (∃ s U, bd = .UConst s U) →
+      ((inoxOps heads refs).truthOf t).isSome = false →
+      ((inoxOps heads refs).truthOf (replaceT m bd n t)).isSome = false) : ReplHyp (inoxOps heads refs) where
   quotRepl _ _ _ _ _ _ _ := rfl
-  truthRepl _ _ _ _ _ _ _ := rfl
+  truthRepl := hrepl
   specialRepl m bd n t hm' hbd ht := by
     have hm := ite_of_letVarOf hm'
     rcases rt_view (m := m) (bd := bd) n t with hb | hj
