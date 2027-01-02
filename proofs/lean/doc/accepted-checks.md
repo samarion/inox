@@ -153,6 +153,19 @@ proves that it accepts, for the generator's model of Inox's templates, under the
 
 `KeptConds` and `KeptCalls` are no premises of the theorem, and `printedCheckOn` checks neither. Where a body meets them, `keptCondsB` and `keptCallsB` say so (`keptConds_of_keptCondsB`, `keptCalls_of_keptCallsB`); `keptCondsB` checks every condition of the body, also those below which there is no call, and holds of flatmap 29/31, lambdas 2/2, BST-1 2/3 and Formulas-1 0/19 (conditions with assumption marks or with calls), where `keptWaysB`, which reads only the ways to calls, holds of Formulas-1 13/19.
 
+## The generator's fuel
+
+The checks of `GeneratorCheck.lean` run the generator at a fuel that `Sites.FuelOk` bounds from below. `FuelOk`
+does not make a run complete (one that never reaches the floor, `G.floor`): `termSize` doesn't see into the body of
+a quantifier, which `recForall` walks, and `Sites.Budget` pays for no walk of a refinement without calls, which
+`recTruth` walks all the same. So at a fuel that `FuelOk` accepts, `rec` can still record terms in `outside`, and
+give other clauses at a larger fuel (`¬ ∃ x : Bool. ¬⁷ true` at the fuels 7 and 8, in the docstring of
+[`GeneratorFuel.lean`](../Inox/Rules/Coverage/GeneratorFuel.lean)). What holds without a bound is that a complete
+run doesn't depend on the fuel: where the run at `n` is complete (`GO.Complete`, decidable for each run), the runs of
+`rec`, `genClauses`, `genBody`, `genQuant` and `genQuantWith` at every fuel `m ≥ n` are the same
+(`GO.rec_fuel_stable`, `GO.genClauses_fuel_stable` and the others). A bound on the fuel then only has to show
+completeness.
+
 ## Calls whose arguments are let variables
 
 Some calls take as an argument a let variable whose value has calls, such as `(f (ite ? …))` in 6 of 19 instances of
