@@ -204,7 +204,7 @@ theorem mergeLeaf_of_reachedBy (s : CondSrc) (p : Paths) (md : MergeDefs) (J : L
 
 /-- **The check of merged calls accepts at a merged blocker whose disjunction the literals make hold**, where in
 each case of it the literals of the case clash, or `reachedBy` finds the picked call under them. -/
-theorem mergedAt_of_cases (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) {K : List (SmtTerm × Bool)}
+theorem mergedAt_of_picked (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) {K : List (SmtTerm × Bool)}
     (c : SmtTerm) {x y : SmtTerm} (hK : Holds K (.or x y))
     (h : ∀ u ∈ orLeaves (.or x y),
       let K' := K ++ p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2)
