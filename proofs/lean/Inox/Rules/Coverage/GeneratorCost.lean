@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
-public import Inox.Rules.Coverage.GeneratorOutCost
+public import Inox.Rules.Coverage.GeneratorOutSize
 import all Inox.Semantics
 import all Cpc.SmtEval
 
@@ -30,18 +30,7 @@ theorem outCost_eq' (o : Ops) (C : SmtTerm → Nat → Nat) (t : SmtTerm) :
       (if o.call t then C (spine t).1 ((argsOf t).map (outCost o C)).sum else 0) :=
   outCost_eq o C t
 
-theorem glueW_pos (t : SmtTerm) : 1 ≤ glueW t := by unfold glueW; split <;> omega
-
-theorem termSize_le_outCost (o : Ops) (C : SmtTerm → Nat → Nat) (t : SmtTerm) : termSize t ≤ outCost o C t := by
-  rw [Sites.termSize_eq, outCost_eq']
-  have : ((argsOf t).map termSize).sum ≤ ((argsOf t).map (outCost o C)).sum :=
-    Sites.LetsTame.sum_map_le fun a _ => termSize_le_outCost o C a
-  have := glueW_pos t
-  split <;> omega
-termination_by sizeOf t
-decreasing_by exact argsOf_lt ‹_›
-
-theorem outCost_arg (o : Ops) (C : SmtTerm → Nat → Nat) {t a : SmtTerm} (h : a ∈ argsOf t) :
+theorem outCost_arg_lt (o : Ops) (C : SmtTerm → Nat → Nat) {t a : SmtTerm} (h : a ∈ argsOf t) :
     outCost o C a < outCost o C t := by
   rw [outCost_eq' o C t]
   have := Sites.le_sum_of_mem (List.mem_map_of_mem (f := outCost o C) h)
@@ -52,7 +41,7 @@ theorem outCost_sub (o : Ops) (C : SmtTerm → Nat → Nat) {t u : SmtTerm} (h :
     outCost o C u ≤ outCost o C t := by
   induction h with
   | refl => exact Nat.le_refl _
-  | arg ha _ ih => exact Nat.le_trans ih (Nat.le_of_lt (outCost_arg o C ha))
+  | arg ha _ ih => exact Nat.le_trans ih (Nat.le_of_lt (outCost_arg_lt o C ha))
 
 /-- `u` is a subterm of `t`, in its operands or the bodies of its quantifiers. -/
 inductive SubB : SmtTerm → SmtTerm → Prop
@@ -150,7 +139,7 @@ theorem tailAnd_replaceT {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) :
     case and => rfl
     case Boolean c => cases c <;> first | rfl | simp_all
 
-theorem glueW_replaceT {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) (n : Nat) (t : SmtTerm) :
+theorem glueW_replaceT_ite {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) (n : Nat) (t : SmtTerm) :
     glueW (withArgsOf t ((argsOf t).map (replaceT a b n))) ≤ glueW t := by
   cases t
   case or x y =>
@@ -399,7 +388,7 @@ termination_by t => sizeOf t
 decreasing_by all_goals first | exact argsOf_lt ‹_› | exact bodiesOf_lt_oc ‹_›
 
 /-- **Replacing a marked value by a constant that heads no call doesn't raise the cost.** -/
-theorem outCost_replaceT {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) (hbu : ∃ w U, b = .UConst w U)
+theorem outCost_replaceT_ite {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) (hbu : ∃ w U, b = .UConst w U)
     (hbh : Headless o b) (hbc : o.call b = false) :
     ∀ (n : Nat) (t : SmtTerm), outCost o C (replaceT a b n t) ≤ outCost o C t
   | 0, _ => Nat.le_refl _
@@ -417,7 +406,7 @@ theorem outCost_replaceT {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) (hbu :
     · rw [run_mapArgsM_pure]
       have hl : ((argsOf t).map (replaceT a b n)).length = (argsOf t).length := by simp
       have hsum : (((argsOf t).map (replaceT a b n)).map (outCost o C)).sum ≤ ((argsOf t).map (outCost o C)).sum := by
-        rw [List.map_map]; exact Sites.LetsTame.sum_map_le fun x _ => outCost_replaceT ha hbu hbh hbc n x
+        rw [List.map_map]; exact Sites.LetsTame.sum_map_le fun x _ => outCost_replaceT_ite ha hbu hbh hbc n x
       have hcall : o.call (withArgsOf t ((argsOf t).map (replaceT a b n))) = true →
           o.call t = true ∧ (spine (withArgsOf t ((argsOf t).map (replaceT a b n)))).1 = (spine t).1 := by
         intro hc
@@ -431,7 +420,7 @@ theorem outCost_replaceT {a b : SmtTerm} (ha : ∃ c x y, a = .ite c x y) (hbu :
           · rw [Sites.headless_of_ne hO h' _ _ rfl] at hc; cases hc
         · rw [hO.not_call fun g c hw => by obtain ⟨g', c', h'⟩ := Sites.withArgsOf_apply hw; exact hA ⟨g', c', h'⟩] at hc
           cases hc
-      have hg := glueW_replaceT (b := b) ha n t
+      have hg := glueW_replaceT_ite (b := b) ha n t
       rw [outCost_eq' o C (withArgsOf t _), argsOf_withArgsOf t _ hl, bodiesOf_withArgsOf, outCost_eq' o C t]
       split
       · next hc =>
@@ -450,7 +439,7 @@ theorem outCost_rc {s s' : SmtTerm} (h : Sites.Rc o s s') : outCost o C s' ≤ o
       cases hc : o.call (.UConst w U)
       · rfl
       · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
-    exact (outCost_replaceT hO hC hm ⟨_, _, rfl⟩ hb (hc _ _) _ _).trans ih
+    exact (outCost_replaceT_ite hO hC hm ⟨_, _, rfl⟩ hb (hc _ _) _ _).trans ih
 
 omit hC in
 /-- **A refinement costs less than a quarter of its call**: the refinement of a call of `F` is an instance of the
@@ -512,6 +501,35 @@ theorem tameAt_sub {o : Ops} {st : Bool} {t u : SmtTerm} (h : SubIn t u) :
     cases ht with
     | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih (hargs _ ha)
 
+/-- `OutCost` from the output-size lemma (`outCost_withArgsOf_out`), where the calls of the refinements with their
+marked values replaced keep chains of applications as functions, and have operands whose lets are `Bare`. -/
+theorem outCost_ok (hshape : ∀ s s', o.call s = true → (∃ v, Sites.TameAt o false v s) → Sites.LetsOk o s →
+    Sites.Rc o s s' → (∀ g b, s' = .Apply g b → Chain o g) ∧ (∀ a ∈ argsOf s', Sites.LetsOk o a)) :
+    OutCost o (outCost o C) := fun s s' as hc ht hl hr has => by
+  obtain ⟨h1, h4⟩ := hshape s s' hc ht hl hr
+  have hap : (∃ g b, s' = .Apply g b) ∨ ∃ w U, s' = .UConst w U := by
+    obtain ⟨g, b, rfl, -⟩ := hO.callApp s hc
+    clear h1 h4 has
+    induction hr with
+    | refl => exact .inl ⟨_, _, rfl⟩
+    | @step y m w U k hm _ _ ih =>
+      have hne : ∀ y', (∃ g b, y' = .Apply g b) ∨ (∃ w U, y' = .UConst w U) → y' ≠ m := by
+        obtain ⟨c, x, z, rfl⟩ := hm
+        rintro y' (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) h <;> cases h
+      cases k with
+      | zero => exact ih
+      | succ k =>
+        rw [replaceT]
+        split
+        · exact .inr ⟨w, U, rfl⟩
+        · rw [run_mapArgsM_pure]
+          rcases ih with ⟨g, b, rfl⟩ | ⟨w', U', rfl⟩
+          · exact .inl ⟨_, _, rfl⟩
+          · exact .inr ⟨w', U', rfl⟩
+  have hA : ∀ x y, s' ≠ .and x y := fun x y h => by rcases hap with ⟨_, _, h'⟩ | ⟨_, _, h'⟩ <;> rw [h'] at h <;> cases h
+  have hOr : ∀ x y, s' ≠ .or x y := fun x y h => by rcases hap with ⟨_, _, h'⟩ | ⟨_, _, h'⟩ <;> rw [h'] at h <;> cases h
+  exact outCost_withArgsOf_out hO hC h1 hA hOr h4 has
+
 omit hC in
 /-- **The cost pays for the refinements**, where the declarations are in order. -/
 theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost o (D.cost o))) (e₀ : SmtTerm) :
@@ -525,7 +543,7 @@ theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost 
   obtain ⟨hts, hdr⟩ := hsh hf
   obtain ⟨hc, σ, hk, hσ, hH1, hH2, rfl, rfl⟩ := hT.inst x h f ht
   refine ⟨outCost o (D.cost o) u, ?_, ?_, hts, hdr, hlf⟩
-  · have h1 := termSize_le_outCost o (D.cost o) u
+  · have h1 := termSize_le_outCost (o := o) (C := D.cost o) u
     have h2 : 4 * outCost o (D.cost o) u < outCost o (D.cost o) x := hu'.elim
       (fun e => D.refine_lt hO hT.lower hc hk hσ (.inl rfl) e hH1)
       (fun e => D.refine_lt hO hT.lower hc hk hσ (.inr rfl) e hH2)
