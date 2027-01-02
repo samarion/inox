@@ -519,6 +519,9 @@ trait RuleChecker { self: Templates =>
   /** The conjuncts of `e`, or `e` itself if it is no conjunction. */
   protected def conjunctsOf(e: Encoded): Seq[Encoded] = Seq(e)
 
+  /** Whether the symbol `e` is a proposition, if the solver can tell. */
+  protected def isProposition(e: Encoded): Option[Boolean] = None
+
   /** A rule of kind `kind` that may introduce `symbol`, whose other arguments `parts` mention
     * `mentions`. For a [[Rule.Define]], `value` is its value when it has no guard; for an
     * [[Rule.Enables]] rule, `parts` is its blocker. The counterexample of a quantifier is chosen for
@@ -537,6 +540,15 @@ trait RuleChecker { self: Templates =>
     val picked = contents.exprVars.collect { case (v, e) if decompositionParts(v) => subst.getOrElse(e, e) }.toOrderedSet
     val fresh = made.toOrderedSet -- picked
     def mentions(es: Seq[Encoded]): Set[Encoded] = es.flatMap(constantsOf(_).getOrElse(OrderedSet.empty)).toOrderedSet
+    // An equation that mentions picked parts, such as `c == {e} ++ r` where the set `c` isn't empty, is
+    // what they are picked by, and no definition of the collection: that is the definition of the
+    // instance that makes it, such as the call of an uninterpreted function. Its emptiness is read of
+    // that definition, so that taking the equation as one would make a loop of the collection with
+    // the blocker of its decomposition.
+    def picks(e: Encoded): Boolean = constantsOf(e).exists(_.exists(picked))
+    // An equation whose other side mentions the symbol, such as `x == (x + y) - y` of a lemma, is a fact, as
+    // `freshB` of `proofs/lean/Inox/Terms.lean` reads it.
+    def defines(s: Encoded, e: Encoded): Boolean = fresh(s) && !picks(e) && !constantsOf(e).exists(_.contains(s))
 
     val defined = clauses.flatMap { clause =>
       val (guard, body) = shapeOf(clause) match {
@@ -544,8 +556,8 @@ trait RuleChecker { self: Templates =>
         case _ => (Seq.empty, clause)
       }
       shapeOf(body) match {
-        case Some(Shape.Equals(l, r)) if fresh(l) => Some((l, guard, r))
-        case Some(Shape.Equals(l, r)) if fresh(r) => Some((r, guard, l))
+        case Some(Shape.Equals(l, r)) if defines(l, r) => Some((l, guard, r))
+        case Some(Shape.Equals(l, r)) if defines(r, l) => Some((r, guard, l))
         case _ => None
       }
     }
@@ -635,12 +647,30 @@ trait RuleChecker { self: Templates =>
     * and those that remain without what the blockers of the targets that start a template mention. */
   private def orderOf(sts: Seq[Step]): (Seq[Step], Seq[Seq[Encoded]], Seq[Seq[Encoded]]) = {
     val byRules = sts.map(_.symbol).toOrderedSet
-    // the shapes of the terms say which symbols the instances define
-    val all = if (shapeOf(trueT).isEmpty) sts
-      else inlined(sts ++ locals.toSeq.filterNot(st => byRules(st.symbol)))
+    // The shapes of the terms say which symbols the instances define, where they define them once (`once`
+    // of `addDefinitions` in `proofs/lean/Inox/Terms.lean`): a symbol with two equations, such as a value
+    // that a let binds and that a lemma then says is equal to another one, has no definition.
+    val instanceSteps = {
+      val own = locals.toSeq.filterNot(st => byRules(st.symbol))
+      val twice = own.filter(_.kind == "Local").orderedGroupBy(_.symbol)
+        .collect { case (s, defs) if defs.map(_.parts).distinct.size > 1 => s }.toOrderedSet
+      own.filterNot(st => st.kind == "Local" && twice(st.symbol))
+    }
+    val all = if (shapeOf(trueT).isEmpty) sts else inlined(sts ++ instanceSteps)
     val cycles = cyclesOf(all)
+    // A value that isn't a proposition and that its one definition `g ==> x == rhs` defines under a guard has
+    // the value of `rhs` whether or not `g` holds (`Step.define_guarded_of_define` in
+    // `proofs/lean/Inox/Extend.lean`), so that `firstArranged` of `proofs/lean/Inox/Rules/Arrange.lean`
+    // reads it as `x == rhs` in a loop (`cyclicReps`), such as the result of a call that the solver merges
+    // from the branches of a conditional, under the disjunction of the paths to the call, where some of
+    // these read the result.
+    def unguarded(st: Step): Step = st match {
+      case Step("Define" | "Local", s, Seq(_, value), _, _, _) if isProposition(s).contains(false) =>
+        st.copy(mentions = constantsOf(value).getOrElse(OrderedSet.empty))
+      case _ => st
+    }
     val left = if (cycles.isEmpty) cycles else cyclesOf(all.map { st =>
-      if (st.kind == "Enables" && starts(st.symbol)) st.copy(mentions = OrderedSet.empty) else st
+      if (st.kind == "Enables" && starts(st.symbol)) st.copy(mentions = OrderedSet.empty) else unguarded(st)
     })
     (all, cycles, left)
   }
