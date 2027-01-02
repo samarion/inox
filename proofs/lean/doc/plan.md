@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 01:29 (Zurich).
+Last update: January 2, 2027, 01:41 (Zurich).
 
 ## The goal
 
@@ -206,6 +206,9 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 01:41.** Joined the twenty-third batch while it builds: lets in the generator's model (`lets-tame-accept`, through `merge-reach-sites`), with calls in let values, sites in
+  replaced variables, fresh let symbols, and no let left in what the generator makes. The `sorry` is closed. Left out are lets whose value the generator may return as
+  an existing symbol (`mayConst`: `let x = y`, some conjunctions, implications and quantifiers), which a thread works on.
 - **January 2, 2027, 01:29.** Joined the twenty-third batch: the repair for the 12 lost inputs with nested quantifiers (`bst-certificate`), which tries the instance with the
   definitions in place after the other forms instead of first. Its thread ran the checker interpreted: the 12 are accepted, and so are the 111 of the 144 that had finished. Two
   congruences of `BST-0`, which isn't accepted yet, are not found in this order; the next batch gets them. The one build of the batch has started.
