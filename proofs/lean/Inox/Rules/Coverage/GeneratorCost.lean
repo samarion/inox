@@ -505,15 +505,15 @@ theorem free_subIn {P : SmtTerm → Prop} {t u : SmtTerm} (h : Free P t) (hs : S
 
 omit hO hC in
 theorem tameAt_sub {o : Ops} {st : Bool} {t u : SmtTerm} (h : SubIn t u) (hc : o.call u = true) :
-    ∀ {v : Bool}, Sites.TameAt o st v t → ∃ v', Sites.TameAt o st v' u := by
+    ∀ {v : Bool}, Sites.TameAt o st v t → Sites.QFree o t → ∃ v', Sites.TameAt o st v' u := by
   induction h with
-  | refl => exact fun h => ⟨_, h⟩
+  | refl => exact fun h _ => ⟨_, h⟩
   | arg ha hs ih =>
-    intro _ ht
+    intro _ ht hq
     cases ht with
-    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih hc (hargs _ ha)
+    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact ih hc (hargs _ ha) (hq.args _ ha)
     | closedQ _ _ _ hf _ => exact absurd hc ((free_subIn hf (.arg ha hs)).not)
-    | quant hf => obtain ⟨y, T, c, rfl⟩ := Sites.exists_of_isForall hf; simp [argsOf] at ha
+    | quant hf _ _ hnc => exact absurd ⟨hf, hnc⟩ hq.not
 
 /-- `OutCost` from the output-size lemma (`outCost_withArgsOf_out`), where the calls of the refinements with their
 marked values replaced keep chains of applications as functions, and have operands whose lets are `Bare`. -/
@@ -587,7 +587,7 @@ theorem outCost_of_repl (hR : Sites.LetsTame.ReplHyp o) : OutCost o (outCost o C
       cases ht with
       | mk hsp _ _ _ _ _ _ _ _ _ _ => exact hsp
       | closedQ _ hsp _ _ _ => exact hsp
-      | quant hf => obtain ⟨y, T, c, h⟩ := Sites.exists_of_isForall hf; cases h
+      | quant _ hsp => exact hsp
     obtain ⟨hsh, hl'⟩ := rc_shape hO hR ⟨g, b, rfl, hsp⟩ hl hr
     refine ⟨fun g' b' he => ?_, fun a ha => hl'.args a ha⟩
     rcases hsh with ⟨g'', b'', he', hsp'⟩ | ⟨w, U, he'⟩
@@ -621,26 +621,26 @@ theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost 
     have hsub := subIn_of_callIn_tame hs hts hqf
     have hcs : o.call s = true := callIn_call hs
     have hls : Sites.LetsOk o s := (Sites.LetFree.sub hlf hsub).weaken fun _ ⟨_, _, hx, _⟩ => .inl (by simp [hx])
-    exact (hout s s' as hcs (tameAt_sub hsub hcs hts) hls hr ha).trans
+    exact (hout s s' as hcs (tameAt_sub hsub hcs hts hqf) hls hr ha).trans
       ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
 
 omit hC in
 /-- **The calls of a tame source whose lets are `Bare` fit its own cost.** -/
 theorem fits_cost {D : Decls} (hout : OutCost o (outCost o (D.cost o))) {e : SmtTerm} (ht : Sites.TameS o false e)
-    (hl : Sites.LetsOk o e) (hq : Sites.QFree o e) : Sites.Fits o (outCost o (D.cost o)) (outCost o (D.cost o) e) e := by
+    (hq : Sites.QFree o e) (hl : Sites.LetsOk o e) : Sites.Fits o (outCost o (D.cost o)) (outCost o (D.cost o) e) e := by
   intro s hs s' hr as ha
   have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
   have hsub := subIn_of_callIn_tame hs ht hq
-  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub (callIn_call hs) ht) (free_subIn hl hsub) hr ha).trans
+  exact (hout s s' as (callIn_call hs) (tameAt_sub hsub (callIn_call hs) ht hq) (free_subIn hl hsub) hr ha).trans
     ((outCost_rc hO hC hr).trans (outCost_sub o _ hsub))
 
 omit hC in
 /-- **The cost budget makes a fuel enough**: where the declarations are in order, any fuel above
 `3 * termSize e₀ + outCost e₀` is enough for the run of a tame source whose lets are `Bare`. -/
 theorem fuelOk_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost o (D.cost o))) {e₀ : SmtTerm}
-    (ht : Sites.TameS o false e₀) (hl : Sites.LetsOk o e₀) (hq : Sites.QFree o e₀) {n : Nat}
+    (ht : Sites.TameS o false e₀) (hq : Sites.QFree o e₀) (hl : Sites.LetsOk o e₀) {n : Nat}
     (hn : 3 * termSize e₀ + outCost o (D.cost o) e₀ < n) : Sites.FuelOk o e₀ n :=
-  ⟨_, _, budget_cost hO hT hout e₀, fits_cost hO hout ht hl hq, hn⟩
+  ⟨_, _, budget_cost hO hT hout e₀, fits_cost hO hout ht hq hl, hn⟩
 
 end
 
