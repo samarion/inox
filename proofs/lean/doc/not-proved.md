@@ -104,7 +104,10 @@ the congruence that it asks of function values, field by field
 function types hold the same congruent function value, of a first-order type, and their other fields
 are related as arguments of their types; two such results are related (`ResRel`, `FieldRel` with
 `ResFn`) where they are built by the same constructor, their fields of function types hold congruent
-function values, and their other fields are related as results of their types. Its `lamReads` asks
+function values, and their other fields are related as results of their types. `CongruentValues` asks the
+same of a function value among `vs` (`linkI`): where a variable holds functions of such datatypes, or functions of
+functions, the function values are congruent in this sense, and otherwise (`InputRead.cmpVars`) they take and give
+compared values, as it asked of all of them before. The `lamReads` of `QuotientsAssumed` asks
 that the body of such a lambda gives the same value as its closure where the result holds such a
 datatype (`resFnFree`), as it already did where the result is a function value. Where the types at
 which a function value is admitted have no such datatypes, `congruentArgsAt_iff_cmp`
