@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 06:37 (Zurich).
+Last update: January 2, 2027, 07:04 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-fourth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-fifth is being collected on `twenty-fifth-batch` |
+| Next | What `main` still lacks, see below | `twenty-fifth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-sixth is being collected on `twenty-sixth-batch` |
 
 ## Status
 
@@ -92,6 +92,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `c1a5525dc` (twenty-second batch) | Passes, 10,281 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. 132 of the 144 inputs with nested quantifiers: 12 under partial functions are lost (see the changes), which the twenty-third batch repairs | 42 of 42, and the 7 extra ones |
 | `3a8b6a428` (twenty-third batch) | Passes, 10,323 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers are accepted again | 42 of 42, and the 7 extra ones |
 | `63d5dca16` (twenty-fourth batch) | Passes, 10,345 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
+| `20040ca7c` (twenty-fifth batch) | Passes, 10,357 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509, the same ones: `Formulas-1` went over the limit of a minute in the measurement, and is accepted in 58 seconds next to the checker of the twenty-fourth, which takes 60. CI's check on terms gives 504 in time, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -208,6 +209,8 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 07:04.** The twenty-fifth batch is built and measured (`20040ca7c`): see [Checks](#checks). Nothing is lost. The twenty-sixth batch starts, with assumed quantifiers
+  over datatypes whose invariants read the components of tuples in their fields (`assumed-quantifier-invariants`).
 - **January 2, 2027, 06:37.** Joined the twenty-fifth batch: the proofs for calls typed by truth in the generator's model, whose refinements may have neither calls nor lets yet
   (`truthPlain`). The one build of the batch has started. Nobody works yet on `STLCTerms-3`, where the checker should take the simplified body of a function
   for its equation when the certificate marks the lets of its definitions.
