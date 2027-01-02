@@ -439,15 +439,15 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] (.ADTType s args) (.ADTType s args') k ∧
         plainS (erase (.ADTType s args)) ∧ plain (encTy C.names (erase (.ADTType s args))) ∧
           argFnTyCheck C true J.args (erase (.ADTType s args)) k =
-            true ∧ (a = false → ∀ n vars vars', SameTyped O1 R0.program Re.program C.names (relAt O1 C R0 Re)
-              (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) n vars vars' (.ADTType s args) (.ADTType s args') k) := by
+            true ∧ (a = false → TidyTyped O1 R0.program Re.program C.names (relAt O1 C R0 Re)
+              (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) s args args' k) := by
     intro a s args args' k hc
     simp only [quantInstCheck, refInstCheck, Bool.and_eq_true] at hc
     obtain ⟨⟨h1, h2⟩, h3⟩ := hc
     obtain ⟨-, h4, h5⟩ := posD _ _ ⟨erase_erase _, h3⟩
-    refine ⟨(refArgCheck_sound _ (Nat.lt_succ_self _) h1).move (sigOf_extends hfa), h4, h5, h3, fun ha n vars vars' => ?_⟩
+    refine ⟨(refArgCheck_sound _ (Nat.lt_succ_self _) h1).move (sigOf_extends hfa), h4, h5, h3, fun ha => ?_⟩
     subst ha
-    exact sameInsts_below hB hT1 hcov hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'
+    exact .of_same fun n vars vars' => sameInsts_below hB hT1 hcov hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'
   have fnsAt : ∀ a d s args args' k, hasFnInst J.fns D a d (s, args, args', k) = true → ∃ b, (b = true → a = true) ∧
       ((b, (s, args, args', k)) ∈ J.fns ∨ d = false ∧ (b, (s, args, args', k)) ∈ D) := fun _ _ _ _ _ _ h =>
     hasFnInst_sound h

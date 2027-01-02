@@ -417,4 +417,70 @@ theorem refSame_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hT : O.Answer
   refSame_below hB hT hT0 (sameInsts_below hB hT hT0 hD hD' (sizeOf v + 1)) h vars vars' hΓ v v' (Nat.lt_succ_self _)
     hr hv hv'
 
+/-! ## Sorts whose fields may be bags of refined elements, at the results of functions -/
+
+/-- The types `t` and `t'` of a field, of the kind `k`, are a bag of refined elements and its encoding, whose
+elements are compared as they are (`baseRef`): an encoding of such a bag is of its type where it is tidy
+(`sumTree_typed`), and a bag of the input is where its encoding is (`resBag_back`). -/
+def ResField (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (D : Id → List Ty → List Ty → Kind → Prop) (t t' : Ty)
+    (k : Kind) : Prop :=
+  ∃ A A' i k', t = .BagType A ∧ t' = .ADTType N.wbag [A'] ∧ k = .bag i ∧ RefArg S N Te D [] A A' k' ∧ BagKind S i k' ∧
+    Te i (erase A) ∧ baseRef A' = true
+
+/-- The type `F` of a field in the input and that in its encoding, `F'`, as `InstField` says, of the types of
+`RefSame` or bags of `ResField`. -/
+def TidyField (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (D D' : Id → List Ty → List Ty → Kind → Prop)
+    (pred : Kind → Id → Expr → Expr → Prop) (okS okP : Id → Bool) (tps : List Id) (args args' : List Ty)
+    (F F' : Ty) (k : Kind) : Prop :=
+  ∃ B, FieldEnc N (pred k) F F' B ∧ plainTy okS (fun a => ((tps.zip args).lookup a).isSome) B = true ∧
+    plainTy okP (fun a => ((tps.zip args').lookup a).isSome) (encTy N B) = true ∧
+      (RefSame S N Te D' [] (fieldAt tps args B) (fieldAt tps args' (encTy N B)) k ∨
+        ResField S N Te D (fieldAt tps args B) (fieldAt tps args' (encTy N B)) k)
+
+/-- The sorts of `Dt` at type arguments are ones of `D` whose fields are of the types of `RefSame`, with the sorts
+of `D'`, or bags of refined elements of `ResField`. -/
+structure TidyInsts (Ps P : Program) (S : Sig) (N : Names) (Te : Nat → Ty → Prop)
+    (D D' Dt : Id → List Ty → List Ty → Kind → Prop) (pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop)
+    (okS okP : Id → Bool) : Prop where
+  sub : ∀ s args args' k, Dt s args args' k → D s args args' k
+  fields : ∀ s args args' k tps, Dt s args args' k → SortDef Ps s tps (S.invs s) → ∀ c ps, CtorDef Ps c s ps →
+    ∃ ps' ks, CtorDef P c s ps' ∧ CtorKind S c s args k ks ∧
+      FieldsRel (TidyField S N Te D D' (pred s (erase_all args) tps) okS okP tps args args') ps ps' ks
+
+/-- The types of `ResField` are those of a signature with more elements and functions. -/
+theorem ResField.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
+    {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool}
+    (hx : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {t t' : Ty} {k : Kind}
+    (h : ResField S N Te D t t' k) : ResField (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te D t t' k := by
+  obtain ⟨A, A', i, k', h1, h2, h3, h4, h5, h6, h7⟩ := h
+  exact ⟨A, A', i, k', h1, h2, h3, h4.move hx, hx.bag _ _ h5, h6, h7⟩
+
+/-- A value of the encoded program at the type of a field whose encoding is of the encoder's bags, of `WSum` at
+the type that the semantics gives the field, is a wrap of a tree whose keys have positive multiplicities. -/
+theorem wsum_wrap {N : Names} {pr : Id → Expr → Expr → Prop} {F F' B : Ty} (h : FieldEnc N pr F F' B)
+    {tps : List Id} {args : List Ty} {A' : Ty} (hB : fieldAt tps args (encTy N B) = .ADTType N.wbag [A']) {v : Value}
+    (hw : WSum N (subst_type (zip_params tps (erase_all args)) F') v) :
+    ∃ tys t, v = .ADTV N.wrap tys [t] ∧ SumTree N t := by
+  have e0 : subst_type (zip_params tps (erase_all args)) F' = subst_type (zip_params tps (erase_all args)) (encTy N B) := by
+    clear hB hw
+    induction h with
+    | base => rfl
+    | refine _ _ ih => simpa only [subst_type] using ih
+  obtain ⟨eB, -⟩ := fieldEnc_erase (tps := tps) (erase_all_erase_all args) h
+  have e1 := subst_zip (tps := tps) (erase_all_erase_all args) (F := encTy N B) (by rw [erase_enc, eB])
+  have e2 := Inox.Joined.erase_tsubst_zip tps args (encTy N B)
+  have e4 : erase (fieldAt tps args (encTy N B)) = .ADTType N.wbag [erase A'] := by
+    rw [hB]; simp only [erase, erase_all]
+  have e5 : erase (tsubst (argS tps (erase_all args)) (encTy N B)) = tsubst (argS tps (erase_all args)) (encTy N B) := by
+    rw [← e1, erase_erase]
+  have e3 : erase (subst_type (zip_params tps (erase_all args)) F') = .ADTType N.wbag [erase A'] := by
+    rw [e0, e1, ← e4, ← e5]
+    exact e2.symm
+  rw [← wsum_erase, e3] at hw
+  simp only [WSum, forall_const] at hw
+  obtain ⟨tys, t, e, ht, -⟩ := hw
+  exact ⟨tys, t, e, ht⟩
+
 end Inox.Encoded

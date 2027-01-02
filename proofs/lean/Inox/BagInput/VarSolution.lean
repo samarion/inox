@@ -303,8 +303,8 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
       refine RefEnc.below (inst_refEnc hB hSo hFn.2.2.2 hT1 hT hI
         ((refArgCheck_sound _ (Nat.lt_succ_self _) h1).move (sigOf_extends hfa)) (fun ha => ?_) Γ) m
       subst ha
-      exact ⟨(pos _ _ (by simpa using h3) (erase_erase _)).1.toPair, fun n vars vars' =>
-        sameInsts_below hB hT1 hT hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'⟩)
+      refine ⟨(pos _ _ (by simpa using h3) (erase_erase _)).1.toPair, ?_⟩
+      exact .of_same fun n vars vars' => sameInsts_below hB hT1 hT hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars')
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
     (fun _ t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt) m hm hm0
