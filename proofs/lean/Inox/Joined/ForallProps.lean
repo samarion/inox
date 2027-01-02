@@ -48,52 +48,6 @@ private theorem feval_boolA_ok_inv {A : Asm} {G : Graph} {O : Oracle} {P : Progr
   | Stuck => rw [he] at h; cases h
   | OutOfFuel => rw [he] at h; cases h
 
-/-- The body of a quantifier under guards that aren't all `true` holds as a proposition. -/
-theorem underGuardsP_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
-    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV false)) :
-    ftruthA A G O P m env (underGuardsP gs b) = .Ok true := by
-  unfold underGuardsP
-  split
-  · next hg => rw [List.isEmpty_iff.mp hg] at h; simp [feval_andA] at h
-  · next hg =>
-    split
-    · rw [ftruthA, Inox.FMono.ftruth_of_bool (feval_boolA_ok_inv (andOfE_eval (by simpa using hg) h))]; rfl
-    · exact Inox.FMono.ftruth_of_bool (by rw [fevalA, andOfE_eval (by simpa using hg) h]; rfl)
-
-/-- The body of a quantifier under guards that are `true` holds where the body alone does. -/
-theorem underGuardsP_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
-    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
-    (hp : Inox.FMono.propForm b = true → ftruthA A G O P m env b = .Ok true)
-    (hb : Inox.FMono.propForm b = false → fevalA A G O P m env b = .Ok (.BoolV true)) :
-    ftruthA A G O P m env (underGuardsP gs b) = .Ok true := by
-  unfold underGuardsP
-  split
-  · by_cases hpb : Inox.FMono.propForm b = true
-    · exact hp hpb
-    · exact Inox.FMono.ftruth_of_bool (hb (Bool.eq_false_iff.mpr hpb))
-  · next hg =>
-    split
-    · next hpb =>
-      rw [ftruthA, Inox.FMono.ftruth_of_bool (feval_boolA_ok_inv (andOfE_eval (by simpa using hg) h))]
-      simpa using hp hpb
-    · next hpb =>
-      exact Inox.FMono.ftruth_of_bool (by
-        rw [fevalA, andOfE_eval (by simpa using hg) h]
-        simp [feval_boolA, hb (Bool.eq_false_iff.mpr hpb)])
-
-/-- A Boolean body under guards that are `true` gets stuck where the body alone gets stuck. -/
-theorem underGuardsP_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
-    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
-    (hpb : Inox.FMono.propForm b = false) (hb : fevalA A G O P m env b = .Stuck) :
-    fevalA A G O P m env (underGuardsP gs b) = .Stuck := by
-  unfold underGuardsP
-  split
-  · exact hb
-  · next hg =>
-    simp only [hpb, Bool.false_eq_true, ↓reduceIte]
-    rw [fevalA, andOfE_eval (by simpa using hg) h]
-    simp [feval_boolA, hb]
-
 /-- Stripping pairs of propositional negations preserves truth. -/
 theorem stripPropNotNot_truth {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
     {env : Env} : ∀ (n : Nat) {e : Expr} {r : Bool},
@@ -185,116 +139,23 @@ theorem impDisj?_spec {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
     | nil => cases h
   | _ => cases h
 
-/-- Characterizes `disjBody? b' = some (q1', r', isProp)`. -/
-theorem disjBody?_spec {b' q1' r' : Expr} {isProp : Bool} (h : disjBody? b' = some (q1', r', isProp)) :
-    (∃ ts' bt', q1' = .Forall ts' bt') ∧
-    (isProp = true → Inox.FMono.propForm b' = true ∧
-      (b' = .PropOr [q1', r'] ∨ b' = .PropImplies (.BooleanLiteral true) (.PropOr [q1', r']))) ∧
-    (isProp = false → Inox.FMono.propForm b' = false ∧
-      (b' = .Or [.PropAssume q1' (.BooleanLiteral true), r'] ∨
-       b' = .Implies (.BooleanLiteral true) (.Or [.PropAssume q1' (.BooleanLiteral true), r']))) := by
-  cases b' with
-  | PropOr es =>
-    cases es with
-    | cons a rest =>
-      cases a with
-      | Forall ts' bt' =>
-        cases rest with
-        | cons r0 rest0 =>
-          cases rest0 with
-          | nil =>
-            simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
-            obtain ⟨rfl, rfl, rfl⟩ := h
-            exact ⟨⟨ts', bt', rfl⟩, fun _ => ⟨rfl, .inl rfl⟩, fun h => by cases h⟩
-          | cons => simp [disjBody?] at h
-        | nil => simp [disjBody?] at h
-      | _ => simp [disjBody?] at h
-    | nil => simp [disjBody?] at h
-  | PropImplies g d =>
-    cases g with
-    | BooleanLiteral bv =>
-      cases bv with
-      | true =>
-        cases d with
-        | PropOr es =>
-          cases es with
-          | cons a rest =>
-            cases a with
-            | Forall ts' bt' =>
-              cases rest with
-              | cons r0 rest0 =>
-                cases rest0 with
-                | nil =>
-                  simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
-                  obtain ⟨rfl, rfl, rfl⟩ := h
-                  exact ⟨⟨ts', bt', rfl⟩, fun _ => ⟨rfl, .inr rfl⟩, fun h => by cases h⟩
-                | cons => simp [disjBody?] at h
-              | nil => simp [disjBody?] at h
-            | _ => simp [disjBody?] at h
-          | nil => simp [disjBody?] at h
-        | _ => simp [disjBody?] at h
-      | false => simp [disjBody?] at h
-    | _ => simp [disjBody?] at h
-  | Or es =>
-    cases es with
-    | cons a rest =>
-      cases a with
-      | PropAssume q bd =>
-        cases q with
-        | Forall ts' bt' =>
-          cases bd with
-          | BooleanLiteral bv =>
-            cases bv with
-            | true =>
-              cases rest with
-              | cons r0 rest0 =>
-                cases rest0 with
-                | nil =>
-                  simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
-                  obtain ⟨rfl, rfl, rfl⟩ := h
-                  exact ⟨⟨ts', bt', rfl⟩, (fun h => absurd h Bool.false_ne_true), fun _ => ⟨rfl, .inl rfl⟩⟩
-                | cons => simp [disjBody?] at h
-              | nil => simp [disjBody?] at h
-            | false => simp [disjBody?] at h
-          | _ => simp [disjBody?] at h
-        | _ => simp [disjBody?] at h
-      | _ => simp [disjBody?] at h
-    | nil => simp [disjBody?] at h
-  | Implies g d =>
-    cases g with
-    | BooleanLiteral bv =>
-      cases bv with
-      | true =>
-        cases d with
-        | Or es =>
-          cases es with
-          | cons a rest =>
-            cases a with
-            | PropAssume q bd =>
-              cases q with
-              | Forall ts' bt' =>
-                cases bd with
-                | BooleanLiteral bv2 =>
-                  cases bv2 with
-                  | true =>
-                    cases rest with
-                    | cons r0 rest0 =>
-                      cases rest0 with
-                      | nil =>
-                        simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
-                        obtain ⟨rfl, rfl, rfl⟩ := h
-                        exact ⟨⟨ts', bt', rfl⟩, (fun h => absurd h Bool.false_ne_true), fun _ => ⟨rfl, .inr rfl⟩⟩
-                      | cons => simp [disjBody?] at h
-                    | nil => simp [disjBody?] at h
-                  | false => simp [disjBody?] at h
-                | _ => simp [disjBody?] at h
-              | _ => simp [disjBody?] at h
-            | _ => simp [disjBody?] at h
-          | nil => simp [disjBody?] at h
-        | _ => simp [disjBody?] at h
-      | false => simp [disjBody?] at h
-    | _ => simp [disjBody?] at h
-  | _ => simp [disjBody?] at h
+/-- Characterizes `disjBody? b' = some (ts', bt', r')` by whether the query states the
+disjunction as a proposition (`propForm b' = true`) or as a Boolean (`propForm b' = false`). -/
+theorem disjBody?_spec {b' : Expr} {ts' : List Param} {bt' r' : Expr}
+    (h : disjBody? b' = some (ts', bt', r')) :
+    (Inox.FMono.propForm b' = true →
+      b' = .PropOr [.Forall ts' bt', r'] ∨
+      b' = .PropImplies (.BooleanLiteral true) (.PropOr [.Forall ts' bt', r'])) ∧
+    (Inox.FMono.propForm b' = false →
+      b' = .Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r'] ∨
+      b' = .Implies (.BooleanLiteral true) (.Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r'])) := by
+  unfold disjBody? at h
+  split at h <;> cases h <;>
+    first
+    | exact ⟨fun _ => .inl rfl, fun hp => nomatch hp⟩
+    | exact ⟨fun _ => .inr rfl, fun hp => nomatch hp⟩
+    | exact ⟨fun hp => nomatch hp, fun _ => .inl rfl⟩
+    | exact ⟨fun hp => nomatch hp, fun _ => .inr rfl⟩
 
 private theorem noFreeIn_spec {xs : List Id} {e : Expr} (h : noFreeIn xs e = true) {x : Id}
     (hx : x ∈ xs) : occurs_free x e = false := by
@@ -1216,8 +1077,12 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
   case h_2 => cases h
   case h_1 qs' ks gs hps =>
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨hpS, hnd⟩, hfr⟩, hbranch⟩ := h
+  obtain ⟨⟨⟨hpS, hnd⟩, hfr⟩, hbody⟩ := h
   generalize hb' : (if (guardsE (param_ids qs') gs).isEmpty = true then e1 else concl e1) = b' at *
+  unfold lowerForallPBody at hbody
+  simp only [Bool.and_eq_true] at hbody
+  obtain ⟨hq, hbranch⟩ := hbody
+  have hq := Inox.Lowered.exprEq_eq _ _ _ hq
   obtain ⟨fuel, ht⟩ := ht
   have hfr' : ∀ x ∈ param_ids qs', Γt.lookup x = none := fun x hx => by
     simpa using List.all_eq_true.mp hfr x hx
@@ -1231,253 +1096,172 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       simp only [occurs_free, Bool.or_eq_true]
       exact .inl (occurs_free_params_of_mem hm hz fun hzp => by simp [hQ.2 z hzp] at hz)⟩)
     (capture (.Env [] bsX) (.Forall qs' (.BooleanLiteral true)))
-  rcases Bool.or_eq_true_iff.mp hbranch with hstd | hwit
-  rcases Bool.or_eq_true_iff.mp hstd with hstd | hstd
-  · -- the body lowered to a Boolean expression
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hstd
-    obtain ⟨⟨⟨hq, hfe⟩, hsh⟩, hpl⟩ := hstd
-    have hq := Inox.Lowered.exprEq_eq _ _ _ hq
-    refine passume_true hO ⟨0, fun f _ => ?_⟩
-    rw [hq, Inox.FMono.ftruth_forall]
-    refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns => ?_
-    obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
-    obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
-    have hlk := lookup_bind_all bsX hnd hbs'
-    obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
-    have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
-        (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
-          .Ok (.BoolV (bbs.all id)) := fun m hm =>
-      hge m hm _ hlk
-    cases hall : bbs.all id with
-    | false =>
-      refine ⟨N0, ?_⟩
-      simp only [ftinstanceA, hbs']
-      exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge N0 (Int.le_refl _)))
-    | true =>
-      obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
-        (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
-        fun z ⟨hv, _, hz⟩ => by
-          rw [← hv]
-          exact Inox.Local.agree_capture _ _ _ z hz
-      have hfr' : ∀ x ∈ param_ids qs', Γt.lookup x = none := fun x hx => by
-        simpa using List.all_eq_true.mp hfr x hx
-      obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
-        rintro hpI ⟨bs, hbs⟩ ⟨ms, hms⟩
-        simp only [finstanceA, hbs] at hms
-        rcases Bool.or_eq_true_iff.mp hpS with hpf | hpS
-        · exact propForm_not_stuck hpf hms
-        · -- a Boolean body that gets stuck: so does that of the query, whose instances don't
-          obtain ⟨m', hm'⟩ := hPlowS _ _ _ (hGood _ _ _ _ hg hbs' hfr')
-            ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpS hpI ms hms
+  refine passume_true hO ⟨0, fun f _ => ?_⟩
+  rw [hq, Inox.FMono.ftruth_forall]
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns => ?_
+  have hvst : O.params_have_types P (capture (.Env [] bsX) (.Forall qs' (.BooleanLiteral true))) vs' qs' = true :=
+    hvs' (hTW.wfc (hup.1 vs'))
+  obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' hvst
+  obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
+  have hlk := lookup_bind_all bsX hnd hbs'
+  obtain ⟨N0, -, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
+  have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
+      (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
+        .Ok (.BoolV (bbs.all id)) := fun m hm =>
+    hge m hm _ hlk
+  cases hall : bbs.all id with
+  | false =>
+    refine ⟨N0, ?_⟩
+    simp only [ftinstanceA, hbs']
+    exact Inox.Lowered.quantBody_false (hall ▸ hge N0 (Int.le_refl _))
+  | true =>
+    obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
+      (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
+      fun z ⟨hv, _, hz⟩ => by
+        rw [← hv]
+        exact Inox.Local.agree_capture _ _ _ z hz
+    have hgood' := hGood _ _ _ _ hg hbs' hfr'
+    obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
+      rintro hpI ⟨bs, hbs⟩ ⟨ms, hms⟩
+      simp only [finstanceA, hbs] at hms
+      rcases Bool.or_eq_true_iff.mp hpS with hpf | hpS
+      · exact propForm_not_stuck hpf hms
+      · obtain ⟨m', hm'⟩ := hPlowS _ _ _ hgood'
+          ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpS hpI ms hms
+        cases hpb : Inox.FMono.propForm b' with
+        | true => exact absurd hm' (propForm_not_stuck hpb)
+        | false =>
           refine hns (hPP hpI) ⟨bs', hbs'⟩ ⟨max m' N0, ?_⟩
           simp only [finstanceA, hbs']
-          exact underGuards_stuck (hall ▸ hge _ (le_max_right _ _))
+          rw [hpb]
+          exact Inox.Lowered.quantBody_stuck (hall ▸ hge _ (le_max_right _ _))
             ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'))
-      simp only [ftinstanceA] at hm
-      split at hm
-      · next bs hbs =>
-        obtain ⟨N, hN⟩ := hPlow _ ih _ _ _ (hGood _ _ _ _ hg hbs' hfr')
-          ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpl ⟨m, hm⟩
+    simp only [ftinstanceA] at hm
+    split at hm
+    case h_2 | h_3 => cases hm
+    case h_1 bs hbs =>
+    have hctx' : LowCtxOk G O Ps P S C Cd CT (c.under (declTy Ps) ps (param_ids qs') ks)
+        (append_env bs vars) (append_env bs' bsX) :=
+      ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩
+    rcases Bool.or_eq_true_iff.mp hbranch with hstd | hwit
+    · -- Direct body lowering: `plowQ` for proposition bodies, `plow` for Boolean bodies
+      cases hpb : Inox.FMono.propForm b' with
+      | true =>
+        simp only [hpb, ↓reduceIte] at hstd
+        obtain ⟨N, hN⟩ := hPlowQ _ ih _ _ _ hgood' hctx' rfl _ _ hstd ⟨m, hm⟩
         refine ⟨max N N0, ?_⟩
         simp only [ftinstanceA, hbs']
-        exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (le_max_right _ _))
-          ((hN _ (le_max_left _ _)).2 hfe hsh))
-      · cases hm
-      · cases hm
-  · -- the body at its truth, where the query states it as a proposition
-    simp only [Bool.and_eq_true] at hstd
-    obtain ⟨⟨hq, hpQ⟩, hplQ⟩ := hstd
-    have hq := Inox.Lowered.exprEq_eq _ _ _ hq
-    refine passume_true hO ⟨0, fun f _ => ?_⟩
-    rw [hq, Inox.FMono.ftruth_forall]
-    refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns => ?_
-    obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
-    obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
-    have hlk := lookup_bind_all bsX hnd hbs'
-    obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
-    have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
-        (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
-          .Ok (.BoolV (bbs.all id)) := fun m hm =>
-      hge m hm _ hlk
-    cases hall : bbs.all id with
-    | false =>
-      refine ⟨N0, ?_⟩
-      simp only [ftinstanceA, hbs']
-      exact underGuardsP_false (hall ▸ hge N0 (Int.le_refl _))
-    | true =>
-      obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
-        (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
-        fun z ⟨hv, _, hz⟩ => by
-          rw [← hv]
-          exact Inox.Local.agree_capture _ _ _ z hz
-      have hfr' : ∀ x ∈ param_ids qs', Γt.lookup x = none := fun x hx => by
-        simpa using List.all_eq_true.mp hfr x hx
-      obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
-        rintro hpI ⟨bs, hbs⟩ ⟨ms, hms⟩
-        simp only [finstanceA, hbs] at hms
-        rcases Bool.or_eq_true_iff.mp hpS with hpf | hpS
-        · exact propForm_not_stuck hpf hms
-        · -- a Boolean body that gets stuck: so would that of the query, which is a proposition
-          obtain ⟨m', hm'⟩ := hPlowS _ _ _ (hGood _ _ _ _ hg hbs' hfr')
-            ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpS hpI ms hms
-          exact absurd hm' (propForm_not_stuck hpQ))
-      simp only [ftinstanceA] at hm
-      split at hm
-      · next bs hbs =>
-        obtain ⟨N, hN⟩ := hPlowQ _ ih _ _ _ (hGood _ _ _ _ hg hbs' hfr')
-          ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hplQ ⟨m, hm⟩
+        exact Inox.Lowered.quantBody_true (hall ▸ hge _ (le_max_right _ _))
+          (fun _ => hN _ (le_max_left _ _)) (fun h => by rw [hpb] at h; cases h)
+      | false =>
+        simp only [hpb, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true'] at hstd
+        obtain ⟨⟨hfe, hsh⟩, hpl⟩ := hstd
+        obtain ⟨N, hN⟩ := hPlow _ ih _ _ _ hgood' hctx' rfl _ _ hpl ⟨m, hm⟩
         refine ⟨max N N0, ?_⟩
         simp only [ftinstanceA, hbs']
-        exact underGuardsP_true (hall ▸ hge _ (le_max_right _ _)) (fun _ => hN _ (le_max_left _ _))
-          fun h => by rw [hpQ] at h; cases h
-      · cases hm
-      · cases hm
-  · -- Witness-disjunction branch: `(¬q1) ==> r` or `q1 ∨ r` lowered to a disjunction with a quantifier premise
-    simp only [Bool.and_eq_true] at hwit
-    obtain ⟨⟨⟨hq, hwpf⟩, hqw⟩, hwmatch⟩ := hwit
-    have hq := Inox.Lowered.exprEq_eq _ _ _ hq
-    cases himp : impDisj? b with
-    | none => simp [himp] at hwmatch
-    | some p1 =>
-      rcases p1 with ⟨q1, r⟩
-      cases hdisj : disjBody? b' with
-      | none => simp [himp, hdisj] at hwmatch
-      | some p2 =>
-        rcases p2 with ⟨q1', r', isProp⟩
-        obtain ⟨⟨ts', bt', hq1'⟩, hdisjP, hdisjB⟩ := disjBody?_spec hdisj
-        subst hq1'
-        simp only [himp, hdisj] at hwmatch
-        cases hneg : negBody? bt' with
-        | none => simp [hneg] at hwmatch
-        | some c0 =>
-          simp only [hneg] at hwmatch
-          cases hwsig : witnessSubst ts' c0 r' with
-          | none => simp [hwsig] at hwmatch
-          | some σ =>
-            simp only [hwsig, Bool.and_eq_true, Bool.not_eq_true'] at hwmatch
-            obtain ⟨⟨⟨⟨hwto, hfe⟩, hsh⟩, hrec⟩, hpl⟩ := hwmatch
-            obtain ⟨hndT, hdom, hσall, hsm⟩ := witnessSubst_spec hwsig
-            refine passume_true hO ⟨0, fun f _ => ?_⟩
-            rw [hq, Inox.FMono.ftruth_forall]
-            refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns => ?_
-            have hvst : O.params_have_types P (capture (.Env [] bsX) (.Forall qs' (.BooleanLiteral true))) vs' qs' = true :=
-              hvs' (hTW.wfc (hup.1 vs'))
-            obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' hvst
-            obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
-            have hlk := lookup_bind_all bsX hnd hbs'
-            obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
-            have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
-                (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
-                  .Ok (.BoolV (bbs.all id)) := fun m hm =>
-              hge m hm _ hlk
-            cases hall : bbs.all id with
-            | false =>
-              refine ⟨N0, ?_⟩
-              simp only [ftinstanceA, hbs']
-              exact underGuardsP_false (hall ▸ hge N0 (Int.le_refl _))
-            | true =>
-              obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
-                (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
-                fun z ⟨hv, _, hz⟩ => by
-                  rw [← hv]
-                  exact Inox.Local.agree_capture _ _ _ z hz
-              obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
-                rintro - ⟨bs, hbs⟩ ⟨ms, hms⟩
-                simp only [finstanceA, hbs] at hms
-                exact propForm_not_stuck (impDisj?_propForm himp) hms)
-              simp only [ftinstanceA] at hm
-              split at hm
-              · next bs hbs =>
-                have hgood' := hGood _ _ _ _ hg hbs' hfr'
-                rcases impDisj?_spec himp hm with hq1T | ⟨_, hrT⟩
-                · -- Premise quantifier `q1` holds
-                  obtain ⟨N1, hN1⟩ := ih _ _ _ hgood'
-                    ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩
-                    (fun hc => by simp [LetCtx.under] at hc) _ _ hrec ⟨m, hq1T⟩
-                  have hq1e := hN1 N1 (Int.le_refl _)
-                  obtain ⟨m1, hm1⟩ := (Inox.FMono.feval_propAssume_inv hO hq1e).1
-                  have hq1_true : asmC G O P (.Env [] (append_env bs' bsX)) ts' bt' = some true :=
-                    (Inox.FMono.ftruth_forall G O P m1 _ ts' bt' true).1 hm1
-                  refine ⟨max N1 N0, ?_⟩
+        exact Inox.Lowered.quantBody_true (hall ▸ hge _ (le_max_right _ _))
+          (fun h => by rw [hpb] at h; cases h) (fun _ => (hN _ (le_max_left _ _)).2 hfe hsh)
+    · -- Witness-disjunction branch (`lowerWitDisj`): `(¬q1) ==> r` or `q1 ∨ r` lowered to a
+      -- disjunction with a quantifier premise whose negated body is witnessed by `σ`
+      unfold lowerWitDisj at hwit
+      simp only [Bool.and_eq_true] at hwit
+      obtain ⟨⟨hwpf, hqw⟩, hwmatch⟩ := hwit
+      cases himp : impDisj? b with
+      | none => simp [himp] at hwmatch
+      | some p1 =>
+        rcases p1 with ⟨q1, r⟩
+        cases hdisj : disjBody? b' with
+        | none => simp [himp, hdisj] at hwmatch
+        | some p2 =>
+          rcases p2 with ⟨ts', bt', r'⟩
+          obtain ⟨hdisjP, hdisjB⟩ := disjBody?_spec hdisj
+          simp only [himp, hdisj] at hwmatch
+          cases hneg : negBody? bt' with
+          | none => simp [hneg] at hwmatch
+          | some c0 =>
+            simp only [hneg] at hwmatch
+            cases hwsig : witnessSubst ts' c0 r' with
+            | none => simp [hwsig] at hwmatch
+            | some σ =>
+              simp only [hwsig, Bool.and_eq_true, Bool.not_eq_true'] at hwmatch
+              obtain ⟨⟨⟨⟨hwto, hfe⟩, hsh⟩, hrec⟩, hpl⟩ := hwmatch
+              obtain ⟨hndT, hdom, hσall, hsm⟩ := witnessSubst_spec hwsig
+              rcases impDisj?_spec himp hm with hq1T | ⟨_, hrT⟩
+              · -- Premise quantifier `q1` holds
+                obtain ⟨N1, hN1⟩ := ih _ _ _ hgood' hctx' (fun hc => by simp [LetCtx.under] at hc) _ _ hrec ⟨m, hq1T⟩
+                have hq1e := hN1 N1 (Int.le_refl _)
+                obtain ⟨m1, hm1⟩ := (Inox.FMono.feval_propAssume_inv hO hq1e).1
+                have hq1_true : asmC G O P (.Env [] (append_env bs' bsX)) ts' bt' = some true :=
+                  (Inox.FMono.ftruth_forall G O P m1 _ ts' bt' true).1 hm1
+                refine ⟨max N1 N0, ?_⟩
+                simp only [ftinstanceA, hbs']
+                refine Inox.Lowered.quantBody_true (hall ▸ hge _ (le_max_right _ _)) (fun hpb => ?_) (fun hpb => ?_)
+                · rcases hdisjP hpb with hbe | hbe
+                  · rw [hbe, ftruthA, ftruth_anyA, (Inox.FMono.ftruth_forall G O P _ _ ts' bt' true).2 hq1_true]
+                    simp only [↓reduceDIte]
+                  · rw [hbe, ftruthA, Inox.FMono.ftruth_of_bool (by rw [fevalA])]
+                    simp only [↓reduceDIte]
+                    rw [ftruthA, ftruth_anyA, (Inox.FMono.ftruth_forall G O P _ _ ts' bt' true).2 hq1_true]
+                    simp only [↓reduceDIte]
+                · have hq1m := (Inox.FMono.feval_mono_all hO (le_max_left N1 N0) _ _).ok hq1e
+                  rcases hdisjB hpb with hbe | hbe
+                  · rw [hbe, fevalA, feval_orA]
+                    simp [feval_boolA, hq1m]
+                  · rw [hbe, fevalA]
+                    simp [feval_boolA, fevalA, feval_orA, hq1m]
+              · -- Conclusion `r` holds, witnessed by `σ`
+                obtain ⟨N2, hN2⟩ := hPlow _ ih _ _ _ hgood' hctx' rfl _ _ hpl ⟨m, hrT⟩
+                have hre := (hN2 N2 (Int.le_refl _)).2 hfe hsh
+                have hndσ : (σ.map Prod.fst).Nodup := by rw [hdom]; exact hndT
+                obtain ⟨ws, hws⟩ := collect_wits σ fun p hp =>
+                  substMatch_wits c0 r' hsm hre p.1 p.2 (lookup_of_nodup_mem hndσ hp) (hσall p hp).2
+                obtain ⟨bsw, hbsw⟩ := bind_all_len (σ.map Prod.fst) ws (by simp [hws.length_eq])
+                have hB := forall₂_lookup_wit hndσ hws hbsw
+                have hN' : ∀ x, σ.lookup x = none →
+                    lookup_var (append_env bsw (append_env bs' bsX)) x = lookup_var (append_env bs' bsX) x :=
+                  fun x hx => Inox.TypedTerms.lookup_append_env_none hbsw fun hm => by
+                    obtain ⟨p, hp, hpx⟩ := List.mem_map.mp hm
+                    have hl := lookup_of_nodup_mem hndσ hp
+                    rw [hpx] at hl
+                    simp [hx] at hl
+                have hc0 := substMatch_eval hB hN' c0 r' hsm hre
+                have hftf : ftinstance G O P N2 (.Env [] (append_env bs' bsX)) ts' ws bt' = .Ok false := by
+                  have hbsw' : bind_all (param_ids ts') ws = .Ok bsw := by rw [← hdom]; exact hbsw
+                  simp only [ftinstanceA, hbsw']
+                  exact negBody_ftruth_false hneg hc0
+                have hwt := hWit _ qs' ts' σ bsX bs' vs' ws N2 hg hwpf hqw hnd hfr' hbs' hvst hwto hws
+                have hq1_false : asmC G O P (.Env [] (append_env bs' bsX)) ts' bt' = some false :=
+                  (Inox.FLocal.asmC_false_iff hO).mpr ⟨ws, (hwt _).1, (hwt _).2, N2, hftf⟩
+                have hq1_as_false : (asmC G O P).as (.Env [] (append_env bs' bsX)) (.Forall ts' bt') = some false :=
+                  (Inox.FMono.asmC_as_iff hO).mpr
+                    ⟨N2, (Inox.FMono.ftruth_forall G O P N2 _ ts' bt' false).2 hq1_false⟩
+                cases hpb : Inox.FMono.propForm b' with
+                | true =>
+                  refine ⟨max N2 N0, ?_⟩
                   simp only [ftinstanceA, hbs']
-                  refine underGuardsP_true (hall ▸ hge _ (le_max_right _ _)) (fun hpb => ?_) (fun hpb => ?_)
-                  · have ⟨_, hor⟩ := hdisjP (by cases isProp with
-                      | true => rfl
-                      | false => have := (hdisjB rfl).1; simp [hpb] at this)
-                    rcases hor with rfl | rfl
-                    · rw [ftruthA, ftruth_anyA, (Inox.FMono.ftruth_forall G O P _ _ ts' bt' true).2 hq1_true]
-                      simp only [↓reduceDIte]
-                    · rw [ftruthA, Inox.FMono.ftruth_of_bool (by rw [fevalA])]
-                      simp only [↓reduceDIte]
-                      rw [ftruthA, ftruth_anyA, (Inox.FMono.ftruth_forall G O P _ _ ts' bt' true).2 hq1_true]
-                      simp only [↓reduceDIte]
-                  · have ⟨_, hor⟩ := hdisjB (by cases isProp with
-                      | false => rfl
-                      | true => have := (hdisjP rfl).1; simp [hpb] at this)
-                    have hq1m := (Inox.FMono.feval_mono_all hO (le_max_left N1 N0) _ _).ok hq1e
-                    rcases hor with rfl | rfl
-                    · rw [fevalA, feval_orA]
-                      simp [feval_boolA, hq1m]
-                    · rw [fevalA]
-                      simp [feval_boolA, fevalA, feval_orA, hq1m]
-                · -- Conclusion `r` holds, witnessed by `σ`
-                  obtain ⟨N2, hN2⟩ := hPlow _ ih _ _ _ hgood'
-                    ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩
-                    rfl _ _ hpl ⟨m, hrT⟩
-                  have hre := (hN2 N2 (Int.le_refl _)).2 hfe hsh
-                  have hndσ : (σ.map Prod.fst).Nodup := by rw [hdom]; exact hndT
-                  obtain ⟨ws, hws⟩ := collect_wits σ fun p hp =>
-                    substMatch_wits c0 r' hsm hre p.1 p.2 (lookup_of_nodup_mem hndσ hp) (hσall p hp).2
-                  obtain ⟨bsw, hbsw⟩ := bind_all_len (σ.map Prod.fst) ws (by simp [hws.length_eq])
-                  have hB := forall₂_lookup_wit hndσ hws hbsw
-                  have hN' : ∀ x, σ.lookup x = none →
-                      lookup_var (append_env bsw (append_env bs' bsX)) x = lookup_var (append_env bs' bsX) x :=
-                    fun x hx => Inox.TypedTerms.lookup_append_env_none hbsw fun hm => by
-                      obtain ⟨p, hp, hpx⟩ := List.mem_map.mp hm
-                      have hl := lookup_of_nodup_mem hndσ hp
-                      rw [hpx] at hl
-                      simp [hx] at hl
-                  have hc0 := substMatch_eval hB hN' c0 r' hsm hre
-                  have hftf : ftinstance G O P N2 (.Env [] (append_env bs' bsX)) ts' ws bt' = .Ok false := by
-                    have hbsw' : bind_all (param_ids ts') ws = .Ok bsw := by rw [← hdom]; exact hbsw
-                    simp only [ftinstanceA, hbsw']
-                    exact negBody_ftruth_false hneg hc0
-                  have hwt := hWit _ qs' ts' σ bsX bs' vs' ws N2 hg hwpf hqw hnd hfr' hbs' hvst hwto hws
-                  have hq1_false : asmC G O P (.Env [] (append_env bs' bsX)) ts' bt' = some false :=
-                    (Inox.FLocal.asmC_false_iff hO).mpr ⟨ws, (hwt _).1, (hwt _).2, N2, hftf⟩
-                  have hq1_as_false : (asmC G O P).as (.Env [] (append_env bs' bsX)) (.Forall ts' bt') = some false :=
-                    (Inox.FMono.asmC_as_iff hO).mpr
-                      ⟨N2, (Inox.FMono.ftruth_forall G O P N2 _ ts' bt' false).2 hq1_false⟩
-                  cases isProp with
-                  | true =>
-                    have ⟨_, hor⟩ := hdisjP rfl
-                    refine ⟨max N2 N0, ?_⟩
-                    simp only [ftinstanceA, hbs']
-                    refine underGuardsP_true (hall ▸ hge _ (le_max_right _ _)) (fun _ => ?_) (fun h => by
-                      have := (hdisjP rfl).1; simp [h] at this)
-                    have hrm := (Inox.FMono.feval_mono_all hO (le_max_left N2 N0) _ _).ok hre
-                    have hrt := Inox.FMono.ftruth_of_bool hrm
-                    have hq1_f := (Inox.FMono.ftruth_forall G O P (max N2 N0) _ ts' bt' false).2 hq1_false
-                    rcases hor with rfl | rfl
-                    · rw [ftruthA, ftruth_anyA, hq1_f]
-                      simp only [Bool.false_eq_true, ↓reduceDIte, ftruth_anyA, hrt]
-                    · rw [ftruthA, Inox.FMono.ftruth_of_bool (by rw [fevalA])]
-                      simp only [↓reduceDIte]
-                      rw [ftruthA, ftruth_anyA, hq1_f]
-                      simp only [Bool.false_eq_true, ↓reduceDIte, ftruth_anyA, hrt]
-                  | false =>
-                    have ⟨hpb, hor⟩ := hdisjB rfl
-                    have hst : fevalA (asmC G O P) G O P (max N2 N0) (.Env [] (append_env bs' bsX)) b' = .Stuck := by
-                      rcases hor with rfl | rfl
-                      · rw [fevalA, feval_orA]
-                        simp [feval_boolA, fevalA, hq1_as_false]
-                      · rw [fevalA]
-                        simp [feval_boolA, fevalA, feval_orA, hq1_as_false]
-                    exact absurd ⟨max N2 N0, by
-                      simp only [finstanceA, hbs']
-                      exact underGuardsP_stuck (hall ▸ hge _ (le_max_right _ _)) hpb hst⟩ (hns hPart ⟨bs', hbs'⟩)
-              · cases hm
-              · cases hm
+                  refine Inox.Lowered.quantBody_true (hall ▸ hge _ (le_max_right _ _))
+                    (fun _ => ?_) (fun h => by rw [hpb] at h; cases h)
+                  have hrm := (Inox.FMono.feval_mono_all hO (le_max_left N2 N0) _ _).ok hre
+                  have hrt := Inox.FMono.ftruth_of_bool hrm
+                  have hq1_f := (Inox.FMono.ftruth_forall G O P (max N2 N0) _ ts' bt' false).2 hq1_false
+                  rcases hdisjP hpb with hbe | hbe
+                  · rw [hbe, ftruthA, ftruth_anyA, hq1_f]
+                    simp only [Bool.false_eq_true, ↓reduceDIte, ftruth_anyA, hrt]
+                  · rw [hbe, ftruthA, Inox.FMono.ftruth_of_bool (by rw [fevalA])]
+                    simp only [↓reduceDIte]
+                    rw [ftruthA, ftruth_anyA, hq1_f]
+                    simp only [Bool.false_eq_true, ↓reduceDIte, ftruth_anyA, hrt]
+                | false =>
+                  have hst : fevalA (asmC G O P) G O P (max N2 N0) (.Env [] (append_env bs' bsX)) b' = .Stuck := by
+                    rcases hdisjB hpb with hbe | hbe
+                    · rw [hbe, fevalA, feval_orA]
+                      simp [feval_boolA, fevalA, hq1_as_false]
+                    · rw [hbe, fevalA]
+                      simp [feval_boolA, fevalA, feval_orA, hq1_as_false]
+                  exact absurd ⟨max N2 N0, by
+                    simp only [finstanceA, hbs']
+                    rw [hpb]
+                    exact Inox.Lowered.quantBody_stuck (hall ▸ hge _ (le_max_right _ _)) hst⟩ (hns hPart ⟨bs', hbs'⟩)
 
 /-- An assumption of the query of a proposition that is `true` from some fuel on says that the
 proposition holds from some fuel on. -/
