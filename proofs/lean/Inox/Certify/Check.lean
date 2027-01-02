@@ -1329,7 +1329,7 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := codeHints (namedHints certificate checked)
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
-  { fns with inner := [], noVals := [], codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
+  { fns with inner := [], noVals := [], codeFails := fns.codeFails ++ gs.filterMap fun g => (names.lookup g).map fun y =>
       (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients

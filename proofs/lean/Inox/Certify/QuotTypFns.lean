@@ -174,7 +174,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
     rw [hQ] at h1
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
     rw [← h2]
-    exact (ansGraph_none h1.1.1.1.1.1.1.1).symm
+    exact (ansGraph_none h1.1.1.1.1.1.1.1.1).symm
   have hD : DataOk (dataOf r) := by
     unfold sourceCheck at hsrc
     simp only [Bool.and_eq_true] at hsrc

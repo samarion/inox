@@ -41,26 +41,13 @@ section
 variable [FunTyping] {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFreeD D ns)
 include hD hM
 
-/-- Values are lowered to all values without maps of the same SMT values that they are lowered to. -/
-theorem vks_right_mapFree {K : CMap} : ∀ {ks : List LK} {xs as bs : List Value} {Ts : List Ty},
-    (∀ T ∈ Ts, mapFreeIn ns T = true) → List.Forall₂ (HasV D) as Ts → List.Forall₂ (HasV D) bs Ts →
-    VKs K C ks xs as CT → as.map (trV D) = bs.map (trV D) → VKs K C ks xs bs CT
-  | ks, xs, _, _, _, _, .nil, .nil, h, _ => h
-  | [], [], _, _, _, _, .cons _ _, .cons _ _, h, _ => by simp [VKs] at h
-  | [], _ :: _, _, _, _, _, .cons _ _, .cons _ _, h, _ => by simp [VKs] at h
-  | _ :: _, [], _, _, _, _, .cons _ _, .cons _ _, h, _ => by simp [VKs] at h
-  | k :: ks, x :: xs, _, _, _, hT, .cons ha as, .cons hb bs, h, he => by
-    simp only [VKs, List.map_cons, List.cons.injEq] at h he ⊢
-    exact ⟨vk_right_mapFree hD hM (hT _ (.head _)) ha hb h.1 he.1,
-      vks_right_mapFree (fun T h => hT T (.tail _ h)) as bs h.2 he.2⟩
-
 /-- A dispatcher answers arguments without maps of the same SMT values alike. -/
 theorem appBy_right {g : Id} {ks : List LK} {k : LK} {j : Int} {as bs : List Value} {Ts : List Ty}
     (hT : ∀ T ∈ Ts, mapFreeIn ns T = true) (ha : List.Forall₂ (HasV D) as Ts) (hb : List.Forall₂ (HasV D) bs Ts)
     (he : as.map (trV D) = bs.map (trV D)) :
     appBy Gs O Ps S C Cd CT N g ks k (.IntV j :: as) = appBy Gs O Ps S C Cd CT N g ks k (.IntV j :: bs) := by
   have hv : ∀ xs, VKs S.cmap C ks xs as CT ↔ VKs S.cmap C ks xs bs CT := fun xs =>
-    ⟨fun h => vks_right_mapFree hD hM hT ha hb h he, fun h => vks_right_mapFree hD hM hT hb ha h he.symm⟩
+    ⟨fun h => vks_right_mapFree hD hM hT ha hb he h, fun h => vks_right_mapFree hD hM hT hb ha he.symm h⟩
   have hs : AppStuck Gs O Ps S C Cd CT g ks j as ↔ AppStuck Gs O Ps S C Cd CT g ks j bs := by
     simp only [AppStuck, hv]
   have hA : AppAt Gs O Ps S C Cd CT g ks j as = AppAt Gs O Ps S C Cd CT g ks j bs := by

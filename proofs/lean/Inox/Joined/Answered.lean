@@ -218,6 +218,9 @@ theorem LinkLowers.answered [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers
     consts := fun g h =>
       let ⟨K, V, hK, h'⟩ := H.consts g h
       ⟨K, V, hK, ansGraph_some hA h'⟩
+    fails := fun f g h =>
+      let ⟨gg, ff, h1, h2, h3⟩ := H.fails f g h
+      ⟨gg, ff, ansGraph_some hA h1, ansGraph_some hA h2, h3⟩
     merges := hM }
 
 omit [G.Unfolds] [S.Applies Gs] in
