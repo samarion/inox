@@ -581,9 +581,11 @@ with the query then uses only what holds of this oracle:
 - the oracle has the closures of these types that it doesn't admit as opaque (`Oracle.Opaque`), so that evaluation
   still keeps every closure admitted or opaque (`keepsAdmitted_varOracle`), and what it says of a type of functions is
   known only where it has no opaque closures (`Oracle.TypingWF`, `Oracle.NoOpaque`, `varOracle_typing`);
-- it admits the closures of the lambdas of the encoded input (`InputRead.exact`, `InputRead.admLams`,
-  `InterpsOk.lams`). So a lambda is of its type where Inox types the values that it captures (`lamAdm`,
-  `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean));
+- it admits the closures of the lambdas of the encoded input that encode one of the input (`admEntries`,
+  `InputRead.exact`, `InputRead.admLams`, `InterpsOk.lams`). So a lambda is of its type where Inox types the values
+  that it captures (`lamAdm`, `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)). Inox simplifies
+  the encoded input, which makes `b => P(3, Bag(..))` of the encoding of `b => { val d = b ++ c; P(3, d) }`. This lambda is
+  no encoding, and nothing is known of its closures: a quantifier is instantiated with the lambda that it comes from;
 - the checks that would need any other closure to be admitted, such as a default value of a type of functions, are off.
 
 Functions have to be total there, as partial functions leave open whether an admissible closure is typed, and the
@@ -1629,13 +1631,20 @@ differ.
   [`Names.lean`](../Inox/Joined/Names.lean)). Where the body has lambdas, the steps also state that the literal of the
   inner quantifier is its truth (`belowStatements` of [`Checker.lean`](../Inox/Checker.lean)).
   The instance may have quantifiers itself, as in `∃ n. ∀ m. ∃ p. φ`, which get counterexamples in turn
-  (`InputRead.failedAll`): one variable for each quantifier, as the query has one constant.
+  (`InputRead.failedAll`): one variable for each quantifier, as the query has one constant. Where functions are partial, the
+  instance is under `∀.`, which holds only where the instance does, as a proposition never gets stuck (`heldProps`).
+  Where a body has several quantifiers, as in `∃ n. ∀ m. (∃ p. φ) ∧ (∃ q. ψ)`, their counterexamples tell which variable of the
+  query is for which: the lambdas there are those of the one (`sameLams`).
   Each variable is named as the constant that the query has in its place. Where only lambdas capture the variable, this is
   what a lambda of the query with the same body captures there (`capturedNames` and `witnessNames` of
   [`Check.lean`](../Inox/Certify/Check.lean)). If the query doesn't mention the constant at all, as in `∀ m. ∃ p. f(λ) ≠ f(λ')` with
   lambdas that capture `m` and `p`, no step says that it is the counterexample. So the input is read with its quantifiers and with
   their instances next to each other (`InputRead.failedToo`), and the instances are added to the query, without quantifiers
   (`withInsts`). The query may have them as the input is checked to give them, as everything else that the query says.
+  Four quantifiers deep, as in `∃ n. ∀ m. ∃ p. ∀ q. φ`, the query states the truth of the quantifier over `q` at more than one
+  instance of those around it. Where it has more literals of quantifiers than the input has counterexamples, the input is also
+  read with a second instance of each of its quantifiers (`InputRead.failedTwice`): variables of any values for its parameters,
+  which add no constraint, and the counterexamples of the quantifiers in its body there.
   Where functions are total, the solver splits a quantifier over a conjunction into the quantifiers over its conjuncts, each with a
   counterexample of its own. The input is then read with these in its place, which have the same truth (`parts_truth` of
   [`SplitForalls.lean`](../Inox/Joined/SplitForalls.lean)).
@@ -1757,6 +1766,13 @@ differ.
   mentions its name. The query names it in such a clause too, and the
   constraint has the lambda that the body of the input has in its place
   (`innerTemplateLams`).
+- Inox also makes an operation of the body of a lambda on operands that mention its parameters a lambda of its
+  own: `Node(0, b.tree, c.tree)` in `b => P(3, Bag(Node(0, b.tree, c.tree)))` is `t => Node(0, t, c.tree)` at
+  `b.tree`. Where nothing unfolds this lambda, the certificate has no body of it either. The query names it too
+  (`unstatedCodes`), and the link takes the lambda that the operation of the input gives, at as many operands as the
+  solver applies it to (`opLambda`, `unstatedOps` in [`LiftLams.lean`](../Inox/Joined/LiftLams.lean)).
+- The body of a lambda may mention a constant that the certificate defines outside of it, such as the constant for an
+  empty bag. Where the definition is data, its value stands in the body (`withConstDefs`).
 - A variable of the input, or an uninterpreted function without parameters, that only
   lambdas mention is in no clause of the query. Where the link needs it, the query gets the
   clause `c = c`, where `c` is the constant that the certificate names for it, which the
@@ -2471,6 +2487,17 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   [`ContractVals.lean`](../Inox/Joined/ContractVals.lean)). So the applications of a lambda that applies
   such parameters have values, also in the lambdas of its body (`typedAs`, `lamRuns`,
   [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)).
+- **Data with invariants, under total functions.** A closure is of its type where its results are, and a result of a
+  sort with an invariant is so only where the invariant holds of it. Evaluation checks an invariant where it builds the
+  data, so the data that it gives satisfies its invariants at any depth (`Ask.checked`,
+  [`CheckedInv.lean`](../Inox/Joined/CheckedInv.lean)), and so does what is read from it (`evalData_typed`,
+  [`TypedEvalData.lean`](../Inox/Joined/TypedEvalData.lean)). What remains is that the construction has a value, which
+  is that the invariant holds of its arguments: `ctorLinB` ([`CtorLin.lean`](../Inox/Joined/CtorLin.lean)) reads the
+  comparisons of the invariant as linear forms over the arguments and decides them by what is known there: the tests on
+  the path, that multiplicities aren't negative, and the invariants of the values whose fields the arguments read
+  (`invTrues`, [`InvFacts.lean`](../Inox/Joined/InvFacts.lean)), so that `P(1 + n(b))` satisfies `0 <= n` where `b` does.
+  A function of the input has a value by its contract at arguments that satisfy their invariants (`inputSems`,
+  [`ContractSems.lean`](../Inox/Joined/ContractSems.lean)). Invariants that call functions aren't decided so.
 - **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
   maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
   symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
@@ -2868,6 +2895,11 @@ under the guards of its parameters, and its body is lowered as the propositions 
 are (`plowIn`), in the context of the parameters, within 5 quantifiers of each other (`quantProp`,
 `lowerForallP_sound`, [`Joined/ForallProps.lean`](../Inox/Joined/ForallProps.lean)). A proposition never
 gets stuck, so the quantifier skips none of its instances.
+
+Where the query states the body as a proposition too (`plowQIn`), its quantifiers are lowered at either truth: one whose body
+is an expression or a proposition that lowers as it is written (`lowersCheck`) has the same truth in the query (`lowers_truth`),
+at any depth and whether or not functions are total, and the others are lowered where they hold as above, and where they fail
+by `lowerForallN`.
 
 ### Quantifiers that are false
 

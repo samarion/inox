@@ -6400,6 +6400,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     Γt.filterMap fun (y, _) => if (L.pre y).isSome || F.lams.any (·.1 == y) then none else
       (solverLam R eqs L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
   let F : Names := { F with lams := innerLams eqsL named 100 (F.lams ++ made) }
+  -- and those of the operations of their bodies that the certificate has no equation of
+  let ops := if r.lambdas.isEmpty then [] else
+    (unstatedOps eqsL named (readApps certificate checked R) F.lams).filter fun (_, ps, b) => (L.lamTy R r ps b none true).isSome
+  -- where the oracle admits only closures of lambdas that are encodings, the lambdas are those before the
+  -- simplification, as the bodies of their applications are checked with its steps
+  let F : Names := { F with lams := (F.lams ++ ops).map fun (y, ps, b) => (y, ps, beforeSimps R ps b) }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query
@@ -9373,9 +9379,15 @@ def plowIn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx �
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
     (boolExpr R.funs) (fun _ => false) (Fk false) (Fk true) 1000 c q q'
 
+/-- The quantifier `e` of the query with the constants that name the closures of lambdas read as calls
+(`Inox.Subst.subOkP`), as `lamSub` reads them in the expressions of the query that have values. -/
+def lamSubP (L : Link) (e : Expr) : Expr :=
+  if Inox.Subst.subOkP (L.lmArgsW false) e then Inox.Subst.substC (L.lmArgsW false) e else e
+
 /-- The leaves of the lowering of the bodies of the quantifiers that the query states as propositions
 (`plowT`), in the context `c`, at the truth `pos`: Boolean expressions, lowered as the others
-(`lowersCheck`), at either truth, the quantifiers that `A` lowers, where they hold, and those that
+(`lowersCheck`), at either truth, as the quantifiers are whose bodies it lowers, the quantifiers that
+`A` lowers, where they hold, and those that
 `lowerForallN` lowers, where they fail, whose bodies are lowered in the same way, `n` deep. -/
 def qLeaf (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) :
     Nat → LetCtx → Bool → Expr → Expr → Bool
@@ -9383,6 +9395,7 @@ def qLeaf (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Ex
     lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim ||
       match e' with
       | .Forall _ _ =>
+        lowersCheck (L.sig R) 1000 c.Γ e (lamSubP L e') (Inox.Lowered.propK e) ||
         if pos then A c e (.PropAssume e' (.BooleanLiteral true))
         else match n with
           | 0 => false

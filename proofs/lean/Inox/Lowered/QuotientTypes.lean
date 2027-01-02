@@ -600,7 +600,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr ch')
     (hcon : ConstructsTyped (classGraph O Ps ch A Ans) O Ps
       S.kinds Et (LSig.Builds S))
-    (hsig : QuotSig (classGraph O Ps ch A Ans) G
+    (hsig : QuotSig (O := O) (classGraph O Ps ch A Ans) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩

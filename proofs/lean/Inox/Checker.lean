@@ -476,6 +476,9 @@ structure Facts where
   enablers : Std.HashMap String (List Sexp) := {}
   /-- What holds everywhere: that the calls of the `Unreachable` rules under no blocker don't fail. -/
   always : List Sexp := []
+  /-- The literals of conjunctions that don't hold where a blocker does: that a call of the body of a quantifier fails,
+  where the blocker states that the instance at a counterexample doesn't hold. -/
+  refuted : List (String × List Sexp) := []
   /-- Each equation holds where all its guards do, such as the equation of the result of a call
   that may fail, which holds where its path does and the call doesn't fail. Its sides are followed
   by what they are `normalized`. -/
@@ -526,6 +529,19 @@ partial def implied (f : Facts) (seen : Std.HashSet String) (bs : List Sexp) (se
           f.implied seen (next ++ common.map (.atom ·) ++ bs) several
         else f.implied seen (next ++ bs) several
 
+/-- What holds where the literals `bs` do (`implied`), also that the last literal of a conjunction of `refuted` doesn't,
+where the others do. -/
+def holding (f : Facts) (bs : List Sexp) : Std.HashSet String := Id.run do
+  let mut seen := f.implied {} bs
+  for _ in f.refuted do
+    let next := f.refuted.filterMap fun (g, ls) => if !seen.contains g then none else
+      match ls.filter fun l => !seen.contains (text l) with
+      | [l] => if seen.contains (text (.expr [.atom "not", l])) then none else some (.expr [.atom "not", l])
+      | _ => none
+    if next.isEmpty then break
+    seen := f.implied seen next
+  return seen
+
 /-- `x` holds where all of `holding` do: it is one of them, or the conjunction of literals that hold
 there. -/
 partial def holdsIn (f : Facts) (holding : Std.HashSet String) (x : Sexp) (depth : Nat := 0) : Bool :=
@@ -548,14 +564,14 @@ partial def negated (f : Facts) (b : Sexp) (depth : Nat := 0) : List Sexp :=
 def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
   let shown (b b' : Sexp) := match f.negated b with
     | [] => false
-    | ls => let holding := f.implied {} [b']; ls.any (f.holdsIn holding ·)
+    | ls => let holding := f.holding [b']; ls.any (f.holdsIn holding ·)
   shown b1 b2 || shown b2 b1
 
 /-- The facts show that `witness` is `value` where `blocker` holds, without the facts that
 mention `symbol`, which the instance defines. -/
 def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
   let target := text (f.normalized value)
-  let holding := f.implied {} (blocker.toList ++ f.always)
+  let holding := f.holding (blocker.toList ++ f.always)
   let usable := f.equations.filterMap fun (gs, (l, r), sides) =>
     if gs.all (f.holdsIn holding ·) && !Lowering.Tables.mentionsAtom symbol l &&
       !Lowering.Tables.mentionsAtom symbol r then some sides else none
@@ -586,6 +602,10 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
   let mut enablers : Std.HashMap String (List Sexp) := {}
   let mut always : List Sexp := []
   let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
+  -- the instances that a blocker states don't hold, and those that are disjunctions
+  let mut negated : List (Sexp × Sexp) := []
+  let mut disjunctions : List (Sexp × Sexp × List Sexp) := []
+  let mut conjunctions : List (Sexp × Sexp × List Sexp) := []
   for line in ruleLines do
     match line with
     | .expr (.atom "Enables" :: _ :: is) =>
@@ -613,8 +633,12 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
           | .expr [.atom "=", .atom b, v@(.atom _)] =>
             if kind == "Define" then blockers := blockers.insert b (.expr [.atom "and", v])
             else equations := equations.push ([], .atom b, v)
+          | .expr [.atom "=>", g, .expr [.atom "not", i]] => negated := (g, i) :: negated
+          | .expr [.atom "=>", g, .expr [.atom "=", i, .expr [.atom "=>", _, .expr (.atom "or" :: es)]]] =>
+            disjunctions := (g, i, es) :: disjunctions
           | .expr [.atom "=>", g, .expr [.atom "=>", u, .expr [.atom "=", l, r]]] =>
             equations := equations.push ([g, u], l, r)
+          | .expr [.atom "=>", g, .expr [.atom "=", e, .expr (.atom "and" :: ls)]] => conjunctions := (g, e, ls) :: conjunctions
           | .expr [.atom "=>", g, .expr [.atom "=", l, r]] => equations := equations.push ([g], l, r)
           | .expr [.atom "=", l, r] => equations := equations.push ([], l, r)
           | _ => pure ()
@@ -624,8 +648,11 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
     if e.kind == "call-representation" then
       (functions.find? fun g => g.descriptions == e.descriptions && g.sort == e.sort).map (e.name, ·.name)
     else none
+  let refuted := negated.flatMap fun (g, i) => disjunctions.flatMap fun (g', i', es) =>
+    if g == g' && i == i' then (conjunctions.filter fun (g', e, _) => g == g' && es.contains e).map fun c => (text g, c.2.2)
+    else []
   let facts : Facts :=
-    { blockers, enabled, enablers, always, representations := Std.HashMap.ofList representations,
+    { blockers, enabled, enablers, always, refuted, representations := Std.HashMap.ofList representations,
       classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
         if e.kind == "quotient-class" then some e.name else none) }
   pure { facts with equations := equations.toList.map fun (gs, l, r) =>

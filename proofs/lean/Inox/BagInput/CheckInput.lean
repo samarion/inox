@@ -524,14 +524,14 @@ def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × C
       coversFirst (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics fun C0 =>
       let C := varsCover C0 R0 Re quants caps
       let Re := withMerges C Re
-      if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re && (exact || (exactFns C).isEmpty) &&
+      if checkVars L C (admEntries C R0 Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re && (exact || (exactFns C).isEmpty) &&
           constsCheck C R0 Re (lamsCertOf C R0 Re)
       then some (L, C) else none
   | none => none
 
 theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) : C.Ok ∧
-      checkVars L C (lamEntries (withMerges C Re)) (funInsts R0 (withMerges C Re)) (lamsCertOf C R0 (withMerges C Re)) R0
+      checkVars L C (admEntries C R0 (withMerges C Re)) (funInsts R0 (withMerges C Re)) (lamsCertOf C R0 (withMerges C Re)) R0
         (withMerges C Re) = true := by
   unfold varsOf at h
   split at h
@@ -650,10 +650,10 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
       (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
-        (lamEntries Re ++ Re.constEntries) ∧
+        (admEntries C R0 Re ++ Re.constEntries) ∧
         CarriesLams O O1 C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) { R0 with interps := is }
           (withInterps C { R0 with interps := is } Re) ((lamsCertOf C R0 (withMerges C Re)).insts C R0)
-          ((lamsCertOf C R0 (withMerges C Re)).instsE C R0 Re) (lamsCertOf C R0 (withMerges C Re)).allCerts (lamEntries Re)) →
+          ((lamsCertOf C R0 (withMerges C Re)).instsE C R0 Re) (lamsCertOf C R0 (withMerges C Re)).allCerts (admEntries C R0 Re)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :

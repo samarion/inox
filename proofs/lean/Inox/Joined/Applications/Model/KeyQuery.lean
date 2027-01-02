@@ -636,6 +636,27 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' (le_max_right _ _) hE hl hh'
         exact ⟨max B' 1, fun m hm' => hσX false bsY (fun h => by cases h) hgY _ _ _
           (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
+      -- the quantifiers whose bodies are lowered as the other expressions
+      have hLP : ∀ (bsY : List Binding), Good bsY → ∀ (B : Int) (Γ : Id → Option (Expr × LK)) (vs : List Binding),
+          EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
+            (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vs) (Env.Env [] bsY)
+            (linkCT O cd R L) → ∀ e e' f r',
+          Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e (lamSubP L e') (Inox.Lowered.propK e) = true →
+          ftruth noGraph O R.program f (.Env [] vs) e = .Ok r' →
+            EvAt (fun m => ftruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
+              (linkProgram R r L0) m (Env.Env [] bsY) e') r' := by
+        intro bsY hgY B Γ vs hE e e' f r' hl hh
+        have hLw := (Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hl
+        obtain ⟨N, hN⟩ := Inox.Lowered.lowers_truth hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef
+          hMerge hBase hPS (Θ := (L.sig R).tenv) hLw hE (L.sig_tyOk0 R hO _ rfl) hh
+        refine ⟨N, fun m hm => ?_⟩
+        have h1 := hN m hm
+        unfold lamSubP at h1
+        split at h1
+        · next hsc =>
+          exact ((Inox.Subst.feval_substC_s hO _ e' (Nat.lt_succ_self _)).2 hsc m _ _
+            (hCs false bsY (fun h => by cases h) hgY)).trans h1
+        · exact h1
       -- the leaves, at any depth of quantifiers that fail
       have hLeaf : ∀ (n : Nat) (c : LetCtx) (vars bsX : List Binding), Good bsX →
           LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
@@ -654,7 +675,10 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
             obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
             exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
           · split at hq
-            · cases pos
+            · rcases Bool.or_eq_true_iff.mp hq with hq | hq
+              · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+                exact hLP bsX hgX B1 c.Γ vars hE e _ _ pos hq he
+              cases pos
               · simp at hq
               · simp only [ite_true] at hq
                 obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
@@ -668,7 +692,10 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
             obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
             exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
           · split at hq
-            · cases pos
+            · rcases Bool.or_eq_true_iff.mp hq with hq | hq
+              · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+                exact hLP bsX hgX B1 c.Γ vars hE e _ _ pos hq he
+              cases pos
               · -- a quantifier that fails
                 simp only [Bool.false_eq_true, ite_false] at hq
                 rw [← hLp0] at hq

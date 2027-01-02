@@ -143,6 +143,10 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
   abs c tps g s k ha :=
     let ⟨h1, h2, gg, h3, h4⟩ := h.abs c tps g s k ha
     ⟨h1, h2, gg, ansGraph_some hA h3, h4⟩
+  part c tps g s k ha hp :=
+    let ⟨gg, h1, h2⟩ := h.part c tps g s k ha hp
+    ⟨gg, ansGraph_some hA h1, h2⟩
+  partOk := h.partOk
   read := h.read
   selRead := h.selRead
   qty := hq

@@ -106,6 +106,8 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   call h := by simp [LSig.invB] at h
   own := hSO
   abs _ _ _ _ _ h := by simp [LSig.invB] at h
+  part _ _ _ _ _ h := by simp [LSig.invB] at h
+  partOk _ _ _ _ _ h := by simp [LSig.invB] at h
   read _ _ _ _ h := by simp [LSig.invB] at h
   selRead _ _ _ _ h := by simp [LSig.invB] at h
   qty := qtysOk_none fun _ => rfl

@@ -34,7 +34,7 @@ def noAnswerB (R : InputRead) (L : Link) (g : Id) : Bool :=
     | some Q => !Q.ans.contains g && !Q.abs.any (·.2.2 == g)
     | none => false) &&
   ((L.sig R).apps g).isNone && ((L.sig R).lams g).isNone && !L.cs.any (·.1 == g) &&
-  !L.mg.any (fun m => m.h == g || m.c == g) && !L.υ.any (·.2 == g) && !L.typSyms.any (·.2.2.1 == g)
+  !L.mg.any (fun m => m.h == g || m.c == g) && !L.υ.any (·.2 == g) && !L.nf.any (·.1 == g) && !L.typSyms.any (·.2.2.1 == g)
 
 /-- The function `g` of the query is a dispatcher of function values, but not one of classes, whose results the graph of the link
 answers with lowerings of values of the input (`QuotBase.disp`): their quotient parts are their own classes,
@@ -89,16 +89,18 @@ theorem linkGraph_none (hQ : L.quots = some Q) {g : Id} (h : noAnswerB R L g = t
   unfold noAnswerB at h
   rw [hQ] at h
   simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨h2, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h2, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h9⟩, h8⟩ := h
   refine (ansGraph_none h2.1).trans ((quotGraph_none fun e he h => ?_).trans
     ((appsBy_none h3).trans ((lamsBy_none h4).trans ((Inox.Lowered.constsBy_none fun c hc h => ?_).trans
-      ((mergesBy_none fun m hm => ?_).trans ((unintsBy_none fun p hp h => ?_).trans (typSymsBy_none fun e he h => ?_)))))))
+      ((mergesBy_none fun m hm => ?_).trans ((unintsBy_none fun p hp h => ?_).trans
+        ((failsBy_none fun p hp h => ?_).trans (typSymsBy_none fun e he h => ?_))))))))
   · exact absurd (List.any_eq_false.mp h2.2 e he) (by simp [h])
   · exact absurd (List.any_eq_false.mp h5 c hc) (by simp [h])
   · have := List.any_eq_false.mp h6 m hm
     simp only [Bool.or_eq_true, beq_iff_eq, not_or] at this
     exact this
   · exact absurd (List.any_eq_false.mp h7 p hp) (by simp [h])
+  · exact absurd (List.any_eq_false.mp h9 p hp) (by simp [h])
   · exact absurd (List.any_eq_false.mp h8 e he) (by simp [h])
 
 /-- Where `constAnswersB` holds, the graph of the link answers a function of `Link.mapConsts` with

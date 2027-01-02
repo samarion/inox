@@ -40,7 +40,6 @@ structure ApplyLams (S : LSig) : Prop where
   valKinds : ∀ t, S.valKinds t = []
   apptyp : ∀ g t, S.apptyp g t = false
   fps : ∀ g, S.fps g = none
-  nf : ∀ f, S.nf f = none
   tysI : ∀ t, S.tysI t = none
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
@@ -353,7 +352,8 @@ without the typings, the witnesses and the guards of quantifiers over data, hold
 the graph of the query answers the dispatchers of the function values as the input applies these,
 where the signature names lambdas by constants, which the graph of the query
 answers with the lowerings of their closures (`hLam`), and lowers constant maps to calls of functions
-that the graph answers with these maps (`hK`). -/
+that the graph answers with these maps (`hK`), and names the functions of failures by ones that the graph answers
+so (`hNf`). -/
 theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
     (hRf : RefsLow CT S C Cd Gs G O Ps P)
@@ -375,7 +375,8 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       ∃ i, v' = .ADTV c [] [.IntV i])
     (hBI : InvsBool O Ps) (hcl : Cd.DistColl O Ps) {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpPairs O Ps P S C Cd CT up M) (hTF : TypFnsUp G O Ps P S C Cd CT up)
-    (hTS : TypSymsUp G O Ps P S C Cd CT up) {qd : Id → Bool}
+    (hTS : TypSymsUp G O Ps P S C Cd CT up)
+    (hNf : ∀ f g, S.nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g) {qd : Id → Bool}
     (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
@@ -398,7 +399,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hUn.partialOk (P := P) hS hAp)
     (hS.tyOk0 hO) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
-      fun f _ h => (by rw [hS.nf] at h; cases h), hUn.sem hAp⟩
+      hNf, hUn.sem hAp⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)
     (up := up)
     { prim := hU.prim

@@ -3,6 +3,8 @@ module
 
 public import Inox.Joined.ArgSteps
 public import Inox.Joined.CtorInv
+public import Inox.Joined.CtorLin
+public import Inox.Joined.InvFacts
 public import Inox.Joined.Never
 public import Inox.Joined.TypedEval
 public import Inox.Joined.TypeOfBridge
@@ -181,6 +183,23 @@ for the semantics. -/
 def Known.semCall (K : Known) (g : Callee) (θ As : List Ty) (l : List (Option Ty)) : Option ValuedCall :=
   K.calls.find? fun w => w.fn == g && ebeqs w.θ θ && ebeqs w.Ts As && allTys l w.Ts
 
+/-- The construction of `c` with the arguments `es` has a value by the arithmetic of what `F` knows (`ctorLinB`), and of
+the invariants of the values whose fields the arguments read, where `sem` tells their types for the semantics. The
+multiplicities of bags are at least zero if `pos`, or where `sem` types the bag. -/
+def ctorLinT (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
+    (pos : Bool) (sem : Expr → Option Ty) (σ : List (Id × Ty)) (F : Known) (Γ : List (Id × Ty)) (c : Id)
+    (es : List Expr) : Bool :=
+  let ty := tcE cs ss GT σ Γ
+  let isBag := fun | some (.BagType _) => true | _ => false
+  ctorLinB fs cs ss (fun a => isTy .IntegerType (ty a))
+    (fun e => match e with
+      | .MultiplicityInBag _ b => (ty e).isSome && collArg (foTy ss (foSorts cs ss)) (ty b)
+      | _ => false)
+    (fun b => pos && isBag (ty b) || isBag (sem b)) Γ
+    (F.withTrues ((es.flatMap (selBases 20)).flatMap fun a => match sem a with
+      | some T => invTrues fs ss T a
+      | none => [])) c es
+
 mutual
 /-- The expression has a value, as found within `n` of its nested expressions and calls, where the
 variables of `S` have values of their types for the semantics. -/
@@ -248,7 +267,7 @@ def valuedS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | .StringConcat a b => isTy .StringType (ty a) && isTy .StringType (ty b) && V a && V b
     | .Tuple es => es.all V && (tcL cs ss GT σ Γ es).isSome
     | .TupleSelect a _ => (ty e).isSome && V a
-    | .ADT c _ es => plainCtor cs ss c && es.all V && (tcL cs ss GT σ Γ es).isSome
+    | .ADT c _ es => (plainCtor cs ss c || ctorLinT fs cs ss GT false (hasTyE fs cs ss GT n σ S F Γ) σ F Γ c es) && es.all V && (tcL cs ss GT σ Γ es).isSome
     | .IsConstructor a _ => (ty e).isSome && V a
     | .ADTSelector a f => V a && match ty a with
       | some (.ADTType s _) => everyField cs s f fun c => F.notCtor a c
@@ -1057,6 +1076,130 @@ theorem tcv_eval_sub (hO : O.SoundRest) (hM : CallMono O P) (n : Int)
     (hv : eval O P true n (.Env tys vs) e = .Ok v) : TCW O P (erase T) v := by
   obtain ⟨GT', h, hA⟩ := hGT
   exact tcv_eval hO hM n GT' h σ Γ e T tys vs (tcE_mono hA _ _ _ hT) hV hB hag v hv
+
+theorem hasTyE_ne {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {n : Nat} {σ S Γ : List (Id × Ty)} {F : Known} {e : Expr} {T : Ty}
+    (h : hasTyE fs cs ss GT n σ S F Γ e = some T) : S ≠ [] := by
+  rintro rfl
+  cases n
+  · simp [hasTyE] at h
+  · cases e <;> simp [hasTyE] at h
+
+/-- The construction of `ctorLinT` has a value. -/
+theorem ctorLinT_ok [EvalAdmits A P] [CollsOk A O P] (hO : EvalOk O P)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ Γ0 : List (Id × Ty)} {tys : List TypeBinding}
+    {vs vs0 : List Binding} {F : Known} {pos : Bool} {sem : Expr → Option Ty}
+    (hpos : pos = true → ∀ T t xs, A (.BagType T) (.BagV t xs) → ∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k)
+    (hsem : ∀ a T, sem a = some T → LamsAt A P GT σ Γ0 tys vs0 Γ a → CtxBound Γ vs a → O.Sound ∧ O.TypingWF P ∧
+      ∃ v m, eval O P true m (.Env tys vs) a = .Ok v ∧ O.has_type P (.Env [] []) v T = true)
+    {c : Id} {tps : List Ty} {es : List Expr}
+    (h : ctorLinT (pFs P) (pCs P) (pSs P) GT pos sem σ F Γ c es = true) (hag : TyAgree σ tys)
+    (hL : LamsAt A P GT σ Γ0 tys vs0 Γ (.ADT c tps es)) (hRt : Rooted Γ0 vs0 Γ vs) (hV : CtxVA A P Γ vs)
+    (hB : CtxBound Γ vs (.ADT c tps es)) (hF : KnownV A O P tys F vs) (hes : ∀ a ∈ es, Val A O P GT σ tys Γ vs a)
+    {m : Int} {xs : List Value} (hm : eval_list O P true m (.Env tys vs) es = .Ok xs) :
+    ∃ v j, eval O P true j (.Env tys vs) (.ADT c tps es) = .Ok v := by
+  have hlit : ∀ n, Val A O P GT σ tys Γ vs (.IntegerLiteral n) := fun n =>
+    ⟨.IntV n, ⟨0, by rw [eval]⟩, fun T hT => by simp only [tcE] at hT; cases hT; exact .base rfl⟩
+  have hkid : ∀ a ∈ es, a ∈ valKids (.ADT c tps es) := fun a ha => by simpa [valKids] using ha
+  let Q : Expr → Prop := fun e => LamsAt A P GT σ Γ0 tys vs0 Γ e ∧ ∀ x, occurs_free x e = true → occurs_free x (.ADT c tps es) = true
+  have hQ : ∀ e, Q e → ∀ a ∈ valKids e, Q a := fun e he a ha =>
+    ⟨he.1.kid ha, fun x hx => he.2 x (occurs_kid ha hx)⟩
+  -- the value of a bag is of positive multiplicities
+  have hbag : ∀ {b : Expr} {T : Ty} {t : Ty} {ys : List BagEntry}, pos = true → TCVA A P (.BagType T) (.BagV t ys) →
+      ∀ x k, BagEntry.BagEntry x k ∈ ys → 0 < k := by
+    intro b T t ys hp hv
+    obtain ⟨t', ys', he, -, -, ha⟩ := tcva_bag hv
+    cases he
+    exact hpos hp _ _ _ ha
+  have hev : ∀ {x b : Expr}, (pos && (match tcE (pCs P) (pSs P) GT σ Γ b with | some (.BagType _) => true | _ => false) ||
+        (match sem b with | some (.BagType _) => true | _ => false)) = true →
+      LamsAt A P GT σ Γ0 tys vs0 Γ b → CtxBound Γ vs b →
+      ∀ j n, eval O P true j (.Env tys vs) (.MultiplicityInBag x b) = .Ok (.IntV n) → 0 ≤ n := by
+    intro x b hp hLb hBb j n hj
+    obtain ⟨v, t, ys, k, -, h2, h3, h4⟩ := eval_mult hj
+    cases h4
+    rcases Bool.or_eq_true _ _ ▸ hp with hp | hp
+    · simp only [Bool.and_eq_true] at hp
+      obtain ⟨hp, hb⟩ := hp
+      split at hb
+      swap
+      · cases hb
+      next T hT =>
+      have := tcva_eval_sub hO.rest hO.call j hGT hT hLb hRt hV hBb hag _ h2
+      exact bag_get_nonneg hO.rest (hbag (b := b) (T := erase T) hp (by simpa [erase] using this)) h3
+    · split at hp
+      swap
+      · cases hp
+      next T hT =>
+      obtain ⟨hS, hTW, v', m', e1, ht⟩ := hsem b _ hT hLb hBb
+      cases eval_same hO e1 h2
+      exact bag_get_nonneg hO.rest (bagTyped_pos hS hTW ht) h3
+  have hF' := knownV_withTrues hF (l := (es.flatMap (selBases 20)).flatMap fun a => match sem a with
+      | some T => invTrues (pFs P) (pSs P) T a
+      | none => []) (by
+    intro p hp
+    obtain ⟨a, ha, hp⟩ := List.mem_flatMap.mp hp
+    obtain ⟨e, he, ha⟩ := List.mem_flatMap.mp ha
+    have hq := selBases_ok hQ 20 (e := e) ⟨hL.kid (hkid e he), fun x hx => occurs_kid (hkid e he) hx⟩ a ha
+    split at hp
+    · next T hT =>
+      obtain ⟨hS, hTW, v, m, hm, ht⟩ := hsem a T hT hq.1 (fun x hx => hB x (hq.2 x hx))
+      exact invTrues_ok hS hO hTW ht hm p hp
+    · cases hp)
+  obtain ⟨j, hj⟩ := construct_lin hO hF' (intCtx_of hV) h hm
+    (fun a ha hi v hv => by
+      obtain ⟨w, ⟨j, hj⟩, hw⟩ := hes a ha
+      cases eval_same hO hv hj
+      cases hT : tcE (pCs P) (pSs P) GT σ Γ a with
+      | none => simp [hT, isTy] at hi
+      | some T =>
+        rw [hT] at hi
+        have hT' : .IntegerType = T := by exact (ebeq_sound hi).symm
+        subst hT'
+        cases hw _ hT with
+        | base h => cases v <;> simp_all [baseV])
+    (fun a ha n hn t ht => by
+      refine ⟨(linOf_ok hO a hn).1 t ht, fun x b he hp j k hj => ?_⟩
+      have hq := linOf_atoms hQ a ⟨hL.kid (hkid a ha), fun x hx => occurs_kid (hkid a ha) hx⟩ t ht
+      rw [he] at hq hj
+      have hqb := hQ _ hq b (by simp [valKids])
+      exact hev hp hqb.1 (fun x hx => hB x (hqb.2 x hx)) j k hj)
+    (fun a b hab ha hb => by
+      rcases hb with ⟨n, rfl⟩ | hb
+      · simp [tcE, collArg] at hab
+      have hlb : LamsAt A P GT σ Γ0 tys vs0 Γ b ∧ CtxBound Γ vs b :=
+        ⟨hL.kid (hkid b hb), fun x hx => hB x (occurs_kid (hkid b hb) hx)⟩
+      have va : Val A O P GT σ tys Γ vs a := ha.elim (fun ⟨n, h⟩ => h ▸ hlit n) (hes a)
+      have vb : Val A O P GT σ tys Γ vs b := hes b hb
+      simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hab
+      obtain ⟨⟨R, hR⟩, hc⟩ := hab
+      simp only [tcE] at hR
+      split at hR
+      rotate_left
+      · cases hR
+      next U T ha hb =>
+      split at hR
+      rotate_left
+      · cases hR
+      next hU =>
+      obtain rfl := ebeq_sound (Bool.and_eq_true_iff.mp hU).1
+      rw [hb] at hc
+      obtain ⟨v, ⟨m, hm⟩, hv⟩ := va
+      obtain ⟨w, ⟨k, hk⟩, hw⟩ := vb
+      replace hv := hv _ ha
+      replace hw := hw _ hb
+      have hC := cmp_fo (A := A) (P := P) hO hc (max m k)
+      obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag hw
+      obtain ⟨j, hj⟩ := bag_get_val hO.rest hC hv hx
+      have he := mult_eval (upTo hO hm (le_max_left m k)) (upTo hO hk (le_max_right m k)) hj
+      refine ⟨⟨_, _, he⟩, fun x b' hx hp i n hi => ?_⟩
+      cases hx
+      exact hev hp hlb.1 hlb.2 i n hi)
+    tps (.Env tys vs)
+  refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, max m j, ?_⟩
+  rw [eval]
+  simp only [(up_list hO (le_max_left m j) es hm)]
+  exact hj _ (le_max_right m j)
 
 /-- `EvalLams.apply`, with instances of `GTSub`. -/
 theorem lamsAt_apply [EvalAdmits A P] {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
@@ -2013,6 +2156,13 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
       simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
       obtain ⟨⟨hc, h1⟩, As, hAs⟩ := h
       obtain ⟨xs, ⟨m, hm⟩, -⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      rw [Bool.or_eq_true] at hc
+      rcases hc with hc | hc
+      swap
+      · exact ctorLinT_ok hO hGT (fun h => by cases h) (fun a T hT hLa hBa =>
+            have hne : S ≠ [] := hasTyE_ne hT
+            ⟨(hS.1 hne).1, (hS.1 hne).2.1, hasTyE_sound hO hGT n hag hTI S F Γ a vs hT hLa hRt hV hBa hF hS⟩) hc hag hL hRt hV hB hF
+          (IHL h1 fun x hx => by simp [occurs_free, hx]) hm
       refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, m, ?_⟩
       rw [eval]
       simp only [hm]
@@ -2665,7 +2815,7 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
     | .StringConcat a b => isTy .StringType (ty a) && isTy .StringType (ty b) && V a && V b
     | .Tuple es => es.all V && (tcL cs ss GT σ Γ es).isSome
     | .TupleSelect a _ => (ty e).isSome && V a
-    | .ADT c _ es => (plainCtor cs ss c || ctorInvB fs cs ss c es) && es.all V && (tcL cs ss GT σ Γ es).isSome
+    | .ADT c _ es => (plainCtor cs ss c || ctorLinT fs cs ss GT true (fun _ => none) σ F Γ c es) && es.all V && (tcL cs ss GT σ Γ es).isSome
     | .IsConstructor a _ => (ty e).isSome && V a
     | .ADTSelector a f => V a && match ty a with
       | some (.ADTType s _) => everyField cs s f fun c => F.notCtor a c
@@ -3740,13 +3890,8 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       rw [Bool.or_eq_true] at hc
       rcases hc with hc | hc
       swap
-      · -- the invariant holds of the construction
-        refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, max m 1, ?_⟩
-        have hm' := up_list hO (Int.le_max_left m 1) es hm
-        rw [eval]
-        simp only [hm']
-        obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-        exact construct_inv rfl hc hm' tps (by omega) _
+      · exact ctorLinT_ok hO hGT (fun _ T t xs h => h.2.1) (fun _ _ h => by cases h) hc hag hL hRt hV hB hF
+          (IHL h1 fun x hx => by simp [occurs_free, hx]) hm
       refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, m, ?_⟩
       rw [eval]
       simp only [hm]

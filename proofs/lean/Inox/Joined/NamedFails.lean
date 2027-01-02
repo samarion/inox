@@ -30,9 +30,46 @@ def failsAt : Expr → Expr
       (renVars 1000 (fun z => if (param_ids ps).contains z then failName z else z) b)
   | e => e
 
-/-- Whether the quantifier `e` holds or fails where the constraints hold, as these do (`dets`), or anyway (`decided`). -/
+/-- The propositions that hold where `e` does, `n` deep: its conjuncts, and the bodies of its quantifiers over no variables, under which
+constraints are where functions are partial. A proposition never gets stuck, so no such quantifier holds without its body. -/
+def heldProps : Nat → Expr → List Expr
+  | 0, e => [e]
+  | n + 1, e => match e with
+    | .PropAnd es => es.flatMap (heldProps n)
+    | .PropNot (.PropNot a) => heldProps n a
+    | .Forall [] b => if Inox.FMono.propForm b then heldProps n b else [e]
+    | e => [e]
+
+omit [ByResults] in
+theorem heldProps_ok {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : List Binding} :
+    ∀ (n : Nat) {e : Expr} {m : Int}, ftruth noGraph O P m (.Env [] E) e = .Ok true →
+      ∀ a ∈ heldProps n e, ∃ m, ftruth noGraph O P m (.Env [] E) a = .Ok true
+  | 0, e, m, h, a, ha => by cases List.mem_singleton.mp ha; exact ⟨m, h⟩
+  | n + 1, e, m, h, a, ha => by
+    unfold heldProps at ha
+    split at ha
+    · obtain ⟨b, hb, ha⟩ := List.mem_flatMap.mp ha
+      rw [ftruthA] at h
+      exact heldProps_ok hO hTW n (ftruth_all_mem h b hb) a ha
+    · rw [ftruthA, ftruthA] at h
+      refine heldProps_ok hO hTW n (m := m) ?_ a ha
+      cases hb : ftruth noGraph O P m (.Env [] E) _ with
+      | Ok b => rw [hb] at h; cases b <;> simp_all
+      | Stuck => rw [hb] at h; cases h
+      | OutOfFuel => rw [hb] at h; cases h
+    · split at ha
+      · next b hp =>
+        have h0 := forall_true hO h [] (by rw [(hTW.so hO).params_have_types]; twf)
+        obtain ⟨m', hm'⟩ := h0 fun _ _ ⟨k, hk⟩ => by
+          simp only [finstanceA, param_ids, bind_all, append_env] at hk
+          cases b <;> simp [Inox.FMono.propForm] at hp <;> simp [fevalA] at hk
+        exact heldProps_ok hO hTW n (by simpa [ftinstanceA, param_ids, bind_all, append_env] using hm') a ha
+      · cases List.mem_singleton.mp ha; exact ⟨m, h⟩
+    · cases List.mem_singleton.mp ha; exact ⟨m, h⟩
+
+/-- Whether the quantifier `e` holds or fails where the constraints hold, as what these say does (`heldProps`, `dets`), or anyway (`decided`). -/
 def InputRead.answers (R : InputRead) (e : Expr) : Bool :=
-  (R.query.flatMap (Inox.Joined.dets 1000 (some true))).any (exprEq 1000 e) || R.decided e
+  ((R.query.flatMap (heldProps 1000)).flatMap (Inox.Joined.dets 1000 (some true))).any (exprEq 1000 e) || R.decided e
 
 omit [ByResults] in
 theorem answers_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
@@ -43,9 +80,11 @@ theorem answers_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRea
   · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp h
     cases exprEq_eq _ _ _ hee
     obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
+    obtain ⟨q0, hq0, hq⟩ := List.mem_flatMap.mp hq
     obtain ⟨-, bs', hbs', hqs⟩ := hsol
     cases hbs.symm.trans hbs'
-    obtain ⟨f1, hf1⟩ := hqs q hq
+    obtain ⟨f0, hf0⟩ := hqs q0 hq0
+    obtain ⟨f1, hf1⟩ := heldProps_ok hO hTW 1000 hf0 q hq
     obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true (fun c hc => by cases hc; rfl) hf1 e hd
     exact ⟨c, f1, hc⟩
   · exact decided_ok hO hRsp hTW hsol hbs h
@@ -578,5 +617,160 @@ theorem inputSolution_failedToo {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hm
   rw [hfr p hp q hqm] at hz
   cases hz
+
+/-- The name of the parameter `x` of a quantifier in its second instance (`InputRead.addCopy`). -/
+def copyName (x : Id) : Id := x ++ "$1"
+
+/-- The proposition `e` with the names `copyName` for the parameters of its quantifiers, `n` deep. -/
+def copyQuants : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match e with
+    | .Forall ps b => .Forall (ps.map fun | .Param x T => .Param (copyName x) T)
+        (copyQuants n (renVars 1000 (fun z => if (param_ids ps).contains z then copyName z else z) b))
+    | .PropAnd es => .PropAnd (es.map (copyQuants n))
+    | .PropOr es => .PropOr (es.map (copyQuants n))
+    | .PropNot a => .PropNot (copyQuants n a)
+    | .PropImplies a b => .PropImplies (copyQuants n a) (copyQuants n b)
+    | .PropIf c a b => .PropIf c (copyQuants n a) (copyQuants n b)
+    | e => e
+
+/-- Whether the expression is a quantifier whose body has lambdas. -/
+def lamQuant : Expr → Bool
+  | .Forall (_ :: _) b => !(lamsIn 1000 b).isEmpty
+  | _ => false
+
+/-- The input `R` with variables of the types of the parameters of the quantifier `e`, at which the query may have an instance of it
+other than that where it fails, and with those for where the quantifiers in its body fail there (`addFail`), if any has lambdas. -/
+def InputRead.addCopy (R : InputRead) (e : Expr) : InputRead :=
+  match copyQuants 100 e with
+  | .Forall ps b =>
+    let es := (propQs 1000 b).filter lamQuant
+    if !es.isEmpty && posOk R ps b then (R.addVars (param_ids ps) (param_types ps)).addFails es true else R
+  | _ => R
+
+theorem addCopy_shape (R : InputRead) (e : Expr) : ∃ qs ws, R.addCopy e = { R with query := qs, vars := R.vars ++ ws } := by
+  unfold InputRead.addCopy
+  split
+  · dsimp only
+    split
+    · next ps b _ _ =>
+      obtain ⟨qs, ws, h⟩ := addFails_vars true ((propQs 1000 b).filter lamQuant) (R.addVars (param_ids ps) (param_types ps))
+      exact ⟨qs, (param_ids ps).zip (param_types ps) ++ ws, by rw [h]; simp [InputRead.addVars]⟩
+    · exact ⟨R.query, [], by simp⟩
+  · exact ⟨R.query, [], by simp⟩
+
+theorem addCopy_interps (is : List Interpretation) (R : InputRead) (e : Expr) :
+    ({ R with interps := is } : InputRead).addCopy e = { R.addCopy e with interps := is } := by
+  unfold InputRead.addCopy
+  split
+  · next ps b _ =>
+    have h : posOk { R with interps := is } ps b = posOk R ps b := rfl
+    dsimp only
+    rw [h]
+    split
+    · exact addFails_interps is true _ (R.addVars (param_ids ps) (param_types ps))
+    · rfl
+  · rfl
+
+/-- A solution of the input extends to one of the input with variables for an instance of a quantifier: any values of their types. -/
+theorem inputSolution_addCopy {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+    [hK : KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    (e : Expr) {vs : List Value} (hsol : InputSolution O R vs) : ∃ xs, InputSolution O (R.addCopy e) (vs ++ xs) := by
+  unfold InputRead.addCopy
+  split
+  swap
+  · exact ⟨[], by simpa using hsol⟩
+  next ps b _ =>
+  dsimp only
+  split
+  swap
+  · exact ⟨[], by simpa using hsol⟩
+  next hok =>
+  simp only [posOk, negOk, Bool.and_eq_true] at hok
+  obtain ⟨-, ⟨⟨⟨-, hTs⟩, hfr⟩, hval⟩, -⟩ := hok
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hTs hfr
+  have hfr : FreshFor R (param_ids ps) := fun w hw =>
+    ⟨by simpa using (hfr w hw).1.1.1, (hfr w hw).1.1.2, (hfr w hw).1.2, (hfr w hw).2⟩
+  have hlen : (param_ids ps).length = (param_types ps).length := by
+    clear * -
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => cases p; simp [param_ids, param_types, ih]
+  obtain ⟨-, bs, hbs, -⟩ := id hsol
+  obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
+  have hx := (inputSolution_addVars hO hTW hR hsol (fun T hT => (hTs T hT).1) hlen hxs hfr hbs).1
+  have : KeepsAdmitted O (R.addVars (param_ids ps) (param_types ps)).program := hK
+  have : InterpsOk O (R.addVars (param_ids ps) (param_types ps)) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
+  obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp true _ (R := R.addVars (param_ids ps) (param_types ps)) hTW hR hx
+  exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
+
+/-- `InputRead.addCopy` of each of `es`. -/
+def InputRead.addCopies (R : InputRead) (es : List Expr) : InputRead := es.foldl InputRead.addCopy R
+
+theorem addCopies_shape : ∀ (es : List Expr) (R : InputRead), ∃ qs ws, R.addCopies es = { R with query := qs, vars := R.vars ++ ws }
+  | [], R => ⟨R.query, [], by simp [InputRead.addCopies]⟩
+  | e :: es, R => by
+    obtain ⟨qs, ws, h⟩ := addCopy_shape R e
+    obtain ⟨qs', ws', h'⟩ := addCopies_shape es (R.addCopy e)
+    exact ⟨qs', ws ++ ws', by
+      show (R.addCopy e).addCopies es = _
+      rw [h', h]; simp⟩
+
+theorem addCopies_interps (is : List Interpretation) : ∀ (es : List Expr) (R : InputRead),
+    ({ R with interps := is } : InputRead).addCopies es = { R.addCopies es with interps := is }
+  | [], _ => rfl
+  | e :: es, R => by
+    show (({ R with interps := is } : InputRead).addCopy e).addCopies es = _
+    rw [addCopy_interps]
+    exact addCopies_interps is es (R.addCopy e)
+
+theorem inputSolution_addCopies {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) : ∀ (es : List Expr) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program → (ByResults.on → ResTold O R.program) →
+    ∀ {vs : List Value}, InputSolution O R vs → ∃ xs, InputSolution O (R.addCopies es) (vs ++ xs)
+  | [], _, _, _, _, _, _, h => ⟨[], by simpa [InputRead.addCopies] using h⟩
+  | e :: es, R, hK, hI, hTW, hR, vs, h => by
+    obtain ⟨xs, hx⟩ := inputSolution_addCopy hO hRsp hTW hR e h
+    obtain ⟨qs, ws, hsh⟩ := addCopy_shape R e
+    have hP : (R.addCopy e).program = R.program := by rw [hsh]; rfl
+    have : KeepsAdmitted O (R.addCopy e).program := hP ▸ hK
+    have : InterpsOk O (R.addCopy e) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
+    obtain ⟨ys, hy⟩ := inputSolution_addCopies hO hRsp es (hP ▸ hTW) (hP ▸ hR) hx
+    exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
+
+/-- `InputRead.failedAll` with a second instance of each of the quantifiers of the constraints (`InputRead.addCopy`), whose own
+quantifiers fail at other values than those of the first: the query states the truth of a quantifier in the body of another one at
+each of its instances. -/
+def InputRead.failedTwice (n : Nat) (R : InputRead) : InputRead :=
+  ((R.failedAll n).addCopies R.opened.failQuants).failedFrom n
+
+theorem failedTwice_shape (n : Nat) (R : InputRead) :
+    ∃ qs ws, R.failedTwice n = { R with query := qs, vars := R.vars ++ ws } := by
+  obtain ⟨qs, ws, h⟩ := failedAll_shape n R
+  obtain ⟨qs', ws', h'⟩ := addCopies_shape R.opened.failQuants (R.failedAll n)
+  obtain ⟨qs'', ws'', h''⟩ := failedFrom_shape n ((R.failedAll n).addCopies R.opened.failQuants)
+  exact ⟨qs'', ws ++ (ws' ++ ws''), by unfold InputRead.failedTwice; rw [h'', h', h]; simp⟩
+
+theorem failedTwice_interps (is : List Interpretation) (n : Nat) (R : InputRead) :
+    ({ R with interps := is } : InputRead).failedTwice n = { R.failedTwice n with interps := is } := by
+  have h : ({ R with interps := is } : InputRead).opened.failQuants = R.opened.failQuants := by rw [opened_interps]; rfl
+  unfold InputRead.failedTwice
+  rw [h, failedAll_interps, addCopies_interps, failedFrom_interps]
+
+theorem inputSolution_failedTwice {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (n : Nat) {R : InputRead}
+    [hK : KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    {vs : List Value} (h : InputSolution O R vs) : ∃ xs, InputSolution O (R.failedTwice n) (vs ++ xs) := by
+  obtain ⟨xs, hx⟩ := inputSolution_failedAll hO hEC hRsp n hTW hR h
+  obtain ⟨qs, ws, hsh⟩ := failedAll_shape n R
+  have hP : (R.failedAll n).program = R.program := by rw [hsh]; rfl
+  have : KeepsAdmitted O (R.failedAll n).program := hP ▸ hK
+  have : InterpsOk O (R.failedAll n) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
+  obtain ⟨ys, hy⟩ := inputSolution_addCopies hO hRsp R.opened.failQuants (hP ▸ hTW) (hP ▸ hR) hx
+  obtain ⟨qs', ws', hsh'⟩ := addCopies_shape R.opened.failQuants (R.failedAll n)
+  have hP' : ((R.failedAll n).addCopies R.opened.failQuants).program = R.program := by rw [hsh']; exact hP
+  have : KeepsAdmitted O ((R.failedAll n).addCopies R.opened.failQuants).program := hP' ▸ hK
+  have : InterpsOk O ((R.failedAll n).addCopies R.opened.failQuants) := by
+    rw [hsh', hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
+  obtain ⟨zs, hz⟩ := inputSolution_failedFrom hO hRsp n (hP' ▸ hTW) (hP' ▸ hR) hy
+  exact ⟨xs ++ (ys ++ zs), by rw [← List.append_assoc, ← List.append_assoc]; exact hz⟩
 
 end Inox.Joined

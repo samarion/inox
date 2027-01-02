@@ -779,8 +779,10 @@ theorem quotInvChk_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr
   unfold quotInvChk at h
   split at h
   · next g tps' c' tps0 b' g0 s k0 f hq hf _ =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨hnp, rfl⟩, hc⟩, hs⟩, hl⟩, hi⟩ := h
+    replace hnp : S.isPartial = true → S.partInv c = true ∧ invStuckB g0 c' b' J = true := fun hp => by
+      simpa [hp] using hnp
     obtain ⟨hcl, hq⟩ := absAt_spec hq
     have hi := hchk _ _ _ _ hi
     cases l with
@@ -810,7 +812,11 @@ theorem quotArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr �
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨rfl, hc⟩, hni⟩, hs⟩, ha⟩ := h
       obtain ⟨hcl, hq⟩ := absAt_spec hq
-      exact .weaken (.quot hq hcl hc (hchk _ _ _ _ ha) (chk_noInv hni)) hs
+      exact .weaken (.quot hq hcl hc (hchk _ _ _ _ ha) fun hp => by
+        have hp : S.isPartial = true := hp
+        rw [hp] at hni
+        simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true] at hni
+        exact hni) hs
     · cases h
   · exact quotInvChk_sound (l := none) hchk h
   · exact quotInvChk_sound (l := some _) hchk h

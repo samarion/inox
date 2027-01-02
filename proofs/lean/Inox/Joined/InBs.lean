@@ -346,6 +346,8 @@ theorem freshP_inBs (V : List (Id × Ty)) : freshP (L.withInBs bs) V = freshP L 
 
 theorem lamSub_inBs : lamSub (L.withInBs bs) = lamSub L := rfl
 
+theorem lamSubP_inBs : lamSubP (L.withInBs bs) = lamSubP L := rfl
+
 theorem fkR_inBs [ByResults] (S : LSig) (all neg : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) :
     fkR S R (L.withInBs bs) all neg D Sq Γt = fkR S R L all neg D Sq Γt := rfl
@@ -374,11 +376,11 @@ theorem qLeaf_inBs [ByResults] (A : LetCtx → Expr → Expr → Bool) :
   | 0 => by
     funext c pos e e'
     unfold qLeaf
-    simp only [sig_inBs, lamSub_inBs]
+    simp only [sig_inBs, lamSub_inBs, lamSubP_inBs]
   | n + 1 => by
     funext c pos e e'
     unfold qLeaf
-    simp only [sig_inBs, lamSub_inBs, linkProgram_inBs, qLeaf_inBs A n]
+    simp only [sig_inBs, lamSub_inBs, lamSubP_inBs, linkProgram_inBs, qLeaf_inBs A n]
 
 theorem plowQIn_inBs [ByResults] : plowQIn R r (L.withInBs bs) = plowQIn R r L := by
   funext A c q q'

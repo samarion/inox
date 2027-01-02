@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 00:32 (Zurich).
+Last update: January 2, 2027, 04:57 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-second-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-third is being collected on `twenty-third-batch` |
+| Next | What `main` still lacks, see below | `twenty-fourth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-fifth is being collected on `twenty-fifth-batch` |
 
 ## Status
 
@@ -90,6 +90,8 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `1242ac205` (twentieth batch) | Passes, 10,186 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 496 of 509 within a minute each: `lambda-under-a-let-of-a-function`, `sort-preserves-content-2` and `Formulas-1` are in, and `Instantiation-0` takes 75 seconds now. CI's check on terms gives the same 505 | 42 of 42, and all 7 others. Generated quantifiers: 88 of 88 under partial functions, 87 of 88 under total ones, as Inox gives no proof of one. Nested quantifiers: all 88 of the first inputs (76 before) |
 | `1b7c329d5` (twenty-first batch) | Passes, 10,228 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each: `Instantiation-0` is fast again, none lost. All 144 inputs with nested quantifiers are accepted (101 before) | 42 of 42, and the 7 extra ones |
 | `c1a5525dc` (twenty-second batch) | Passes, 10,281 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. 132 of the 144 inputs with nested quantifiers: 12 under partial functions are lost (see the changes), which the twenty-third batch repairs | 42 of 42, and the 7 extra ones |
+| `3a8b6a428` (twenty-third batch) | Passes, 10,323 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers are accepted again | 42 of 42, and the 7 extra ones |
+| `63d5dca16` (twenty-fourth batch) | Passes, 10,345 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -206,6 +208,26 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 04:57.** The twenty-fourth batch is built and measured (`63d5dca16`): see [Checks](#checks). Nothing is lost. The twenty-fifth batch starts.
+- **January 2, 2027, 04:13.** Joined the twenty-fourth batch while it builds: negated quantifiers over a quotient with an invariant, and functions that apply a function argument next to
+  quotients (`nested-quantifier-instances`). Repaired a clash of two definitions named `AtomR`, the only failure of the build so far.
+- **January 2, 2027, 03:07.** Joined the twenty-fourth batch: functions that build a quotient with an invariant next to quantifiers, refinements of input variables next to quotients,
+  and typing symbols of sets, tuples and datatypes built from class calls (`nested-quantifier-instances`). The one build of the batch has started.
+- **January 2, 2027, 03:02.** Joined the twenty-fourth batch: nested and sibling quantifiers around function values, with 20 more inputs of its thread's suites accepted
+  (`function-value-witnesses-eleventh`); results with an invariant for functions that take bags, and invariants of constructions decided by linear arithmetic
+  (`functions-on-bags`); instances at counterexamples that agree up to true and false operands (`bst-certificate`); and in the generator's model, lets bound to existing
+  symbols (`lets-bound-symbols`, `lets-callfree`) and the check of merged calls with their meanings (`merge-reach-sites`, `merge-site-accept`). Not built together yet.
+- **January 2, 2027, 02:59.** The twenty-third batch is built and measured (`3a8b6a428`): see [Checks](#checks). The 12 inputs with nested quantifiers that the twenty-second lost are back,
+  and nothing else is lost. The twenty-fourth batch starts.
+- **January 2, 2027, 01:41.** Joined the twenty-third batch while it builds: lets in the generator's model (`lets-tame-accept`, through `merge-reach-sites`), with calls in let values, sites in
+  replaced variables, fresh let symbols, and no let left in what the generator makes. The `sorry` is closed. Left out are lets whose value the generator may return as
+  an existing symbol (`mayConst`: `let x = y`, some conjunctions, implications and quantifiers), which a thread works on.
+- **January 2, 2027, 01:29.** Joined the twenty-third batch: the repair for the 12 lost inputs with nested quantifiers (`bst-certificate`), which tries the instance with the
+  definitions in place after the other forms instead of first. Its thread ran the checker interpreted: the 12 are accepted, and so are the 111 of the 144 that had finished. Two
+  congruences of `BST-0`, which isn't accepted yet, are not found in this order; the next batch gets them. The one build of the batch has started.
+- **January 2, 2027, 00:57.** Joined the twenty-third batch: calls that Inox merges from the branches of a conditional, without the premise on reruns of the generator (`merge-reach-sites`).
+  What the generator makes twice of the same argument is now shown to agree (`CallHyp.argRunHyp`), and `CallHyp.enablesSemBP_of_checkOn` needs only the check on
+  the certificate, the kept conditions and calls, and `MergedSitesOk`. Its thread compiled the 245 modules of this part.
 - **January 2, 2027, 00:32.** The files of the generator's model compile after the merges into the twenty-third batch. `lets-tame-accept` isn't in it: its `GeneratorReach` still has a
   `sorry`, which its threads are closing.
 - **January 2, 2027, 00:16.** Joined the twenty-third batch: in the generator's model, calls merged from the branches of conditionals with the checker's reach of them

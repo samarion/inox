@@ -306,13 +306,6 @@ theorem nonPure_allInterps (hi : Re.interps = allInterps C R0 Re)
   · rw [h.1] at hp; cases hp
   · exact h.2.2.2
 
-/-- Each entry of the input of a certificate with its encoding, those with type parameters too: an entry
-with type parameters is encoded at the substitution `[]`, where its type parameters stay, so that its
-closures that capture values of these type parameters (`GenericV`) encode as those of an entry without. The other
-lambdas of the input are among them. -/
-def LamsCert.allCerts (LC : LamsCert) : List (LambdaEntry × LamCert) :=
-  LC.certs ++ LC.poly.map (fun p => (p.1, p.2.2)) ++ LC.more
-
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
 def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) :

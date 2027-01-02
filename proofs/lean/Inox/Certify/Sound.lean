@@ -94,6 +94,16 @@ theorem isSome_findSome? {α β : Type} {f : α → Option β} :
       obtain ⟨y, hy, hfy⟩ := isSome_findSome? h
       exact ⟨y, .tail _ hy, hfy⟩
 
+theorem answering_same (r : TermSteps) (ans : List Semantics.Id) :
+    (r.answering ans).assums = r.assums ∧ (r.answering ans).trusted = r.trusted := ⟨rfl, rfl⟩
+
+/-- The steps with the functions of `Link.withDispatchers`, where there are some, have the same assumptions. -/
+theorem Link.withDispatchers_getD (R : InputRead) (r : TermSteps) (L : Link) :
+    ((L.withDispatchers R r).getD r).assums = r.assums ∧ ((L.withDispatchers R r).getD r).trusted = r.trusted := by
+  cases h : L.withDispatchers R r with
+  | none => exact ⟨rfl, rfl⟩
+  | some r' => exact Link.withDispatchers_same h
+
 /-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
 with the same assumptions. -/
 theorem withDispatchers_isSome {R : InputRead} {r : TermSteps} {L : Link}
@@ -776,14 +786,21 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     · exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedAll_shape 10 R)
         (fun hI hK hR vs hs => by
           rw [← failedAll_interps]; exact inputSolution_failedAll hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
+    rcases isSome_orElse h with h | h
     · exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedToo_shape 10 R)
         (fun hI hK hR vs hs => by
           rw [← failedToo_interps]; exact inputSolution_failedToo hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
+    split at h
+    · cases h
+    · exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedTwice_shape 10 R)
+        (fun hI hK hR vs hs => by
+          rw [← failedTwice_interps]; exact inputSolution_failedTwice hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
 
 /-- The arms of the input with bags. -/
-theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
+    (hr : termSteps checked tups fns = .ok r0) (hr0 : r.assums = r0.assums ∧ r.trusted = r0.trusted)
+    (htrust : r0.TrustedHold)
     (hAA : ∀ Q, O.AdmitsAll Q)
     {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
@@ -819,7 +836,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re })
             ((genericB_interps _ _).trans (linkedWhy_generic h))
             (sigsFitB_ok hsig) (Inox.BagInput.interpsPure_of_merges hty').wf
-          linkedWhy_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr hsame htrust hRes' h (Nat.zero_le _) _ (.of_full (hTW _) hit' (sigsFitB_ok hsig))
+          linkedWhy_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr (hsame.imp (·.trans hr0.1) (·.trans hr0.2)) htrust hRes' h (Nat.zero_le _) _ (.of_full (hTW _) hit' (sigsFitB_ok hsig))
             (keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_of_merges hty').wf
               hAs') .nil
             (encodedSelfsB_sound hnone _) _ (Inox.BagInput.MergeTyped.callsTyped_merges hO (hTW Re.program).toAnswered
@@ -830,9 +847,10 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
 
 omit [ByResults] in
 /-- The arms of the input with bags whose variables or uninterpreted functions may hold functions. -/
-theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
+    (hr : termSteps checked tups fns = .ok r0) (hr0 : r.assums = r0.assums ∧ r.trusted = r0.trusted)
+    (htrust : r0.TrustedHold)
     (hAA : ∀ Q, O.AdmitsAll Q)
     {R0 : InputRead}
     {is : List Interpretation} (hAs : AsmsAlike O ({ R0 with interps := is } : InputRead).program)
@@ -871,7 +889,7 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
         obtain ⟨r', ren', hsame, h⟩ := linkedOpenRen_isSome (by simpa only [Option.isSome_map] using h)
         exact fun vs => linkedWhy_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr
-          hsame htrust
+          (hsame.imp (·.trans hr0.1) (·.trans hr0.2)) htrust
           (fun on => by cases on) h (Nat.zero_le _) _
           ⟨hit1, hfit1, fun h => hNO (by
             simp only [Inox.BagInput.refinedIn, Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at h
@@ -1054,9 +1072,11 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           cases ho : ByResults.on <;> simp [ho] at hon ⊢
         have hAA := hAA hon
         have hB := hB hon
+        obtain ⟨r', hm, h⟩ := isSome_findSome? h
+        have hsame := reflForms_same hm
         rcases isSome_orElse h with h | h
-        · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA hAs hRes hR0 h hit hfit vs
-        · exact fun vs _ => varsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA
+        · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAA hAs hRes hR0 h hit hfit vs
+        · exact fun vs _ => varsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAA
               (hAs _ (.given hR0)) h hit hfit hB vs
     · simp at h
 
@@ -1163,6 +1183,9 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   rw [← hs1.1] at hassums
   rw [← hs1.2] at htr
   generalize oneEach r = r at h hassums htr
+  rw [← (sharedDefs_same r).1] at hassums
+  rw [← (sharedDefs_same r).2] at htr
+  generalize (sharedDefs r).getD r = r at h hassums htr
   obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs input checked' r, (withCalls _ r0 _ _ _).isSome = true := by
     simpa only [List.findSome?_isSome_iff] using h
   rw [← (withFactEqvs_same hr0).1] at hassums
@@ -1181,7 +1204,10 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
         obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
         simp only [markSafe, markRound_fields] at hs1 hs2
         rw [← ha1, ← ht1]
-        exact ⟨hs1.trans (defChoices_same hr2).1, hs2.trans (defChoices_same hr2).2⟩
+        have hd := Link.withDispatchers_getD R r1 L
+        have ha := answering_same ((L.withDispatchers R r1).getD r1) Q.ans
+        exact ⟨hs1.trans ((defChoices_same hr2).1.trans (ha.1.trans hd.1)),
+          hs2.trans ((defChoices_same hr2).2.trans (ha.2.trans hd.2))⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [quotArm, ← quotCheck_interps (hK := hK), ← quotClasses_interps R is, ← nestClasses_interps R is,
