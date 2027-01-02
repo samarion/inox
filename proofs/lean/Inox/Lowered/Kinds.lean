@@ -3959,16 +3959,37 @@ theorem LSig.plainFields_pick {S : LSig} : ∀ {fields : List Param} {args : Lis
   | [], _, _, _, _, hp => by simp [pick] at hp
   | .Param _ _ :: _, [], _, _, _, hp => by simp [pick] at hp
 
-/-- A comparison, whose value is a Boolean wherever it has one. -/
-def cmpShaped : Expr → Bool
-  | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ => true
+/-- A test, whose value is a Boolean wherever it has one: a comparison, an equality, a negation, or
+a test of membership or inclusion in a set. -/
+def testShaped : Expr → Bool
+  | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ | .Equals _ _
+  | .Not _ | .ElementOfSet _ _ | .SubsetOf _ _ => true
   | _ => false
+
+/-- Whether `e` is `true`. -/
+def isTrueLit : Expr → Bool
+  | .BooleanLiteral true => true
+  | _ => false
+
+theorem isTrueLit_eq {e : Expr} (h : isTrueLit e = true) : e = .BooleanLiteral true := by
+  unfold isTrueLit at h
+  split at h
+  · rfl
+  · cases h
+
+/-- The conjunction of `es` without its conjuncts `true`, as Inox simplifies it: a test alone is the
+conjunction. -/
+def conjOf (es : List Expr) : Expr :=
+  match es.filter (fun e => !isTrueLit e) with
+  | [x] => if testShaped x then x else .And [x]
+  | es' => .And es'
 
 /-- The body `e` of the invariant of a construction of the constructor `c`, of the parameter `p`,
 where the selection of each field of `p` is the argument `args` of the construction of the fields
 `fields`, whether `p` is of a constructor is whether it is `c`, and a conditional on a literal is
-its branch, `n` deep, for the bodies that don't depend on the types: no constructions, lets or calls
-with type arguments, and no other variables. -/
+its branch, the conjuncts `true` are left out (`conjOf`), `n` deep, for the bodies that don't depend on
+the types: no constructions, lets or calls with type arguments, and no other variables. The operations
+on the sets, maps, tuples and function values that the fields hold are read as the lowering reads them. -/
 def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
   | 0, _ => none
   | n + 1, e =>
@@ -4009,12 +4030,25 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
       | some (.BooleanLiteral true) => r a
       | some (.BooleanLiteral false) => r b
       | _ => (r d).bind fun d' => (r a).bind fun a' => (r b).map (.IfExpr d' a' ·)
-    | .And es => (es.mapM r).map .And
+    | .And es => (es.mapM r).map conjOf
     | .Or es =>
       match es.mapM r with
-      | some [.BooleanLiteral false, x] => if cmpShaped x then some x else some (.Or [.BooleanLiteral false, x])
+      | some [.BooleanLiteral false, x] => if testShaped x then some x else some (.Or [.BooleanLiteral false, x])
       | o => o.map .Or
     | .FunctionInvocation f [] es => (es.mapM r).map (.FunctionInvocation f [])
+    -- the operations on the sets, maps, tuples and function values that fields hold
+    | .ElementOfSet a b => (r a).bind fun a' => (r b).map (.ElementOfSet a' ·)
+    | .SubsetOf a b => (r a).bind fun a' => (r b).map (.SubsetOf a' ·)
+    | .SetAdd a b => (r a).bind fun a' => (r b).map (.SetAdd a' ·)
+    | .SetUnion a b => (r a).bind fun a' => (r b).map (.SetUnion a' ·)
+    | .SetIntersection a b => (r a).bind fun a' => (r b).map (.SetIntersection a' ·)
+    | .SetDifference a b => (r a).bind fun a' => (r b).map (.SetDifference a' ·)
+    | .MapApply a b => (r a).bind fun a' => (r b).map (.MapApply a' ·)
+    | .MapUpdated a b d => (r a).bind fun a' => (r b).bind fun b' => (r d).map (.MapUpdated a' b' ·)
+    | .TupleSelect a i => match r a with
+      | some (.Tuple _) => none
+      | ra => ra.map (.TupleSelect · i)
+    | .Application f es => (r f).bind fun f' => (es.mapM r).map (.Application f')
     | _ => none
 
 /-- The integer that `e` is in the body of the invariant of a construction, as `instInv` reads it: a literal,
@@ -4814,17 +4848,6 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
       match collKids e, collKids e' with
       | some (i, es), some (j, es') => if i == j then all es es' else none
       | _, _ => none
-
-/-- Whether `e` is `true`. -/
-def isTrueLit : Expr → Bool
-  | .BooleanLiteral true => true
-  | _ => false
-
-theorem isTrueLit_eq {e : Expr} (h : isTrueLit e = true) : e = .BooleanLiteral true := by
-  unfold isTrueLit at h
-  split at h
-  · rfl
-  · cases h
 
 /-- The elements that a set is built of, where it is a finite set with more elements added:
 the elements of the finite set and the elements added. -/
