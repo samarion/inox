@@ -5441,6 +5441,47 @@ theorem Fits.rtC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {m t : 
   obtain ⟨fi₀, k', h0, rfl⟩ := callIn_replaceT hO (by simp [argsOf]) (by simp [bodiesOf]) hb hc k hs
   exact h fi₀ h0 s' (Rc.head hr) as ha
 
+/-- `t` has no lets and no marked values of let variables. -/
+def LetFree (t : SmtTerm) : Prop := Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) t
+
+theorem LetFree.sub {t u : SmtTerm} (h : LetFree t) (hs : SubIn t u) : LetFree u := by
+  induction hs with
+  | refl => exact h
+  | arg ha _ ih => exact ih (Free.arg h ha)
+
+/-- **What the walk of a term needs of it besides its places**: its fresh symbols are below `N`, or it has no lets
+(a refinement, whose arguments the run made); and its calls fit the budget `K`. -/
+def WalkFr (o : Ops) (β : SmtTerm → Nat) (K N : Nat) (e : SmtTerm) : Prop :=
+  (FreshBelow o N e ∨ LetFree e) ∧ Fits o β K e
+
+theorem WalkFr.arg {o : Ops} {β : SmtTerm → Nat} {K N : Nat} {t a : SmtTerm} (h : WalkFr o β K N t)
+    (ha : a ∈ argsOf t) : WalkFr o β K N a :=
+  ⟨h.1.imp (·.arg ha) (·.arg ha), h.2.arg ha⟩
+
+theorem WalkFr.sub {o : Ops} {β : SmtTerm → Nat} {K N : Nat} {t u : SmtTerm} (h : WalkFr o β K N t)
+    (hs : SubIn t u) : WalkFr o β K N u :=
+  ⟨h.1.imp (·.sub hs) (LetFree.sub · hs), h.2.sub hs⟩
+
+theorem WalkFr.mono {o : Ops} {β : SmtTerm → Nat} {K N N' : Nat} {t : SmtTerm} (h : WalkFr o β K N t)
+    (hN : N ≤ N') : WalkFr o β K N' t :=
+  ⟨h.1.imp (·.mono hN) id, h.2⟩
+
+theorem WalkFr.not {o : Ops} {β : SmtTerm → Nat} {K N : Nat} (hO : Hyp o) {x : SmtTerm} (h : WalkFr o β K N x) :
+    WalkFr o β K N (.not x) :=
+  ⟨h.1.imp FreshBelow.not fun hl => .mk (by simp [letVarOf, letOf]) (fun a ha => by simp [argsOf] at ha; exact ha ▸ hl)
+    (by simp [bodiesOf]), h.2.not hO⟩
+
+/-- `WalkFr` of what `andC` makes of a single operand, where it keeps the fresh symbols below each level. -/
+theorem WalkFr.andC {o : Ops} {β : SmtTerm → Nat} {K N : Nat} (hO : Hyp o) {q : SmtTerm}
+    (hf : ∀ N, FreshBelow o N q → FreshBelow o N (andC [q])) (h : WalkFr o β K N q) : WalkFr o β K N (andC [q]) :=
+  ⟨h.1.imp (hf N) fun hl => free_andC' (by simp [letVarOf, letOf]) (fun _ _ => by simp [letVarOf, letOf])
+    (fun x hx => by simp at hx; exact hx ▸ hl), Fits.andC hO fun x hx => by simp at hx; exact hx ▸ h.2⟩
+
+theorem WalkFr.orC {o : Ops} {β : SmtTerm → Nat} {K N : Nat} (hO : Hyp o) {q : SmtTerm}
+    (hf : ∀ N, FreshBelow o N q → FreshBelow o N (orC [q])) (h : WalkFr o β K N q) : WalkFr o β K N (orC [q]) :=
+  ⟨h.1.imp (hf N) fun hl => free_orC' (by simp [letVarOf, letOf]) (fun _ _ => by simp [letVarOf, letOf])
+    (fun x hx => by simp at hx; exact hx ▸ hl), Fits.orC hO fun x hx => by simp at hx; exact hx ▸ h.2⟩
+
 /-! ### What `andC` and `orC` make of an operand that they keep (`AndKept`, `OrKept`)
 
 `andC [q]` of a conjunction `q` that is the conjunction of its operands, none `true`, is the conjunction of the
