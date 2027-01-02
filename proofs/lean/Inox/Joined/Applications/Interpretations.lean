@@ -653,10 +653,16 @@ theorem truthDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermS
     exs_interps, typGuards_interps, lowerQuant_interps, lowM_interps, plowTo_interps]
   rfl
 
+theorem typFnsKOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    typFnsKOk { R with interps := is } r L = typFnsKOk R r L := by
+  unfold typFnsKOk
+  simp only [lp_interps, freeElem_interps, keptPairs_interps]
+  rfl
+
 theorem typFnsCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typFnsCheck { R with interps := is } r L = typFnsCheck R r L := by
   unfold typFnsCheck
-  rw [lp_interps, show typFnOk { R with interps := is } L = typFnOk R L from rfl]
+  rw [lp_interps, show typFnOk { R with interps := is } L = typFnOk R L from rfl, typFnsKOk_interps]
   rfl
 
 theorem opTyped_interps (R : InputRead) (is : List Interpretation) (L : Link)

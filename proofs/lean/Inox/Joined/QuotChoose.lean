@@ -281,7 +281,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let nf0 := L.nf
   let L : Link := { L with
     lr := L.lr.filter fun p => R.codes (.Lambda p.2.1 p.2.2)
-    quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
+    quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), typFnsK := [], tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
   -- (`richVarTy`): only the link with the quotients keeps the equality of these, also those with function values where
   -- the link matches one only along these types
