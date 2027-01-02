@@ -135,6 +135,27 @@ theorem costW_sub (o : Ops) (C : SmtTerm → Nat → Nat) {t u : SmtTerm} (h : S
   | refl => exact Nat.le_refl _
   | arg ha _ ih => exact Nat.le_trans ih (Nat.le_of_lt (costW_arg o C ha))
 
+theorem not_callIn_of_free {o : Ops} {P : SmtTerm → Prop} (hP : ∀ t, o.call t = true → P t) {b s : SmtTerm}
+    (hs : CallIn o b s) : Free P b → False := by
+  induction hs with
+  | here hc => exact fun h => h.not (hP _ hc)
+  | arg ha _ ih => exact fun h => ih (h.args _ ha)
+  | body hb _ ih => exact fun h => ih (h.bodies _ hb)
+
+/-- The calls of a tame term are among its operands: its binders' bodies have none. -/
+theorem subIn_of_callIn_tame {o : Ops} {st : Bool} {t s : SmtTerm} (hs : CallIn o t s) :
+    ∀ {v : Bool}, Sites.TameAt o st v t → SubIn t s := by
+  induction hs with
+  | here => exact fun _ => .refl
+  | arg ha _ ih =>
+    intro _ ht
+    cases ht with
+    | mk _ _ _ _ _ _ _ _ _ _ hargs => exact .arg ha (ih (hargs _ ha))
+  | body hb hs _ =>
+    intro _ ht
+    cases ht with
+    | mk _ _ _ _ _ _ _ _ hbody _ _ => exact (not_callIn_of_free (fun _ h => .inl h) hs (hbody _ hb)).elim
+
 /-! ## The declarations: templates of refinements in a declaration order -/
 
 /-- The refinements' templates of the functions, in the order of `rank`, with the parameters (`keys`, the constants
@@ -266,6 +287,17 @@ theorem costW_replaceT {a b : SmtTerm} (hbl : argsOf b = []) (hbh : Headless o b
         omega
       · split <;> omega
 
+/-- **Replacing subterms by constants that head no call doesn't raise the cost.** -/
+theorem costW_rc {s s' : SmtTerm} (h : Sites.Rc o s s') : costW o C s' ≤ costW o C s := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step hb _ ih =>
+    have hc : ∀ w U, o.call (.UConst w U) = false := fun w U => by
+      cases hc : o.call (.UConst w U)
+      · rfl
+      · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
+    exact (costW_replaceT hO hC (by simp [argsOf]) hb (hc _ _) _ _).trans ih
+
 omit hC in
 /-- **A refinement costs less than a quarter of its call**: the refinement of a call of `F` is an instance of the
 template of `F`, whose parameters are bound to subterms of the call's arguments and are not applied. -/
@@ -293,6 +325,46 @@ theorem Decls.refine_lt {D : Decls} (hD : D.Lower o) {x u t : SmtTerm} (hc : o.c
   rw [show D.cost o (spine x).1 ((argsOf x).map (costW o (D.cost o))).sum = D.cost o F m from rfl, hx]
   subst hu
   rcases ht with rfl | rfl <;> omega
+
+/-- **The refinements of the calls are instances of the templates of their functions, in a declaration order**:
+the calls of a function's templates are of functions declared before it (`Lower`); the refinement of a call is its
+function's template with the parameters bound to subterms of the call's arguments, and the parameters are not
+applied (`HeadsFixed`); a refinement with calls is tame, without lets, and its binders are deep. -/
+structure TruthDecl (o : Ops) (D : Decls) : Prop where
+  lower : D.Lower o
+  inst : ∀ x h f, o.truthOf x = some (h, f) → o.call x = true ∧ ∃ σ : List (native_String × SmtType × SmtTerm),
+    (∀ s T, (σ.find? (fun e => e.1 == s && e.2.1 == T)).isSome =
+      ((D.keys (spine x).1).find? (fun e => e.1 == s && e.2.1 == T)).isSome) ∧
+    (∀ e ∈ σ, ∃ a ∈ argsOf x, SubIn a e.2.2) ∧
+    HeadsFixed σ (D.tmpl (spine x).1).1 ∧ HeadsFixed σ (D.tmpl (spine x).1).2 ∧
+    h = substSmt σ (D.tmpl (spine x).1).1 ∧ f = substSmt σ (D.tmpl (spine x).1).2
+  shape : ∀ x u, Sites.TruthU o x u → ¬ Free (fun s => o.call s = true) u →
+    Sites.TameS o false u ∧ Sites.DeepR u ∧ Sites.LetFree u
+
+/-- What the generator makes of the arguments of a term costs no more than they do. -/
+def OutCost (o : Ops) (μ : SmtTerm → Nat) : Prop :=
+  ∀ s as, List.Forall₂ (Sites.Out o) (argsOf s) as → μ (withArgsOf s as) ≤ μ s
+
+omit hC in
+/-- **The cost pays for the refinements**, where the declarations are in order. -/
+theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (costW o (D.cost o))) (e₀ : SmtTerm) :
+    Sites.Budget o e₀ (costW o (D.cost o)) := by
+  intro L x u _ hu
+  by_cases hf : Free (fun s => o.call s = true) u
+  · exact .inl hf
+  right
+  obtain ⟨h, f, ht, hu'⟩ := hu
+  obtain ⟨hts, hdr, hlf⟩ := hT.shape x u ⟨_, _, ht, hu'⟩ hf
+  obtain ⟨hc, σ, hk, hσ, hH1, hH2, rfl, rfl⟩ := hT.inst x h f ht
+  refine ⟨costW o (D.cost o) u, ?_, ?_, hts, hdr, hlf⟩
+  · have h1 := termSize_le_costW o (D.cost o) u
+    have h2 : 4 * costW o (D.cost o) u < costW o (D.cost o) x := hu'.elim
+      (fun e => D.refine_lt hO hT.lower hc hk hσ (.inl rfl) e hH1)
+      (fun e => D.refine_lt hO hT.lower hc hk hσ (.inr rfl) e hH2)
+    omega
+  · intro s hs s' hr as ha
+    have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
+    exact (hout s' as ha).trans ((costW_rc hO hC hr).trans (costW_sub o _ (subIn_of_callIn_tame hs hts)))
 
 end
 

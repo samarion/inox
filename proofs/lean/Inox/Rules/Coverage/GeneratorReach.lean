@@ -5386,22 +5386,23 @@ theorem FreshBelow.not {o : Ops} {N : Nat} {l : SmtTerm} (h : FreshBelow o N l) 
 (`Rc`) and of any arguments that it makes of theirs, has a budget `β` of at most `K`. With `3 * termSize t + K`
 below the fuel, the fuel left at a call is more than its budget, which pays for the walk of its refinement. -/
 
-/-- `y` is `x` with terms replaced by constants, in turn (`replaceT`), as `recLets` replaces marked values. -/
-inductive Rc : SmtTerm → SmtTerm → Prop
-  | refl {x : SmtTerm} : Rc x x
-  | step {x y m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat} : Rc x y → Rc x (Gen.replaceT m (.UConst w U) k y)
+/-- `y` is `x` with terms replaced by constants that head no call, in turn (`replaceT`), as `recLets` replaces marked values. -/
+inductive Rc (o : Ops) : SmtTerm → SmtTerm → Prop
+  | refl {x : SmtTerm} : Rc o x x
+  | step {x y m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat} : Headless o (.UConst w U) → Rc o x y →
+      Rc o x (Gen.replaceT m (.UConst w U) k y)
 
-theorem Rc.trans {x y z : SmtTerm} (h : Rc x y) (h' : Rc y z) : Rc x z := by
+theorem Rc.trans {o : Ops} {x y z : SmtTerm} (h : Rc o x y) (h' : Rc o y z) : Rc o x z := by
   induction h' with
   | refl => exact h
-  | step _ ih => exact .step ih
+  | step hb _ ih => exact .step hb ih
 
-theorem Rc.head {x y : SmtTerm} {m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat}
-    (h : Rc (Gen.replaceT m (.UConst w U) k x) y) : Rc x y :=
-  (Rc.step (k := k) (m := m) (w := w) (U := U) .refl).trans h
+theorem Rc.head {o : Ops} {x y : SmtTerm} {m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat}
+    (hb : Headless o (.UConst w U)) (h : Rc o (Gen.replaceT m (.UConst w U) k x) y) : Rc o x y :=
+  (Rc.step (k := k) (m := m) hb .refl).trans h
 
 def Fits (o : Ops) (β : SmtTerm → Nat) (K : Nat) (t : SmtTerm) : Prop :=
-  ∀ s, CallIn o t s → ∀ s', Rc s s' → ∀ as, List.Forall₂ (Sites.Out o) (argsOf s') as → β (withArgsOf s' as) ≤ K
+  ∀ s, CallIn o t s → ∀ s', Rc o s s' → ∀ as, List.Forall₂ (Sites.Out o) (argsOf s') as → β (withArgsOf s' as) ≤ K
 
 theorem Fits.mono {o : Ops} {β : SmtTerm → Nat} {K K' : Nat} {t : SmtTerm} (h : Fits o β K t) (hK : K ≤ K') :
     Fits o β K' t := fun s hs s' hr as ha => Nat.le_trans (h s hs s' hr as ha) hK
@@ -5442,7 +5443,7 @@ theorem Fits.rtC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {m t : 
     · rfl
     · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
   obtain ⟨fi₀, k', h0, rfl⟩ := callIn_replaceT hO (by simp [argsOf]) (by simp [bodiesOf]) hb hc k hs
-  exact h fi₀ h0 s' (Rc.head hr) as ha
+  exact h fi₀ h0 s' (Rc.head hb hr) as ha
 
 /-- `t` has no lets and no marked values of let variables. -/
 def LetFree (t : SmtTerm) : Prop := Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) t
