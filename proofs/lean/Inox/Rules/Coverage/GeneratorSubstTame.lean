@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 public import Inox.Rules.Coverage.GeneratorCost
+public import Inox.Rules.Coverage.GeneratorShaped
 import all Inox.Semantics
 import all Cpc.SmtEval
 
@@ -599,6 +600,63 @@ theorem qFree_subst (hσ : ∀ s T, substConst σ s T ≠ .UConst s T → ArgOk 
       exact (show Free _ _ from hq).bodies b hb
 termination_by t => sizeOf t
 decreasing_by exact argsOf_lt ha
+
+theorem forall_subst {t : SmtTerm} (hm : ¬ Moved σ t) (hp : PSafe σ t) (hf : isForall (substSmt σ t) = true) :
+    substSmt σ t = t := by
+  obtain ⟨y, T, c', he⟩ := exists_of_isForall hf
+  obtain ⟨x, rfl, hx⟩ := inv_not hm he
+  obtain ⟨c, rfl, -⟩ := inv_exists (hp.conn rfl (by simp [argsOf])) hx
+  exact subst_forall (hp.bodies (.exists y T c) (.arg (by simp [argsOf]) .refl) c (by simp [bodiesOf]))
+
+/-- What the arguments put at the parameters need, in the terms of what `rec` keeps (`Shaped`). -/
+def ArgS (o : Ops) (st : Bool) (c : SmtTerm) : Prop := Shaped o st c ∧ HeadOk o c ∧ Deep c
+
+theorem ArgS.ok {c : SmtTerm} (h : ArgS o st c) : ArgOk o st c :=
+  ⟨h.1.tameAt true, h.2.2, h.1.qfree, h.2.1⟩
+
+theorem headOk_subst (hO : OpsSubst o σ) {x : SmtTerm} (hm : ¬ Moved σ x) (hh : HeadsFixed σ x) (h : HeadOk o x) :
+    HeadOk o (substSmt σ x) := by
+  rcases h with h | h
+  · exact .inl (Classical.byContradiction fun hn => not_headless_subst hO hm hh hn h)
+  · exact .inr (by rw [hO.call x hh hm]; exact h)
+
+/-- **A template in the shape that the generator keeps is in it at arguments that are**, where its parameters are
+at safe places. -/
+theorem shaped_subst (hO : OpsSubst o σ) (hσ : ∀ s T, substConst σ s T ≠ .UConst s T → ArgS o st (substConst σ s T))
+    {t : SmtTerm} (ht : Shaped o st t) (hp : PSafe σ t) (hh : HeadsFixed σ t) (hl : LetFree (substSmt σ t)) :
+    Shaped o st (substSmt σ t) := by
+  have hσ' : ∀ s T, substConst σ s T ≠ .UConst s T → ArgOk o st (substConst σ s T) := fun s T h => (hσ s T h).ok
+  refine .mk (tameAt_subst hO hσ' t true ht.tame hp hh hl fun _ => rfl) (qFree_subst hσ' ht.qfree hp)
+    ((show Free _ _ from hl).weaken fun _ ⟨_, _, hx, _⟩ => .inl (by simp [hx])) ?_ ?_ ?_ ?_
+  · intro s hs f x he
+    rcases subIn_subst hs with ⟨s₀, h1, h2, rfl⟩ | ⟨y, T, hn, hc⟩
+    · obtain ⟨f₀, x₀, rfl, -, rfl⟩ := inv_apply h2 he
+      by_cases hxm : Moved σ x₀
+      · obtain ⟨y, T, rfl, hn⟩ := hxm
+        rw [substSmt]; exact (hσ y T hn).2.1
+      · exact headOk_subst hO hxm (hh.sub (h1.subB.trans (.arg (by simp [argsOf]) .refl)))
+          (ht.appArg _ h1 f₀ x₀ rfl)
+    · exact (hσ y T hn).1.appArg s hc f x he
+  · intro s hs
+    rcases subIn_subst hs with ⟨s₀, h1, h2, rfl⟩ | ⟨y, T, hn, hc⟩
+    · obtain ⟨k1, k2, k3⟩ := ht.kept s₀ h1
+      have hp₀ := hp.sub h1.subB
+      refine ⟨Gen.AndKept.subst h2 hp₀ k1, Gen.OrKept.subst h2 hp₀ k2, fun x he => ?_⟩
+      obtain ⟨a, b, rfl, -, hb⟩ := inv_imp h2 he
+      exact k3 a (by rw [(subst_bool (hp₀.conn rfl (by simp [argsOf]))).mp hb])
+    · exact (hσ y T hn).1.kept s hc
+  · intro s hs hf x hx h0
+    rcases subIn_subst hs with ⟨s₀, h1, h2, rfl⟩ | ⟨y, T, hn, hc⟩
+    · have he := forall_subst h2 (hp.sub h1.subB) hf
+      rw [he] at hf hx
+      exact (ht.conj s₀ h1 hf x hx h0).1
+    · exact (hσ y T hn).1.conj s hc hf x hx h0 |>.1
+  · intro s hs hf x hx h0
+    rcases subIn_subst hs with ⟨s₀, h1, h2, rfl⟩ | ⟨y, T, hn, hc⟩
+    · have he := forall_subst h2 (hp.sub h1.subB) hf
+      rw [he] at hf hx
+      exact (ht.conj s₀ h1 hf x hx h0).2
+    · exact (hσ y T hn).1.conj s hc hf x hx h0 |>.2
 
 end tame
 
