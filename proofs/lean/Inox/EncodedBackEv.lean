@@ -52,8 +52,8 @@ theorem construct_back_ev {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b
         ∀ fuel : Int, fuel ≤ m → ∀ v', fevalA A' noGraph O P fuel env' e' = .Ok v' →
           ∃ m' v, fevalA A noGraph O Ps m' env e = .Ok v)
     {Te : Nat → Ty → Prop} {cl u : Bool} (hu : Conv S w u cl) {c s : Id} {fs : List (Id × Kind)}
-    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.invs c s fs P F')
-    {tps : List Ty} {k : Kind}
+    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.encInvs c s fs P F')
+    (hEi : S.encInvs s = S.invs s) {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
@@ -64,7 +64,7 @@ theorem construct_back_ev {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b
   | none =>
     exact ⟨0, fun _ _ => ⟨_, (construct_iff hc).2 ⟨rfl, fun g hg => by rw [hI] at hg; cases hg⟩⟩⟩
   | some g =>
-  obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g hI
+  obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g (hEi.trans hI)
   obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
     inv_body hB hF (hi g hI) hnb hT
   obtain ⟨r0', hr0, hev0⟩ := (hat.callsEnc hB A' fuel _ _).1.ok hr
@@ -1078,7 +1078,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       · cases hv'
     · cases hv'
     · cases hv'
-  | adt tps tps' hc htps hnb hi ha iha =>
+  | adt tps tps' hc htps hnb hi hEi ha iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1091,14 +1091,40 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
       obtain ⟨mc, hmc⟩ := construct_back_ev hB hSo hF hA hle
         (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
-        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb hT
+        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hEi hi hnb hT
         (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2.1 hnb))) hfn hv'
       obtain ⟨M, h1, h2⟩ : ∃ M : Int, mt ≤ M ∧ mc ≤ M := ⟨max mt mc, by omega, by omega⟩
       obtain ⟨v, ev⟩ := hmc M h2
       exact ⟨M, v, by simp only [fevalA, eval_tuple_inv (evm hO et h1)]; exact ev⟩
     · cases hv'
     · cases hv'
-  | adtApp tps tps' hc ha htps hnb hi iha =>
+  | adtDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next vs' hvs' =>
+      obtain ⟨ws, hws⟩ := dropComps_ok hvs'
+      obtain ⟨mt, t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hws)
+      obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
+      exact ⟨mt, _, by simp only [fevalA, hts]; exact construct_ctor (hB.ctorS _ _ _ hc) hI _ _ _ _⟩
+    · cases hv'
+    · cases hv'
+  | adtAppDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next vs' hvs' =>
+      obtain ⟨ws, hws⟩ := dropComps_ok hvs'
+      obtain ⟨mt, t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hws)
+      obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
+      exact ⟨mt, _, by simp only [fevalA, hts]; exact construct_ctor (hB.pctorS _ _ _ hc) hI _ _ _ _⟩
+    · cases hv'
+    · cases hv'
+  | adtApp tps tps' hc ha htps hnb hi hEi iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1111,7 +1137,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
       obtain ⟨mc, hmc⟩ := construct_back_ev hB hSo hF hA hle
         (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
-        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hT
+        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hEi hi hnb hT
         (Rel.app hc hR (tps_enc hB.sound N hT.2.2.1 hnb).1 (tps_enc hB.sound N hT.2.2.1 hnb).2) hfn hv'
       obtain ⟨M, h1, h2⟩ : ∃ M : Int, mt ≤ M ∧ mc ≤ M := ⟨max mt mc, by omega, by omega⟩
       obtain ⟨v, ev⟩ := hmc M h2

@@ -3417,6 +3417,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
     { totalFns := by simpa [sigOf, CSig.sig] using htot
       flatFns := rfl
       ctor := ?_
+      encInv := fun _ => rfl
       inv := ?_
       sel := ?_
       call := hcall

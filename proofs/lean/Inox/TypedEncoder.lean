@@ -356,14 +356,6 @@ def snocs (N : Names) (K : EncCfg) (A : Ty) : Expr → List ExprPair → Expr
   | acc, [] => acc
   | acc, .ExprPair e' m' :: qs => snocs N K A (snocStep N K A acc e' m') qs
 
-/-- The components `cs` of a tuple, where those of an element type `some A` are given to `drop` at the type `A`. -/
-def dropComps (drop : Id) : List Expr → List (Option Ty) → List Expr
-  | c :: cs, T :: Ts => (match T with
-      | some A => .UninterpretedCall drop [A] [c]
-      | none => c) :: dropComps drop cs Ts
-  | cs, [] => cs
-  | [], _ :: _ => []
-
 /-- The encoding `e'` of the body `b` of a lambda that gives tuples, rebuilt with the keys of multiplicity 0 dropped
 from the bags of the components whose types of elements `Ts` has: component by component where the body is a tuple,
 and by rebuilding the tuple that the encoding gives (`rebuildTuple`) otherwise. -/
@@ -1508,6 +1500,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     invariant_ok ss gt s (erase_all (subst_types sub tps)) = true →
     (K.gen s = false → InvCall S Te true false g tps (.adt s)) ∧
     (K.gen s = true → InvCall S Te true false g tps (.app s (argKinds K s (erase_all (subst_types sub tps)))))
+  /-- The sorts that the encoding constructs have the same invariants in the encoded program as in the input. -/
+  encInv : ∀ s, S.encInvs s = S.invs s
   sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
     (K.gen s = false → ∀ c fs, S.ctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
       k' = kindOf K T) ∧

@@ -753,7 +753,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     hO hTW hN hP hS hW hoT hoW hE h12 hCK hSo hC
     (keysBase_of hkc (fo_of hfo) (fun i => elemKind_or _ (elemOk_all hel i)))
     (quotFo_of hfo) hQ.stages
-    (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
+    (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce) (fun _ _ h1 h2 => absurd h1 h2)
     (fun f g h => mergeIn_of hm hi.merges _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
     (fo_of hfo) (fun i hi => ⟨(ok i).1.1.2, (foElemsOk_sound (foElemsOk_of hel)).2.1 i hi⟩)

@@ -575,24 +575,39 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     have := iht (by qs) hΓ
     rw [KSub.kind_tuple] at this
     exact .tupleSelect i this (σ.nthKind_map _ i hk)
-  case adt _ _ _ c s fs tps tps' es es' hc htps hnb hi _ iha =>
+  case adt _ _ _ c s fs tps tps' es es' hc htps hnb hi hE _ iha =>
     have := iha (by qs) hΓ
     simp only [KSub.kind_tuple, List.map_map] at this
     rw [List.map_congr_left (f := σ.kind ∘ Prod.snd) (g := Prod.snd) fun p hp => hσ.ctors _ _ _ hc p hp] at this
-    exact .adt tps tps' hc htps hnb (fun g hg => InvCall.subst hσ hb (hi g hg)) this
+    exact .adt tps tps' hc htps hnb (fun g hg => InvCall.subst hσ hb (hi g hg)) hE this
+  case adtDrop _ _ c s d fs Ts tps tps' es es' hc htps hnb hI hS hTs hck _ iha =>
+    have := iha (by qs) hΓ
+    simp only [KSub.kind_tuple, List.map_map] at this
+    rw [List.map_congr_left (f := σ.kind ∘ Prod.snd) (g := Prod.snd) fun p hp => hσ.ctors _ _ _ hc p hp] at this
+    have hTs' := rebuildComps_subst hσ hTs
+    rw [List.map_map, List.map_congr_left (f := σ.kind ∘ Prod.snd) (g := Prod.snd)
+      fun p hp => hσ.ctors _ _ _ hc p hp] at hTs'
+    exact .adtDrop tps tps' hc htps hnb hI hS hTs' hck this
+  case adtAppDrop _ _ c s d fs ks Ts tps tps' es es' hc htps hnb hI hS hTs hck _ iha =>
+    have := iha (by qs) hΓ
+    rw [KSub.kind_tuple, σ.substFields_map hσ.closed ks fs (hσ.pctors _ _ _ hc)] at this
+    have hTs' := rebuildComps_subst hσ hTs
+    rw [σ.substFields_map hσ.closed ks fs (hσ.pctors _ _ _ hc)] at hTs'
+    rw [KSub.kind_app]
+    exact .adtAppDrop tps tps' hc htps hnb hI hS hTs' hck this
   case sel _ _ _ _ _ s sel k _ hk ihe =>
     refine .sel sel (ihe (by qs) hΓ) fun c fs hc k' hf => ?_
     rw [← hk c fs hc k' hf]
     obtain ⟨p, hp, rfl⟩ := fieldKind_mem hf
     exact (hσ.ctors _ _ _ hc p hp).symm
   case isCtor => apply Encodes.isCtor <;> sb
-  case adtApp cl _ u c s fs ks tps tps' es es' hc _ htps hnb hi iha =>
+  case adtApp cl _ u c s fs ks tps tps' es es' hc _ htps hnb hi hE iha =>
     have := iha (by qs) hΓ
     rw [KSub.kind_tuple, σ.substFields_map hσ.closed ks fs (hσ.pctors _ _ _ hc)] at this
     have hi' : ∀ g, S.invs s = some g → InvCall S Te' cl (u && b) g tps (.app s (ks.map σ.kind)) :=
       fun g hg => by have := InvCall.subst hσ hb (hi g hg); rwa [KSub.kind_app] at this
     rw [KSub.kind_app]
-    exact .adtApp tps tps' hc this htps hnb hi'
+    exact .adtApp tps tps' hc this htps hnb hi' hE
   case selApp _ _ _ _ _ s ks sel k _ hk ihe =>
     have := ihe (by qs) hΓ
     rw [KSub.kind_app] at this

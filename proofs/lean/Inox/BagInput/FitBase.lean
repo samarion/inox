@@ -323,7 +323,7 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
     key := fun i hi => by rw [hR i hi]; exact h.key i hi
     flat := fun i hi hfl a a' b b' ha hb => by
       rw [hR i hi] at ha hb; exact h.flat i hi hfl a a' b b' ha hb
-    ctorS := h.ctorS, ctor := h.ctor, pctorS := h.pctorS, merge := h.merge, pctor := h.pctor
+    ctorS := h.ctorS, ctor := h.ctor, pctorS := h.pctorS, merge := h.merge, pctor := h.pctor, encInv := h.encInv
     noClosure := fun i hi v v' hr => by rw [hR i hi] at hr; exact h.noClosure i hi v v' hr
     passed := hP
     quantFo := h.quantFo, paramFo := h.paramFo, erased := h.erased, noBag := h.noBag
@@ -622,7 +622,7 @@ theorem BaseCore.restrictBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Na
     quotFo := hqF
     flat := fun i hi hfl a a' b b' ha hb => by
       rw [hl i hi] at ha hb; exact h.flat i (hf i hi) hfl a a' b b' ha hb
-    ctorS := h.ctorS, ctor := h.ctor, pctorS := h.pctorS, merge := h.merge, pctor := h.pctor
+    ctorS := h.ctorS, ctor := h.ctor, pctorS := h.pctorS, merge := h.merge, pctor := h.pctor, encInv := h.encInv
     noClosure := fun i hi v v' hr => by rw [hl i hi] at hr; exact h.noClosure i (hf i hi) v v' hr
     passed := fun i hi v v' hr => by
       by_cases hlt : i < n
@@ -1298,7 +1298,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
   have hKP := KeysK.pure (CSig.keysK C.sig.noPreds) (elemsAt C)
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hEq h12 hCK hSo hC hKB
-    (fun s h => let ⟨A, hA, hk, he⟩ := hqF s h; ⟨A, sigOf_fo hA, hk, elemsFo_mono (fun _ => foElem_sigOf) _ he⟩) hQ.stages cS cP pS pP hm sS sP
+    (fun s h => let ⟨A, hA, hk, he⟩ := hqF s h; ⟨A, sigOf_fo hA, hk, elemsFo_mono (fun _ => foElem_sigOf) _ he⟩) hQ.stages cS cP pS pP (fun _ _ h1 h2 => absurd h1 h2) hm sS sP
     (fun i => by
       by_cases hi : i < top C
       · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)

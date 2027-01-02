@@ -108,17 +108,57 @@ theorem pos_sumTree (hO : O.Sound) (hN : N.Distinct) (hB : HasBags N P) (hP : Ha
         all_goals cases hr
       · cases h
     all_goals cases h
+
+/-- **`pos` gives `true` on sums**, with more fuel than their depth. -/
+theorem pos_of_sumTree (hO : O.Sound) (hN : N.Distinct) (hB : HasBags N P) (hP : HasPos N pos P)
+    {t : Value} (ht : SumTree N t) : ∃ d : Nat, ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
+      (d : Int) < fuel → fcallA A noGraph O P fuel pos tps tenv [t] = .Ok (.BoolV true) := by
+  induction ht with
+  | leaf tps =>
+    refine ⟨0, fun fuel tps' tenv hf => ?_⟩
+    cases P with
+    | Program fs cs ss is eq _ =>
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hB
+    obtain ⟨_, _, hpos⟩ := hP
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
+    simp only [hpos, bind_all, posBody]
+    simp [fevalA, feval_boolA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
+  | elem tps k n hn =>
+    refine ⟨0, fun fuel tps' tenv hf => ?_⟩
+    cases P with
+    | Program fs cs ss is eq _ =>
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hB
+    obtain ⟨_, _, hpos⟩ := hP
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
+    simp only [hpos, bind_all, posBody]
+    simp [fevalA, feval_boolA, lookup_var, env_vars, hN.node_elem, helem, select_field, hN.key_value, arith_lt, hn]
+  | node tps _ _ iha ihb =>
+    obtain ⟨d1, h1⟩ := iha
+    obtain ⟨d2, h2⟩ := ihb
+    refine ⟨max d1 d2 + 1, fun fuel tps' tenv hf => ?_⟩
+    have e1 := fun tenv' => h1 (fuel - 1) [Ty.TypeParameter N.T] tenv' (by omega)
+    have e2 := fun tenv' => h2 (fuel - 1) [Ty.TypeParameter N.T] tenv' (by omega)
+    cases P with
+    | Program fs cs ss is eq _ =>
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hB
+    obtain ⟨_, _, hpos⟩ := hP
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
+    simp only [hpos, bind_all, posBody]
+    simp [fevalA, feval_boolA, feval_listA, lookup_var, env_vars, env_types, hnode, select_field, hN.op_left,
+      hN.op_right, hN.left_right, hO.value_eq, e1, e2]
+
 end
 
 /-- The checks of the invariant of an encoded sort, of its value `x`: for each `(c, f, Y)`, where `x` is of the
-constructor `c`, `pos` at `Y` gives `true` on the tree of the bag of its field `f`. -/
-def invChecks (N : Names) (pos x : Id) : List (Id × Id × Ty) → Expr
-  | [] => .BooleanLiteral true
+constructor `c`, `pos` at `Y` gives `true` on the tree of the bag of its field `f`; then `tl`, the invariant of the sort
+of the input where it has one, or `true`. -/
+def invChecks (N : Names) (pos x : Id) (tl : Expr) : List (Id × Id × Ty) → Expr
+  | [] => tl
   | (c, f, Y) :: rest =>
     .IfExpr (.IsConstructor (.Variable x) c)
       (.IfExpr (.FunctionInvocation pos [Y] [.ADTSelector (.ADTSelector (.Variable x) f) N.tree])
-        (invChecks N pos x rest) (.BooleanLiteral false))
-      (invChecks N pos x rest)
+        (invChecks N pos x tl rest) (.BooleanLiteral false))
+      (invChecks N pos x tl rest)
 
 section
 variable {A : Asm} {O : Oracle} {P : Program} {N : Names} {pos : Id} {fuel : Int}
@@ -134,9 +174,9 @@ theorem ev_bool_true {env : Env} {e : Expr} (h : feval_boolA A noGraph O P fuel 
 
 /-- Where the checks give `true` on a value of the constructor `c`, `pos` gives `true` on the trees of the fields
 that they check of `c`. -/
-theorem invChecks_true {env : Env} {x c : Id} {tps : List Ty} {vs : List Value}
+theorem invChecks_true {env : Env} {x c : Id} {tl : Expr} {tps : List Ty} {vs : List Value}
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV c tps vs)) :
-    ∀ {cks : List (Id × Id × Ty)}, fevalA A noGraph O P fuel env (invChecks N pos x cks) = .Ok (.BoolV true) →
+    ∀ {cks : List (Id × Id × Ty)}, fevalA A noGraph O P fuel env (invChecks N pos x tl cks) = .Ok (.BoolV true) →
       ∀ f Y, (c, f, Y) ∈ cks → ∃ u,
         fevalA A noGraph O P fuel env (.ADTSelector (.ADTSelector (.Variable x) f) N.tree) = .Ok u ∧
         fcallA A noGraph O P fuel pos [Y] (env_types env) [u] = .Ok (.BoolV true)
@@ -166,6 +206,34 @@ theorem invChecks_true {env : Env} {x c : Id} {tps : List Ty} {vs : List Value}
       rcases List.mem_cons.1 hm with e | hm
       · simp only [Prod.mk.injEq] at e; exact absurd e.1.symm hc
       · exact invChecks_true hx h f Y hm
+
+
+theorem ev_if_of {env : Env} {c t e : Expr} {b : Bool} (hc : feval_boolA A noGraph O P fuel env c = .Ok b) :
+    fevalA A noGraph O P fuel env (.IfExpr c t e) = fevalA A noGraph O P fuel env (if b then t else e) := by
+  rw [fevalA, hc]
+  cases b <;> simp
+
+/-- **The checks give `true`** on a value of the constructor `c` where `pos` gives `true` on the trees of the fields
+that they check of `c`, and `tl` gives `true`. -/
+theorem invChecks_of {env : Env} {x c : Id} {tl : Expr} {tps : List Ty} {vs : List Value}
+    (hx : lookup_var (env_vars env) x = .Ok (.ADTV c tps vs))
+    (htl : fevalA A noGraph O P fuel env tl = .Ok (.BoolV true)) :
+    ∀ {cks : List (Id × Id × Ty)}, (∀ f Y, (c, f, Y) ∈ cks → ∃ u,
+        fevalA A noGraph O P fuel env (.ADTSelector (.ADTSelector (.Variable x) f) N.tree) = .Ok u ∧
+        fcallA A noGraph O P fuel pos [Y] (env_types env) [u] = .Ok (.BoolV true)) →
+      fevalA A noGraph O P fuel env (invChecks N pos x tl cks) = .Ok (.BoolV true)
+  | [], _ => htl
+  | (c0, f0, Y0) :: rest, h => by
+    have ih := invChecks_of (cks := rest) hx htl fun f Y hm => h f Y (List.mem_cons_of_mem _ hm)
+    simp only [invChecks]
+    rw [ev_if_of (b := decide (c0 = c)) (by simp [feval_boolA, fevalA, hx])]
+    by_cases hc : c0 = c
+    · subst hc
+      obtain ⟨u, hu, hp⟩ := h f0 Y0 List.mem_cons_self
+      simp only [decide_true, ite_true]
+      rw [ev_if_of (b := true) (by simp [feval_boolA, fevalA, feval_listA, hu, hp])]
+      simpa using ih
+    · simpa [hc] using ih
 
 end
 
@@ -217,10 +285,10 @@ theorem shape_of_tcva {A : Ask} {inv bi : Id} (hB : HasBags N (.Program fs cs ss
       exact ⟨_, _, .leaf _⟩
 end
 
-/-- The program gives the sort `s` the invariant of the checks `cks`. -/
+/-- The program gives the sort `s` the invariant of the checks `cks`, followed by any expression. -/
 def HasInvChecks (N : Names) (pos s : Id) (cks : List (Id × Id × Ty)) : Program → Prop
   | .Program fs _ ss _ _ _ => ∃ k tparams f eqf, lookup_sort ss s = .Ok (.Sort k tparams (some f) eqf) ∧
-      ∃ g tps x pts r, lookup_fun fs f = .Ok (.FunDef g tps [x] pts r (invChecks N pos x cks))
+      ∃ g tps x tl pts r, lookup_fun fs f = .Ok (.FunDef g tps [x] pts r (invChecks N pos x tl cks))
 
 /-- The checks `cks` check every field of the constructors of the sort `s` whose type is a bag, and the fields of
 each constructor have distinct names. -/
@@ -320,7 +388,7 @@ theorem fieldTrees_of_invAt (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id}
     ∃ c xs, v = .ADTV c tps xs ∧ FieldTrees (.Program fs cs ss is q ft) N s c xs := by
   obtain ⟨c, xs, Fs, rfl, hFs, hxs⟩ := tcv_adt hv
   refine ⟨c, xs, rfl, ?_⟩
-  obtain ⟨k, tparams, f, eqf, hs, g, tps0, x, pts, r, hfd⟩ := hI
+  obtain ⟨k, tparams, f, eqf, hs, g, tps0, x, tl, pts, r, hfd⟩ := hI
   obtain ⟨us, tenv, n, -, hc⟩ := ha k tparams f eqf hs
   have hff : F f = true := (hF.2 _ _ _ _ _ hs).1
   have hc := fcall_of_call_false hO hF hff hc
