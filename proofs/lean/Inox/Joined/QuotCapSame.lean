@@ -237,21 +237,6 @@ theorem dec_canon {c x : Id} (hg : L.capG R c x = none) {v v' : Value} (h : cano
         (tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))) u v' (linkCT O (linkCd O R.program) R L) ∧
       canonD v' = z then h.choose else .UnitV) h
 
-/-- The values of the kind that the link gives the type `T`, a type of `capClsTy`, are compared by the quotients
-of the instances `es`, whose values have the type, and the representations of quotients that are of the type
-are any values of the type. -/
-def capClsOk (R : InputRead) (L : Link) (es : List Id) (T : Ty) : Bool :=
-  let P := R.program
-  let k := argK L.τ (L.ds R) (L.cg R) T
-  capClsTy P (erase T) && (keysIn (L.sig R).eqSorts k && repKind (comparedSorts es.contains (L.sig R).clSorts) k) &&
-    (repKind (typedInsts R L es).contains k && setTags L.srt (L.instTargs R) k) &&
-    tyBeq (Inox.Lowered.kindTy L.srt (L.instTargs R) k) (erase T) &&
-    (Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L)) (erase T) && flatTyB (pSs P) (erase T) && eqCovB P (erase T)) &&
-    cmpT (cmpSorts P) false (erase T) &&
-    (let det := Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L))
-     Inox.Quotient.capDeepTy P (Inox.Quotient.capLeafB P (cmpSorts P) det) det (erase T)) &&
-    (Inox.Quotient.ctors P).all fun k => (sort_equality P (Inox.Quotient.ctorId k)).all fun f => !R.props.contains f
-
 /-- The variables of types of `capClsTy` that the lambdas of the link capture are as `capClsOk` says. -/
 def capsClsB (R : InputRead) (L : Link) (es : List Id) : Bool :=
   L.la.all fun (c, as) => as.all fun p => (L.capG R c p.1).isSome || capPlain (L.ltTy c p.1) ||
@@ -305,8 +290,8 @@ theorem isCap_of_cls {P : Program} {T : Ty} (h : capClsTy P T = true) {w : Value
 variable {es : List Id} {F : Value → Prop}
 
 omit [FunTyping] in
-/-- **The values that a query passes one value for are captured as one value** (`capDeep`), where they are of a type
-of `capClsOk`, and the values have this type. -/
+/-- **The values that a query passes one value for are captured as one value** (`capDeep`), where they are of a kind
+of `capKdOk`, and the values have its type, and equal these. -/
 theorem capCls_same (H : ClassHyps O R.program (linkProgram R r L) (quotVals (cmpSorts R.program) O R L es F)
       (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) es.contains (L.sig R).eqSorts (L.sig R).clSorts (L.instTargs R) L.srt
@@ -320,23 +305,24 @@ theorem capCls_same (H : ClassHyps O R.program (linkProgram R r L) (quotVals (cm
     (hKt : KindTys R.program (L.ctorKinds R) (typedInsts R L es).contains (L.instTargs R) L.srt)
     (hD : Inox.Quotient.DetFields O R.program (Inox.Quotient.inList (quotInsts R L)))
     (hDi : Inox.Quotient.InvDet O R.program (Inox.Quotient.inList (quotInsts R L)))
-    {T : Ty} (hc : capClsOk R L es T = true) {w1 w2 w1' w2' : Value}
-    (h1 : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (argK L.τ (L.ds R) (L.cg R) T) w1)
-    (h2 : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (argK L.τ (L.ds R) (L.cg R) T) w2)
+    {k : LK} {T : Ty} (hc : capKdOk R L es k T = true) {w1 w2 w1' w2' : Value}
+    (h1 : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k w1)
+    (h2 : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k w2)
     (hv1 : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-      (argK L.τ (L.ds R) (L.cg R) T) w1 w1' (linkCT O (linkCd O R.program) R L))
+      k w1 w1' (linkCT O (linkCd O R.program) R L))
     (hv2 : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-      (argK L.τ (L.ds R) (L.cg R) T) w2 w2' (linkCT O (linkCd O R.program) R L)) (he : canonD w1' = canonD w2') :
+      k w2 w2' (linkCT O (linkCd O R.program) R L)) (he : canonD w1' = canonD w2') :
     O.has_type R.program (.Env [] []) w1 (erase T) = true ∧ isCap R.program w1 = true ∧
       isCap R.program w2 = true ∧
         let r := Inox.Quotient.capRep O R.program (Inox.Quotient.fieldShapes R.program) (LinkRep (cmpSorts R.program) O R.program)
         Inox.Quotient.capDeep R.program r w1 = Inox.Quotient.capDeep R.program r w2 ∧
-          O.has_type R.program (.Env [] []) (Inox.Quotient.capDeep R.program r w1) (erase T) = true := by
-  simp only [capClsOk, Bool.and_eq_true, List.all_eq_true] at hc
+          O.has_type R.program (.Env [] []) (Inox.Quotient.capDeep R.program r w1) (erase T) = true ∧
+            Inox.Quotient.Veq O R.program w1 (Inox.Quotient.capDeep R.program r w1) true := by
+  simp only [capKdOk, Bool.and_eq_true, List.all_eq_true] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨c1, c2, c3⟩, c4, c5⟩, c6⟩, ⟨c7, -⟩, -⟩, c8⟩, c10⟩, c11⟩ := hc
   have hO := H.sound
   have he0 := tyBeq_eq _ _ c6
-  have typed : ∀ {w}, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (argK L.τ (L.ds R) (L.cg R) T) w →
+  have typed : ∀ {w}, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k w →
       Inox.Quotient.TyV O R.program (erase T) w ∧ isCap R.program w = true := fun {w} hw => by
     have a := hasE_of_has hQt hKt (fun _ h => h) c4 c5 hw
     have b := stored_of_has (σ := L.srt) (D := L.instTargs R) (O := O) (Ps := R.program) (fun _ h => h) c4 c5 hw
@@ -354,16 +340,20 @@ theorem capCls_same (H : ClassHyps O R.program (linkProgram R r L) (quotVals (cm
   have hdet : ∀ T' v, Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L)) T' = true →
       Inox.Quotient.TyV O R.program T' v → O.DetC QEquiv.SQ (.has_type R.program (.Env [] []) v T') true :=
     fun T' v h hv => Inox.Quotient.hasE_closed hTW hO hD hDi hv.1 h hv.2
-  obtain ⟨a1, a2⟩ := Inox.Quotient.capDeep_same hO hTW H.laws hS (fun f tps x hx => by
-      obtain ⟨-, c, -, -, -, hcf, -⟩ := id hx
-      refine hbr c f tps x hcf ?_ hx
-      obtain ⟨k, hk⟩ := Inox.Quotient.lookup_of_sort_equality hcf
-      obtain ⟨hk, hkc⟩ := Inox.Quotient.lookup_ctor_spec hk
-      have := c11 k hk
-      rw [hkc, hcf] at this
-      simpa using this) (fun _ _ _ => .rfl) (fun T' h => Inox.Quotient.erase_simple _ (Inox.Quotient.detB_simple h)) hdet
+  have hbr' : ∀ f tps x, Inox.Quotient.TypedRep (Inox.Quotient.CmpArgs (cmpSorts R.program)) O R.program f tps x →
+      Inox.Quotient.BoolRep O R.program (LinkRep (cmpSorts R.program) O R.program) f tps x := fun f tps x hx => by
+    obtain ⟨-, c, -, -, -, hcf, -⟩ := id hx
+    refine hbr c f tps x hcf ?_ hx
+    obtain ⟨k, hk⟩ := Inox.Quotient.lookup_of_sort_equality hcf
+    obtain ⟨hk, hkc⟩ := Inox.Quotient.lookup_ctor_spec hk
+    have := c11 k hk
+    rw [hkc, hcf] at this
+    simpa using this
+  obtain ⟨a1, a2⟩ := Inox.Quotient.capDeep_same hO hTW H.laws hS hbr' (fun _ _ _ => .rfl) (fun T' h => Inox.Quotient.erase_simple _ (Inox.Quotient.detB_simple h)) hdet
     (fun c f θ v w hcf hv hw he => H.congr c f θ v w hcf hv hw he) c10 t1 t2 hveq
-  exact ⟨hTW.detC _ _ (hdet _ _ c7 t1), i1, i2, a1, hTW.detC _ _ (hdet _ _ c7 a2)⟩
+  exact ⟨hTW.detC _ _ (hdet _ _ c7 t1), i1, i2, a1, hTW.detC _ _ (hdet _ _ c7 a2),
+    (Inox.Quotient.capDeep_alike hO H.laws.bool (fun hv => Inox.Quotient.capRep_alike hO H.laws hv) _ (Nat.lt_succ_self _)
+      ⟨Inox.Quotient.hasS_of_hasE hS hO H.laws.bool hbr' t1.1 c8, Inox.Quotient.pos_of_hasE hTW hO hS t1.1 c8 t1.2⟩).2.2⟩
 
 /-- **The values that `q` replaces those that the lambdas of the link capture by are of one class with them**,
 where `q` keeps the values that are no members of classes (`isCap`). -/
@@ -505,7 +495,7 @@ theorem capSame_quot (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hTW : O
         (LinkRep (cmpSorts R.program) O R.program)) v else v :=
     fun v => by
       have ha := linkCh_agrees (E := cmpSorts R.program) (O := O) (R := R) (F := F)
-      simp only [linkCap, capMem, funext (Inox.Quotient.capOf_with ha.2)]
+      simp only [linkCap, capMem, funext (Inox.Quotient.capOf_with ha.2.1)]
   refine capSame_link off hO hTW h ?_ H.inj ?_ (fun g w (h : FnVal _ _ _ _ _ _ _) => h.1) (fun w hc => by rw [hw, hc]; rfl) ?_
   · by_cases hHQ : HasQuotients R.program
     · rw [linkCodes_of_eq hHQ]; rfl
@@ -521,9 +511,9 @@ theorem capSame_quot (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hTW : O
       have := List.all_eq_true.mp (List.all_eq_true.mp hcl _ (Inox.Lowered.mem_of_lookup hl)) p hp
       simpa [hgN, hpl, hco] using this
   rw [lamKind_plain hgN] at h1 h2 hv1 hv2
-  obtain ⟨t1, i1, i2, hs, hs'⟩ := capCls_same H hTW hS hbr hQt hKt hD hDi hc (has_tdK.mp h1) (has_tdK.mp h2) (vk_tdK hv1)
+  obtain ⟨t1, i1, i2, hs, hs', -⟩ := capCls_same H hTW hS hbr hQt hKt hD hDi hc (has_tdK.mp h1) (has_tdK.mp h2) (vk_tdK hv1)
     (vk_tdK hv2) (canon_untdK hv2 hv1 he)
-  simp only [capClsOk, Bool.and_eq_true] at hc
+  simp only [capClsOk, capKdOk, Bool.and_eq_true] at hc
   have hNT := hNi _ hc.1.1.1.2.1.1 hc.1.1.1.2.1.2 (eqCovB_ok hc.1.1.1.2.2)
   have hcm := hc.1.1.2
   -- a typed value is of one class with itself, without function values
@@ -539,6 +529,33 @@ theorem capSame_quot (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hTW : O
     simp only [hw, i1, ite_true]
     exact hs'
   exact ⟨(good t1).1, by rw [← e]; exact (good tq).1, (good t1).2, (good tq).2⟩
+
+omit [FunTyping] in
+/-- **The members of the classes of the values of the kinds of `capKdOk`** are typed, equal to these, and one for each
+class (`CapMembers`). -/
+theorem capMembers_link (hTW : O.TypingWF R.program)
+    (hS : Inox.Quotient.SortsCmp (cmpSorts R.program) R.program)
+    (hbr : ∀ c f tps x, sort_equality R.program c = some f → ¬ R.props.contains f = true →
+      LinkRep (cmpSorts R.program) O R.program f tps x →
+      Inox.Quotient.BoolRep O R.program (LinkRep (cmpSorts R.program) O R.program) f tps x)
+    (hQt : QuotKinds R.program (L.ctorKinds R) (typedInsts R L es).contains (L.instTargs R) L.srt)
+    (hKt : KindTys R.program (L.ctorKinds R) (typedInsts R L es).contains (L.instTargs R) L.srt)
+    (hD : Inox.Quotient.DetFields O R.program (Inox.Quotient.inList (quotInsts R L)))
+    (hDi : Inox.Quotient.InvDet O R.program (Inox.Quotient.inList (quotInsts R L)))
+    (H : ClassHyps O R.program (linkProgram R r L) (quotVals (cmpSorts R.program) O R L es F)
+      (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) es.contains (L.sig R).eqSorts (L.sig R).clSorts (L.instTargs R) L.srt
+      (quotData (dataOf r) L) (Inox.Quotient.fieldShapes R.program) (LinkRep (cmpSorts R.program) O R.program)
+      (dataOf r) (foDatas (dataOf r))) :
+    CapMembers (cmpSorts R.program) O R L es F := by
+  intro k T hc v w x hv hw hx hy
+  have he : ∀ v, isCap R.program v = true → linkCap (cmpSorts R.program) O R F v =
+      Inox.Quotient.capDeep R.program (Inox.Quotient.capRep O R.program (Inox.Quotient.fieldShapes R.program)
+        (LinkRep (cmpSorts R.program) O R.program)) v := fun v hv => by
+    simp only [linkCap, capMem, hv, ite_true, funext (Inox.Quotient.capOf_with (linkCh_agrees (F := F)).2.1)]
+  obtain ⟨-, i1, i2, h1, h2, h3⟩ := capCls_same H hTW hS hbr hQt hKt hD hDi hc hv hw hx hy rfl
+  rw [he v i1, he w i2]
+  exact ⟨h2, h3, h1⟩
 
 end
 

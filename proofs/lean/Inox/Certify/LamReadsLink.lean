@@ -73,9 +73,11 @@ def capReads (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List
     | some (.Variable y, k) => (paramRead R r L Q es W calls p.1 k p.2).map (·, y)
     | _ => none
 
-/-- The variables of `xs` that `Γ` gives function values for. -/
-def codeVars (Γ : Id → Option (Expr × LK)) (xs : List Id) : List Id := xs.filter fun x => match Γ x with
-  | some (_, .code _) => true
+/-- The variables of `xs` that `Γ` gives function values for, which the input applies to their arguments
+themselves (`Link.plainDisp`). -/
+def codeVars (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (xs : List Id) : List Id :=
+  xs.filter fun x => match Γ x with
+  | some (_, .code g) => L.plainDisp R g
   | _ => false
 
 /-- The lambda of `q`, of the parameters `ps` and the body `b`, whose dispatcher is `h`, with the lowering of its
@@ -108,7 +110,7 @@ def lamReadsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
           repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           fnFreeT u && adtsCmpT P u && eqTyCheck (dataOf r) (sigOf q.eq).ret &&
           (readNamed P rs named).any (SameBody.sameBody (ids ++ crds.map (·.1.x)) b) && rs.all (fun r => rs.all fun r' => !occurs_free r.1.1 (readTerm P r'.1.2.2 r'.2 r'.1.2.1)) &&
-          heldA (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) (codeVars Γ' (ids ++ X)) named &&
+          heldA (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) (codeVars R L Γ' (ids ++ X)) named &&
           lamLowersB (L.sig R) Γ' named e k && decide (crds.map (·.1.x)).Nodup && crds.all (fun c =>
             repKind (comparedSorts es.contains (L.sig R).clSorts) (.data c.1.sd) &&
               keysIn (L.sig R).eqSorts (.data c.1.sd)) && (!rds.isEmpty || !exprBeq e (Inox.Bridge.bodyOf q.eq)) then
@@ -721,7 +723,9 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
       obtain ⟨v', hv', hc, -⟩ := hE' f _ _ hg
       cases hv.symm.trans hv'
       cases hc with
-      | code hc => exact resultApps_sub hO rfl hc.2.1 m2 ws'
+      | code hc => exact resultApps_sub hO rfl hc.2.1 (fun v => by
+        simp only [Inox.Quotient.argMem, linkCh_choice.2, linkFns_plain hO (codeTy_val hc.1).1 hf,
+          Bool.false_eq_true, ite_false]) m2 ws'
     · cases hf
   obtain ⟨hh2, v', B', hv', hB'⟩ := (lamLowersB_sound hlow).elim
     (fun h => H.lowers.expr0 hO hTW H.source H.apps h hE' rfl hu4)

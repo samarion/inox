@@ -476,7 +476,9 @@ theorem quotDivs_up {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : V
       (divApps ((quotDivLams R L Γ xs).map Prod.fst) ((quotDivLams R L Γ xs).map Prod.snd) b) := by
   have hprim : ∀ w, Inox.Encoded.IsPrim w = true → linkCap E O R F w = w := fun w hw => by
     cases w <;> simp only [Inox.Encoded.IsPrim, Bool.false_eq_true] at hw <;> rfl
-  refine divApps_up hO (F := F) rfl (q := linkCap E O R F) hprim (fun _ => rfl) (fun q hq env hfix => ?_) b
+  refine divApps_up hO (F := F) rfl (fun f w hw => by
+    unfold Inox.Quotient.argMem; split <;> [exact hprim w hw; rfl]) (q := linkCap E O R F) hprim (fun _ => rfl)
+    (fun q hq env hfix => ?_) b
   obtain ⟨q, hm, rfl⟩ := List.mem_map.mp hq
   obtain ⟨c, g, i, p, e, k, hlf, -, hla, hp, hΓ, hxs, hk, hld⟩ := quotDivLams_spec hm
   obtain ⟨tys, vars'⟩ := env

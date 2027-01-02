@@ -159,14 +159,14 @@ theorem UnintLow.unsT (hU : UnintLow CT S C Cd Gs G O Ps) : ∀ f θ c g, S.unin
 
 /-- The calls of the uninterpreted functions in the semantics have what the graph of the query answers. -/
 theorem UnintLow.sem (hU : UnintLow CT S C Cd Gs G O Ps) (hAp : AppsOk Gs G O Ps S C Cd CT) :
-    ∀ u c g ks k, S.unints u = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs vs' r,
+    ∀ u c g ks k, S.unints u = some (c, g) → S.apps g = some (ks, k) → k.primLike = true → ∀ fuel vs vs' r,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         unintSem O Ps fuel u vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ j gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-            ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := fun u c g ks k h hk fuel vs vs' r hH hv hr => by
+            ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := fun u c g ks k h hk hkp fuel vs vs' r hH hv hr => by
   obtain ⟨w, j, B, gc, h1, h2, h3, h4, h5, -, -, h6⟩ := hU u [] c g (.inl ⟨rfl, h⟩) (.inr (.inr ⟨rfl, fuel, vs, r, hr⟩))
   obtain ⟨m, hm⟩ := h6 rfl _ _ _ hr
-  obtain ⟨h0, r', hr', hg⟩ := hAp.sem g ks k hk w h1 j B h2 h3 vs vs' hH hv m r hm
+  obtain ⟨h0, r', hr', hg⟩ := hAp.sem g ks k hk hkp w h1 j B h2 h3 vs vs' hH hv m r hm
   exact ⟨h0, r', hr', j, gc, h4, h5, hg⟩
 
 /-- Under partial functions, the calls of the lowered program get stuck where those of the input do. -/

@@ -56,6 +56,8 @@ structure Choice (O : Oracle) (P : Program) (F : Id → List Ty → Option (List
     Veq O P a b true → ch a = ch b
   /-- The member that closures capture in place of a value is the one of `capRep`. -/
   cap : ∀ v, ch (.TupleV [v]) = .TupleV [capRep O P F Rep v]
+  /-- The choice says whether a function value is applied to these members. -/
+  args : ∀ f v, ch (.TupleV [f, v]) = .BoolV (capsArgs ch f)
   /-- Equivalent values have the same chosen member, where they are representations alike and the
   answers of the oracle are alike on equivalent questions. -/
   code : O.Respects → Respecting QEquiv.SQ O.answer → RespRep P Rep → ∀ {a b},
@@ -234,6 +236,7 @@ theorem choice_least (hO : O.Sound) (hL : Laws O Ps Rep) :
     obtain ⟨rfl, rfl⟩ := hasS_adt_unique ha h1
     exact ⟨h2, h3⟩
   cap _ := rfl
+  args _ _ := rfl
   eq s tps a b ha hb h := by
     have e : ∀ {a}, HasS O Ps F Rep (.adt s tps) a →
         least O Ps F Rep a = Classical.epsilon (Least O Ps F Rep a) := fun h => by cases h <;> rfl
@@ -258,6 +261,20 @@ theorem choice_least (hO : O.Sound) (hL : Laws O Ps Rep) :
       exact ⟨s, tps, hasS_ev hR hs h1 hab, h2, (veq_ev hR hab).1 h3,
         fun y hy hby => h4 y hy ((veq_ev hR hab).2 hby)⟩
     exact propext ⟨go hab, go (Equivalent.eqv_symm hab)⟩
+
+/-- A choice where the function values that are applied to the members of their arguments are those of `p`. -/
+theorem Choice.mark {ch : Value → Value} (h : Choice O Ps F Rep ch) {p : Value → Bool}
+    (hp : ∀ {v w}, equiv_value v w = true → p v = p w) : Choice O Ps F Rep (markFns p ch) where
+  mem s tps a ha := by
+    have e : markFns p ch a = ch a := by cases ha <;> rfl
+    rw [e]; exact h.mem s tps a ha
+  eq s tps a b ha hb hab := by
+    have e : markFns p ch a = ch a := by cases ha <;> rfl
+    have e' : markFns p ch b = ch b := by cases hb <;> rfl
+    rw [e, e']; exact h.eq s tps a b ha hb hab
+  cap v := h.cap v
+  args _ _ := rfl
+  code hR hqa hs := fun {a b} hab => markFns_ev hab hp (h.code hR hqa hs hab)
 
 /-- The lists of values that are each related to some value are the first components of a list of
 related pairs. -/

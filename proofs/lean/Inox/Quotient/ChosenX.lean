@@ -280,15 +280,24 @@ noncomputable def leastX (O : Oracle) (P : Program) (F : Id → List Ty → Opti
   withCaps (capRep O P F Rep) (fun a => Classical.epsilon (LeastX O P F Rep a)) a
 
 /-- `ch` chooses the least members of the classes of the values of the shapes of sorts (`leastX`), and those
-that closures capture (`capRep`). It may choose any member of the classes of other values. -/
+that closures capture (`capRep`), and it says which function values are applied to
+these (`capsArgs`). It may choose any member of the classes of other values. -/
 def AgreesX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) (ch : Value → Value) : Prop :=
   (∀ s tps a, HasX O P F Rep (.adt s tps) a → ch a = leastX O P F Rep a) ∧
-    ∀ v, ch (.TupleV [v]) = .TupleV [capRep O P F Rep v]
+    (∀ v, ch (.TupleV [v]) = .TupleV [capRep O P F Rep v]) ∧
+      ∀ f v, ch (.TupleV [f, v]) = .BoolV (capsArgs ch f)
 
 theorem agreesX_leastX {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
     {Rep : Id → List Ty → Value → Prop} : AgreesX O P F Rep (leastX O P F Rep) :=
-  ⟨fun _ _ _ _ => rfl, fun _ => rfl⟩
+  ⟨fun _ _ _ _ => rfl, fun _ => rfl, fun _ _ => rfl⟩
+
+theorem AgreesX.mark {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+    {Rep : Id → List Ty → Value → Prop} {ch : Value → Value} (h : AgreesX O P F Rep ch) (p : Value → Bool) :
+    AgreesX O P F Rep (markFns p ch) :=
+  ⟨fun s tps a ha => by
+    have e : markFns p ch a = ch a := by cases ha <;> rfl
+    rw [e]; exact h.1 s tps a ha, h.2.1, fun _ _ => rfl⟩
 
 section
 variable {O : Oracle} {Ps : Program} {F : Id → List Ty → Option (List Shape)}

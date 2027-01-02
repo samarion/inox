@@ -1068,6 +1068,140 @@ theorem clsTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
 
 theorem clsArgOk_interps : clsArgOk { R with interps := is } L = clsArgOk R L := rfl
 
+section
+variable {fs fs' : List FunDef} {cs : List Constructor} {ss : List ADTSort} {i i' : List Interpretation}
+  {b b' : FunctionEquality} {T T' : FunctionTypes}
+
+mutual
+theorem capInstsIn_congr : ∀ t : Ty, Inox.Quotient.capInstsIn (.Program fs cs ss i b T) t =
+    Inox.Quotient.capInstsIn (.Program fs' cs ss i' b' T') t
+  | .TupleType ts => by simp only [Inox.Quotient.capInstsIn]; exact capInstsAll_congr ts
+  | .ADTType s θ => by simp only [Inox.Quotient.capInstsIn]; rfl
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
+  | .RefinementType _ _ _ | .SigmaType _ _ | .FunctionType _ _ | .PiType _ _ | .PropType => by
+    simp only [Inox.Quotient.capInstsIn]
+theorem capInstsAll_congr : ∀ ts : List Ty, Inox.Quotient.capInstsAll (.Program fs cs ss i b T) ts =
+    Inox.Quotient.capInstsAll (.Program fs' cs ss i' b' T') ts
+  | [] => by simp only [Inox.Quotient.capInstsAll]
+  | t :: ts => by simp only [Inox.Quotient.capInstsAll, capInstsIn_congr t, capInstsAll_congr ts]
+end
+
+mutual
+theorem capTyB_congr (leaf : Ty → Bool) (W : List (Id × List Ty)) : ∀ t : Ty,
+    Inox.Quotient.capTyB (.Program fs cs ss i b T) leaf W t = Inox.Quotient.capTyB (.Program fs' cs ss i' b' T') leaf W t
+  | .TupleType ts => by
+    simp only [Inox.Quotient.capTyB, capTysB_congr leaf W ts]
+    rfl
+  | .ADTType s θ => by simp only [Inox.Quotient.capTyB]; rfl
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
+  | .RefinementType _ _ _ | .SigmaType _ _ | .FunctionType _ _ | .PiType _ _ | .PropType => by
+    simp only [Inox.Quotient.capTyB]
+theorem capTysB_congr (leaf : Ty → Bool) (W : List (Id × List Ty)) : ∀ ts : List Ty,
+    Inox.Quotient.capTysB (.Program fs cs ss i b T) leaf W ts = Inox.Quotient.capTysB (.Program fs' cs ss i' b' T') leaf W ts
+  | [] => by simp only [Inox.Quotient.capTysB]
+  | t :: ts => by simp only [Inox.Quotient.capTysB, capTyB_congr leaf W t, capTysB_congr leaf W ts]
+end
+
+theorem capInsts_congr : ∀ (n : Nat) (W : List (Id × List Ty)), Inox.Quotient.capInsts (.Program fs cs ss i b T) n W =
+    Inox.Quotient.capInsts (.Program fs' cs ss i' b' T') n W
+  | 0, _ => rfl
+  | n + 1, W => by
+    have h : Inox.Quotient.capInstsAll (.Program fs cs ss i b T) = Inox.Quotient.capInstsAll (.Program fs' cs ss i' b' T') :=
+      funext capInstsAll_congr
+    simp only [Inox.Quotient.capInsts, h, capInsts_congr n]
+    rfl
+
+/-- Which types closures capture deeply only reads the constructors and the sorts of the program. -/
+theorem capDeepTy_congr (leaf det : Ty → Bool) (t : Ty) :
+    Inox.Quotient.capDeepTy (.Program fs cs ss i b T) leaf det t =
+      Inox.Quotient.capDeepTy (.Program fs' cs ss i' b' T') leaf det t := by
+  have h : ∀ W, Inox.Quotient.capTysB (.Program fs cs ss i b T) leaf W =
+      Inox.Quotient.capTysB (.Program fs' cs ss i' b' T') leaf W := fun W => funext (capTysB_congr leaf W)
+  have h' : ∀ W, Inox.Quotient.capInst (.Program fs cs ss i b T) leaf det W =
+      Inox.Quotient.capInst (.Program fs' cs ss i' b' T') leaf det W := fun W => by
+    funext p
+    simp only [Inox.Quotient.capInst, h]
+    rfl
+  simp only [Inox.Quotient.capDeepTy, capInstsIn_congr (fs' := fs') (i' := i') (b' := b') (T' := T') t,
+    capInsts_congr (fs' := fs') (i' := i') (b' := b') (T' := T'), h',
+    capTyB_congr (fs' := fs') (i' := i') (b' := b') (T' := T') leaf]
+  rfl
+end
+
+/-- Which types of functions take quotients and give function values only reads the constructors and the sorts of the
+program. -/
+theorem capFnB_interps : Inox.Quotient.capFnB ({ R with interps := is } : InputRead).program = Inox.Quotient.capFnB R.program := by
+  have h1 : Inox.Quotient.ctors ({ R with interps := is } : InputRead).program = Inox.Quotient.ctors R.program := rfl
+  have h2 : sorts ({ R with interps := is } : InputRead).program = sorts R.program := rfl
+  have h3 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h4 : ctorSort ({ R with interps := is } : InputRead).program = ctorSort R.program := rfl
+  have h5 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  have h6 : Inox.Quotient.quotTyB ({ R with interps := is } : InputRead).program = Inox.Quotient.quotTyB R.program := by
+    funext T; cases T <;> rfl
+  have h : ∀ p n, Inox.Quotient.hasPart ({ R with interps := is } : InputRead).program p n =
+      Inox.Quotient.hasPart R.program p n := fun p n => by
+    induction n with
+    | zero => rfl
+    | succ n ih => funext T; unfold Inox.Quotient.hasPart; rw [ih, h1, h3, h4, h5]
+  funext T
+  cases T <;> try rfl
+  simp only [Inox.Quotient.capFnB, h, h6, h2]
+
+theorem plainFnB_interps : Inox.Quotient.plainFnB ({ R with interps := is } : InputRead).program =
+    Inox.Quotient.plainFnB R.program := by
+  have h1 : Inox.Quotient.ctors ({ R with interps := is } : InputRead).program = Inox.Quotient.ctors R.program := rfl
+  have h2 : sorts ({ R with interps := is } : InputRead).program = sorts R.program := rfl
+  have h3 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h4 : ctorSort ({ R with interps := is } : InputRead).program = ctorSort R.program := rfl
+  have h5 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  have h6 : Inox.Quotient.quotTyB ({ R with interps := is } : InputRead).program = Inox.Quotient.quotTyB R.program := by
+    funext T; cases T <;> rfl
+  have h7 : ∀ p, Inox.Quotient.noInst ({ R with interps := is } : InputRead).program p =
+      Inox.Quotient.noInst R.program p := fun _ => rfl
+  have h : ∀ n W, Inox.Quotient.instsIn ({ R with interps := is } : InputRead).program n W =
+      Inox.Quotient.instsIn R.program n W := fun n => by
+    induction n with
+    | zero => exact fun _ => rfl
+    | succ n ih => intro W; simp only [Inox.Quotient.instsIn, ih, h1, h3, h4, h5]
+  have h8 : ∀ p, Inox.Quotient.noPart ({ R with interps := is } : InputRead).program p =
+      Inox.Quotient.noPart R.program p := fun p => by
+    funext T; simp only [Inox.Quotient.noPart, h, h7, h2]
+  funext T
+  cases T <;> try rfl
+  simp only [Inox.Quotient.plainFnB, h8, h6]
+
+theorem capKdOk_interps : capKdOk { R with interps := is } L es = capKdOk R L es := by
+  have h0 : capClsTy ({ R with interps := is } : InputRead).program = capClsTy R.program := capClsTy_congr rfl rfl
+  have h1 : Inox.Quotient.cmpSorts ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.cmpSorts R.program := Inox.Quotient.cmpSorts_congr rfl rfl
+  have h2 : ∀ leaf det t, Inox.Quotient.capDeepTy ({ R with interps := is } : InputRead).program leaf det t =
+      Inox.Quotient.capDeepTy R.program leaf det t := fun leaf det t => capDeepTy_congr leaf det t
+  have h3 : ∀ E det, Inox.Quotient.capLeafB ({ R with interps := is } : InputRead).program E det =
+      Inox.Quotient.capLeafB R.program E det := fun _ _ => rfl
+  funext k T
+  simp only [capKdOk, h0, h1, h2, h3, quotInsts_interps, typedInsts_interps]
+  rfl
+
+theorem capArgOk_interps : capArgOk { R with interps := is } L es = capArgOk R L es := by
+  have h : ∀ g, erase (L.dTy { R with interps := is } g) = erase (L.dTy R g) := fun _ => rfl
+  have h' : L.argTy { R with interps := is } = L.argTy R := rfl
+  funext k
+  cases k <;> simp only [capArgOk, capKdOk_interps, holdBaseB_interps, h, h']
+
+theorem capDisp_interps : L.capDisp { R with interps := is } = L.capDisp R := by
+  funext g
+  unfold Link.capDisp
+  rw [capFnB_interps]
+  rfl
+
+theorem plainDisp_interps : L.plainDisp { R with interps := is } = L.plainDisp R := by
+  funext g
+  unfold Link.plainDisp
+  rw [plainFnB_interps]
+  rfl
+
 theorem dispAt_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
     dispAt { R with interps := is } r L es g ks k = dispAt R r L es g ks k := by
   let _ : ByResults := ⟨false, [], []⟩
@@ -1077,7 +1211,8 @@ theorem dispAt_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
   have h5 : L.clTyped { R with interps := is } = L.clTyped R := rfl
   have h6 : L.typedArgs { R with interps := is } = L.typedArgs R := rfl
   simp only [dispAt, h4, clsDisp_interps, clsTyB_interps, clsArgOk_interps, dispArgOk_interps, dispTyB_interps,
-    typedInsts_interps, sig_interps, codeRes_interps, mixRes_interps, holdLowB_interps, holdKB_interps, holdTyped_interps, h2, h3, h5, h6]
+    typedInsts_interps, sig_interps, codeRes_interps, mixRes_interps, holdLowB_interps, holdKB_interps, holdTyped_interps,
+    plainDisp_interps, capDisp_interps, capArgOk_interps, h2, h3, h5, h6]
 
 theorem clsFieldB_congr {P P' : Program} (h : Inox.Quotient.cmpSorts P = Inox.Quotient.cmpSorts P') :
     clsFieldB P = clsFieldB P' := by
@@ -1212,78 +1347,9 @@ theorem plainInsts_interps : ∀ n W, plainInsts ({ R with interps := is } : Inp
   | 0, _ => rfl
   | n + 1, W => by simp only [plainInsts, plainInst_interps, plainInsts_interps n]
 
-section
-variable {fs fs' : List FunDef} {cs : List Constructor} {ss : List ADTSort} {i i' : List Interpretation}
-  {b b' : FunctionEquality} {T T' : FunctionTypes}
-
-mutual
-theorem capInstsIn_congr : ∀ t : Ty, Inox.Quotient.capInstsIn (.Program fs cs ss i b T) t =
-    Inox.Quotient.capInstsIn (.Program fs' cs ss i' b' T') t
-  | .TupleType ts => by simp only [Inox.Quotient.capInstsIn]; exact capInstsAll_congr ts
-  | .ADTType s θ => by simp only [Inox.Quotient.capInstsIn]; rfl
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
-  | .RefinementType _ _ _ | .SigmaType _ _ | .FunctionType _ _ | .PiType _ _ | .PropType => by
-    simp only [Inox.Quotient.capInstsIn]
-theorem capInstsAll_congr : ∀ ts : List Ty, Inox.Quotient.capInstsAll (.Program fs cs ss i b T) ts =
-    Inox.Quotient.capInstsAll (.Program fs' cs ss i' b' T') ts
-  | [] => by simp only [Inox.Quotient.capInstsAll]
-  | t :: ts => by simp only [Inox.Quotient.capInstsAll, capInstsIn_congr t, capInstsAll_congr ts]
-end
-
-mutual
-theorem capTyB_congr (leaf : Ty → Bool) (W : List (Id × List Ty)) : ∀ t : Ty,
-    Inox.Quotient.capTyB (.Program fs cs ss i b T) leaf W t = Inox.Quotient.capTyB (.Program fs' cs ss i' b' T') leaf W t
-  | .TupleType ts => by
-    simp only [Inox.Quotient.capTyB, capTysB_congr leaf W ts]
-    rfl
-  | .ADTType s θ => by simp only [Inox.Quotient.capTyB]; rfl
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
-  | .RefinementType _ _ _ | .SigmaType _ _ | .FunctionType _ _ | .PiType _ _ | .PropType => by
-    simp only [Inox.Quotient.capTyB]
-theorem capTysB_congr (leaf : Ty → Bool) (W : List (Id × List Ty)) : ∀ ts : List Ty,
-    Inox.Quotient.capTysB (.Program fs cs ss i b T) leaf W ts = Inox.Quotient.capTysB (.Program fs' cs ss i' b' T') leaf W ts
-  | [] => by simp only [Inox.Quotient.capTysB]
-  | t :: ts => by simp only [Inox.Quotient.capTysB, capTyB_congr leaf W t, capTysB_congr leaf W ts]
-end
-
-theorem capInsts_congr : ∀ (n : Nat) (W : List (Id × List Ty)), Inox.Quotient.capInsts (.Program fs cs ss i b T) n W =
-    Inox.Quotient.capInsts (.Program fs' cs ss i' b' T') n W
-  | 0, _ => rfl
-  | n + 1, W => by
-    have h : Inox.Quotient.capInstsAll (.Program fs cs ss i b T) = Inox.Quotient.capInstsAll (.Program fs' cs ss i' b' T') :=
-      funext capInstsAll_congr
-    simp only [Inox.Quotient.capInsts, h, capInsts_congr n]
-    rfl
-
-/-- Which types closures capture deeply only reads the constructors and the sorts of the program. -/
-theorem capDeepTy_congr (leaf det : Ty → Bool) (t : Ty) :
-    Inox.Quotient.capDeepTy (.Program fs cs ss i b T) leaf det t =
-      Inox.Quotient.capDeepTy (.Program fs' cs ss i' b' T') leaf det t := by
-  have h : ∀ W, Inox.Quotient.capTysB (.Program fs cs ss i b T) leaf W =
-      Inox.Quotient.capTysB (.Program fs' cs ss i' b' T') leaf W := fun W => funext (capTysB_congr leaf W)
-  have h' : ∀ W, Inox.Quotient.capInst (.Program fs cs ss i b T) leaf det W =
-      Inox.Quotient.capInst (.Program fs' cs ss i' b' T') leaf det W := fun W => by
-    funext p
-    simp only [Inox.Quotient.capInst, h]
-    rfl
-  simp only [Inox.Quotient.capDeepTy, capInstsIn_congr (fs' := fs') (i' := i') (b' := b') (T' := T') t,
-    capInsts_congr (fs' := fs') (i' := i') (b' := b') (T' := T'), h',
-    capTyB_congr (fs' := fs') (i' := i') (b' := b') (T' := T') leaf]
-  rfl
-end
-
 theorem capsClsB_interps : capsClsB { R with interps := is } L es = capsClsB R L es := by
-  have h0 : capClsTy ({ R with interps := is } : InputRead).program = capClsTy R.program := capClsTy_congr rfl rfl
-  have h1 : Inox.Quotient.cmpSorts ({ R with interps := is } : InputRead).program =
-      Inox.Quotient.cmpSorts R.program := Inox.Quotient.cmpSorts_congr rfl rfl
-  have h2 : ∀ leaf det t, Inox.Quotient.capDeepTy ({ R with interps := is } : InputRead).program leaf det t =
-      Inox.Quotient.capDeepTy R.program leaf det t := fun leaf det t => capDeepTy_congr leaf det t
-  have h3 : ∀ E det, Inox.Quotient.capLeafB ({ R with interps := is } : InputRead).program E det =
-      Inox.Quotient.capLeafB R.program E det := fun _ _ => rfl
   have h4 : ∀ T, capClsOk { R with interps := is } L es T = capClsOk R L es T := fun T => by
-    simp only [capClsOk, h0, h1, h2, h3, quotInsts_interps, typedInsts_interps]
+    simp only [capClsOk, capKdOk_interps]
     rfl
   simp only [capsClsB, h4, capCollQ_interps]
   rfl
@@ -1630,8 +1696,11 @@ theorem quotLamReads_interps :
     have h5 : ∀ W, capReads { R with interps := is } r L Q es W = capReads R r L Q es W := fun W => by
       funext calls Γ xs n
       simp only [capReads, h1]
+    have h9 : codeVars { R with interps := is } L = codeVars R L := by
+      unfold codeVars
+      rw [plainDisp_interps]
     unfold lamReadsOf
-    simp only [ha, h1, h5, h2, h6, h7, sig_interps, runsB_interps, typedInsts_interps, flatInsts_interps, adtsCmpT_interps]
+    simp only [ha, h1, h5, h9, h2, h6, h7, sig_interps, runsB_interps, typedInsts_interps, flatInsts_interps, adtsCmpT_interps]
   have h4 : quotLiftOk { R with interps := is } r L es = quotLiftOk R r L es := quotLiftOk_interps R is r L es
   have h8 : passedCaps { R with interps := is } L = passedCaps R L := by
     funext c

@@ -91,11 +91,11 @@ theorem UpIn.at (hO : O.Sound) {E : Env → Prop} {e e' : Expr} (h : UpIn G O P 
 theorem UpIn.refl {E : Env → Prop} {e : Expr} : UpIn G O P E e e := fun n _ _ _ h => ⟨n, h⟩
 
 /-- The application of a function value of `F` has the result that it has without a graph. -/
-theorem resultApps_ok (hO : O.Sound) (hG : G.app = resultApps O P F) {f : Value} (hF : F f) {n m : Int}
-    {vs : List Value} {v : Value} (hm : 0 < m) (h : fapply noGraph O P n f vs = .Ok v) :
+theorem resultApps_ok {q : Value → Value → Value} (hO : O.Sound) (hG : G.app = resultApps O P F q) {f : Value} (hF : F f)
+    {n m : Int} {vs : List Value} {v : Value} (hm : 0 < m) (h : fapply noGraph O P n f (vs.map (q f)) = .Ok v) :
     fapply G O P m f vs = .Ok v := by
-  have hx : ∃ v n, fapply noGraph O P n f vs = .Ok v := ⟨v, n, h⟩
-  have ha := resultApps_some (O := O) (P := P) hF
+  have hx : ∃ v n, fapply noGraph O P n f (vs.map (q f)) = .Ok v := ⟨v, n, h⟩
+  have ha := resultApps_some (O := O) (P := P) (q := q) hF
   rw [← hG] at ha
   unfold fapplyA
   simp only [ha, ite_eq_right (show ¬ m ≤ 0 by omega)]
@@ -130,7 +130,8 @@ theorem divOf?_spec {t a d : Expr} {i : Nat} (h : divOf? t = some (i, a, d)) : t
 
 open Classical in
 /-- **The application of a lambda that divides has the value of the division.** -/
-theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → Value}
+theorem divApp_up {qa : Value → Value → Value} (hO : O.Sound) (hG : G.app = resultApps O P F qa)
+    (hqa : ∀ f w, Inox.Encoded.IsPrim w = true → qa f w = w) {q : Value → Value}
     (hq : ∀ w, Inox.Encoded.IsPrim w = true → q w = w) (hclo : ∀ v, G.clo v = if F v then mapCaps q v else v)
     {E : Env → Prop} {ds : List (List Param × Expr)}
     (hF : ∀ d ∈ ds, ∀ env, E env → F (mapCaps q (.ClosureV d.1 d.2 (capture env (.Lambda d.1 d.2)))))
@@ -177,7 +178,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
       match i, hi with
       | 0, _ | 1, _ | 2, _ => simp only [divOp, fevalA, hva] at hv; cases hv
   -- the lambda captures the divisor only, a primitive value, which the closure keeps
-  have hwp : Inox.Encoded.IsPrim w = true := by
+  have hwp : Inox.Encoded.IsPrim w = true ∧ Inox.Encoded.IsPrim va = true := by
     have hop := hop 1
     obtain ⟨rfl, hi⟩ := divOf?_spec hb
     have hx : lookup_var (append_env [.Binding x va] vars) x = .Ok va := by simp [append_env, lookup_var]
@@ -185,7 +186,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
     match i, hi with
     | 0, _ | 1, _ | 2, _ =>
       simp only [divOp, fevalA, env_vars, hx, hy] at hop
-      cases va <;> cases w <;> first | rfl | cases hop
+      cases va <;> cases w <;> first | exact ⟨rfl, rfl⟩ | cases hop
   have hmap : mapCaps q (.ClosureV [.Param x T] b (capture (.Env tys vars) (.Lambda [.Param x T] b))) =
       .ClosureV [.Param x T] b (capture (.Env tys vars) (.Lambda [.Param x T] b)) := by
     rw [capture_map]
@@ -199,7 +200,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
           Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not, Inox.Local.fv_closed z hT] at hz
         grind
     rw [lookup_mapBind, hw]
-    simp only [hq w hwp]
+    simp only [hq w hwp.1]
   rw [hmap] at hFc
   have hcl : G.clo (.ClosureV [.Param x T] b (capture (.Env tys vars) (.Lambda [.Param x T] b))) =
       .ClosureV [.Param x T] b (capture (.Env tys vars) (.Lambda [.Param x T] b)) := by
@@ -208,6 +209,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
   rw [fevalA]
   simp only [fevalA, feval_listA, hcl, (feval_mono_all hO (show n ≤ max n 1 by omega) _ _).ok hva]
   refine resultApps_ok hO hG hFc (n := 1) (by omega) ?_
+  simp only [List.map_cons, List.map_nil, hqa _ va hwp.2]
   rw [fapply_capture asmC_local, fapplyA_closure, dite_eq_right (by omega)]
   simp only [param_ids, bind_all]
   exact hop _
@@ -231,7 +233,8 @@ local macro "div_step " G:ident O:ident P:ident N:ident env:ident a:ident b:iden
 open Classical in
 /-- **A body has its value with the applications of the lambdas `ds` in the places of divisions**, in a graph
 that answers the closures of these, in the environments of `FixedAt`. -/
-theorem divApps_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → Value}
+theorem divApps_up {qa : Value → Value → Value} (hO : O.Sound) (hG : G.app = resultApps O P F qa)
+    (hqa : ∀ f w, Inox.Encoded.IsPrim w = true → qa f w = w) {q : Value → Value}
     (hq : ∀ w, Inox.Encoded.IsPrim w = true → q w = w) (hclo : ∀ v, G.clo v = if F v then mapCaps q v else v) {Y : List Id} {l : Id → Result Value}
     {ds : List (List Param × Expr)}
     (hF : ∀ d ∈ ds, ∀ env, FixedAt Y l env → F (mapCaps q (.ClosureV d.1 d.2 (capture env (.Lambda d.1 d.2))))) :
@@ -257,7 +260,7 @@ theorem divApps_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value →
     cases hd : divApp? ds i (divApps ds Y a) b with
     | none => exact h
     | some t' =>
-      refine trans h (divApp_up hO hG hq hclo hF (i := i) (a := divApps ds Y a) (d := b) ?_ hd)
+      refine trans h (divApp_up hO hG hqa hq hclo hF (i := i) (a := divApps ds Y a) (d := b) ?_ hd)
       have hb : divApps ds Y b = b := by
         unfold divApp? at hd
         split at hd

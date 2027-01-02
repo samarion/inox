@@ -111,17 +111,21 @@ theorem capRep_typed {v : Value} {T : Ty} (hT : erase T = T) :
 
 end
 
+/-- Equivalent values have the same types. -/
+theorem has_type_ev_closed {O : Oracle} {P : Program} (hqa : Respecting QEquiv.SQ O.answer) {v w : Value} {T : Ty}
+    (h : equiv_value v w = true) : O.has_type P (.Env [] []) v T = O.has_type P (.Env [] []) w T := by
+  obtain ⟨ps, hp, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self []) Equivalent.Diag.nil T
+  exact QEquiv.qe_eq hqa (q := .has_type P _ v T) (q' := .has_type P _ w T)
+    (.has_type h ⟨[], [], [], [], [], rfl, rfl, ps, hp, Equivalent.Rel.same hd fun x =>
+      Equivalent.lookup_refl [] x fun v _ => Equivalent.eqv_refl v⟩)
+
 /-- Equivalent values are of one class, where the representations and the types of equivalent values are
 alike. -/
 theorem capRep_ev (hR : O.Respects) (hqa : Respecting QEquiv.SQ O.answer) (hs : RespRep P Rep)
     {v w : Value}
     (h : equiv_value v w = true) : capRep O P F Rep v = capRep O P F Rep w := by
   have hT : ∀ {v w : Value} {T : Ty}, equiv_value v w = true →
-      O.has_type P (.Env [] []) v T = O.has_type P (.Env [] []) w T := fun {v w T} h => by
-    obtain ⟨ps, hp, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self []) Equivalent.Diag.nil T
-    exact QEquiv.qe_eq hqa (q := .has_type P _ v T) (q' := .has_type P _ w T)
-      (.has_type h ⟨[], [], [], [], [], rfl, rfl, ps, hp, Equivalent.Rel.same hd fun x =>
-        Equivalent.lookup_refl [] x fun v _ => Equivalent.eqv_refl v⟩)
+      O.has_type P (.Env [] []) v T = O.has_type P (.Env [] []) w T := fun h => has_type_ev_closed hqa h
   have hsB : RespRep P (BoolRep O P Rep) := ⟨fun h hv => ⟨hs.rep h hv.1, hv.2⟩, fun h => hs.sort h.1⟩
   unfold capRep
   congr 1
@@ -182,13 +186,29 @@ def capOf (ch : Value → Value) (v : Value) : Value :=
   | .TupleV [w] => w
   | _ => v
 
-/-- The choice that `e` makes, and `c` for the values that closures capture (`capOf`). -/
+/-- The choice that `e` makes, and `c` for the values that closures capture (`capOf`). It marks no function value
+(`capsArgs`). -/
 def withCaps (c e : Value → Value) : Value → Value
   | .TupleV [v] => .TupleV [c v]
+  | .TupleV [_, _] => .BoolV false
   | a => e a
 
 theorem withCaps_adt {c e : Value → Value} (k : Id) (tps : List Ty) (vs : List Value) :
     withCaps c e (.ADTV k tps vs) = e (.ADTV k tps vs) := rfl
+
+/-- Whether the function value `f` is applied to the members of the classes of its arguments that closures capture
+(`capOf`), by the choice `ch`, which says so for a pair of `f`. -/
+def capsArgs (ch : Value → Value) (f : Value) : Bool :=
+  match ch (.TupleV [f, .UnitV]) with
+  | .BoolV b => b
+  | _ => false
+
+/-- The choice `ch`, where the function values that are applied to the members of their arguments are those of `p`. -/
+def markFns (p : Value → Bool) (ch : Value → Value) : Value → Value
+  | .TupleV [f, _] => .BoolV (p f)
+  | a => ch a
+
+@[simp] theorem capsArgs_mark {p : Value → Bool} {ch : Value → Value} (f : Value) : capsArgs (markFns p ch) f = p f := rfl
 
 theorem capOf_with {ch c : Value → Value} (h : ∀ v, ch (.TupleV [v]) = .TupleV [c v]) (v : Value) :
     capOf ch v = c v := by simp only [capOf, h]
@@ -197,25 +217,43 @@ theorem withCaps_ev {c e : Value → Value} {a b : Value} (h : equiv_value a b =
     (hc : ∀ {v w}, equiv_value v w = true → c v = c w) (he : e a = e b) :
     withCaps c e a = withCaps c e b := by
   have hs := (Equivalent.eqv_iff _ _).1 h
-  unfold withCaps
-  split
-  · next v =>
+  cases a with
+  | TupleV vs =>
     obtain ⟨ws, rfl, hw⟩ := hs
-    match ws, hw with
-    | [w], hw =>
+    match vs, ws, hw with
+    | [], [], _ | _ :: _ :: _ :: _, _ :: _ :: _ :: _, _ => exact he
+    | [v], [w], hw =>
       simp only [Equivalent.values_cons, Bool.and_eq_true] at hw
-      simp only [hc hw.1]
-    | [], hw => simp at hw
-    | _ :: _ :: _, hw => simp at hw
-  · next ha =>
-    split
-    · next w =>
-      obtain ⟨ws, rfl, hw⟩ := (Equivalent.eqv_iff _ _).1 (Equivalent.eqv_symm h)
-      match ws, hw with
-      | [w], _ => exact absurd rfl (ha w)
-      | [], hw => simp at hw
-      | _ :: _ :: _, hw => simp at hw
-    · exact he
+      simp only [withCaps, hc hw.1]
+    | [_, _], [_, _], _ => rfl
+    | [], _ :: _, hw | _ :: _, [], hw | [_], _ :: _ :: _, hw | _ :: _ :: _, [_], hw | [_, _], _ :: _ :: _ :: _, hw
+    | _ :: _ :: _ :: _, [_, _], hw => simp at hw
+  | _ =>
+    have hb : withCaps c e b = e b := by
+      cases b with
+      | TupleV ws => exact absurd ((Equivalent.eqv_iff _ _).1 (Equivalent.eqv_symm h)) (by rintro ⟨_, hw, _⟩; cases hw)
+      | _ => rfl
+    exact he.trans hb.symm
+
+theorem markFns_ev {p : Value → Bool} {ch : Value → Value} {a b : Value} (h : equiv_value a b = true)
+    (hp : ∀ {v w}, equiv_value v w = true → p v = p w) (he : ch a = ch b) : markFns p ch a = markFns p ch b := by
+  have hs := (Equivalent.eqv_iff _ _).1 h
+  cases a with
+  | TupleV vs =>
+    obtain ⟨ws, rfl, hw⟩ := hs
+    match vs, ws, hw with
+    | [], [], _ | [_], [_], _ | _ :: _ :: _ :: _, _ :: _ :: _ :: _, _ => exact he
+    | [v, _], [w, _], hw =>
+      simp only [Equivalent.values_cons, Bool.and_eq_true] at hw
+      simp only [markFns, hp hw.1]
+    | [], _ :: _, hw | _ :: _, [], hw | [_], _ :: _ :: _, hw | _ :: _ :: _, [_], hw | [_, _], _ :: _ :: _ :: _, hw
+    | _ :: _ :: _ :: _, [_, _], hw => simp at hw
+  | _ =>
+    have hb : markFns p ch b = ch b := by
+      cases b with
+      | TupleV ws => exact absurd ((Equivalent.eqv_iff _ _).1 (Equivalent.eqv_symm h)) (by rintro ⟨_, hw, _⟩; cases hw)
+      | _ => rfl
+    exact he.trans hb.symm
 
 /-- The scalar types, but for characters, whose sets closures capture as they are. -/
 def scalarT : Ty → Bool
@@ -259,6 +297,33 @@ inductive HoldsQ (P : Program) : Ty → Prop where
   | bag {t : Ty} : HoldsQ P (.BagType t)
   | key {t u : Ty} : HoldsQ P t → HoldsQ P (.MapType t u)
   | val {t u : Ty} : HoldsQ P u → HoldsQ P (.MapType t u)
+
+/-- The type is one of `p`, or its values may hold values of such a type in tuples, sets, maps and constructions,
+but for those of quotients. -/
+inductive TyHas (P : Program) (p : Ty → Prop) : Ty → Prop where
+  | here {T : Ty} : p T → TyHas P p T
+  | tuple {ts : List Ty} {t : Ty} : t ∈ ts → TyHas P p t → TyHas P p (.TupleType ts)
+  | set {t : Ty} : TyHas P p t → TyHas P p (.SetType t)
+  | key {t u : Ty} : TyHas P p t → TyHas P p (.MapType t u)
+  | val {t u : Ty} : TyHas P p u → TyHas P p (.MapType t u)
+  | field {c s : Id} {θ ts : List Ty} {t : Ty} : ctorSort P c = some s → sort_equality P c = none →
+      fieldTys P c θ = some ts → t ∈ ts → TyHas P p t → TyHas P p (.ADTType s θ)
+
+/-- The values of the type are those of a quotient, or bags. -/
+def QuotTy (P : Program) : Ty → Prop
+  | .ADTType s _ => ∃ c, ctorSort P c = some s ∧ (sort_equality P c).isSome = true
+  | .BagType _ => True
+  | _ => False
+
+/-- The values of the type are function values. -/
+def ArrowTy : Ty → Prop
+  | .FunctionType _ _ => True
+  | _ => False
+
+/-- The function values from `Ts` to `U` take arguments that may hold values of quotients, and may give results that
+hold function values. The query has one code for the results on arguments of one class. -/
+def CapTy (P : Program) (Ts : List Ty) (U : Ty) : Prop :=
+  (∃ T ∈ Ts, TyHas P (QuotTy P) T) ∧ TyHas P ArrowTy U
 
 open Classical in
 mutual
@@ -305,6 +370,11 @@ theorem isCaps_eq {P : Program} : ∀ vs, isCaps P vs = vs.any (isCap P)
 (`capOf`), where `v` is of `isCap`. -/
 noncomputable def capMem (P : Program) (ch : Value → Value) (v : Value) : Value :=
   if isCap P v then capDeep P (capOf ch) v else v
+
+/-- What the function value `f` is applied to in place of the argument `v`: its member of `capMem`, where `f` is
+of `capsArgs`. -/
+noncomputable def argMem (P : Program) (ch : Value → Value) (f v : Value) : Value :=
+  if capsArgs ch f then capMem P ch v else v
 
 theorem mayRep_tuple {P : Program} (vs ws : List Value) : mayRep P (.TupleV vs) = mayRep P (.TupleV ws) := by
   have h : (fun t => headOf P t (.TupleV vs)) = fun t => headOf P t (.TupleV ws) := funext fun t => by
