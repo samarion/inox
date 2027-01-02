@@ -475,6 +475,12 @@ these steps follow from. The quotients inside of the fields of a variable, at an
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
+Where functions may have no value, the query has functions that say where the applications of a dispatcher
+fail. The graph of a link with quotients answers such a function by whether the dispatcher has no answer
+(`failsBy`, `Joined/QuotFails.lean`), where the types of its parameters hold no maps (`failsCheck`). The
+solver's clauses follow from two facts: an application that has a value doesn't fail (`failX`), and one
+that doesn't fail has a value, where its arguments have values (`failV`, `Certify/QuotFails.lean`).
+
 The representation of a quotient may hold values of other quotients. Not every construction of such a
 quotient has a class then, but those of representations whose quotient parts are their own classes do
 (`nestClasses_ok`, `Certify/NestLink.lean`): such a value is what one of the input is lowered to (`up_own`,

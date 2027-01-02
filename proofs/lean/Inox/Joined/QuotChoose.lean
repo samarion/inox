@@ -278,6 +278,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   -- the invariants of the sorts don't guard quantifiers here (`Link.firstOrder`), and those that the query
   -- assumes of the parts of its variables are those of `invsOf`; the other names of the lambdas are those whose
   -- codes the semantics knows (`lamsClosed`)
+  let nf0 := L.nf
   let L : Link := { L with
     lr := L.lr.filter fun p => R.codes (.Lambda p.2.1 p.2.2)
     quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
@@ -291,7 +292,10 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let L0 : Link := { L with ri := L.φ.map Prod.fst }
   let L : Link := { L0 with ri := Link.rinvOf R r (L.φ.length + 1) L0 }
   let L' : Link := { L with typSyms := L.chooseSyms R r Us }
-  some (if symsCheck R r L' Q then L' else L, es)
+  let L : Link := if symsCheck R r L' Q then L' else L
+  -- the functions that say where the applications of its dispatchers fail
+  let nf := nf0.filter fun p => nfCheck R r L p && failsCheck R r { L with nf := [p] } Q
+  some ({ L with nf }, es)
 
 /-- The refinements of the results of uninterpreted functions that the lowering may assume of their calls next to
 quotients (`urefsQuotCheck`). -/

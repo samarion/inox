@@ -14,6 +14,7 @@ public import Inox.Certify.NestLink
 public import Inox.Certify.PartLink
 public import Inox.Certify.ProgCalls
 public import Inox.Certify.QuotientRules
+public import Inox.Certify.QuotFails
 public import Inox.Certify.QuotLams
 public import Inox.Certify.LamReadsLink
 public import Inox.Certify.ReadForm
@@ -76,8 +77,11 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
      let Z := appPartsX R r L Q es
      let W := elemPartsX R r L Q es
      let U := symX R r L Q es ++ symElemsX R r L Q es
-     let N := calledX R r L Q es
-     let N' := calledV R r L Q es
+     let N0 := calledX R r L Q es
+     let N := fun J => N0 J ++ failX r L J
+     let N0' := calledV R r L Q es
+     let N1' := failV r L
+     let N' := fun J => N0' J ++ N1' J
      let A := atomX R r L
      queryRulesCheck R r L
       (fun J => (X J ++ (varX R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) ++ A)) ++
@@ -648,11 +652,13 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
           (fun s h => (Bool.or_eq_true _ _).mp h |>.elim
             (fun h => by simp only [quotXq, Bool.and_eq_true] at h; exact h.1) fun h => by simp [fnXq] at h)
           h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c) (atomX_hold hO hty H hsrc hS hP h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c)) fun hc => ?_,
-        fun q hq => (List.mem_append.mp hq).elim (hx.2 q) (calledV_ok hO (hTX _) hty hqt hh H.toQuotBase hS hP hsat.1 hctx hEB
+        fun q hq => (List.mem_append.mp hq).elim (hx.2 q) fun hq => (List.mem_append.mp hq).elim
+          (calledV_ok hO (hTX _) hty hqt hh H.toQuotBase hS hP hsat.1 hctx hEB
           (fun x T hx => bind_lookup_typed _ vs' bs hbs h4.1 x T hx)
           (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv
             (by obtain ⟨v', h, hT⟩ := bind_lookup_typed _ vs' bs hbs h4.1 x _ hx; cases hv.symm.trans h; exact hT))
-          hM.1.1 hM.1.2.1 hJ q)⟩
+          hM.1.1 hM.1.2.1 hJ q)
+          (failV_ok hO hty hS hP hsrc h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 H.fails hJ q)⟩
       have hlook := fun x T hx => bind_lookup_typed _ vs' bs hbs h4.1 x T hx
       have hty' : ∀ x T, (queryVars r).lookup x = some T → ∀ v, lookup_var bs x = .Ok v → HasV (dataOf r) v T :=
         fun x T hx v hv => by
@@ -674,9 +680,11 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
               (symElemsX_holds hO (hTX _) hty hqt hh hsrc H hbs hsat hlook
                 (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
                 hM.1.1 hM.1.2.2 hM.1.2.1 c))
-              (calledX_holds hO (hTX _) hty hqt hh H.toQuotBase hS hP hsat.1 hctx hEB hlook
-                (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
-                hM.1.1 hM.1.2.2 hM.1.2.1 hJ c)
+              fun hc => (List.mem_append.mp hc).elim
+                (calledX_holds hO (hTX _) hty hqt hh H.toQuotBase hS hP hsat.1 hctx hEB hlook
+                  (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
+                  hM.1.1 hM.1.2.2 hM.1.2.1 hJ c)
+                (failX_holds hty hS hsat.1 hM.1.1 H.fails hJ c)
       refine lamReadsX_holds hO hty hS hP (env := .Env [] bs)
         (fun b hb => quotLamReads_runs H hO (hTX _) hqt hh hty hsrc hS hP hbs
           hty' hsat.1 hM.1.1 hM.1.2.1 hb)
@@ -1005,7 +1013,7 @@ theorem stuckPartCheck_interps {cs : List Id} :
 unseal Inox.Joined.Link.rtypSym in
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
+  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree failsCheck
   simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps,
     stuckPartCheck_interps]
   rfl

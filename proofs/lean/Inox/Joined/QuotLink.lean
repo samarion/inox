@@ -50,11 +50,12 @@ open Inox.Encoded (FunIn)
 that it names by codes (`Link.lc`, `Link.lf`), which the dispatchers of the variables or those that the certificate
 states (`Link.wa`) apply, or the dispatchers of the results of the applications of curried variables
 (`Link.ψr`), no merges of maps, no operations on floating-point numbers, no
-typing symbols. Its typing functions (`Link.typFns`) are those that `typFnsQuotCheck` accepts. It may lower constant maps (`Link.cs`). -/
+typing symbols. Its typing functions (`Link.typFns`) are those that `typFnsQuotCheck` accepts. It may lower constant maps (`Link.cs`),
+and name the functions that say where applications fail (`Link.nf`). -/
 def Link.firstOrder (L : Link) : Bool :=
   L.invSorts.isEmpty && L.gt.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.tys.isEmpty &&
-  L.fps.isEmpty && L.nf.isEmpty && L.qf.isEmpty &&
+  L.fps.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && (L.jf.isEmpty && !L.looseLets))
 
 theorem Link.utypOf_nil {L : Link} (h : L.tys = []) (R : InputRead) (f : Id) : L.utypOf R f = none := by
@@ -73,8 +74,8 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     (hq : (L.sig R).hasQuots = true) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, hgf⟩, -⟩, htys⟩,
-    hfps⟩, hnf⟩, hqf⟩, -⟩, htyD⟩, -, -, hll⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, hgf⟩, -⟩, htys⟩,
+    hfps⟩, hqf⟩, -⟩, htyD⟩, -, -, hll⟩ := h
   exact {
     tenv := rfl
     utyp := fun f θ => by simp [Link.sig, Link.utypOf_nil htys]
@@ -85,7 +86,6 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     apptyp := fun g t => by
       simp [Link.sig, Link.apptypOf, htys]
     fps := fun g => by simp [Link.sig, hfps]
-    nf := fun f => by simp [Link.sig, hnf]
     tysI := fun t => by simp [Link.sig, htys, tysKept]
     typs := fun t => by simp [Link.sig, Link.tysAll, htys, htyD]
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf]
@@ -126,7 +126,7 @@ theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead
     (∃ x, (x, g) ∈ L.ψ) ∨ (∃ x T0 T, L.ψ.find? (·.2 == g) = none ∧ L.ψr.find? (·.2 == g) = some (x, g) ∧
       L.xTy R x = some T0 ∧ resTyOf T0 = some T ∧ L.appTy R g = some T) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
   rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨hψ, x, T0, hf, hx, hr⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
@@ -1729,9 +1729,9 @@ def Link.totalDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
   R.total && ((L.sig R).apps g).isSome && L.clTyped R g
 
 /-- Whether the graph of the query answers `g` and never gets stuck: a class function (`Link.absFn`) that isn't to get
-stuck (`Link.partFn`), or a
-dispatcher of `Link.totalDisp`. -/
-def Link.neverStuck (L : Link) (R : InputRead) (g : Id) : Bool := L.absFn g && !L.partFn g || L.totalDisp R g
+stuck (`Link.partFn`), a dispatcher of `Link.totalDisp`, or a function that says where applications fail (`Link.nf`). -/
+def Link.neverStuck (L : Link) (R : InputRead) (g : Id) : Bool :=
+  L.absFn g && !L.partFn g || L.totalDisp R g || L.nf.any (·.1 == g)
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
@@ -2066,6 +2066,8 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
   urefs : UrefsOk S Cd Gs O Ps
   baseFuns : S.urefs ≠ [] → Funs Gs O Ps P S.base
   rfuns : ∀ f o x, S.rfuns f o = some x → S.funs f o = some x
+  /-- The functions of the failures of applications don't hold where these have values. -/
+  fails : ∀ f g, S.nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g
 
 omit [FunTyping] in
 /-- The functions that constant maps are lowered to calls of evaluate to these maps. -/
@@ -2112,7 +2114,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   have h := hchk.1.1.1.1.1.1.2
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   exact htys
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
@@ -2127,7 +2129,8 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
     (hUr : UrefsOk (L.sig R) Cd Gs O R.program)
     (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, (∀ K', (L.sig R).constKey g = some K' → K = K') ∧
       G g = some (Inox.Lowered.constG K V))
-    (hM : ∀ g kk, (L.sig R).merges g kk = true → MergeOk G O (linkProgram R r L) g kk) :
+    (hM : ∀ g kk, (L.sig R).merges g kk = true → MergeOk G O (linkProgram R r L) g kk)
+    (hNf : ∀ f g, (L.sig R).nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g) :
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -2177,7 +2180,8 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
       simp only [hfn, hθ, show (L.sig R).rfuns f o = some (g, ks, k) from hf] at hc
       exact fun _ => funCheck_sound hO hRsp hTW hc (fun h => by
         rw [show (L.sig R).base.hasQuots = (L.sig R).hasQuots from rfl, hQ] at h; cases h) hGc
-    rfuns := fun f o x h => (rfuns_funs h).1 }
+    rfuns := fun f o x h => (rfuns_funs h).1
+    fails := hNf }
 
 omit [FunTyping] in
 theorem zip_map_mem {α β : Type} {f : α → β} : ∀ {l : List α} {a : α}, a ∈ l → (a, f a) ∈ l.zip (l.map f)
@@ -2529,12 +2533,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hKo := hL.constOk
   have hKs := hL.consts
   have hMo := hL.merges
+  have hNf := hL.fails
   have hRf := hL.refs hO hTW hIn.src hAp
   obtain ⟨hS, hLam, hUn, -, -, hF, hC, hGn, hInl, -⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgte⟩, hgfe⟩, hlme⟩, htyse⟩,
-    hfpse⟩, hnfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgte⟩, hgfe⟩, hlme⟩, htyse⟩,
+    hfpse⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
@@ -3159,7 +3164,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
           simp only [h2] at hc
           exact wrap_typed hO hTQ hc h
-        · cases hw) hBI hCl hUp hTF hTS hQW rfl hEnv hc hn
+        · cases hw) hBI hCl hUp hTF hTS hNf hQW rfl hEnv hc hn
   have hHold0 := hHoldW M hUp hQW
   have hra : RefAtoms G O (linkProgram R r L) (.Env [] bs')
       (refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (quotCons R L) (queryVars r) (refTyOf R L)) :=
@@ -3560,7 +3565,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
             simp only [h2] at hc
             exact wrap_typed hO hTQ hc h
-          · cases hw) hBI hCl hUp hTF hTS hQW rfl hEnv hc hn
+          · cases hw) hBI hCl hUp hTF hTS hNf hQW rfl hEnv hc hn
       have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropTyp R r L xq M q') =
           .Ok (.BoolV true) := fun m h1 => by
         have h := hB m (le_trans (le_max_left _ _) h1)
@@ -3600,7 +3605,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
               have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
               simp only [h2] at hc
               exact wrap_typed hO hTQ hc h
-            · cases hw) hBI hCl hUp hTF hTS hQW rfl hEnv hc hn
+            · cases hw) hBI hCl hUp hTF hTS hNf hQW rfl hEnv hc hn
       have hLow : ∀ (fuel : Int) e e' k v, lowersCheck (L.sig R) 1000 (L.ctx R) e e' k = true →
           feval Gs O R.program fuel (.Env [] bs) e = .Ok v →
           Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' (linkCT O cd R L) ∧
