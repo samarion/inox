@@ -35,6 +35,8 @@ structure CallHyp (o : Ops) : Prop extends Hyp o where
   specialIte : ∀ c x y, o.special (.ite c x y) = false
   guardLets : GuardKeepsLets o
   fnShaped : FnCallsShaped o
+  /-- the refinements of the calls typed by truth have no calls and no lets -/
+  truthPlain : TruthPlain o
 
 /-! ## The calls of a term -/
 
@@ -726,7 +728,7 @@ theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Optio
     have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true := fun _ h =>
       h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
     obtain ⟨hlh, hlf⟩ := free_of_truth_lets hO.toHyp hX ht
-    obtain ⟨hnh, hnf⟩ := free_of_truth hO.toHyp (X := fun s => o.call s = true) (fun _ h => .inr ⟨_, .here h⟩) ht
+    obtain ⟨hnh, hnf⟩ := free_of_truth hO.truthPlain (X := fun s => o.call s = true) (fun _ h => .inr ⟨_, .here h⟩) ht
     replace hnh := noCall_of_free hnh
     replace hnf := noCall_of_free hnf
     split

@@ -1499,6 +1499,11 @@ inductive Chain (o : Ops) : SmtTerm → Prop
   | leaf {f : SmtTerm} : argsOf f = [] → bodiesOf f = [] → Chain o f
   | app {g b : SmtTerm} : o.special (.Apply g b) = false → Chain o g → Chain o (.Apply g b)
 
+/-- The refinements of the calls typed by truth have no calls and no lets: what the proofs asked before the budget
+of the refinements (`Sites.Budget`), and what the merge reruns still ask (`CallHyp`). -/
+def TruthPlain (o : Ops) : Prop := ∀ t h f, o.truthOf t = some (h, f) →
+    Free (fun s => o.call s = true ∨ (letVarOf s).isSome) h ∧ Free (fun s => o.call s = true ∨ (letVarOf s).isSome) f
+
 /-- What the generator needs of the program for its calls to be reached: the calls are applications of
 constants, not of constructors or selectors (`isCall`), and whether an application is a call depends only
 on the chain of applications of its function (`spine`): its bottom, the function's symbol, and how many
@@ -1537,10 +1542,6 @@ structure Hyp (o : Ops) : Prop where
   /-- a term typed by truth is an application (a call, or the call of a quotient's equivalence, which isn't
   unfolded) -/
   truthApp : ∀ t, (o.truthOf t).isSome = true → ∃ f a, t = .Apply f a
-  /-- the refinements of a call typed by truth have no calls and no lets: the calls of a declaration, which the
-  source doesn't have, are a gap -/
-  truthPlain : ∀ t h f, o.truthOf t = some (h, f) →
-    Free (fun s => o.call s = true ∨ (letVarOf s).isSome) h ∧ Free (fun s => o.call s = true ∨ (letVarOf s).isSome) f
   /-- only calls are typed by truth (`typingByTruth` of a function invocation) -/
   truthCall : ∀ t, (o.truthOf t).isSome = true → o.call t = true
   /-- the refinements of a call typed by truth have no lets and no marks of lets -/
@@ -10021,8 +10022,8 @@ def FuelOk (o : Ops) (e₀ : SmtTerm) (n : Nat) : Prop :=
   ∃ β K, Budget o e₀ β ∧ Fits o β K e₀ ∧ 3 * termSize e₀ + K < n
 
 /-- Where the refinements have no calls (`Hyp.truthPlain`), any fuel from the model's is enough. -/
-theorem fuelOk_plain {o : Ops} (hO : Hyp o) {e₀ : SmtTerm} {n : Nat} (hn : genFuel e₀ ≤ n) : FuelOk o e₀ n :=
-  ⟨fun _ => 0, 0, budget_zero hO.truthPlain, Fits.zero _, Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn⟩
+theorem fuelOk_plain {o : Ops} (hP : TruthPlain o) {e₀ : SmtTerm} {n : Nat} (hn : genFuel e₀ ≤ n) : FuelOk o e₀ n :=
+  ⟨fun _ => 0, 0, budget_zero hP, Fits.zero _, Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn⟩
 
 /-- At any fuel that is enough (`FuelOk`). -/
 theorem bodySites_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
@@ -10043,17 +10044,18 @@ theorem bodyRows_blk_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat �
 /-- At the model's fuel. -/
 theorem bodySites_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
     (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Deep e₀))
-    (next : Nat) (hfr : FreshBelow o next e₀) :
+    (next : Nat) (hfr : FreshBelow o next e₀) (hP : TruthPlain o) :
     ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
-  bodySites_msite_at hO hA hR hRp he next hfr _ (fuelOk_plain hO (Nat.le_refl _))
+  bodySites_msite_at hO hA hR hRp he next hfr _ (fuelOk_plain hP (Nat.le_refl _))
 
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
 theorem bodyRows_blk {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
-    {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) :
+    {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀)
+    (hP : TruthPlain o) :
     ∀ q ∈ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
-  bodyRows_blk_at hO hA hR hRp he next hfr _ (fuelOk_plain hO (Nat.le_refl _))
+  bodyRows_blk_at hO hA hR hRp he next hfr _ (fuelOk_plain hP (Nat.le_refl _))
 
 end Sites
 
