@@ -306,6 +306,7 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   eqvApp _ _ h := by cases h
   truthApp t h := by cases h
   truthPlain _ _ _ h := by cases h
+  truthCall _ h := by cases h
   noQuotArg t := rfl
   noClass t := rfl
   noInv t := by simp [inoxOps]

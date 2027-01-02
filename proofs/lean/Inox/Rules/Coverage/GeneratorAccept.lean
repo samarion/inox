@@ -153,8 +153,8 @@ theorem enablesSemBQ_of_sites (sc : CondSrc) (p : Paths) (J cands : List (SmtTer
     rw [hq2, hfi hk hu]
 
 /-- The paths of the template of a body are those of the run of `rec` on it. -/
-theorem genBody_paths (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat) :
-    (genBody o start call e failing next).1.paths = ((rec o (genFuel e) start [] e none).run { next }).2.clauses.paths :=
+theorem genBody_paths (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat) (fuel : Nat) :
+    (genBody o start call e failing next fuel).1.paths = ((rec o fuel start [] e none).run { next }).2.clauses.paths :=
   rfl
 
 /-- **The Enables check accepts the calls of the printed templates of bodies**: `enablesSemBQ_of_sites` where
@@ -180,15 +180,15 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       let K := (pathsSemP p0 cyc done).withNorm ((pathsSemP p0 cyc done).under (__eo_to_smt b))
       clashK K = true ∨
-        ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
+        ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next fuel : Nat)
           (ts : List Eo.Term) (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧
+          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧ genFuel e₀ ≤ fuel ∧
           ((NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) ∧
-          PrintedAs w (genBody o start call e₀ failing next).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
-          (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
-            ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
-          (MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses g fi →
-            Site o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths g fi ∨
+          PrintedAs w (genBody o start call e₀ failing next fuel).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
+          (g, fi) ∈ bodySites o start ((rec o fuel start [] e₀ none).run { next }).1
+            ((rec o fuel start [] e₀ none).run { next }).2.clauses ∧
+          (MSite o start e₀ ((rec o fuel start [] e₀ none).run { next }).2.clauses g fi →
+            Site o start e₀ ((rec o fuel start [] e₀ none).run { next }).2.clauses.paths g fi ∨
               MergedAt sc (pathsSemP p0 cyc done) J K q.2) ∧
           Homo w ∧ (∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T) ∧ (∃ s T, w start = .UConst s T) ∧
           __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
@@ -201,13 +201,13 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
   refine enablesSemBQ_of_sites sc _ J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
   · exact .inl h
-  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, ts, sts, j, e, lhs, hO, hR, hRp, hfr, he, hpr, hd, hsite, hm, hw, hwc, hsc,
+  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, fuel, ts, sts, j, e, lhs, hO, hR, hRp, hfr, hfu, he, hpr, hd, hsite, hm, hw, hwc, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id fun h => ⟨h.1.relax, h.2⟩) next hfr _ hsite) with hA | hM
+  rcases hm (bodySites_msite_at hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id fun h => ⟨h.1.relax, h.2⟩) next hfr fuel hfu _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
   refine .inr (.inr ⟨o, w, start, e₀, g, fi, _, j, e, lhs, hO, hw, hwc, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
-    ?_, bodyRows_blk hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp he next hfr, hkept, hcalls, hA⟩)
+    ?_, bodyRows_blk_at hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp he next hfr fuel hfu, hkept, hcalls, hA⟩)
   intro b' g' c' t' hr
   exact defs_of_printed hpr hd b' g' c' t' (by rw [genBody_paths]; exact hr)
 
