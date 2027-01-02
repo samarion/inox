@@ -2147,7 +2147,7 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨rfl, hi⟩, ha⟩ := h
-      exact .adt _ _ hl (tysEq_eq ht) hnb (invCheck_sound hi) (ih fs ha)
+      exact .adt _ _ hl (tysEq_eq ht) hnb (invCheck_sound hi) rfl (ih fs ha)
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -2156,7 +2156,7 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨rfl, hi⟩, ha⟩ := h
-      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb (invCheck_sound hi)
+      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb (invCheck_sound hi) rfl
     · cases h
   · next ih ih2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h

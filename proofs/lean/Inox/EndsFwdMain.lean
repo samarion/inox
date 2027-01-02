@@ -51,6 +51,59 @@ theorem tuple_inv {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {u : Bool
   | primOp hp => cases hp
   | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
 
+
+/-- The arguments of a constructor with dropped fields (`dropComps`): where the input's are stuck, so are the encoded
+ones. -/
+theorem FwdCtx.dropArgs {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 S inv bi eq b1 b2 A A' n)
+    {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {d : Id} (hS : S.drop = some d) {env env' : Env}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) :
+    ∀ {ks : List Kind} {Ts : List (Option Ty)}, Inox.Bags.Pairs (RebuildAt S N O T0 (env_types env')) ks Ts →
+    ∀ {u : Bool} {es es' : List Expr}, Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u →
+    StuckEach O Ps P N R E T0 S A A' n Te Γ es es' →
+    feval_listA A noGraph O Ps fuel env es = .Stuck →
+    Ev fun f => feval_listA A' noGraph O P f env' (dropComps d es' Ts) = .Stuck := by
+  intro ks Ts h
+  induction h with
+  | nil =>
+    intro u es es' ha hs hst
+    cases es with
+    | nil => simp [feval_listA] at hst
+    | cons e es =>
+      cases es' with
+      | nil => exact hs.elim
+      | cons e' es' =>
+        cases ha with
+        | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
+        | primOp hp => cases hp
+  | @cons k T ks Ts hkT _ ih =>
+    intro u es es' ha hs hst
+    cases es with
+    | nil => simp [feval_listA] at hst
+    | cons e es =>
+    cases es' with
+    | nil => exact hs.elim
+    | cons e' es' =>
+    obtain ⟨he, hr⟩ := tuple_inv ha
+    obtain ⟨hse, hss⟩ := hs
+    have hcomp : ∀ f, fevalA A' noGraph O P f env' e' = .Stuck →
+        feval_listA A' noGraph O P f env' (dropComps d (e' :: es') (T :: Ts)) = .Stuck := by
+      intro f h
+      simp only [dropComps]
+      refine Inox.Prim.listA_cons_stuck.2 (.inl ?_)
+      cases T <;> simp only [fevalA, feval_listA, h]
+    rcases Inox.Prim.listA_cons_stuck.1 hst with h1 | ⟨⟨w, h1⟩, h2⟩
+    · exact (hse env env' hE fuel hfn h1).mono hcomp
+    · have ihs := ih hr hss h2
+      rcases C.ok he hE h1 with ⟨w', hR, ew⟩ | sw
+      · rcases hkT with rfl | ⟨i, A0, rfl, rfl, hT, eT⟩
+        · exact (ew.and ihs).mono fun f h' => by
+            simp only [dropComps]; exact Inox.Prim.listA_cons_stuck.2 (.inr ⟨⟨_, h'.1⟩, h'.2⟩)
+        · obtain ⟨v'', F, -, e2, -⟩ := drop_rel C.base hS hT hR
+          exact ((ew.and ihs).and (Ev.of F fun f hf => hf)).mono fun f h' => by
+            simp only [dropComps]
+            exact Inox.Prim.listA_cons_stuck.2 (.inr ⟨⟨_, e2 f h'.2 A' env' [A0] [e'] eT
+              (by simp only [feval_listA, h'.1.1])⟩, h'.1.2⟩)
+      · exact sw.mono hcomp
 set_option hygiene false in
 /-- The operators on primitive values, of one to four operands, whose facts it takes from the
 components `he` of the tuple `ha` of their operands. -/
@@ -353,9 +406,29 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     exact ⟨C.tupleCons he hr (ihe rfl).1 (ihr rfl).1, fun _ _ h1 h2 => by
       cases h1; cases h2; exact FwdCtx.tupleCons_each (ihe rfl).1 ((ihr rfl).2 _ _ rfl rfl)⟩
   | tupleSelect i ht hk iht => intro hcl; subst hcl; exact ⟨C.tupleSelect i ht (iht rfl).1, by intro _ _ h; cases h⟩
-  | adt tps tps' hc htps hnb hi ha iha => intro hcl; subst hcl; exact ⟨C.adt tps tps' hc htps hnb hi ha (iha rfl).1, by intro _ _ h; cases h⟩
-  | adtApp tps tps' hc ha htps hnb hi iha => intro hcl; subst hcl; exact ⟨C.adtApp tps tps' hc ha htps hnb hi (iha rfl).1, by intro _ _ h; cases h⟩
+  | adt tps tps' hc htps hnb hi hEi ha iha => intro hcl; subst hcl; exact ⟨C.adt tps tps' hc htps hnb hi hEi ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | adtApp tps tps' hc ha htps hnb hi hEi iha => intro hcl; subst hcl; exact ⟨C.adtApp tps tps' hc ha htps hnb hi hEi (iha rfl).1, by intro _ _ h; cases h⟩
   | sel sl he hk ihe => intro hcl; subst hcl; exact ⟨C.sel sl he (ihe rfl).1, by intro _ _ h; cases h⟩
+  | adtDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hcl; subst hcl
+    refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
+    simp only [fevalA] at hst
+    split at hst
+    · rw [construct_ctor (C.base.ctorS _ _ _ hc) hI] at hst; cases hst
+    · next hvs =>
+      exact (C.dropArgs hS hE hfn (rebuildAt_of C.base hS hE.1 hTs) ha ((iha rfl).2 _ _ rfl rfl) hvs).mono
+        fun f h' => by simp only [fevalA, h']
+    · cases hst
+  | adtAppDrop tps tps' hc htps hnb hI hS hTs hck ha iha =>
+    intro hcl; subst hcl
+    refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
+    simp only [fevalA] at hst
+    split at hst
+    · rw [construct_ctor (C.base.pctorS _ _ _ hc) hI] at hst; cases hst
+    · next hvs =>
+      exact (C.dropArgs hS hE hfn (rebuildAt_of C.base hS hE.1 hTs) ha ((iha rfl).2 _ _ rfl rfl) hvs).mono
+        fun f h' => by simp only [fevalA, h']
+    · cases hst
   | selApp sl he hk ihe => intro hcl; subst hcl; exact ⟨C.selApp sl he (ihe rfl).1, by intro _ _ h; cases h⟩
   | isCtor c he ihe => intro hcl; subst hcl; exact ⟨C.isCtor c he (ihe rfl).1, by intro _ _ h; cases h⟩
   | isCtorApp c he ihe => intro hcl; subst hcl; exact ⟨C.isCtorApp c he (ihe rfl).1, by intro _ _ h; cases h⟩

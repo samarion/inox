@@ -242,6 +242,8 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {c
   case sel => apply Encodes.sel <;> mv
   case isCtor => apply Encodes.isCtor <;> mv
   case adtApp => apply Encodes.adtApp <;> mv
+  case adtDrop => apply Encodes.adtDrop <;> mv
+  case adtAppDrop => apply Encodes.adtAppDrop <;> mv
   case selApp => apply Encodes.selApp <;> mv
   case isCtorApp => apply Encodes.isCtorApp <;> mv
   case callPoly _ _ _ _ _ _ _ _ _ _ _ hts _ _ _ _ _ =>

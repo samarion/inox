@@ -130,6 +130,8 @@ theorem Encodes.mono_ctx {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
   case sel => apply Encodes.sel <;> mc
   case isCtor => apply Encodes.isCtor <;> mc
   case adtApp => apply Encodes.adtApp <;> mc
+  case adtDrop => apply Encodes.adtDrop <;> mc
+  case adtAppDrop => apply Encodes.adtAppDrop <;> mc
   case selApp => apply Encodes.selApp <;> mc
   case isCtorApp => apply Encodes.isCtorApp <;> mc
   case callPoly => apply Encodes.callPoly <;> mc
