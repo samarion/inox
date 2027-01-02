@@ -11,11 +11,110 @@ open SmtEval Smtm Inox.Fresh
 
 /-! ## Terms that mention no blocker -/
 
-/-- The body of a quantifier, whose subterms the generator reads too (the conjuncts of the `Forall`
-case). -/
+/-- The body of an existential, whose subterms the generator reads too: that of a quantifier, as the checker
+reads it (`asForall`), is in those of the existentials of its chain (the conjuncts of the `Forall` case). -/
 def bodiesOf : SmtTerm → List SmtTerm
-  | .forall _ _ b => [b]
+  | .exists _ _ b => [b]
   | _ => []
+
+/-! ### The quantifiers as the checker reads them
+
+What the lemmas read of `asForall`, `forallVars` and `mkForall`, so that they don't case on the form. -/
+
+theorem existsOf_existsVars (b : SmtTerm) : existsOf (existsVars b).1 (existsVars b).2 = b := by
+  cases b
+  case «exists» x T b =>
+    have := existsOf_existsVars b
+    simp only [existsVars, existsOf, List.foldr] at this ⊢
+    rw [this]
+  all_goals simp [existsVars, existsOf]
+termination_by sizeOf b
+
+theorem existsVars_existsOf (vs : List (native_String × SmtType)) (P : SmtTerm) :
+    existsVars (existsOf vs (.not P)) = (vs, .not P) := by
+  induction vs with
+  | nil => simp [existsVars, existsOf]
+  | cons v vs ih => obtain ⟨x, T⟩ := v; simp_all [existsVars, existsOf]
+
+/-- **The inversion of `asForall`**: a quantifier is `mkForall` of its variables, of which it has one at least,
+and its body. -/
+theorem asForall_eq {q b : SmtTerm} {vs : List (native_String × SmtType)} (h : asForall q = some (vs, b)) :
+    q = mkForall vs b ∧ vs ≠ [] := by
+  unfold asForall at h
+  split at h
+  · rename_i x T b0
+    split at h
+    · rename_i vs' P hv
+      cases h
+      have := existsOf_existsVars b0
+      rw [hv] at this
+      simp only at this
+      exact ⟨by simp [mkForall, this], by simp⟩
+    · cases h
+  · cases h
+
+/-- **`asForall` reads back `mkForall`** of at least one variable. -/
+theorem asForall_mkForall {vs : List (native_String × SmtType)} (hv : vs ≠ []) (P : SmtTerm) :
+    asForall (mkForall vs P) = some (vs, P) := by
+  match vs, hv with
+  | (x, T) :: vs, _ => simp [mkForall, asForall, existsVars_existsOf]
+
+theorem forallVars_of_none {q : SmtTerm} (h : asForall q = none) : forallVars q = ([], q) := by
+  simp [forallVars, h]
+
+theorem forallVars_of_some {q b : SmtTerm} {vs : List (native_String × SmtType)} (h : asForall q = some (vs, b)) :
+    forallVars q = (vs, b) := by
+  simp [forallVars, h]
+
+theorem mkForall_down {R : SmtTerm → Prop} (hn : ∀ x, R (.not x) → R x)
+    (he : ∀ x T b, R (.exists x T b) → R b) {vs : List (native_String × SmtType)} {b : SmtTerm}
+    (h : R (mkForall vs b)) : R b := by
+  cases vs with
+  | nil => exact h
+  | cons v vs =>
+    obtain ⟨x, T⟩ := v
+    have h1 := he _ _ _ (hn _ h)
+    suffices ∀ vs, R (existsOf vs (.not b)) → R b from this vs h1
+    intro vs hv
+    induction vs with
+    | nil => exact hn _ hv
+    | cons v vs ih => obtain ⟨y, U⟩ := v; exact ih (he _ _ _ hv)
+
+theorem mkForall_up {R : SmtTerm → Prop} (hn : ∀ x, R x → R (.not x))
+    (he : ∀ x T b, R b → R (.exists x T b)) {vs : List (native_String × SmtType)} {b : SmtTerm}
+    (h : R b) : R (mkForall vs b) := by
+  cases vs with
+  | nil => exact h
+  | cons v vs =>
+    obtain ⟨x, T⟩ := v
+    refine hn _ (he _ _ _ ?_)
+    induction vs with
+    | nil => exact hn _ h
+    | cons v vs ih => obtain ⟨y, U⟩ := v; exact he _ _ _ ih
+
+/-- **What holds of a term holds of the body of its quantifier** (`forallVars`), for a property that goes from
+a negation to its operand and from an existential to its body. -/
+theorem forallVars_down {R : SmtTerm → Prop} (hn : ∀ x, R (.not x) → R x)
+    (he : ∀ x T b, R (.exists x T b) → R b) {q : SmtTerm} (h : R q) : R (forallVars q).2 := by
+  cases hq : asForall q with
+  | none => rw [forallVars_of_none hq]; exact h
+  | some vb =>
+    obtain ⟨vs, b⟩ := vb
+    obtain ⟨rfl, -⟩ := asForall_eq hq
+    rw [forallVars_of_some hq]
+    exact mkForall_down hn he h
+
+/-- **What holds of the body of a quantifier holds of the quantifier** (`forallVars`), for a property that goes
+from an operand to its negation and from a body to its existential. -/
+theorem forallVars_up {R : SmtTerm → Prop} (hn : ∀ x, R x → R (.not x))
+    (he : ∀ x T b, R b → R (.exists x T b)) {q : SmtTerm} (h : R (forallVars q).2) : R q := by
+  cases hq : asForall q with
+  | none => rw [forallVars_of_none hq] at h; exact h
+  | some vb =>
+    obtain ⟨vs, b⟩ := vb
+    obtain ⟨rfl, -⟩ := asForall_eq hq
+    rw [forallVars_of_some hq] at h
+    exact mkForall_up hn he h
 
 /-- No subterm of the term, outside of binders but those of quantifiers, is one that `isB` says
 (`Inox.Fresh.argsOf`, `bodiesOf`). -/
@@ -710,12 +809,8 @@ theorem ok_notePolarized (o : Ops) (d : SmtTerm) (k : Option Bool) :
   · exact fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, hs.reads, hs.guarded⟩⟩
   · exact ok_pure trivial
 
-theorem free_forallVars : (q : SmtTerm) → Free isC q → Free isC (forallVars q).2
-  | q, h => by
-    cases q
-    case «forall» x T b => simpa [forallVars] using free_forallVars b (h.bodies b (by simp [bodiesOf]))
-    all_goals (simp only [forallVars]; exact h)
-termination_by q => sizeOf q
+theorem free_forallVars (q : SmtTerm) (h : Free isC q) : Free isC (forallVars q).2 :=
+  forallVars_down (fun _ h => h.args _ (by simp [argsOf])) (fun _ _ _ h => h.bodies _ (by simp [bodiesOf])) h
 
 section
 variable (hB : Leafy isC)
@@ -1090,10 +1185,10 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
             ok_bind (ok_guarded _ _ _ fun _ => free_eq hL hqe hd) fun _ _ =>
             ok_bind (ok_typing _ _ _) fun _ _ => ok_pure hqe
         · exact ok_recTail hG hL (fun a ha => hrec p fs a none hp ha) (fun a q ha => hrec p fs a q hp ha) he
-      case «forall» x T b =>
-        exact ok_recForall hL hG hp (fun p' a pol' hp' ha => hrec p' fs a pol' hp' ha) he
       case not x =>
-        exact ok_bind (hrec p fs x _ hp (he.arg (by simp [argsOf]))) fun x' hx' => ok_pure (free_not hL hx')
+        split
+        · exact ok_recForall hL hG hp (fun p' a pol' hp' ha => hrec p' fs a pol' hp' ha) he
+        · exact ok_bind (hrec p fs x _ hp (he.arg (by simp [argsOf]))) fun x' hx' => ok_pure (free_not hL hx')
       case imp l r =>
         have hl : Free isC l := he.arg (by simp [argsOf])
         have hr : Free isC r := he.arg (by simp [argsOf])

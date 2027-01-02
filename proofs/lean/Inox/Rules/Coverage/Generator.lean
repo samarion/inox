@@ -381,7 +381,7 @@ def Clauses.all (c : Clauses) : List (SmtTerm × Tag) :=
 def callFree (o : Ops) (t : SmtTerm) : Bool :=
   !o.call t && (Inox.Fresh.argsOf t).attach.all (fun ⟨a, _⟩ => callFree o a) &&
     match t with
-    | .forall _ _ b => callFree o b
+    | .exists _ _ b => callFree o b
     | _ => true
 termination_by sizeOf t
 decreasing_by
@@ -507,23 +507,45 @@ end
 def negatedF (c : SmtTerm) : List SmtTerm := negated 1000 c
 def conjunctsF (c : SmtTerm) : List SmtTerm := conjuncts 1000 c
 
-/-- Whether a term is a quantifier, which `mentions` doesn't see into: `argsOf` has no operand of a
-binder. -/
-def isForall : SmtTerm → Bool
-  | .forall .. => true
+/-- The variables of a chain of existentials and its body. -/
+def existsVars : SmtTerm → List (native_String × SmtType) × SmtTerm
+  | .exists x T b => let (vs, b') := existsVars b; ((x, T) :: vs, b')
+  | b => ([], b)
+
+/-- The chain of existentials of the variables `vs` over `b`. -/
+def existsOf (vs : List (native_String × SmtType)) (b : SmtTerm) : SmtTerm :=
+  vs.foldr (fun (x, T) b => .exists x T b) b
+
+/-- **A quantifier, as the checker reads it**: `__eo_to_smt` reads `(forall ((x T) …) P)` as
+`(not (exists x T … (not P)))`, whose variables and body this gives. -/
+def asForall : SmtTerm → Option (List (native_String × SmtType) × SmtTerm)
+  | .not (.exists x T b) => match existsVars b with
+    | (vs, .not P) => some ((x, T) :: vs, P)
+    | _ => none
+  | _ => none
+
+/-- Whether a term is an existential, as the chain of one of a quantifier (`asForall`). -/
+def isExists : SmtTerm → Bool
+  | .exists .. => true
   | _ => false
+
+/-- Whether a term is a quantifier (`asForall`), which `mentions` doesn't see into: `argsOf` has no operand of
+a binder. -/
+def isForall (t : SmtTerm) : Bool := (asForall t).isSome
 
 /-- Whether a term is a call, an assumption or a construct that the model doesn't cover, at the
 depth `n`: what makes `exprOps.isSimple` false. -/
 def hasCall (o : Ops) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => o.call t || o.special t || isForall t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
+  | n + 1, t => o.call t || o.special t || isForall t || isExists t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
       (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => hasCall o n a
 
-/-- Whether a subterm of `t` is one that `q` says, to the depth `n`. -/
+/-- Whether a subterm of `t` is one that `q` says, to the depth `n`: not in the body of a binder, of which
+`argsOf` has no operand, nor in a quantifier (`isForall`), whose chain of existentials is no subterm of the
+source. -/
 def mentions (q : SmtTerm → Bool) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => q t || (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => mentions q n a
+  | n + 1, t => q t || (!isForall t && (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => mentions q n a)
 
 /-- `quantified`: the term has a quantifier. -/
 def quantified (c : SmtTerm) : Bool := mentions isForall 1000 c
@@ -665,14 +687,14 @@ def quotRep (o : Ops) (p re : SmtTerm) : G SmtTerm := do
     G.noteRead p re rep
     pure rep
 
-/-- The variables of nested quantifiers and their body. -/
-def forallVars : SmtTerm → List (native_String × SmtType) × SmtTerm
-  | .forall x T b => let (vs, b') := forallVars b; ((x, T) :: vs, b')
-  | b => ([], b)
+/-- The variables of a quantifier and its body (`asForall`); none of a term that is not one. -/
+def forallVars (q : SmtTerm) : List (native_String × SmtType) × SmtTerm := (asForall q).getD ([], q)
 
-/-- The quantifier of the variables `vs` over `b`. -/
+/-- The quantifier of the variables `vs` over `b`, as the checker reads it (`asForall`). -/
 def mkForall (vs : List (native_String × SmtType)) (b : SmtTerm) : SmtTerm :=
-  vs.foldr (fun (x, T) b => .forall x T b) b
+  match vs with
+  | [] => b
+  | (x, T) :: vs => .not (.exists x T (existsOf vs (.not b)))
 
 /-- Whether the variable `x` of sort `T` occurs in a term, to the depth `n`. -/
 def mentionsVar (x : native_String) (T : SmtType) : Nat → SmtTerm → Bool
@@ -1018,7 +1040,9 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
     | some (marks, b) => recLets o n p fs marks b pol
     | none =>
     match e with
-    | .not x => do pure (.not (← rec o n p fs x (pol.map (!·))))
+    | .not x =>
+      if isForall (.not x) then recForall o (fun p a pol => rec o n p fs a pol) p (.not x) pol
+      else do pure (.not (← rec o n p fs x (pol.map (!·))))
     | .imp l r =>
       if !isSimple o fs e then recOr o n p fs [.not l, r] pol
       else do pure (impliesC 1000 (← rec o n p fs l none) (← rec o n p fs r none))
@@ -1044,7 +1068,6 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1
       G.meaning r (.ite c' t' el')
       pure r
-    | .forall _ _ _ => recForall o (fun p a pol => rec o n p fs a pol) p e pol
     | e =>
       match e, o.quotEq e with
       | .eq a b, true => do

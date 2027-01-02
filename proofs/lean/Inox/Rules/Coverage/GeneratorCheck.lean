@@ -530,7 +530,7 @@ decreasing_by exact argsOf_lt ‹_›
 /-- Whether `rec` gives `e` back whatever the facts, as an operation of such arguments or a negation
 (`Keep.op`, `Keep.not`). -/
 def keepOpB (o : Ops) : SmtTerm → Bool
-  | .not x => !o.special (.not x) && keepOpB o x
+  | .not x => !o.special (.not x) && !isForall (.not x) && keepOpB o x
   | e => !o.special e && (assumeOf e).isNone && (letOf e).isNone && opCase e && !o.quotEq e &&
       (o.quotArg e).isNone && (o.classOf e).isNone && !(o.partialFns && o.construction e && (o.guard e).isSome) &&
       (o.truthOf e).isNone && (argsOf e).attach.all fun ⟨a, _⟩ => keepOpB o a
@@ -545,7 +545,7 @@ theorem keep_of_keepOpB {o : Ops} (fs : List SmtTerm) : ∀ {e : SmtTerm}, keepO
     unfold keepOpB at h
     split at h
     · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-      exact .not h.1 (keep_of_keepOpB fs h.2)
+      exact .not h.1.1 h.1.2 (keep_of_keepOpB fs h.2)
     · simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none, List.all_eq_true] at h
       obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hc⟩, hq⟩, hqa⟩, hcl⟩, hg⟩, ht⟩, hargs⟩ := h
       exact .op hs ha hl hc ⟨hq, hqa, hcl, hg, ht⟩ fun a h => keep_of_keepOpB fs (hargs ⟨a, h⟩ (List.mem_attach _ _))
