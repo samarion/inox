@@ -5386,20 +5386,21 @@ theorem FreshBelow.not {o : Ops} {N : Nat} {l : SmtTerm} (h : FreshBelow o N l) 
 (`Rc`) and of any arguments that it makes of theirs, has a budget `β` of at most `K`. With `3 * termSize t + K`
 below the fuel, the fuel left at a call is more than its budget, which pays for the walk of its refinement. -/
 
-/-- `y` is `x` with terms replaced by constants that head no call, in turn (`replaceT`), as `recLets` replaces marked values. -/
+/-- `y` is `x` with marked values (`ite`s) replaced by constants that head no call, in turn (`replaceT`), as `recLets` replaces marked values. -/
 inductive Rc (o : Ops) : SmtTerm → SmtTerm → Prop
   | refl {x : SmtTerm} : Rc o x x
-  | step {x y m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat} : Headless o (.UConst w U) → Rc o x y →
-      Rc o x (Gen.replaceT m (.UConst w U) k y)
+  | step {x y m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat} : (∃ c a b, m = .ite c a b) →
+      Headless o (.UConst w U) → Rc o x y → Rc o x (Gen.replaceT m (.UConst w U) k y)
 
 theorem Rc.trans {o : Ops} {x y z : SmtTerm} (h : Rc o x y) (h' : Rc o y z) : Rc o x z := by
   induction h' with
   | refl => exact h
-  | step hb _ ih => exact .step hb ih
+  | step hm hb _ ih => exact .step hm hb ih
 
 theorem Rc.head {o : Ops} {x y : SmtTerm} {m : SmtTerm} {w : native_String} {U : SmtType} {k : Nat}
-    (hb : Headless o (.UConst w U)) (h : Rc o (Gen.replaceT m (.UConst w U) k x) y) : Rc o x y :=
-  (Rc.step (k := k) (m := m) hb .refl).trans h
+    (hm : ∃ c a b, m = .ite c a b) (hb : Headless o (.UConst w U)) (h : Rc o (Gen.replaceT m (.UConst w U) k x) y) :
+    Rc o x y :=
+  (Rc.step (k := k) hm hb .refl).trans h
 
 def Fits (o : Ops) (β : SmtTerm → Nat) (K : Nat) (t : SmtTerm) : Prop :=
   ∀ s, CallIn o t s → ∀ s', Rc o s s' → ∀ as, List.Forall₂ (Sites.Out o) (argsOf s') as → β (withArgsOf s' as) ≤ K
@@ -5436,14 +5437,14 @@ theorem Fits.orC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {es : L
 /-- Replacing a term by a constant that heads no call keeps `Fits`: the calls of the result are those of the term,
 replaced. -/
 theorem Fits.rtC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {m t : SmtTerm} {w : native_String}
-    {U : SmtType} (hb : Headless o (.UConst w U)) (h : Fits o β K t) (k : Nat) :
+    {U : SmtType} (hm : ∃ c a b, m = .ite c a b) (hb : Headless o (.UConst w U)) (h : Fits o β K t) (k : Nat) :
     Fits o β K (Gen.replaceT m (.UConst w U) k t) := fun s hs s' hr as ha => by
   have hc : o.call (.UConst w U) = false := by
     cases hc : o.call (.UConst w U)
     · rfl
     · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
   obtain ⟨fi₀, k', h0, rfl⟩ := callIn_replaceT hO (by simp [argsOf]) (by simp [bodiesOf]) hb hc k hs
-  exact h fi₀ h0 s' (Rc.head hb hr) as ha
+  exact h fi₀ h0 s' (Rc.head hm hb hr) as ha
 
 /-- `t` has no lets and no marked values of let variables. -/
 def LetFree (t : SmtTerm) : Prop := Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) t
@@ -9176,7 +9177,7 @@ theorem LetsHyp.step (hR : LetsTame.ReplHyp o) {n N N' : Nat} {L : List (SmtTerm
     · have hsm : Free (fun t => t = m) s := (hfu.subIn hw₂.subIn).weaken fun t ht => by subst ht; simp [hm]
       rw [LetsTame.rt_free _ _ hsm]
       exact .inr ⟨x', u', b', L₂, k₂, hx.repl (ReplL.append (ReplL.refl L) hr₁), hd, hw₂, hfu⟩
-  · exact ⟨(hfrb.1.mono hN).rtC hfbd, hfrb.2.rtC hO (Classical.not_not.mp hbare.not) 1000⟩
+  · exact ⟨(hfrb.1.mono hN).rtC hfbd, hfrb.2.rtC hO hmi (Classical.not_not.mp hbare.not) 1000⟩
 
 omit hO in
 theorem letOf_spec {e b : SmtTerm} {ms : List SmtTerm} (h : letOf e = some (ms, b)) :

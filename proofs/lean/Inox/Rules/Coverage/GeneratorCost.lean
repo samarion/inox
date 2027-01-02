@@ -291,7 +291,7 @@ theorem costW_replaceT {a b : SmtTerm} (hbl : argsOf b = []) (hbh : Headless o b
 theorem costW_rc {s s' : SmtTerm} (h : Sites.Rc o s s') : costW o C s' ≤ costW o C s := by
   induction h with
   | refl => exact Nat.le_refl _
-  | step hb _ ih =>
+  | step _ hb _ ih =>
     have hc : ∀ w U, o.call (.UConst w U) = false := fun w U => by
       cases hc : o.call (.UConst w U)
       · rfl
