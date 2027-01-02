@@ -209,6 +209,8 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 07:04.** Joined the twenty-sixth batch: the first part of quotient equalities in the generator's model, for any quotient sort (`quotient-equality-generator`; the proofs on
+  reach, lets and reruns still leave them out through `Hyp.noQuotEq`), and sites below replaced lets (`site-repl`). Not built together yet.
 - **January 2, 2027, 07:04.** The twenty-fifth batch is built and measured (`20040ca7c`): see [Checks](#checks). Nothing is lost. The twenty-sixth batch starts, with assumed quantifiers
   over datatypes whose invariants read the components of tuples in their fields (`assumed-quantifier-invariants`).
 - **January 2, 2027, 06:37.** Joined the twenty-fifth batch: the proofs for calls typed by truth in the generator's model, whose refinements may have neither calls nor lets yet
