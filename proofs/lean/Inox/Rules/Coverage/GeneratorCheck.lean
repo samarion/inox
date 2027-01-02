@@ -455,7 +455,8 @@ def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String �
   meansB r I.w I.v (mergedMeanings (genBody o F.start F.call F.e₀ F.failing F.next).1) &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
-  decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀))
+  decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀)) &&
+  allSub (fun x => decide (I.w (plainOf x) = I.v (plainOf x))) F.e₀
 
 /-- Where `nm` tells every fresh name, the check gives that the body mentions none. -/
 theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm : native_String → Bool}
@@ -464,16 +465,17 @@ theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm 
   unfold okB at h
   simp only [Bool.and_eq_true] at h
   intro j pfx T s U hf hm
-  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.1.2 hm
+  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.1.1.2 hm
   rw [hnm j pfx T s U hf] at this; cases this
 
 theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t)
     {nm : native_String → Bool} {F : Found} (h : okB r o hd nm F = true) : (F.inst r o).Ok r := by
   unfold okB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩, hwv⟩ := h
   refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
-    meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb)⟩
+    meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb),
+    fun x hx => of_decide_eq_true (allSub_sound hwv x hx)⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs

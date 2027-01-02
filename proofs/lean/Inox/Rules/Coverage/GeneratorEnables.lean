@@ -99,6 +99,8 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   eq : I.e ∈ (pathsOf r).eqs
   term : __eo_to_smt I.e.term = .eq I.lhs (plainOf I.e₀)
   means : I.MeansOk r
+  /-- the two views agree on the subterms of the body, which mentions no symbol of the template -/
+  wv : ∀ x, SubIn I.e₀ x → I.w (plainOf x) = I.v (plainOf x)
 
 /-- **The first definition of the symbol of a meaning, among steps of the certificate that contain the instance's,
 is the printed meaning.** -/
