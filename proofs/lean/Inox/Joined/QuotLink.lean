@@ -629,33 +629,33 @@ def noAdtWits (R : InputRead) (L : Link) : Bool :=
     | _ => true
 
 mutual
-/-- The type is a scalar one, one of datatypes, or one of tuples of such types. -/
+/-- The type is a scalar one, one of datatypes, or one of tuples of such types and of types of function values. -/
 def plainTupTy : Ty → Bool
   | .TupleType Ts => plainTupTys Ts
   | T => isPrimTy T || isDataTy T
 /-- `plainTupTy` of each type. -/
 def plainTupTys : List Ty → Bool
   | [] => true
-  | T :: Ts => plainTupTy T && plainTupTys Ts
+  | T :: Ts => (isFunArrow T || plainTupTy T) && plainTupTys Ts
 end
 
-/-- The type is one of tuples, at any nesting, of scalars and datatypes. -/
+/-- The type is one of tuples, at any nesting, of scalars, datatypes and function values. -/
 def isPlainTup : Ty → Bool
   | .TupleType Ts => plainTupTys Ts
   | _ => false
 
 mutual
-/-- The type is one of `plainTupTy`, one of sets or maps, or one of tuples of such types. -/
+/-- The type is one of `plainTupTy`, one of sets or maps, or one of tuples of such types and of types of function values. -/
 def collTupTy : Ty → Bool
   | .TupleType Ts => collTupTys Ts
   | T => isPrimTy T || isDataTy T || isSetMapTy T
 /-- `collTupTy` of each type. -/
 def collTupTys : List Ty → Bool
   | [] => true
-  | T :: Ts => collTupTy T && collTupTys Ts
+  | T :: Ts => (isFunArrow T || collTupTy T) && collTupTys Ts
 end
 
-/-- The type is one of tuples, at any nesting, of scalars, datatypes, sets and maps. -/
+/-- The type is one of tuples, at any nesting, of scalars, datatypes, sets, maps and function values. -/
 def isCollTup : Ty → Bool
   | .TupleType Ts => collTupTys Ts
   | _ => false
@@ -677,54 +677,75 @@ theorem collTupTys_of_plain : ∀ {Ts : List Ty}, plainTupTys Ts = true → coll
   | [], _ => rfl
   | _ :: _, h => by
     simp only [plainTupTys, Bool.and_eq_true] at h
-    simp only [collTupTys, collTupTy_of_plain h.1, collTupTys_of_plain h.2, Bool.and_self]
+    simp only [collTupTys, Bool.and_eq_true]
+    exact ⟨Bool.or_eq_true_iff.mpr ((Bool.or_eq_true_iff.mp h.1).imp_right collTupTy_of_plain), collTupTys_of_plain h.2⟩
 end
-
-/-- The values of the components of a tuple are lowered to values of the types of the query where each value is. -/
-theorem lowAs_of_low {rep : Id → List Ty → List Value → List Value} {cs : List Constructor} {ss : List ADTSort}
-    {D : List Data} {cd : Ty → Value → Int} {Kc : Id → List Ty → Option Id} {τ τs : List (Id × Id)} {M : List (Ty × Id)}
-    {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {cg : Ty → Option Id} {TI TQ : Value → Ty → Prop}
-    (h : ∀ {u v : Value} {T : Ty} {k : LK}, TI u T → RepV rep u v → OfTy cs ss T v → kA τ dom nm cg T = some k →
-      ekTyOk D τ τs M T = true → TQ (lowA cs ss cd Kc τ τs M T v) (lowTy τs M T)) :
-    ∀ {us vs : List Value} {Ts : List Ty} {ks : List LK}, List.Forall₂ TI us Ts → RepVs rep us vs →
-      List.Forall₂ (OfTy cs ss) Ts vs → kAs τ dom nm cg Ts = some ks → ekTysOk D τ τs M Ts = true →
-      List.Forall₂ TQ (lowAs cs ss cd Kc τ τs M Ts vs) (lowTys τs M Ts)
-  | _, _, [], _, .nil, .nil, .nil, _, _ => by simp only [lowAs, lowTys]; exact .nil
-  | _, _, _ :: _, _, .cons ht hts, .cons hr hrs, .cons ho hos, hk, hok => by
-    simp only [kAs] at hk
-    split at hk <;> cases hk
-    next hk1 hk2 =>
-    simp only [ekTysOk, Bool.and_eq_true] at hok
-    simp only [lowAs, lowTys]
-    exact .cons (h ht hr ho hk1 hok.1) (lowAs_of_low h hts hrs hos hk2 hok.2)
 
 theorem isCollTup_of_plain {T : Ty} (h : isPlainTup T = true) : isCollTup T = true := by
   cases T <;> simp only [isPlainTup, Bool.false_eq_true] at h
   exact collTupTys_of_plain h
 
 mutual
-/-- A value of a type of `collTupTy` that is typed but for function values (`HasNA`) is typed. -/
-theorem hasNA_coll {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program} : ∀ {T : Ty} {v : Value},
-    collTupTy T = true → HasNA O P T v → O.has_type P (.Env [] []) v T = true
-  | .TupleType Ts, .TupleV vs, hT, h => by
-    simp only [HasNA] at h
-    exact (has_type_tuple hO hTW).mpr ⟨vs, rfl, hasNAs_coll hO hTW (by simpa only [collTupTy] using hT) h⟩
-  | T, v, hT, h => by
-    by_cases ht : ∃ Ts, T = .TupleType Ts
-    · obtain ⟨Ts, rfl⟩ := ht
-      cases v <;> simp only [HasNA, isArrow, Bool.false_eq_true, false_or] at h
-      case TupleV vs => exact (has_type_tuple hO hTW).mpr ⟨vs, rfl, hasNAs_coll hO hTW (by simpa only [collTupTy] using hT) h⟩
-      all_goals exact h
-    · exact hasNA_has (fun Ts h => ht ⟨Ts, h⟩)
-        (by revert hT; cases T <;> simp [collTupTy, isPrimTy, isDataTy, isSetMapTy, isArrow]) h
-theorem hasNAs_coll {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program} : ∀ {Ts : List Ty} {vs : List Value},
-    collTupTys Ts = true → HasNAs O P Ts vs → List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) vs Ts
-  | [], [], _, _ => .nil
-  | _ :: _, _ :: _, hT, h => by
-    simp only [collTupTys, Bool.and_eq_true] at hT
-    simp only [HasNAs] at h
-    exact .cons (hasNA_coll hO hTW hT.1 h.1) (hasNAs_coll hO hTW hT.2 h.2)
-  | [], _ :: _, _, h | _ :: _, [], _, h => by simp only [HasNAs] at h
+/-- A value of a type of `collTupTy` that is typed but for function values (`HasNA`) is lowered to one of the type of the
+query where the typed values of its components are, and the codes of its function values. -/
+theorem lowA_ofNA {O : Oracle} {P : Program} {rep : Id → List Ty → List Value → List Value} {cs : List Constructor}
+    {ss : List ADTSort} {D : List Data} {cd : Ty → Value → Int} {Kc : Id → List Ty → Option Id} {τ τs : List (Id × Id)}
+    {M : List (Ty × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {cg : Ty → Option Id} {TQ : Value → Ty → Prop}
+    (h : ∀ {u v : Value} {T : Ty} {k : LK}, O.has_type P (.Env [] []) u T = true → RepV rep u v → OfTy cs ss T v →
+      kA τ dom nm cg T = some k → ekTyOk D τ τs M T = true → TQ (lowA cs ss cd Kc τ τs M T v) (lowTy τs M T))
+    (hi : ∀ j, TQ (.IntV j) .IntegerType) (ht : ∀ vs Ts, List.Forall₂ TQ vs Ts → TQ (.TupleV vs) (.TupleType Ts)) :
+    ∀ {T : Ty} {u v : Value} {k : LK}, isFunArrow T = true ∨ collTupTy T = true → HasNA O P T u → RepV rep u v →
+      OfTy cs ss T v → kA τ dom nm cg T = some k → ekTyOk D τ τs M T = true →
+      TQ (lowA cs ss cd Kc τ τs M T v) (lowTy τs M T)
+  | .TupleType Ts, u, v, k, hT, hn, hr, ho, hk, hok => by
+    obtain ⟨vs, rfl, hos⟩ := ofTy_tuple ho
+    simp only [kA, Option.map_eq_some_iff] at hk
+    obtain ⟨ks, hks, -⟩ := hk
+    simp only [ekTyOk, Bool.and_eq_true] at hok
+    simp only [isFunArrow, Bool.false_eq_true, false_or, collTupTy] at hT
+    cases hr with
+    | leaf h => cases h
+    | tuple hr =>
+      simp only [HasNA] at hn
+      simp only [lowA, lowTy]
+      exact ht _ _ (lowAs_ofNA h hi ht hT hn hr hos hks hok.1)
+  | .FunctionType As W, u, v, k, _, _, _, ho, _, _ => by
+    cases ho
+    simp only [lowA, lowTy]
+    exact hi _
+  | .IntegerType, _, _, _, hT, hn, hr, ho, hk, hok | .BooleanType, _, _, _, hT, hn, hr, ho, hk, hok
+  | .RealType, _, _, _, hT, hn, hr, ho, hk, hok | .StringType, _, _, _, hT, hn, hr, ho, hk, hok
+  | .BVType _ _, _, _, _, hT, hn, hr, ho, hk, hok | .ADTType _ _, _, _, _, hT, hn, hr, ho, hk, hok
+  | .TypeParameter _, _, _, _, hT, hn, hr, ho, hk, hok | .SetType _, _, _, _, hT, hn, hr, ho, hk, hok
+  | .MapType _ _, _, _, _, hT, hn, hr, ho, hk, hok | .UnitType, _, _, _, hT, hn, hr, ho, hk, hok
+  | .CharType, _, _, _, hT, hn, hr, ho, hk, hok | .FPType _ _, _, _, _, hT, hn, hr, ho, hk, hok
+  | .RoundingModeType, _, _, _, hT, hn, hr, ho, hk, hok | .PropType, _, _, _, hT, hn, hr, ho, hk, hok
+  | .BagType _, _, _, _, hT, hn, hr, ho, hk, hok => h (hasNA_has (fun _ h => by cases h) rfl hn) hr ho hk hok
+  | .PiType _ _, _, _, _, hT, _, _, _, _, _ | .SigmaType _ _, _, _, _, hT, _, _, _, _, _
+  | .RefinementType _ _ _, _, _, _, hT, _, _, _, _, _ => by
+    simp [isFunArrow, collTupTy, isPrimTy, isDataTy, isSetMapTy] at hT
+/-- `lowA_ofNA` of each component. -/
+theorem lowAs_ofNA {O : Oracle} {P : Program} {rep : Id → List Ty → List Value → List Value} {cs : List Constructor}
+    {ss : List ADTSort} {D : List Data} {cd : Ty → Value → Int} {Kc : Id → List Ty → Option Id} {τ τs : List (Id × Id)}
+    {M : List (Ty × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {cg : Ty → Option Id} {TQ : Value → Ty → Prop}
+    (h : ∀ {u v : Value} {T : Ty} {k : LK}, O.has_type P (.Env [] []) u T = true → RepV rep u v → OfTy cs ss T v →
+      kA τ dom nm cg T = some k → ekTyOk D τ τs M T = true → TQ (lowA cs ss cd Kc τ τs M T v) (lowTy τs M T))
+    (hi : ∀ j, TQ (.IntV j) .IntegerType) (ht : ∀ vs Ts, List.Forall₂ TQ vs Ts → TQ (.TupleV vs) (.TupleType Ts)) :
+    ∀ {Ts : List Ty} {us vs : List Value} {ks : List LK}, collTupTys Ts = true → HasNAs O P Ts us → RepVs rep us vs →
+      List.Forall₂ (OfTy cs ss) Ts vs → kAs τ dom nm cg Ts = some ks → ekTysOk D τ τs M Ts = true →
+      List.Forall₂ TQ (lowAs cs ss cd Kc τ τs M Ts vs) (lowTys τs M Ts)
+  | [], _, _, _, _, _, _, .nil, _, _ => by simp only [lowAs, lowTys]; exact .nil
+  | T :: Ts, _, _, _, hT, hn, hr, .cons ho hos, hk, hok => by
+    cases hr with
+    | cons hr hrs =>
+      simp only [kAs] at hk
+      split at hk <;> cases hk
+      next hk1 hk2 =>
+      simp only [ekTysOk, Bool.and_eq_true] at hok
+      simp only [collTupTys, Bool.and_eq_true, Bool.or_eq_true] at hT
+      simp only [HasNAs] at hn
+      simp only [lowAs, lowTys]
+      exact .cons (lowA_ofNA h hi ht hT.1 hn.1 hr ho hk1 hok.1) (lowAs_ofNA h hi ht hT.2 hn.2 hrs hos hk2 hok.2)
 end
 
 /-- The type `T` of a variable of the input is one of scalars, a datatype, or one of sets or maps whose
@@ -755,8 +776,9 @@ lowered along the types of their fields. -/
 def Link.heldComp (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !L.noFnVarTy R T || isDataTy T && (L.fnK R T).any fun k => !elK (L.sig R).eqSorts k
 
-/-- The component `T` of a tuple, other than a datatype with function values, has a kind without these. -/
-def Link.heldEl (L : Link) (R : InputRead) (T : Ty) : Bool := L.heldComp R T || (L.fnK R T).any (elK (L.sig R).eqSorts)
+/-- The component `T` of a tuple, other than one of function values or a datatype with function values, has a kind without
+these. -/
+def Link.heldEl (L : Link) (R : InputRead) (T : Ty) : Bool := isFunArrow T || L.heldComp R T || (L.fnK R T).any (elK (L.sig R).eqSorts)
 
 /-- The type `T` of a variable of the input is one of a datatype whose values are lowered along the types
 of their fields, which may be tuples (`Link.fk`), or one of sets or maps of such values, or of tuples of these, without function
@@ -1260,19 +1282,21 @@ def capClsTy (P : Program) (T : Ty) : Bool := Inox.Quotient.capFlagT P T
 
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type or
 of `Link.capCollQ`, not of function values (`Link.capG`), or one of function values whose dispatcher
-takes their codes. -/
+takes their codes. The quotients of the input say which of the other types these may be of (`capsClsB`). -/
 def Link.capQ (L : Link) (R : InputRead) (c x : Id) : Bool :=
   match L.capG R c x with
-  | none => capPlain (L.ltTy c x) || L.capCollQ R (L.ltTy c x) || capClsTy R.program (erase (L.ltTy c x))
+  | none => capPlain (L.ltTy c x) || L.capCollQ R (L.ltTy c x) || (capClsTy R.program (erase (L.ltTy c x)) ||
+      !Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase (L.ltTy c x)))
   | some g => (L.fnT.lookup g).isNone
 
 theorem capQ_spec {L : Link} {R : InputRead} {c x : Id} (h : L.capQ R c x = true) :
     L.capG R c x = none ∧ (capPlain (L.ltTy c x) = true ∨ L.capCollQ R (L.ltTy c x) = true ∨
-        capClsTy R.program (erase (L.ltTy c x)) = true) ∨
+        capClsTy R.program (erase (L.ltTy c x)) = true ∨
+        Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase (L.ltTy c x)) = false) ∨
       ∃ g, L.capG R c x = some g ∧ L.fnT.lookup g = none := by
   unfold Link.capQ at h
   split at h
-  · next hg => exact .inl ⟨hg, by simpa only [Bool.or_eq_true, or_assoc] using h⟩
+  · next hg => exact .inl ⟨hg, by simpa only [Bool.or_eq_true, or_assoc, Bool.not_eq_true'] using h⟩
   · next g hg => exact .inr ⟨g, hg, Option.isNone_iff_eq_none.mp h⟩
 
 /-- The variables that the lambda `c` of the link captures are of `Link.capQ`. -/
@@ -1835,6 +1859,12 @@ def Link.heldVar (L : Link) (R : InputRead) : Ty → Bool
       ((L.clsCodes R).all fun g => L.disps.contains g && L.lcTyped R g) || L.heldMix R s Us
   | _ => false
 
+/-- The component `T` of a tuple is not one of function values, or the query applies these by dispatchers whose function
+values have results of their types (`Link.lcTyped`). -/
+def Link.heldFn (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  !isFunArrow T || R.takesFns && [L.compFn R T, L.cgFn R (erase T)].all fun o => o.all fun g =>
+    L.disps.contains g && L.lcTyped R g
+
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
 typed whatever the invariants of their sorts. Of the functions that no equation defines, only the class
@@ -1848,7 +1878,8 @@ def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq :
   linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L (L.neverStuck R) &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && (!R.loose p.2 || resFnTy R p.2)) &&
-  R.vars.all (fun p => compsAll (fun T => !L.heldComp R T || L.heldVar R T) p.2) &&
+  R.vars.all (fun p => compsAll (fun T => !L.heldComp R T || L.heldVar R T) p.2 &&
+    (isFunArrow p.2 || compsAll (L.heldFn R) p.2)) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
   (noAdtWits R L && (r.safe.all (fun g => L.neverStuck R g || !L.answers g && !L.absFn g) && matchOk R r L M)) &&
@@ -1914,23 +1945,66 @@ theorem noFn_fields {O : Oracle} {R : InputRead} {cs : List Constructor} {ss : L
       exact .cons (fun ha => by rw [hf.1] at ha; cases ha) (noFn_fields hf.2 hr)
 
 mutual
-/-- Tuples of scalars, datatypes, sets and maps have no function values as components. -/
-theorem compFn_none {O : Oracle} {R : InputRead} : ∀ {T : Ty}, collTupTy T = true → ∀ v, CompFn O R T v
-  | .TupleType _, h, v => by
-    cases v <;> simp only [CompFn]
-    exact compFns_none (by simpa only [collTupTy] using h) _
-  | .FunctionType _ _, h, _ | .PiType _ _, h, _ => by simp [collTupTy, isPrimTy, isDataTy, isSetMapTy] at h
-  | .IntegerType, _, _ | .BooleanType, _, _ | .RealType, _, _ | .BVType _ _, _, _ | .StringType, _, _
-  | .ADTType _ _, _, _ | .TypeParameter _, _, _ | .SetType _, _, _ | .MapType _ _, _, _ => by simp only [CompFn]
-theorem compFns_none {O : Oracle} {R : InputRead} : ∀ {Ts : List Ty}, collTupTys Ts = true →
-    ∀ vs, CompFns O R Ts vs
-  | [], _, _ => by simp only [CompFns]
-  | _ :: _, h, [] => by simp only [CompFns]
-  | _ :: _, h, _ :: _ => by
-    simp only [collTupTys, Bool.and_eq_true] at h
-    simp only [CompFns]
-    exact ⟨compFn_none h.1 _, compFns_none h.2 _⟩
+/-- The function values of the components of the representative of a tuple are those of the components of the tuple. -/
+theorem compFn_rep {O : Oracle} {R : InputRead} {rep : Id → List Ty → List Value → List Value} : ∀ {T : Ty} {v w : Value},
+    isFunArrow T = true ∨ collTupTy T = true → RepV rep v w → CompFn O R T v → CompFn O R T w
+  | .TupleType Ts, v, w, hT, hr, h => by
+    cases hr with
+    | tuple hr =>
+      simp only [CompFn] at h ⊢
+      exact compFns_rep (by simpa only [isFunArrow, Bool.false_eq_true, false_or, collTupTy] using hT) hr h
+    | leaf _ => exact h
+    | _ => simp only [CompFn]
+  | .FunctionType As W, v, w, _, hr, h => by
+    simp only [CompFn] at h ⊢
+    have h0 := h
+    obtain ⟨ps, b, e, rfl⟩ := funPlain_closure (h As W rfl).1
+    cases hr
+    exact h0
+  | .PiType _ _, _, _, hT, _, _ | .RefinementType _ _ _, _, _, hT, _, _ => by
+    simp [isFunArrow, collTupTy, isPrimTy, isDataTy, isSetMapTy] at hT
+  | .IntegerType, _, _, _, _, _ | .BooleanType, _, _, _, _, _ | .RealType, _, _, _, _, _ | .BVType _ _, _, _, _, _, _
+  | .StringType, _, _, _, _, _ | .ADTType _ _, _, _, _, _, _ | .TypeParameter _, _, _, _, _, _ | .SetType _, _, _, _, _, _
+  | .MapType _ _, _, _, _, _, _ | .UnitType, _, _, _, _, _ | .CharType, _, _, _, _, _ | .FPType _ _, _, _, _, _, _
+  | .RoundingModeType, _, _, _, _, _ | .PropType, _, _, _, _, _ | .BagType _, _, _, _, _, _
+  | .SigmaType _ _, _, _, _, _, _ => by simp only [CompFn]
+/-- `compFn_rep` of each component. -/
+theorem compFns_rep {O : Oracle} {R : InputRead} {rep : Id → List Ty → List Value → List Value} :
+    ∀ {Ts : List Ty} {vs ws : List Value}, collTupTys Ts = true → RepVs rep vs ws → CompFns O R Ts vs → CompFns O R Ts ws
+  | [], _, _, _, _, _ => by simp only [CompFns]
+  | _ :: _, _, _, _, .nil, _ => by simp only [CompFns]
+  | _ :: _, _, _, hT, .cons hr hrs, h => by
+    simp only [collTupTys, Bool.and_eq_true, Bool.or_eq_true] at hT
+    simp only [CompFns] at h ⊢
+    exact ⟨compFn_rep hT.1 hr h.1, compFns_rep hT.2 hrs h.2⟩
 end
+
+/-- `CompFn` of a component of function values. -/
+theorem compFn_at {O : Oracle} {R : InputRead} {T U : Ty} {v u : Value} (h : CompAt T v U u) (hU : isFunArrow U = true)
+    (hF : CompFn O R T v) : FnPlainAt O R U u := by
+  induction h with
+  | @self T v => cases T <;> simp only [isFunArrow, Bool.false_eq_true] at hU; simpa only [CompFn] using hF
+  | head _ ih => simp only [CompFn, CompFns] at hF; exact ih hU hF.1
+  | tail _ ih => simp only [CompFn, CompFns] at hF; exact ih hU (by simpa only [CompFn] using hF.2)
+
+/-- The function values that are components of the value `v` of the type `T` are those of `Q` at their dispatchers. -/
+def CompCodes (L : Link) (R : InputRead) (T : Ty) (v : Value) (Q : Id → Value → Prop) : Prop :=
+  ∀ U u g, CompAt T v U u → isFunArrow U = true → (L.compFn R U = some g ∨ L.cgFn R (erase U) = some g) → Q g u
+
+/-- The function values that are components of a value of `CompFn` are of the types of their dispatchers. -/
+theorem compCodes_of [ByResults] {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] {T : Ty} {v : Value} (hF : CompFn O R T v) :
+    CompCodes L R T v (CodeTy O R L) := by
+  intro U u g hu hU hg
+  have hP := compFn_at hu hU hF
+  have hT : ∃ Ts W, L.appTy R g = some (.FunctionType Ts W) ∧ erase (.FunctionType Ts W) = erase U := by
+    rcases hg with hg | hg
+    · exact compFn_spec hg
+    · obtain ⟨hg, -⟩ := Option.filter_eq_some_iff.mp hg
+      obtain ⟨Ts, W, hT, he, -⟩ := fnTyGraph_cg hg
+      exact ⟨Ts, W, hT, he.trans (erase_erase U)⟩
+  obtain ⟨Ts, W, hT, he⟩ := hT
+  obtain ⟨h1, h2⟩ := hP Ts W he
+  exact codeTy_of_typed hT h1 fun hl E => by rw [he]; exact h2 ((loose_erase he).symm.trans hl) E
 
 /-- `compsAll` of a component that is no tuple. -/
 theorem compsAll_at {f : Ty → Bool} {T U : Ty} {v u : Value} (h : CompAt T v U u) (hU : ∀ Us, U ≠ .TupleType Us)
@@ -2010,9 +2084,10 @@ theorem heldsAt_rep {O : Oracle} {R : InputRead} {L : Link} {rep : Id → List T
     simp only [compKinds] at hk
     split at hk
     · next k ks h1 h2 =>
-      simp only [collTupTys, Bool.and_eq_true] at hT
+      simp only [collTupTys, Bool.and_eq_true, Bool.or_eq_true] at hT
       simp only [HeldsAt] at hH ⊢
-      exact ⟨heldAt_rep h1 hT.1 hH.1 h fun s Us u hu => hQ s Us u (.head hu),
+      exact ⟨hT.1.elim (fun h => by cases T <;> simp only [isFunArrow, Bool.false_eq_true] at h; simp only [HeldAt])
+          fun hT => heldAt_rep h1 hT hH.1 h fun s Us u hu => hQ s Us u (.head hu),
         heldsAt_rep h2 hT.2 hH.2 hs fun s Us u hu => hQ s Us u (.tail hu)⟩
     · cases hk
 end
@@ -2025,15 +2100,15 @@ theorem comp_has_cd {O : Oracle} {R : InputRead} {L : Link} {Cd0 Cd : Vals}
       Has (L.sig R).kinds Cd0 k v → Has (L.sig R).kinds Cd k v) :
     ∀ {T : Ty} {k : LK} {v : Value}, compKind (L.compArg R) (L.compFn R) T = some k → plainTupTy T = true →
       HeldAt O R (fun _ _ => true) T v → HeldComps O L R T v (fun s Us u => Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Us))) u) →
-      Has (L.sig R).kinds Cd0 k v → Has (L.sig R).kinds Cd k v
-  | .IntegerType, _, _, hk, _, _, _, h => by cases hk; cases h; exact .int _
-  | .BooleanType, _, _, hk, _, _, _, h => by cases hk; cases h; exact .bool _
-  | .RealType, _, _, hk, _, _, _, h => by cases hk; cases h with | real h => exact .real h
-  | .StringType, _, _, hk, _, _, _, h => by cases hk; cases h with | str h => exact .str h
-  | .BVType s w, _, _, hk, _, _, _, h => by
+      CompCodes L R T v Cd.code → Has (L.sig R).kinds Cd0 k v → Has (L.sig R).kinds Cd k v
+  | .IntegerType, _, _, hk, _, _, _, _, h => by cases hk; cases h; exact .int _
+  | .BooleanType, _, _, hk, _, _, _, _, h => by cases hk; cases h; exact .bool _
+  | .RealType, _, _, hk, _, _, _, _, h => by cases hk; cases h with | real h => exact .real h
+  | .StringType, _, _, hk, _, _, _, _, h => by cases hk; cases h with | str h => exact .str h
+  | .BVType s w, _, _, hk, _, _, _, _, h => by
     cases s <;> cases hk
     cases h with | bv h => exact .bv h
-  | .ADTType s Us, _, v, hk, _, hH, hQ, h => by
+  | .ADTType s Us, _, v, hk, _, hH, hQ, _, h => by
     simp only [compKind, Option.map_eq_some_iff] at hk
     obtain ⟨i, hi, rfl⟩ := hk
     simp only [HeldAt] at hH
@@ -2043,11 +2118,11 @@ theorem comp_has_cd {O : Oracle} {R : InputRead} {L : Link} {Cd0 Cd : Vals}
       have : ByResults := ⟨false, [], []⟩
       exact hHas _ _ _ _ ht (dataKind_noClo hd h) h
     | false => exact (compArg_spec hi).1 ▸ hQ s Us v .self (compArg_held hi hd).2 hcl ⟨E, ht⟩
-  | .TupleType Ts, _, _, hk, hT, hH, hQ, h => by
+  | .TupleType Ts, _, _, hk, hT, hH, hQ, hc, h => by
     simp only [compKind, Option.map_eq_some_iff] at hk
     obtain ⟨ks, hks, rfl⟩ := hk
-    exact comps_has_cd hHas hks (by simpa only [plainTupTy] using hT) hH hQ h
-  | .FunctionType _ _, _, _, _, hT, _, _, _ | .PiType _ _, _, _, _, hT, _, _, _ => by
+    exact comps_has_cd hHas hks (by simpa only [plainTupTy] using hT) hH hQ hc h
+  | .FunctionType _ _, _, _, _, hT, _, _, _, _ | .PiType _ _, _, _, _, hT, _, _, _, _ => by
     simp [plainTupTy, isPrimTy, isDataTy] at hT
 /-- `comp_has_cd` of each component. -/
 theorem comps_has_cd {O : Oracle} {R : InputRead} {L : Link} {Cd0 Cd : Vals}
@@ -2056,19 +2131,26 @@ theorem comps_has_cd {O : Oracle} {R : InputRead} {L : Link} {Cd0 Cd : Vals}
     ∀ {Ts : List Ty} {ks : List LK} {v : Value}, compKinds (L.compArg R) (L.compFn R) Ts = some ks →
       plainTupTys Ts = true → HeldAt O R (fun _ _ => true) (.TupleType Ts) v →
       HeldComps O L R (.TupleType Ts) v (fun s Us u => Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Us))) u) →
-      Has (L.sig R).kinds Cd0 (.tuple ks) v → Has (L.sig R).kinds Cd (.tuple ks) v
-  | [], _, _, hk, _, _, _, h => by cases hk; cases h; exact .tupleNil
-  | T :: Ts, _, _, hk, hT, hH, hQ, h => by
+      CompCodes L R (.TupleType Ts) v Cd.code → Has (L.sig R).kinds Cd0 (.tuple ks) v → Has (L.sig R).kinds Cd (.tuple ks) v
+  | [], _, _, hk, _, _, _, _, h => by cases hk; cases h; exact .tupleNil
+  | T :: Ts, _, _, hk, hT, hH, hQ, hc, h => by
     simp only [compKinds] at hk
     split at hk
     · next k ks h1 h2 =>
       cases hk
-      simp only [plainTupTys, Bool.and_eq_true] at hT
+      simp only [plainTupTys, Bool.and_eq_true, Bool.or_eq_true] at hT
       cases h with
       | tupleCons hv hr =>
         simp only [HeldAt, HeldsAt] at hH
-        exact .tupleCons (comp_has_cd hHas h1 hT.1 hH.1 (fun s Us u hu => hQ s Us u (.head hu)) hv)
-          (comps_has_cd hHas h2 hT.2 (by simpa only [HeldAt] using hH.2) (fun s Us u hu => hQ s Us u (.tail hu)) hr)
+        refine .tupleCons (hT.1.elim (fun hU => ?_) fun hT => comp_has_cd hHas h1 hT hH.1 (fun s Us u hu => hQ s Us u (.head hu))
+            (fun U u g hu => hc U u g (.head hu)) hv)
+          (comps_has_cd hHas h2 hT.2 (by simpa only [HeldAt] using hH.2) (fun s Us u hu => hQ s Us u (.tail hu))
+            (fun U u g hu => hc U u g (.tail hu)) hr)
+        have hU' := hU
+        cases T <;> simp only [isFunArrow, Bool.false_eq_true] at hU
+        simp only [compKind, Option.map_eq_some_iff] at h1
+        obtain ⟨g, hg, rfl⟩ := h1
+        exact .code (hc _ _ g (.head .self) hU' (.inl hg))
     · cases hk
 end
 
@@ -2138,32 +2220,34 @@ theorem heldAt_comp {O : Oracle} {R : InputRead} {T U : Ty} {v u : Value} (h : C
   | tail _ ih => simp only [HeldAt, HeldsAt] at hH; exact ih (by simpa only [HeldAt] using hH.2)
 
 mutual
-/-- A value of a type of tuples of scalars and datatypes is of the kind of this type where its components of datatypes are. -/
+/-- A value of a type of tuples of scalars, datatypes and function values is of the kind of this type where its
+components of datatypes and of function values are. -/
 theorem kA_has_comp {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {cg : Ty → Option Id} :
     ∀ {T : Ty} {k : LK} {v : Value}, plainTupTy T = true → OfTy cs ss T v → kA τ dom nm cg T = some k →
-      (∀ s Us u, CompAt T v (.ADTType s Us) u → OfTy cs ss (.ADTType s Us) u → Has K Cd (.data (nm s Us)) u) → Has K Cd k v
-  | .TupleType Ts, _, _, hT, hv, hk, hQ => by
+      (∀ s Us u, CompAt T v (.ADTType s Us) u → OfTy cs ss (.ADTType s Us) u → Has K Cd (.data (nm s Us)) u) →
+      (∀ U u g, CompAt T v U u → isFunArrow U = true → cg (erase U) = some g → Cd.code g u) → Has K Cd k v
+  | .TupleType Ts, _, _, hT, hv, hk, hQ, hc => by
     simp only [kA, Option.map_eq_some_iff] at hk
     obtain ⟨ks, hks, rfl⟩ := hk
     obtain ⟨vs, rfl, hvs⟩ := ofTy_tuple hv
-    exact kAs_has_comps (by simpa only [plainTupTy] using hT) hvs hks hQ
-  | .ADTType s Us, _, v, _, hv, hk, hQ => by
+    exact kAs_has_comps (by simpa only [plainTupTy] using hT) hvs hks hQ hc
+  | .ADTType s Us, _, v, _, hv, hk, hQ, hc => by
     simp only [kA] at hk
     split at hk <;> cases hk
     exact hQ s Us v .self hv
-  | .IntegerType, _, _, _, hv, hk, _ => by cases hk; cases hv; exact .int _
-  | .BooleanType, _, _, _, hv, hk, _ => by cases hk; cases hv; exact .bool _
-  | .RealType, _, _, _, hv, hk, _ => by
+  | .IntegerType, _, _, _, hv, hk, _, _ => by cases hk; cases hv; exact .int _
+  | .BooleanType, _, _, _, hv, hk, _, _ => by cases hk; cases hv; exact .bool _
+  | .RealType, _, _, _, hv, hk, _, _ => by
     cases hk
     cases hv with
     | real hr => obtain ⟨q, rfl, rfl⟩ := hr; exact .real (rat_canon q)
-  | .StringType, _, _, _, hv, hk, _ => by cases hk; cases hv with | str h => exact .str h
-  | .BVType s w, _, _, _, hv, hk, _ => by
+  | .StringType, _, _, _, hv, hk, _, _ => by cases hk; cases hv with | str h => exact .str h
+  | .BVType s w, _, _, _, hv, hk, _, _ => by
     simp only [kA] at hk
     split at hk <;> cases hk
     cases s <;> cases hv with | bv h => first | exact .bv h | exact .sbv h
-  | .TypeParameter a, _, _, _, hv, hk, _ => by
+  | .TypeParameter a, _, _, _, hv, hk, _, _ => by
     simp only [kA, Option.map_eq_some_iff] at hk
     obtain ⟨c, -, rfl⟩ := hk
     cases hv
@@ -2174,29 +2258,52 @@ theorem kAs_has_comps {cs : List Constructor} {ss : List ADTSort} {K : Id → Li
     ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, plainTupTys Ts = true →
       List.Forall₂ (OfTy cs ss) Ts vs → kAs τ dom nm cg Ts = some ks →
       (∀ s Us u, CompAt (.TupleType Ts) (.TupleV vs) (.ADTType s Us) u → OfTy cs ss (.ADTType s Us) u →
-        Has K Cd (.data (nm s Us)) u) → Has K Cd (.tuple ks) (.TupleV vs)
-  | [], _, _, _, hv, hk, _ => by cases hk; cases hv; exact .tupleNil
-  | T :: Ts, _, _, hT, hv, hk, hQ => by
+        Has K Cd (.data (nm s Us)) u) →
+      (∀ U u g, CompAt (.TupleType Ts) (.TupleV vs) U u → isFunArrow U = true → cg (erase U) = some g → Cd.code g u) →
+        Has K Cd (.tuple ks) (.TupleV vs)
+  | [], _, _, _, hv, hk, _, _ => by cases hk; cases hv; exact .tupleNil
+  | T :: Ts, _, _, hT, hv, hk, hQ, hc => by
     simp only [kAs] at hk
     split at hk
     · next k ks h1 h2 =>
       cases hk
-      simp only [plainTupTys, Bool.and_eq_true] at hT
+      simp only [plainTupTys, Bool.and_eq_true, Bool.or_eq_true] at hT
       cases hv with
       | cons hv hs =>
-        exact .tupleCons (kA_has_comp hT.1 hv h1 fun s Us u hu => hQ s Us u (.head hu))
-          (kAs_has_comps hT.2 hs h2 fun s Us u hu => hQ s Us u (.tail hu))
+        refine .tupleCons (hT.1.elim (fun hU => ?_) fun hT => kA_has_comp hT hv h1 (fun s Us u hu => hQ s Us u (.head hu))
+            fun U u g hu => hc U u g (.head hu))
+          (kAs_has_comps hT.2 hs h2 (fun s Us u hu => hQ s Us u (.tail hu)) fun U u g hu => hc U u g (.tail hu))
+        have hU' := hU
+        cases T <;> simp only [isFunArrow, Bool.false_eq_true] at hU
+        simp only [kA, Option.map_eq_some_iff] at h1
+        obtain ⟨g, hg, rfl⟩ := h1
+        cases hv
+        exact .code (hc _ _ g (.head .self) hU' hg)
     · cases hk
 end
 
-/-- Values of datatypes of no instance of `Link.fnSorts` have no function values (`FieldFns`). -/
-theorem fieldFns_none {O : Oracle} {R : InputRead} {L : Link} {T : Ty} (h : L.noFnVarTy R T = true)
-    (hT : isFoTy T = true) {v : Value} (hv : OfTy R.ctors R.sorts T v) :
-    FieldFns O R T v ∨ ((∀ Ts, T ≠ .TupleType Ts) ∧ L.noFnVarTy R T = true) := by
+/-- Values of datatypes of no instance of `Link.fnSorts` have no function values (`FieldFns`), and the representatives of tuples
+have those of the tuples. -/
+theorem fieldFns_rep {O : Oracle} {R : InputRead} {L : Link} {rep : Id → List Ty → List Value → List Value} {T : Ty}
+    (h : L.noFnVarTy R T = true) (hT : isFoTy T = true) {u v : Value} (hr : RepV rep u v) (hu : FieldFns O R T u)
+    (hv : OfTy R.ctors R.sorts T v) : FieldFns O R T v ∨ ((∀ Ts, T ≠ .TupleType Ts) ∧ L.noFnVarTy R T = true) := by
   cases hv with
-  | tuple _ => refine .inl ?_; simp only [FieldFns]; exact compFns_none (by simpa [isFoTy, isCollTup, isPrimTy, isDataTy, isConvTy, isSetMapTy] using hT) _
+  | tuple _ =>
+    refine .inl ?_
+    cases hr with
+    | leaf h => cases h
+    | tuple hr =>
+      simp only [FieldFns] at hu ⊢
+      exact compFns_rep (by simpa [isFoTy, isCollTup, isPrimTy, isDataTy, isConvTy, isSetMapTy] using hT) hr hu
   | adt => exact .inr ⟨fun _ h => (by cases h), h⟩
   | _ => first | (simp [isFoTy, isCollTup, isPrimTy, isDataTy, isConvTy, isSetMapTy] at hT; done) | (refine .inl ?_; simp only [FieldFns])
+
+/-- `compCodes_of` of a value of a type of tuples. -/
+theorem compCodes_tuple [ByResults] {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] {Ts : List Ty} {v : Value}
+    (hF : FieldFns O R (.TupleType Ts) v) : CompCodes L R (.TupleType Ts) v (CodeTy O R L) := by
+  refine compCodes_of ?_
+  cases v <;> simp only [CompFn]
+  simpa only [FieldFns] using hF
 
 theorem forall₂_and_mem {α β : Type} {P Q : α → β → Prop} :
     ∀ {xs : List α} {ys : List β}, List.Forall₂ P xs ys → List.Forall₂ Q xs ys →
@@ -2810,6 +2917,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     (hVh : ∀ v ∈ vs, ∀ T ∈ R.vars.map Prod.snd, HeldComps O L R T v fun s Us u =>
       (∀ w, RepV C.rep u w → ∃ E, O.has_type R.program (.Env [] E) w (.ADTType s Us) = true) ∧
       Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Us))) u)
+    (hVf : ∀ v ∈ vs, ∀ T ∈ R.vars.map Prod.snd, isFunArrow T = false → ∀ U u g, CompAt T v U u → isFunArrow U = true →
+      (L.compFn R U = some g ∨ L.cgFn R (erase U) = some g) → CodeTy O R L g u → Cd.code g u)
     (hAp : AppsOk Gs G O R.program (L.sig R) C Cd (linkCT O (linkCd O R.program) R L))
     (hGa : ∀ g p, (L.sig R).apps g = some p → G g ≠ none)
     (hGm : ∀ m ∈ L.mg, G m.h ≠ none ∧ G m.c ≠ none)
@@ -2950,18 +3059,19 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hfkC : ∀ x T k v, R.vars.lookup x = some T → L.fk R T = some k → OfTy R.ctors R.sorts T v →
       (∀ s Us u, CompAt T v (.ADTType s Us) u → L.heldComp R (.ADTType s Us) = true →
         (∃ n, ∀ U ∈ Us, closedIn n [] U = true) ∧ ∃ E, O.has_type R.program (.Env [] E) u (.ADTType s Us) = true) →
-      Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v := fun x T k v hx hk hv hty => by
+      CompCodes L R T v (CodeTy O R L) →
+      Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v := fun x T k v hx hk hv hty hcc => by
     obtain ⟨-, -, ⟨k', hk', he⟩, -⟩ := richVarTy_spec (hfkR x T k hx hk)
     cases hk'.symm.trans hk
     have hfn := (fk_spec hk).2.2.2
     rcases he with he | ⟨hp, he⟩
     · exact has_of_fnK (fun _ => trivial) (fun _ => trivial) hfn he hv
     obtain ⟨hkf, hkA, -⟩ := fnK_spec hfn
-    refine kA_has_comp hp hv hkA fun s Us u hu hou => ?_
+    refine kA_has_comp hp hv hkA (fun s Us u hu hou => ?_) fun U u g hu hU hg => hcc U u g hu hU (.inr hg)
     cases hn : L.heldComp R (.ADTType s Us) with
     | false =>
       have h := compsAll_at hu (fun _ h => by cases h) he
-      simp only [Link.heldEl, hn, Bool.false_or, Option.any_eq_true] at h
+      simp only [Link.heldEl, isFunArrow, hn, Bool.false_or, Option.any_eq_true] at h
       obtain ⟨k1, hk1, he1⟩ := h
       have hkA1 := (fnK_spec hk1).2.1
       simp only [kA] at hkA1
@@ -2969,7 +3079,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       exact has_of_fnK (fun _ => trivial) (fun _ => trivial) hk1 he1 hou
     | true =>
       obtain ⟨⟨n, hcl⟩, E, ht⟩ := hty s Us u hu hn
-      have hh := compsAll_at hu (fun _ h => by cases h) (hnf0 _ (Inox.Lowered.mem_of_lookup hx))
+      have hh := compsAll_at hu (fun _ h => by cases h) (hnf0 _ (Inox.Lowered.mem_of_lookup hx)).1
       exact held_codeTy off hO hTW hψ (by simpa only [hn, Bool.not_true, Bool.false_or] using hh) hcl ht
   -- the components of datatypes with function values of the value of a variable, and those of its representative, are typed
   have hcmp : ∀ x T v, R.vars.lookup x = some T → lookup_var bs x = .Ok v →
@@ -2996,6 +3106,26 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     cases T <;> simp [isFunArrow] at h
     simp only [FieldFns]
   have hff0 := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
+  -- the function values that are components of the value of a variable, and of its representative
+  have hcc : ∀ x T v, R.vars.lookup x = some T → lookup_var bs x = .Ok v → isFunArrow T = false →
+      CompCodes L R T v (CodeTy O R L) := fun x T v hx hv hT => by
+    obtain ⟨v', hv', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff0 x T hx
+    cases hv'.symm.trans hv
+    by_cases ht : ∃ Ts, T = .TupleType Ts
+    · obtain ⟨Ts, rfl⟩ := ht
+      exact compCodes_tuple hF
+    · intro U u g hu hU
+      cases hu with
+      | self => rw [hT] at hU; cases hU
+      | head _ | tail _ => exact absurd ⟨_, rfl⟩ ht
+  have hccR : ∀ x T v, R.vars.lookup x = some T → lookup_var bs x = .Ok v → isFunArrow T = false →
+      CompCodes L R T (repOf C.rep v) (CodeTy O R L) := fun x T v hx hv hT U u' g hu hU hg => by
+    obtain ⟨u, hu, hr⟩ := compAt_rep hu (repOf_spec hRs v)
+    have h := hcc x T v hx hv hT U u g hu hU hg
+    have h0 := h
+    obtain ⟨ps, b, e, rfl⟩ := codeTy_clo h
+    cases hr
+    exact h0
   have hE0 := noInput_env (G := G) (P0 := linkProgram R r L) (L0 := L) (g := g0) (fun _ _ => trivial) linkCT_takes hC hlinkL rfl rfl hbs
     (hff0.imp fun _ _ => .inl)
     ((heldAt_vars hO hTW hft R.vars vs (fun _ h => h) hvsT).imp fun _ _ h _ _ _ => h)
@@ -3007,7 +3137,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       obtain ⟨v', hv1, h⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
       cases hv1.symm.trans hv
       refine hfkC x T k _ hx hk (h.elim (fun h => h.2.2.1) fun h => absurd h.1 (by
-        rw [(alongTy_cases (fk_spec hk).1).2.1]; simp)) (hcmp x T _ hx hv1)) fun _ _ v _ _ => hasColls_true v
+        rw [(alongTy_cases (fk_spec hk).1).2.1]; simp)) (hcmp x T _ hx hv1)
+        (hcc x T _ hx hv1 (alongTy_cases (fk_spec hk).1).2.1)) fun _ _ v _ _ => hasColls_true v
   have hgR : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧ lookup_var bsR x = .Ok (repOf C.rep v) ∧
         ((isFunArrow T = false ∧ OfTy R.ctors R.sorts T v ∧ OfTy R.ctors R.sorts T (repOf C.rep v) ∧
@@ -3034,7 +3165,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     hbsR (List.forall₂_map_left_iff.mpr
       ((forall₂_and_mem hvs hff0).imp fun v T ⟨h, hF, hv, hT⟩ => h.elim (fun h' => by
         cases hn : L.noFnVarTy R T with
-        | true => exact (fieldFns_none (O := O) hn h'.1 (hof h'.2.1 h'.2.2.1)).imp_right fun h => ⟨h.1, rfl⟩
+        | true => exact (fieldFns_rep (O := O) hn h'.1 (repOf_spec hRs v) hF (hof h'.2.1 h'.2.2.1)).imp_right fun h => ⟨h.1, rfl⟩
         | false =>
           obtain ⟨s, Us, rfl, -, -⟩ := fnSort_of_var hn
           obtain ⟨hcl, hty⟩ := fieldFns_adt hF
@@ -3055,7 +3186,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       obtain ⟨v', hv1, h⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
       cases (hlR x v' hv1).symm.trans hv
       refine hfkC x T k _ hx hk (h.elim (fun h => hof h.2.1 h.2.2.1) fun h => absurd h.1 (by
-        rw [(alongTy_cases (fk_spec hk).1).2.1]; simp)) (hcmpR x T v' hx hv1)) fun _ _ v _ _ => hasColls_true v
+        rw [(alongTy_cases (fk_spec hk).1).2.1]; simp)) (hcmpR x T v' hx hv1)
+        (hccR x T v' hx hv1 (alongTy_cases (fk_spec hk).1).2.1)) fun _ _ v _ _ => hasColls_true v
   have hdE : ∀ s Us e, ekOf L.τ (L.ds R) (.ADTType s Us) = some e → elK (L.sig R).eqSorts e = true := by
     intro s Us e he
     simp only [ekOf] at he
@@ -3123,7 +3255,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       have hH := heldAt_vars (F := fun _ _ => true) hO hTW hft R.vars vs (fun _ h => h) hvsT
       obtain ⟨v', hv', hH, hvm, hTm⟩ := bind_lookup_typed R.vars vs bs hbs ((forall₂_and_mem hH hH).imp fun _ _ h => h.2) x _ hx
       cases hv'.symm.trans hv
-      exact comps_has_cd hHas hks hp hH (fun s Us u hu hn hcl ht => (hVh _ hvm _ hTm s Us u hu hn hcl ht).2) h
+      exact comps_has_cd hHas hks hp hH (fun s Us u hu hn hcl ht => (hVh _ hvm _ hTm s Us u hu hn hcl ht).2)
+        (fun U u g hu hU hg => hVf _ hvm _ hTm rfl U u g hu hU hg (hcc x _ _ hx hv rfl U u g hu hU hg)) h
     have hfa := not_funArrow_of_data (dataVarTy_spec hc).1
     rcases (dataVarTy_spec hc).2 with hc | hc
     swap
@@ -3140,14 +3273,15 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         obtain ⟨v', hv', hH, hvm, hTm⟩ := bind_lookup_typed R.vars vs bs hbs ((forall₂_and_mem hH hH).imp fun _ _ h => h.2) x _ hxT
         cases hv'.symm.trans hv
         refine kA_has_comp hp (hvO.resolve_right fun h => by rw [h.1] at hfa; cases hfa).2.2.1 (fnK_spec (fk_spec hk0).2.2.2).2.1
-          fun s Us u hu hou => ?_
+          (fun s Us u hu hou => ?_) fun U u g hu hU hg =>
+            hVf _ hvm _ hTm hfa U u g hu hU (.inr hg) (hcc x _ _ hxT hv hfa U u g hu hU (.inr hg))
         have hc := heldAt_comp hu hH
         simp only [HeldAt] at hc
         obtain ⟨hcl, E, ht⟩ := hc trivial
         cases hn : L.heldComp R (.ADTType s Us) with
         | false =>
           have h := compsAll_at hu (fun _ h => by cases h) he
-          simp only [Link.heldEl, hn, Bool.false_or, Option.any_eq_true] at h
+          simp only [Link.heldEl, isFunArrow, hn, Bool.false_or, Option.any_eq_true] at h
           obtain ⟨k1, hk1, he1⟩ := h
           have hkA1 := (fnK_spec hk1).2.1
           simp only [kA] at hkA1
@@ -3284,8 +3418,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     intro T T0 u v hc hr hv hna
     obtain ⟨hda, hsk, ⟨k, hk, he⟩, hμ⟩ := richVarTy_spec hc
     obtain ⟨hkf, hkA, -⟩ := fnK_spec (fk_spec hk).2.2.2
-    have hna := hasNA_coll hO hTW.toAnswered (by
-      revert hda; cases T <;> simp [isDataTy, isSetMapTy, isCollTup, collTupTy]) hna
+    have hcol : collTupTy T = true := by
+      revert hda; cases T <;> simp [isDataTy, isSetMapTy, isCollTup, collTupTy]
     have key : ∀ (E : Env) {u v : Value} {T : Ty} {k : LK}, O.has_type R.program (.Env [] []) u T = true →
         RepV C.rep u v → OfTy R.ctors R.sorts T v → kA L.τ L.kfdom L.nmE (L.cgFn R) T = some k →
         ekTyOk (dataOf r) L.τ L.τs L.μ T = true → O.has_type (linkProgram R r L) E
@@ -3308,16 +3442,21 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     · obtain ⟨k0, hk0, rfl, hok⟩ := fnTyOk_spec hT
       simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
         ite_false, ite_true]
-      exact key _ hna hr hv hkA hok
+      exact lowA_ofNA (TQ := fun v T => O.has_type (linkProgram R r L) (.Env [] []) v T = true) (key _)
+        (fun _ => hO.has_type_of_det Oracle.Det.int) (fun _ _ h => (has_type_tuple hO hTQ).mpr ⟨_, rfl, h⟩)
+        (.inr hcol) hna hr hv hkA hok
     · subst hTe hve
-      obtain ⟨us, rfl, hus⟩ := (has_type_tuple hO hTW.toAnswered).mp hna
       obtain ⟨_, hy, hvs⟩ := ofTy_tuple hv
       cases hy
       simp only [kA, Option.map_eq_some_iff] at hkA
       obtain ⟨ks, hks, -⟩ := hkA
       cases hr with
       | leaf h => cases h
-      | tuple hr => exact lowAs_of_low (key E) hus hr hvs hks hok
+      | tuple hr =>
+        simp only [HasNA] at hna
+        exact lowAs_ofNA (TQ := fun v T => O.has_type (linkProgram R r L) E v T = true) (key E)
+          (fun _ => hO.has_type_of_det Oracle.Det.int) (fun _ _ h => (has_type_tuple hO hTQ).mpr ⟨_, rfl, h⟩)
+          (by simpa only [collTupTy] using hcol) hna hr hvs hks hok
   have hTy := noInput_typed (Hv := OfTy R.ctors R.sorts) (L0 := L) (AW := []) (AWg := []) (bs := bsR) (fun _ _ => trivial) hO hTW hTQ
     htyped hlinkL rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hRs hRTμ
     (fun x T y hx hy =>
@@ -3339,7 +3478,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases (hlR x v' hv1).symm.trans hv
       have ho := h.elim (fun h => hof h.2.1 h.2.2.1) fun h => absurd h.1 (by
         rw [(alongTy_cases (fk_spec hk).1).2.1]; simp)
-      exact ⟨ho, hfkC x T k _ hx hk ho (hcmpR x T v' hx hv1)⟩) hDo
+      exact ⟨ho, hfkC x T k _ hx hk ho (hcmpR x T v' hx hv1)
+        (hccR x T v' hx hv1 (alongTy_cases (fk_spec hk).1).2.1)⟩) hDo
     (foData_of_source hsrc) (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ => partsH_ofTy)
     (fun h => absurd rfl h) hnd' (fun _ h => by cases h) hAWadt
     fun h => absurd rfl h

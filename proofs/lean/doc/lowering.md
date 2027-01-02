@@ -423,8 +423,9 @@ be of other types than the declared ones, and the link refuses these dispatchers
 arguments of datatypes that hold function values (`capArgOk`).
 
 A variable of a datatype with fields of function types may have values that hold function values
-(`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes as components, at any
-nesting (`HeldAt`, `Joined/HeldAt.lean`). Each function value in such a value is congruent and has a code at each
+(`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes or function values (`Link.heldFn`) as
+components, at any nesting (`HeldAt`, `Joined/HeldAt.lean`). Next to quotients, an input whose only function values are
+such components is refused: the link has to name the dispatcher of a variable or of a field (`Link.ψ`). Each function value in such a value is congruent and has a code at each
 dispatcher of its type. Where the datatypes of these variables hold integers, Booleans, function values
 of first-order types and other such datatypes, a value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
 They may also hold other scalars, sets and maps of scalars, tuples and values of quotients (`Link.heldMix`). The
@@ -641,7 +642,11 @@ and maps of integers, Booleans, reals, strings and unsigned bit-vectors, the map
 (`capSetMap`, `Link.capsPlain`), and
 any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
 the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
-of the variable of the query (`quotCapCtx`). Those
+of the variable of the query (`quotCapCtx`). They also capture values of datatypes and tuples that hold function
+values, also next to quotients, such as `p` in `x => p` for a record `p` of a function and a quotient
+(`capMixOk`, `Joined/QuotCapSame.lean`): the closure captures the value with the chosen members of its
+quotients, field by field, which is related to the value of the query (`hold_cap_self`, `Joined/HoldCaps.lean`).
+These datatypes hold no maps next to function values, have no invariants, and represent no quotients. Those
 lifted to functions capture any variable of the query, and any term of a type that reaches no real nor
 function (`capValB`, `Certify/Lambdas.lean`): a scalar, set, map, tuple or datatype, also with quotients inside.
 The query's value of such a term need not be what a value of the input is lowered to, as with a tree that
