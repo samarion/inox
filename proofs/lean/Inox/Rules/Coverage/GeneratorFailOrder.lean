@@ -51,6 +51,18 @@ theorem Clean.noFail {x : native_String} (h : Clean mk fl c x) : ∀ f, fl f = t
         subst this
         exact ih (hd d hmd hne ho) hf
 
+/-- **A clean symbol stays clean** as meanings are stored after. -/
+theorem Clean.mono {c c' : Clauses} (hp : c.meanings <+: c'.meanings) {x : native_String} (h : Clean mk fl c x) :
+    Clean mk fl c' x := by
+  induction h with
+  | @intro x i hi hx hfirst hf hd ih =>
+    obtain ⟨t, ht⟩ := hp
+    have hi' : i < c'.meanings.length := by rw [← ht, List.length_append]; omega
+    have e : ∀ j (hj : j < c.meanings.length), c'.meanings[j]'(by rw [← ht, List.length_append]; omega) = c.meanings[j] :=
+      fun j hj => by simp only [← ht, List.getElem_append_left hj]
+    refine .intro hi' (by rw [e i hi]; exact hx) (fun j hj hji => ?_) hf (fun d hd' hne ho => ih d hd' hne (by rw [← e i hi]; exact ho))
+    rw [e j (by omega)]; exact hfirst j (by omega) hji
+
 /-- Where the first mention of a failure literal is: the first meaning that mentions it, or its own. -/
 def firstMention (c : Clauses) (f : native_String) : Nat :=
   c.meanings.findIdx fun m => nameOf m.1 == some f || mentionsName f m.2
