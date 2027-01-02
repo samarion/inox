@@ -5247,6 +5247,181 @@ theorem LSig.eqOk_t {S : LSig} {k : LK} (h : S.eqOk k = true) (hp : S.isPartial 
     eqLKt S.eqSorts k = true := by
   simpa [hp] using (Bool.and_eq_true_iff.mp h).2
 
+/-! ## All-types map-key kind predicates (no `countless` restriction) -/
+
+mutual
+/-- `foK` generalized to all map key types (dropping `A.any countless`): accepts finite and
+infinite map keys alike. -/
+def foKAll (E : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _
+  | .rm => true
+  | .data s => E s
+  | .mset _ e => foKAll E e
+  | .mmap _ _ k w => foKAll E k && foKAll E w
+  | .tuple ks | .tupd _ ks => foKsAll E ks
+  | _ => false
+/-- `foKAll` of each kind. -/
+def foKsAll (E : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => foKAll E k && foKsAll E ks
+end
+
+mutual
+theorem foKAll_of_foK {E : Id → Bool} : ∀ {k : LK}, foK E k = true → foKAll E k = true
+  | .mset _ e, h => foKAll_of_foK (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [foK, Bool.and_eq_true] at h
+    simp only [foKAll, foKAll_of_foK h.1.1, foKAll_of_foK h.2, Bool.and_self]
+  | .tuple ks, h | .tupd _ ks, h => foKsAll_of_foKs (ks := ks) h
+  | .data _, h => h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .prim, _ | .str, _ | .char, _ | .unit, _
+  | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
+  | .any, h | .code _, h | .fn _ _, h | .truth, h => by simp [foK] at h
+theorem foKsAll_of_foKs {E : Id → Bool} : ∀ {ks : List LK}, foKs E ks = true → foKsAll E ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [foKs, Bool.and_eq_true] at h
+    simp only [foKsAll, foKAll_of_foK h.1, foKsAll_of_foKs h.2, Bool.and_self]
+end
+
+mutual
+/-- `elK` generalized to all map key types (dropping `A.any countless`). -/
+def elKAll (E : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
+  | .data s => E s
+  | .mset _ e => elKAll E e
+  | .mmap _ _ k w => elKAll E k && elKAll E w
+  | .tuple ks => elKsAll E ks
+  | _ => false
+/-- `elKAll` of each kind. -/
+def elKsAll (E : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => elKAll E k && elKsAll E ks
+end
+
+mutual
+theorem elKAll_of_elK {E : Id → Bool} : ∀ {k : LK}, elK E k = true → elKAll E k = true
+  | .mset _ e, h => elKAll_of_elK (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [elK, Bool.and_eq_true] at h
+    simp only [elKAll, elKAll_of_elK h.1.1, elKAll_of_elK h.2, Bool.and_self]
+  | .tuple ks, h => elKsAll_of_elKs (ks := ks) h
+  | .data _, h => h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _
+  | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
+  | .prim, h | .any, h | .code _, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [elK] at h
+theorem elKsAll_of_elKs {E : Id → Bool} : ∀ {ks : List LK}, elKs E ks = true → elKsAll E ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [elKs, Bool.and_eq_true] at h
+    simp only [elKsAll, elKAll_of_elK h.1, elKsAll_of_elKs h.2, Bool.and_self]
+end
+
+mutual
+/-- `clK` generalized to all map key types (dropping `A.any countless`). -/
+def clKAll (E F : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
+  | .code _ => true
+  | .data s => F s
+  | .mset _ e => clKAll E F e
+  | .mmap _ _ k w => elKAll E k && clKAll E F w
+  | .tuple ks => clKsAll E F ks
+  | _ => false
+/-- `clKAll` of each kind. -/
+def clKsAll (E F : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => clKAll E F k && clKsAll E F ks
+end
+
+mutual
+theorem clKAll_of_clK {E F : Id → Bool} : ∀ {k : LK}, clK E F k = true → clKAll E F k = true
+  | .mset _ e, h => clKAll_of_clK (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [clK, Bool.and_eq_true] at h
+    simp only [clKAll, elKAll_of_elK h.1.1, clKAll_of_clK h.2, Bool.and_self]
+  | .tuple ks, h => clKsAll_of_clKs (ks := ks) h
+  | .data _, h => h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _
+  | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
+  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [clK] at h
+theorem clKsAll_of_clKs {E F : Id → Bool} : ∀ {ks : List LK},
+    clKs E F ks = true → clKsAll E F ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [clKs, Bool.and_eq_true] at h
+    simp only [clKsAll, clKAll_of_clK h.1, clKsAll_of_clKs h.2, Bool.and_self]
+end
+
+mutual
+/-- `eqLK` generalized to all map key types (dropping `A.any countless`). -/
+def eqLKAll (E F : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _
+  | .sbv _ | .fp _ _ | .rm | .code _ => true
+  | .data s => F s
+  | .mset _ e => clKAll E F e
+  | .mmap _ _ k w => elKAll E k && clKAll E F w
+  | .tuple ks | .tupd _ ks => eqLKsAll E F ks
+  | _ => false
+/-- `eqLKAll` of each kind. -/
+def eqLKsAll (E F : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => eqLKAll E F k && eqLKsAll E F ks
+end
+
+mutual
+theorem eqLKAll_of_eqLK {E F : Id → Bool} : ∀ {k : LK}, eqLK E F k = true → eqLKAll E F k = true
+  | .mset _ e, h => clKAll_of_clK (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [eqLK, Bool.and_eq_true] at h
+    simp only [eqLKAll, elKAll_of_elK h.1.1, clKAll_of_clK h.2, Bool.and_self]
+  | .tuple ks, h | .tupd _ ks, h => eqLKsAll_of_eqLKs (ks := ks) h
+  | .data _, h => h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .prim, _ | .str, _ | .char, _ | .unit, _
+  | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
+  | .any, h | .fn _ _, h | .truth, h => by simp [eqLK] at h
+theorem eqLKsAll_of_eqLKs {E F : Id → Bool} : ∀ {ks : List LK},
+    eqLKs E F ks = true → eqLKsAll E F ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [eqLKs, Bool.and_eq_true] at h
+    simp only [eqLKsAll, eqLKAll_of_eqLK h.1, eqLKsAll_of_eqLKs h.2, Bool.and_self]
+end
+
+mutual
+/-- `eqLKt` generalized to all map key types (dropping `A.any countless`). -/
+def eqLKtAll (E : Id → Bool) : LK → Bool
+  | .prim => true
+  | .tuple ks | .tupd _ ks => eqLKtsAll E ks
+  | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
+  | .data s => E s
+  | .mset _ e => elKAll E e
+  | .mmap _ _ k w => elKAll E k && elKAll E w
+  | _ => false
+/-- `eqLKtAll` of each kind. -/
+def eqLKtsAll (E : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => eqLKtAll E k && eqLKtsAll E ks
+end
+
+mutual
+theorem eqLKtAll_of_eqLKt {E : Id → Bool} : ∀ {k : LK}, eqLKt E k = true → eqLKtAll E k = true
+  | .mset _ e, h => elKAll_of_elK (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [eqLKt, Bool.and_eq_true] at h
+    simp only [eqLKtAll, elKAll_of_elK h.1.1, elKAll_of_elK h.2, Bool.and_self]
+  | .tuple ks, h | .tupd _ ks, h => eqLKtsAll_of_eqLKts (ks := ks) h
+  | .data _, h => h
+  | .prim, _ | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _
+  | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
+  | .any, h | .code _, h | .fn _ _, h | .truth, h => by simp [eqLKt] at h
+theorem eqLKtsAll_of_eqLKts {E : Id → Bool} : ∀ {ks : List LK},
+    eqLKts E ks = true → eqLKtsAll E ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [eqLKts, Bool.and_eq_true] at h
+    simp only [eqLKtsAll, eqLKtAll_of_eqLKt h.1, eqLKtsAll_of_eqLKts h.2, Bool.and_self]
+end
+
 /-- Whether `a` is a variable of the kind `k` in `Γ`. -/
 def varAt (Γ : Id → Option (Expr × LK)) (k : LK) : Expr → Bool
   | .Variable x => match Γ x with

@@ -202,4 +202,86 @@ theorem FoKeysInfB.key {K V : Ty} (h : FoKeysInfB P (.MapType K V)) :
 
 end PartsInfB
 
+/-! ## `FoKeysAll`: all map key types (infinite and finite) -/
+
+/-- `KeyTyAll` at the constructors and sorts of the program `P`. -/
+abbrev FoKeysAll (P : Program) (T : Ty) : Prop := KeyTyAll (pCs P) (pSs P) T
+
+section PartsAll
+variable {P : Program}
+
+theorem FoKeysAll.of_foKeysInf {T : Ty} (h : FoKeysInf P T) : FoKeysAll P T :=
+  KeyTyAll.of_keyTyInf h
+
+theorem FoKeysAll.of_foKeys {T : Ty} (h : FoKeys P T) : FoKeysAll P T :=
+  KeyTyAll.of_keyTy h
+
+theorem FoKeysAll.of_foKeysAll {T : Ty} (h : foKeysAll (pCs P) (pSs P) T = true) :
+    FoKeysAll P T :=
+  keyTyAll_of_foKeysAll h
+
+theorem FoKeysAll.univ (T : Ty) : FoKeysAll P T :=
+  keyTyAll_univ (pCs P) (pSs P) T
+
+theorem FoKeysAll.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : FoKeysAll P (.ADTType s tps)) : ∀ F ∈ erase_all Fs, FoKeysAll P F :=
+  KeyTyAll.ctorTys hF h
+
+theorem FoKeysAll.tuple {Ts : List Ty} (h : FoKeysAll P (.TupleType Ts)) :
+    ∀ T ∈ Ts, FoKeysAll P T := KeyTyAll.tuple h
+
+theorem FoKeysAll.tuple_cons {T : Ty} {Ts : List Ty} (h : FoKeysAll P (.TupleType (T :: Ts))) :
+    FoKeysAll P T ∧ FoKeysAll P (.TupleType Ts) := KeyTyAll.tuple_cons h
+
+theorem FoKeysAll.set {T : Ty} (h : FoKeysAll P (.SetType T)) : FoKeysAll P T :=
+  KeyTyAll.set h
+
+theorem FoKeysAll.refine {x : Id} {T : Ty} {p : Expr} (h : FoKeysAll P (.RefinementType x T p)) :
+    FoKeysAll P T := KeyTyAll.refine h
+
+theorem FoKeysAll.keyInfOrFin {K V : Ty} (h : FoKeysAll P (.MapType K V)) :
+    keysInf P K = true ∨ keyFinB (pCs P) (pSs P) K = true := by
+  have hk := KeyTyAll.keyInfOrFin h
+  cases P; exact hk
+
+theorem FoKeysAll.mapK {K V : Ty} (h : FoKeysAll P (.MapType K V)) : FoKeysAll P K :=
+  KeyTyAll.mapK h
+
+theorem FoKeysAll.mapV {K V : Ty} (h : FoKeysAll P (.MapType K V)) : FoKeysAll P V :=
+  KeyTyAll.mapV h
+
+theorem FoKeysAll.key {K V : Ty} (h : FoKeysAll P (.MapType K V)) :
+    FoKeysAll P (.MapType K .UnitType) :=
+  KeyTyAll.map h.keyAll h.mapK KeyTyAll.unit
+
+theorem FoKeysAll.prim {T : Ty} (h : match T with
+    | .TupleType _ | .SetType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
+    | .SigmaType _ _ => False
+    | _ => True) : FoKeysAll P T := by
+  refine KeyTyAll.of_step ?_
+  cases T <;> first | exact trivial | exact h.elim
+
+end PartsAll
+
+section PartsAllB
+variable {P : Program}
+
+/-- `foKeysAll` of a type of the program `P`. -/
+abbrev FoKeysAllB (P : Program) (T : Ty) : Prop := foKeysAll (pCs P) (pSs P) T = true
+
+theorem FoKeysAllB.keys {T : Ty} (h : FoKeysAllB P T) : FoKeysAll P T :=
+  FoKeysAll.of_foKeysAll h
+
+theorem FoKeysAllB.of_foKeysInfB {T : Ty} (h : FoKeysInfB P T) : FoKeysAllB P T :=
+  foKeysAll_of_foKeysInf h
+
+theorem FoKeysAllB.of_foKeysB {T : Ty} (h : FoKeysB P T) : FoKeysAllB P T :=
+  foKeysAll_of_foKeys h
+
+theorem FoKeysAllB.univ (T : Ty) : FoKeysAllB P T :=
+  foKeysAll_eq_true (pCs P) (pSs P) T
+
+end PartsAllB
+
 end Inox.Joined

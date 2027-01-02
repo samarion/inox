@@ -1104,4 +1104,90 @@ theorem foKeysInf_of_foKeys {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : foKeys cs ss T = true) : foKeysInf cs ss T = true :=
   keyInfCTyTop_of_keyInfCTy (keyInfCTy_of_keyCTy (keySorts_sub_keyInfSorts cs ss) h)
 
+/-! ## Checking all key types (infinite and finite) -/
+
+/-- Whether the program with constructors `cs` and sorts `ss` counts `K` as finite
+(`bounded_count ss cs 1 (erase K) = some _`). Accepts Booleans, Unit, Char, RoundingMode,
+bit-vectors of every width, floating-point formats, and finite tuples, sets, maps, and ADTs. -/
+def keyFinB (cs : List Constructor) (ss : List ADTSort) (K : Ty) : Bool :=
+  (bounded_count ss cs 1 (erase K)).isSome
+
+theorem keyFinB_eq_not_keyInfB (cs : List Constructor) (ss : List ADTSort) (K : Ty) :
+    keyFinB cs ss K = !keyInfB cs ss K := by
+  simp only [keyFinB, keyInfB]
+  cases bounded_count ss cs 1 (erase K) <;> rfl
+
+theorem keyFinB_erase (cs : List Constructor) (ss : List ADTSort) {K K' : Ty}
+    (h : erase K = erase K') : keyFinB cs ss K = keyFinB cs ss K' := by
+  simp only [keyFinB, h]
+
+theorem keyInfB_or_keyFinB (cs : List Constructor) (ss : List ADTSort) (K : Ty) :
+    keyInfB cs ss K = true ∨ keyFinB cs ss K = true := by
+  rw [keyFinB_eq_not_keyInfB]
+  cases keyInfB cs ss K <;> simp
+
+/-- Whether a map key type `K` is handled by all-types normal-form map equality (always `true`:
+either infinite via `keyInfB` or finite via `keyFinB` and `bounded_count`). -/
+def keyAllB (cs : List Constructor) (ss : List ADTSort) (K : Ty) : Bool :=
+  keyInfB cs ss K || keyFinB cs ss K
+
+theorem keyAllB_eq_true (cs : List Constructor) (ss : List ADTSort) (K : Ty) :
+    keyAllB cs ss K = true := by
+  simp only [keyAllB, keyFinB_eq_not_keyInfB, Bool.or_not_self]
+
+theorem keyAllB_of_keyInfB {cs : List Constructor} {ss : List ADTSort} {K : Ty}
+    (h : keyInfB cs ss K = true) : keyAllB cs ss K = true := by
+  simp only [keyAllB, h, Bool.true_or]
+
+theorem keyAllB_of_keyFinB {cs : List Constructor} {ss : List ADTSort} {K : Ty}
+    (h : keyFinB cs ss K = true) : keyAllB cs ss K = true := by
+  simp only [keyAllB, h, Bool.or_true]
+
+theorem keyAllB_erase (cs : List Constructor) (ss : List ADTSort) {K K' : Ty}
+    (h : erase K = erase K') : keyAllB cs ss K = keyAllB cs ss K' := by
+  simp only [keyAllB, keyInfB_erase cs ss h, keyFinB_erase cs ss h]
+
+mutual
+/-- All-types normal-form key check: accepts every map key type (infinite `countless`, infinite
+ADTs such as `List` and `Option Int`, finite scalars/Bool/Unit/Char/BV/RM/FP, finite ADTs, tuples,
+sets, maps, and type parameters). -/
+def foKeysAll (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .TupleType Ts => foKeysAlls cs ss Ts
+  | .SetType U => foKeysAll cs ss U
+  | .MapType K W => keyAllB cs ss K && foKeysAll cs ss K && foKeysAll cs ss W
+  | .RefinementType _ U _ => foKeysAll cs ss U
+  | _ => true
+/-- `foKeysAll` of each type in a list. -/
+def foKeysAlls (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => foKeysAll cs ss T && foKeysAlls cs ss Ts
+end
+
+mutual
+theorem foKeysAll_eq_true (cs : List Constructor) (ss : List ADTSort) :
+    ∀ T : Ty, foKeysAll cs ss T = true
+  | .TupleType Ts => foKeysAlls_eq_true cs ss Ts
+  | .SetType U => foKeysAll_eq_true cs ss U
+  | .MapType K W => by
+    simp only [foKeysAll, keyAllB_eq_true, foKeysAll_eq_true cs ss K, foKeysAll_eq_true cs ss W,
+      Bool.and_self]
+  | .RefinementType _ U _ => foKeysAll_eq_true cs ss U
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => rfl
+theorem foKeysAlls_eq_true (cs : List Constructor) (ss : List ADTSort) :
+    ∀ Ts : List Ty, foKeysAlls cs ss Ts = true
+  | [] => rfl
+  | T :: Ts => by
+    simp only [foKeysAlls, foKeysAll_eq_true cs ss T, foKeysAlls_eq_true cs ss Ts, Bool.and_self]
+end
+
+theorem foKeysAll_of_foKeysInf {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (_h : foKeysInf cs ss T = true) : foKeysAll cs ss T = true :=
+  foKeysAll_eq_true cs ss T
+
+theorem foKeysAll_of_foKeys {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (_h : foKeys cs ss T = true) : foKeysAll cs ss T = true :=
+  foKeysAll_eq_true cs ss T
+
 end Inox.Joined

@@ -560,4 +560,128 @@ theorem KeyTyK.mapV {K V : Ty} (h : KeyTyK cs ss (.MapType K V)) : KeyTyK cs ss 
 
 end PartsK
 
+/-! ## `KeyTyAll`: all map key types (infinite and finite) -/
+
+/-- One step of `KeyTyAll`: the parts of the type are of `S`, and the keys of a map satisfy
+`keyAllB cs ss` (either infinite via `keyInfB` or finite via `keyFinB`). -/
+def KeyStepAll (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
+  | .TupleType Ts => ∀ T ∈ Ts, S T
+  | .SetType T => S T
+  | .MapType K W => keyAllB cs ss K = true ∧ S K ∧ S W
+  | .ADTType s tps => ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
+  | .RefinementType _ T _ => S T
+  | .SigmaType ps T => (∀ x U, Param.Param x U ∈ ps → S U) ∧ S T
+  | _ => True
+
+/-- The greatest set of types whose maps, in all their parts and in the fields of their datatypes
+at their type arguments, have keys accepted by `keyAllB` (all finite and infinite key types). -/
+def KeyTyAll (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
+  ∃ S : Ty → Prop, S T ∧ ∀ U, S U → KeyStepAll cs ss S U
+
+theorem keyStepAll_mono {cs : List Constructor} {ss : List ADTSort} {S S' : Ty → Prop}
+    (h : ∀ T, S T → S' T) : ∀ {T : Ty}, KeyStepAll cs ss S T → KeyStepAll cs ss S' T
+  | .TupleType _, hT => fun T hm => h _ (hT T hm)
+  | .SetType _, hT => h _ hT
+  | .MapType _ _, hT => ⟨hT.1, h _ hT.2.1, h _ hT.2.2⟩
+  | .ADTType _ _, hT => fun c Fs hF F hm => h _ (hT c Fs hF F hm)
+  | .RefinementType _ _ _, hT => h _ hT
+  | .SigmaType _ _, hT => ⟨fun x U hm => h _ (hT.1 x U hm), h _ hT.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .FunctionType _ _, _ | .BagType _, _ | .PropType, _ | .PiType _ _, _ =>
+    trivial
+
+theorem KeyTyAll.step {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : KeyTyAll cs ss T) :
+    KeyStepAll cs ss (KeyTyAll cs ss) T := by
+  obtain ⟨S, hS, hc⟩ := h
+  exact keyStepAll_mono (fun U hU => ⟨S, hU, hc⟩) (hc T hS)
+
+theorem KeyTyAll.of_step {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : KeyStepAll cs ss (KeyTyAll cs ss) T) : KeyTyAll cs ss T := by
+  refine ⟨fun U => U = T ∨ KeyTyAll cs ss U, .inl rfl, fun U hU => ?_⟩
+  rcases hU with rfl | hU
+  · exact keyStepAll_mono (fun _ h => .inr h) h
+  · exact keyStepAll_mono (fun _ h => .inr h) hU.step
+
+theorem KeyTyAll.coind {cs : List Constructor} {ss : List ADTSort} (S : Ty → Prop)
+    (hc : ∀ U, S U → KeyStepAll cs ss S U) {T : Ty} (h : S T) : KeyTyAll cs ss T :=
+  ⟨S, h, hc⟩
+
+theorem KeyTyAll.of_keyTyInf {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : KeyTyInf cs ss T) : KeyTyAll cs ss T := by
+  refine KeyTyAll.coind (KeyTyInf cs ss) (fun U hU => ?_) h
+  have hs := hU.step
+  cases U <;> simp only [KeyStepInf] at hs <;> simp only [KeyStepAll]
+  case MapType K W => exact ⟨keyAllB_of_keyInfB hs.1, hs.2.1, hs.2.2⟩
+  all_goals exact hs
+
+theorem KeyTyAll.of_keyTy {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : KeyTy cs ss T) : KeyTyAll cs ss T :=
+  KeyTyAll.of_keyTyInf (KeyTyInf.of_keyTy h)
+
+/-- Every type satisfies `KeyTyAll` because every map key type is either infinite (`keyInfB`)
+or finite (`keyFinB`). -/
+theorem keyTyAll_univ (cs : List Constructor) (ss : List ADTSort) (T : Ty) :
+    KeyTyAll cs ss T := by
+  refine KeyTyAll.coind (fun _ => True) (fun U _ => ?_) trivial
+  cases U with
+  | TupleType _ => exact fun _ _ => trivial
+  | SetType _ => exact trivial
+  | MapType K _ => exact ⟨keyAllB_eq_true cs ss K, trivial, trivial⟩
+  | ADTType _ _ => exact fun _ _ _ _ _ => trivial
+  | RefinementType _ _ _ => exact trivial
+  | SigmaType _ _ => exact ⟨fun _ _ _ => trivial, trivial⟩
+  | _ => exact trivial
+
+theorem KeyTyAll.of_keyTyK {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (_h : KeyTyK cs ss T) : KeyTyAll cs ss T :=
+  keyTyAll_univ cs ss T
+
+theorem keyTyAll_of_foKeysAll {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (_h : foKeysAll cs ss T = true) : KeyTyAll cs ss T :=
+  keyTyAll_univ cs ss T
+
+section PartsAll
+variable {cs : List Constructor} {ss : List ADTSort}
+
+theorem KeyTyAll.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : Joined.ctorTys cs ss s tps c = some Fs) (h : KeyTyAll cs ss (.ADTType s tps)) :
+    ∀ F ∈ erase_all Fs, KeyTyAll cs ss F :=
+  h.step c Fs hF
+
+theorem KeyTyAll.tuple {Ts : List Ty} (h : KeyTyAll cs ss (.TupleType Ts)) :
+    ∀ T ∈ Ts, KeyTyAll cs ss T :=
+  h.step
+
+theorem KeyTyAll.tuple_cons {T : Ty} {Ts : List Ty}
+    (h : KeyTyAll cs ss (.TupleType (T :: Ts))) :
+    KeyTyAll cs ss T ∧ KeyTyAll cs ss (.TupleType Ts) :=
+  ⟨h.tuple T List.mem_cons_self,
+   .of_step fun U hm => h.tuple U (List.mem_cons_of_mem _ hm)⟩
+
+theorem KeyTyAll.set {T : Ty} (h : KeyTyAll cs ss (.SetType T)) : KeyTyAll cs ss T := h.step
+
+theorem KeyTyAll.refine {x : Id} {T : Ty} {p : Expr}
+    (h : KeyTyAll cs ss (.RefinementType x T p)) : KeyTyAll cs ss T := h.step
+
+theorem KeyTyAll.keyAll {K V : Ty} (h : KeyTyAll cs ss (.MapType K V)) :
+    keyAllB cs ss K = true := h.step.1
+
+theorem KeyTyAll.keyInfOrFin {K V : Ty} (_h : KeyTyAll cs ss (.MapType K V)) :
+    keyInfB cs ss K = true ∨ keyFinB cs ss K = true := keyInfB_or_keyFinB cs ss K
+
+theorem KeyTyAll.mapK {K V : Ty} (h : KeyTyAll cs ss (.MapType K V)) : KeyTyAll cs ss K :=
+  h.step.2.1
+
+theorem KeyTyAll.mapV {K V : Ty} (h : KeyTyAll cs ss (.MapType K V)) : KeyTyAll cs ss V :=
+  h.step.2.2
+
+theorem KeyTyAll.map {K V : Ty} (hc : keyAllB cs ss K = true)
+    (hK : KeyTyAll cs ss K) (hV : KeyTyAll cs ss V) : KeyTyAll cs ss (.MapType K V) :=
+  .of_step ⟨hc, hK, hV⟩
+
+theorem KeyTyAll.unit : KeyTyAll cs ss .UnitType := .of_step trivial
+
+end PartsAll
+
 end Inox.Joined

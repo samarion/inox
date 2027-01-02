@@ -192,4 +192,66 @@ end
 
 end Values
 
+/-! ## All-types argument key check (including finite-key maps inside datatypes) -/
+
+mutual
+/-- `keysOkB` generalized so datatype/tuple/any kinds use `keysCTAll` (unblocking datatypes
+containing finite-key maps such as `array!160` in `PARSING/regression001`). -/
+def keysOkBAll (S : List Id) : LK → Ty → Bool
+  | .mmap A0 _ k w, .MapType A B =>
+    A0.all (fun T => !countless T || countless A) && keysOkBAll S k A && keysOkBAll S w B
+  | .tuple ks, .TupleType Ts => keysOkBsAll S ks Ts
+  | .mset _ e, .SetType E => keysOkBAll S e E
+  | .data _, T | .tupd _ _, T | .any, T => keysCTAll S T
+  | _, _ => true
+/-- `keysOkBAll` of each kind and type. -/
+def keysOkBsAll (S : List Id) : List LK → List Ty → Bool
+  | k :: ks, T :: Ts => keysOkBAll S k T && keysOkBsAll S ks Ts
+  | _, _ => true
+end
+
+mutual
+theorem keysOkBAll_of_keysOkB {S : List Id} : ∀ (k : LK) (T : Ty),
+    keysOkB S k T = true → keysOkBAll S k T = true
+  | .mmap A0 B0 k w, .MapType A B, h => by
+    simp only [keysOkB, Bool.and_eq_true] at h
+    simp only [keysOkBAll, Bool.and_eq_true]
+    exact ⟨⟨h.1.1, keysOkBAll_of_keysOkB k A h.1.2⟩, keysOkBAll_of_keysOkB w B h.2⟩
+  | .tuple ks, .TupleType Ts, h => keysOkBsAll_of_keysOkBs ks Ts h
+  | .mset A0 e, .SetType E, h => keysOkBAll_of_keysOkB e E h
+  | .data _, T, h | .tupd _ _, T, h | .any, T, h => keysCTAll_of_keysCT h
+  | .mmap _ _ _ _, .IntegerType, _ | .mmap _ _ _ _, .BooleanType, _ | .mmap _ _ _ _, .UnitType, _
+  | .mmap _ _ _ _, .CharType, _ | .mmap _ _ _ _, .RealType, _ | .mmap _ _ _ _, .StringType, _
+  | .mmap _ _ _ _, .BVType _ _, _ | .mmap _ _ _ _, .FPType _ _, _
+  | .mmap _ _ _ _, .RoundingModeType, _ | .mmap _ _ _ _, .TypeParameter _, _
+  | .mmap _ _ _ _, .TupleType _, _ | .mmap _ _ _ _, .SetType _, _ | .mmap _ _ _ _, .BagType _, _
+  | .mmap _ _ _ _, .FunctionType _ _, _ | .mmap _ _ _ _, .ADTType _ _, _
+  | .mmap _ _ _ _, .PropType, _ | .mmap _ _ _ _, .PiType _ _, _ | .mmap _ _ _ _, .SigmaType _ _, _
+  | .mmap _ _ _ _, .RefinementType _ _ _, _ => rfl
+  | .tuple _, .IntegerType, _ | .tuple _, .BooleanType, _ | .tuple _, .UnitType, _
+  | .tuple _, .CharType, _ | .tuple _, .RealType, _ | .tuple _, .StringType, _
+  | .tuple _, .BVType _ _, _ | .tuple _, .FPType _ _, _ | .tuple _, .RoundingModeType, _
+  | .tuple _, .TypeParameter _, _ | .tuple _, .SetType _, _ | .tuple _, .MapType _ _, _
+  | .tuple _, .BagType _, _ | .tuple _, .FunctionType _ _, _ | .tuple _, .ADTType _ _, _
+  | .tuple _, .PropType, _ | .tuple _, .PiType _ _, _ | .tuple _, .SigmaType _ _, _
+  | .tuple _, .RefinementType _ _ _, _ => rfl
+  | .mset _ _, .IntegerType, _ | .mset _ _, .BooleanType, _ | .mset _ _, .UnitType, _
+  | .mset _ _, .CharType, _ | .mset _ _, .RealType, _ | .mset _ _, .StringType, _
+  | .mset _ _, .BVType _ _, _ | .mset _ _, .FPType _ _, _ | .mset _ _, .RoundingModeType, _
+  | .mset _ _, .TypeParameter _, _ | .mset _ _, .TupleType _, _ | .mset _ _, .MapType _ _, _
+  | .mset _ _, .BagType _, _ | .mset _ _, .FunctionType _ _, _ | .mset _ _, .ADTType _ _, _
+  | .mset _ _, .PropType, _ | .mset _ _, .PiType _ _, _ | .mset _ _, .SigmaType _ _, _
+  | .mset _ _, .RefinementType _ _ _, _ => rfl
+  | .int, _, _ | .prim, _, _ | .bool, _, _ | .bv _ _, _, _ | .real, _, _ | .str, _, _
+  | .code _, _, _ | .wrap _, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fn _ _, _, _
+  | .fp _ _, _, _ | .rm, _, _ | .truth, _, _ => rfl
+theorem keysOkBsAll_of_keysOkBs {S : List Id} : ∀ (ks : List LK) (Ts : List Ty),
+    keysOkBs S ks Ts = true → keysOkBsAll S ks Ts = true
+  | k :: ks, T :: Ts, h => by
+    simp only [keysOkBs, Bool.and_eq_true] at h
+    simp only [keysOkBsAll, keysOkBAll_of_keysOkB k T h.1, keysOkBsAll_of_keysOkBs ks Ts h.2,
+      Bool.and_self]
+  | [], _, _ | _ :: _, [], _ => rfl
+end
+
 end Inox.Joined
