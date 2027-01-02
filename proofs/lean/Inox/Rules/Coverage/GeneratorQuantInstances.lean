@@ -288,6 +288,71 @@ theorem QuantInstance.sites_msite {Q : QuantInstance} (hO : Hyp Q.o) {A : SmtTer
   obtain ⟨h1, h2, h3⟩ := quantRowsWith_msite_at hO hA hR hRp Q.failing he hinst Q.next hfr _ hn hdom
   exact ⟨bodySites_true_msite hO h1 h2, h3⟩
 
+/-! ## The `Enables` steps, with the quantifiers' instances -/
+
+/-- **The merged sites of a quantifier's instance are accepted**: `MergedSiteOk` for a site of the instance that the
+blocker and the call print, with no activating call. -/
+def QuantMergedSiteOk (r : TermSteps) (Q : QuantInstance) : Prop :=
+  ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
+    ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ g fi, (g, fi) ∈ Q.sites →
+      (∀ st ∈ Q.sts, st ∈ pre) → __eo_to_smt b = Q.w g → q.2 = Q.w fi →
+      let p := pathsSemP (pathsOf r) (semTargets r) pre
+      MSite Q.o Q.start Q.e₀ Q.clauses g fi →
+        (∀ K', (∀ l ∈ p.withNorm (p.under (__eo_to_smt b)), l ∈ K') → clashK K' = false →
+          reachedBy p.eqs p.base p.alls ((candsOf (startCands r) (semTargets r) pre) ++
+            (candsOf (startCands r) (semTargets r) pre).map fun j => (j.1, p.normCall j.2)) K' q.2 = true) ∨
+        MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b))) q.2
+
+/-- What the generator's theorems ask of a quantifier's instance beyond `QuantInstance.Ok`: the hypotheses of the
+runs of merged arguments and of the replacements of lets, the fresh numbers above those of the body, enough fuel,
+a literal without calls, and a domain that adds no calls (`DomAt`). -/
+structure QuantInstance.RunOk (Q : QuantInstance) : Prop where
+  argRun : ArgRunHyp Q.o
+  repl : LetsTame.ReplHyp Q.o
+  fresh : FreshBelow Q.o Q.next Q.e₀
+  fuel : FuelOk Q.o Q.e₀ (genFuel Q.e₀)
+  inst : ∀ i, Q.inst = some i → NoCall Q.o i
+  dom : DomAt Q.o (quantDomain Q.t Q.g Q.start Q.vars)
+    ((Gen.rec Q.o (genFuel Q.e₀) Q.start [] Q.e₀ none).run { next := Q.next }).2
+
+/-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates of functions
+and of quantifiers** (`enablesSemBP_of_printed` with the quantifiers' instances), where the merged sites of the
+instances are accepted. -/
+theorem enablesSemBP_of_printedQ {r : TermSteps} {Is : List PrintedInstance} {Qs : List QuantInstance}
+    (hp : PrintedThroughViewsQ r Is Qs) (hm : MergedSitesOk r Is) (hmq : ∀ Q ∈ Qs, QuantMergedSiteOk r Q)
+    (hR : ∀ I ∈ Is, ArgRunHyp I.o)
+    (hRp : ∀ I ∈ Is, LetsTame.ReplHyp I.o) (hfr : ∀ I ∈ Is, FreshBelow I.o I.next I.e₀)
+    (hD : ∀ I ∈ Is, Tame I.o I.e₀ → Deep I.e₀) (hQ : ∀ Q ∈ Qs, Q.RunOk) :
+    ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
+      enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true := by
+  intro pre c bs post he hc
+  unfold enablesSemBP
+  refine enablesSemBQ_of_reached _ _ _ _ c bs fun b hb q hq hqc => ?_
+  rcases hp.2.2 pre c bs post he hc b hb q hq hqc with h | ⟨I, hI, g, fi, hs, hsts, hbg, j, hj, hj1, hh, hpb, hσ, hq2⟩ |
+      ⟨Q, hQm, g, fi, hs, hsts, hbg, hq2⟩
+  · exact .inl h
+  · have ok := hp.1 I hI
+    have hms : MSite I.o I.start I.e₀ I.run.2.clauses g fi :=
+      bodySites_msite_at ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
+        (ok.tame.imp id fun h => ⟨h.relax, hD I hI h⟩) I.next (hfr I hI) I.fuel ok.fuelOk _ hs
+    rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with hr | hM
+    · by_cases hcl : clashK ((pathsSemP (pathsOf r) (semTargets r) pre).withNorm
+          ((pathsSemP (pathsOf r) (semTargets r) pre).under (__eo_to_smt b))) = true
+      · exact .inl hcl
+      · exact .inr (.inr (hr _ (fun _ h => h) (by simpa using hcl)))
+    · exact .inr (.inl hM)
+  · have ok := (hp.2.1 Q hQm).1
+    have ro := hQ Q hQm
+    have hms : MSite Q.o Q.start Q.e₀ Q.clauses g fi :=
+      (QuantInstance.sites_msite ok.hyp ro.argRun.choose_spec.choose_spec.1 ro.argRun.choose_spec.choose_spec.2 ro.repl
+        ok.tame ro.inst ro.fresh ro.fuel ro.dom).1 _ hs
+    rcases hmq Q hQm pre c bs post he hc b hb q hq hqc g fi hs hsts hbg hq2 hms with hr | hM
+    · by_cases hcl : clashK ((pathsSemP (pathsOf r) (semTargets r) pre).withNorm
+          ((pathsSemP (pathsOf r) (semTargets r) pre).under (__eo_to_smt b))) = true
+      · exact .inl hcl
+      · exact .inr (.inr (hr _ (fun _ h => h) (by simpa using hcl)))
+    · exact .inr (.inl hM)
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
