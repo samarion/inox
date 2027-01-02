@@ -73,7 +73,7 @@ hold of it trivially for that reason, not because Inox meets them. The walk of r
 ([`GeneratorCost.lean`](../Inox/Rules/Coverage/GeneratorCost.lean)) gives the budget from a premise on the declarations
 only, `TruthDecl`: the refinements of a call are its function's templates at the call's arguments, and the calls of a
 function's templates are of functions declared before it (`Decls.Lower`). It still takes that the generator's outputs cost
-no more than its inputs (`OutCost`, in progress). `inoxOps` now takes the refinements of the functions (`Refs`) and its `truthOf` is `typingByTruth`; `inoxOps_hyp` takes `truthPlain` of them as a premise and `inoxOps_replHyp` takes `truthRepl`. Open: dropping `truthPlain`, which the merge reruns (`CallHyp.ckg_recTruth`), `free_truth` and the specs of sources without calls still use; the refinements with binders (`Good.truth`, `Good.truthFree`, `freshenLocals`). **Not modeled**: `exactlyTyped` (`Ops.exactly` stays `false`), so the model has no call typed by truth at no polarity.
+no more than its inputs (`OutCost`, in progress). `inoxOps` now takes the refinements of the functions (`Refs`) and its `truthOf` is `typingByTruth`; `inoxOps_hyp` takes `truthPlain` of them as a premise and `inoxOps_replHyp` takes `truthRepl`. The merge reruns (`CallHyp.ckg_recTruth`) take only `Hyp.truthCalls`: the calls of a refinement are calls of the call, those of the arguments at its parameters, which `truthPlain` gives. Missing there: a refinement that calls another function, whose call at the call's arguments reruns no call of the branch that `Taken` reads (`ta`, `ea`), until `Taken` is closed over the refinements of the branch's calls. Open: dropping `truthPlain`, which `free_truth` and the specs of sources without calls still use; the refinements with binders (`Good.truth`, `Good.truthFree`, `freshenLocals`). **Not modeled**: `exactlyTyped` (`Ops.exactly` stays `false`), so the model has no call typed by truth at no polarity.
 
 **The leaves and binders of refinements.** A refinement is its function's template at the call's arguments, with its
 binders renamed as Inox's `freshenLocals` does (`freshenL`, [`GeneratorFreshen.lean`](../Inox/Rules/Coverage/GeneratorFreshen.lean),
@@ -83,7 +83,16 @@ the names of the declaration (`PartsOf`, `MadeOf`), which are no fresh names. `i
 `inoxOps_good2_truth` ([`GeneratorInoxTruth.lean`](../Inox/Rules/Coverage/GeneratorInoxTruth.lean)) prove them of `inoxOps`
 where the templates mention no fresh name (`RefsNamed`) and the context's symbols and blockers are fresh, and
 `Example.good2_truth` checks them on a refinement with a quantifier, a call and a literal. Bound variables are `.Var`, so
-neither the substitution nor the renaming changes a constant. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
+neither the substitution nor the renaming changes a constant. The substitution goes under binders, though, so it could
+capture a free variable of an argument, and the renaming could rename a binder to a free variable's name: Inox's unique
+identifiers rule both out, the model's names don't. `noCaptureB` (no free variable of an argument is bound where its
+parameter occurs) and `avoidB` (no binder is renamed to a free variable of its sort in its scope) check it, and
+`instance_keeps_freeVars` proves that where both pass, the free variables of the arguments stay free in the instance. For
+`inoxOps` the check of a call is `truthNoCaptureB`, and `inoxOps_truth_keeps_freeVars` gives the same of its
+refinements; arguments without free variables pass the substitution's half (`noCaptureB_argSubst_closed`).
+**Open:** the driver doesn't run `truthNoCaptureB` yet (it builds `inoxOps` without refinements), and no theorem derives it
+from the model's premises, so until one of them is done, that nothing is captured is an assumption about Inox's
+identifiers. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
 constants that `letBound` binds head no call (`Headless`), so none names a refined function.
 
 No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
@@ -107,7 +116,16 @@ into the bodies of quantifiers. A call anywhere in a body with a quantifier, ins
 therefore puts the whole body outside `bodySites_msite` and `bodyRows_blk`. The `bodiesOf` clause of `TameAt` is
 never used on a quantifier for the same reason.
 
-The plan to close this is in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
+A quantifier without calls no longer costs anything: `TameAt.closedQ` makes a quantifier tame where it has no
+call and no symbol in it heads a call (`Bare`), and `tameAtB` accepts it (`closedQB`). A quantifier with calls is tame
+too (`TameAt.quant`, checked by `quantB`) where its calls are all in its conjuncts with variables, whose calls are
+those of the templates of the quantifier, and where its lets are plain: no let form in it has a call, and the
+values of its lets are `Bare`. `rec` walks none of those conjuncts: it registers them as quantifiers and gives them
+hidden clauses, so the forall case of `spec_rec` (`spec_recForallQ`) adds no site to the function's template. The
+values of lets, whose constants `rec` gives back, have no such quantifier (`QFree`, part of the marks of `TameAt`).
+Left out: a quantifier whose lifted assumptions or conjuncts without variables have calls, which `rec` walks on the
+path of the quantifier (it needs `WithinA` to go into them). The calls in the quantifier's own templates are the
+next part of the plan in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
 function's template, a forall node of `TameAt` asks for its lifted assumptions and closed conjuncts what it asks
 of operands, and for each conjunct that keeps variables only what its own template needs, so that a body whose
 quantifiers have no calls is `Tame` with no other premise. In the quantifier's template (`genQuant`), the calls of

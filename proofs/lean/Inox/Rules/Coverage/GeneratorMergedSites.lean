@@ -77,12 +77,12 @@ theorem CallHyp.bodySites_msite (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm
     ∀ q ∈ bodySites o start ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
-  Sites.bodySites_msite hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr
+  Sites.bodySites_msite hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr hO.truthPlain
 
 /-- The blockers that the paths of a body define are fresh. -/
 theorem CallHyp.bodyRows_blk (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
     (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Sites.Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) : ∀ q ∈ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
-  Sites.bodyRows_blk hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr
+  Sites.bodyRows_blk hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr hO.truthPlain
 
 end
 

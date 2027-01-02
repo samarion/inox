@@ -53,7 +53,7 @@ theorem Inv2.step_idx {s : St} (hs : Inv2 X s) {st : native_String × SmtTerm} (
 
 /-! ## Replacing a call by a fresh symbol keeps the calls known -/
 
-theorem SubT.cases' {u t : SmtTerm} (h : SubT u t) : u = t ∨ ∃ a ∈ argsOf t, SubT u a := by
+theorem SubU.cases' {u t : SmtTerm} (h : SubU u t) : u = t ∨ ∃ a ∈ argsOf t, SubU u a := by
   cases h with
   | refl => exact .inl rfl
   | arg ha h => exact .inr ⟨_, ha, h⟩
@@ -487,7 +487,7 @@ frozen, and the constructions, the reads, the calls and the guards of the state 
 other symbol that the instance makes. -/
 theorem Inv2.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen X L (virt k0 TE s))
     (hb : ∀ x ∈ s.builds, Free (Outside X L) x.2) (hr : ∀ x ∈ s.reads, Free (Outside X L) x.2)
-    (hc : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → ∀ u, SubT u x.2.1 → X.isCall u = true →
+    (hc : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → ∀ u, SubU u x.2.1 → X.isCall u = true →
       Free (Outside X L) u)
     (hg : ∀ x ∈ s.clauses.guarded, Free (Outside X L) x.1) :
     Inv2 (X.block L TE (virt k0 TE s)) s := by

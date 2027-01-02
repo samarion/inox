@@ -1,0 +1,177 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+public import Inox.Rules.Coverage.GeneratorCost
+public import Inox.Rules.Coverage.GeneratorFreshenCost
+
+@[expose] public section
+
+/-!
+# The budget of the refinements of Inox's calls, from the order of the declarations
+
+`refDecls refs rank` reads the declarations of Inox's operations (`inoxOps heads refs bnd`) as `Decls`: the templates of
+the refinement of a function are those of `refs`, its parameters are the keys, and its rank is that of its name.
+Where the refinements call only functions of lower rank (`RefsOk`), `truthDecl_inox` gives `TruthDecl`, and
+`fuelOk_inox` the fuel that the generator needs for a source: any above `3 * termSize e₀ + outCost e₀`.
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open SmtEval Smtm Inox Inox.Fresh Inox.Bridge InoxOps
+
+/-- The declarations of the refinements `refs`, in the order `rank` of the names. -/
+def refDecls (refs : Refs) (rank : native_String → Nat) : Decls where
+  rank F := match nameOf F with
+    | some s => rank s
+    | none => 0
+  tmpl F := match (nameOf F).bind refs with
+    | some r => r.2
+    | none => (.Boolean true, .Boolean true)
+  keys F := match (nameOf F).bind refs with
+    | some r => r.1.map fun p => (p.1, p.2, SmtTerm.None)
+    | none => []
+
+/-- **The refinements are declared in order**: each refinement of a function has a parameter for each argument of its
+calls, applies no parameter, and calls only functions of lower rank. -/
+structure RefsOk (heads : List (native_String × Nat)) (refs : Refs) (rank : native_String → Nat) : Prop where
+  arity : ∀ s r k, refs s = some r → heads.contains (s, k) = true → r.1.length = k
+  fixed : ∀ s r (σ : List (native_String × SmtType × SmtTerm)), refs s = some r → (∀ e ∈ σ, (e.1, e.2.1) ∈ r.1) →
+    HeadsFixed σ r.2.1 ∧ HeadsFixed σ r.2.2
+  lower : ∀ s r u, refs s = some r → (SubB r.2.1 u ∨ SubB r.2.2 u) → (inoxOps heads refs bnd).call u = true →
+    (refDecls refs rank).rank (spine u).1 < rank s
+
+theorem spineOf_apply (f a : SmtTerm) : spineOf (.Apply f a) = ((spineOf f).1, (spineOf f).2 ++ [a]) := rfl
+
+theorem spineOf_spine (t : SmtTerm) : (spineOf t).1 = (spine t).1 ∧ (spineOf t).2.length = (spine t).2 := by
+    cases t
+    case Apply f a =>
+      have := spineOf_spine f
+      rw [spineOf_apply]
+      simp only [spine, List.length_append, List.length_singleton]
+      exact ⟨this.1, by rw [this.2]⟩
+    all_goals exact ⟨rfl, rfl⟩
+termination_by sizeOf t
+
+theorem arg_of_mem_spineOf {t b : SmtTerm} (h : b ∈ (spineOf t).2) : ∃ a ∈ argsOf t, SubIn a b := by
+    cases t
+    case Apply f a =>
+      rw [spineOf_apply] at h
+      simp only [List.mem_append, List.mem_singleton] at h
+      rcases h with h | rfl
+      · obtain ⟨c, hc, hs⟩ := arg_of_mem_spineOf h
+        exact ⟨f, by simp [argsOf], .arg hc hs⟩
+      · exact ⟨b, by simp [argsOf], .refl⟩
+    all_goals simp [spineOf] at h
+termination_by sizeOf t
+
+theorem find_zip_isSome (P : native_String × SmtType × SmtTerm → Bool)
+    (hP : ∀ a b c d, P (a, b, c) = P (a, b, d)) :
+    ∀ (ps : List (native_String × SmtType)) (as : List SmtTerm), ps.length = as.length →
+      (((ps.zip as).map fun q => (q.1.1, q.1.2, q.2)).find? P).isSome =
+        ((ps.map fun p => (p.1, p.2, SmtTerm.None)).find? P).isSome
+  | [], [], _ => rfl
+  | p :: ps, a :: as, h => by
+    simp only [List.zip_cons_cons, List.map_cons, List.find?_cons]
+    rw [hP p.1 p.2 a .None]
+    split
+    · rfl
+    · exact find_zip_isSome P hP ps as (by simpa using h)
+
+theorem subB_bool {b : Bool} {u : SmtTerm} (h : SubB (.Boolean b) u) : u = .Boolean b := by
+  cases h with
+  | refl => rfl
+  | arg ha _ => simp [argsOf] at ha
+  | body hb _ => simp [bodiesOf] at hb
+
+section
+variable {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders} {rank : native_String → Nat}
+
+theorem call_bool {b : Bool} : (inoxOps heads refs bnd).call (.Boolean b) = false := rfl
+
+/-- **Inox's refinements are instances of their declarations, in order.** -/
+theorem truthDecl_inox (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f) (hr : RefsOk heads refs rank)
+    (hshape : ∀ e₀ L x u, Sites.DeclS (inoxOps heads refs bnd) e₀ L x → Sites.TruthU (inoxOps heads refs bnd) x u →
+      ¬ Free (fun s => (inoxOps heads refs bnd).call s = true) u →
+        Sites.TameS (inoxOps heads refs bnd) false u ∧ Sites.DeepR u ∧ Sites.QFree (inoxOps heads refs bnd) u) :
+    TruthDecl (inoxOps heads refs bnd) (refDecls refs rank) where
+  lower F u hu hc := by
+    cases hF : (nameOf F).bind refs with
+    | none =>
+      simp only [refDecls, hF] at hu
+      rcases hu with hu | hu <;> rw [subB_bool hu] at hc <;> cases hc
+    | some r =>
+      cases hn : nameOf F with
+      | none => rw [hn] at hF; cases hF
+      | some s =>
+        rw [hn] at hF
+        simp only [Option.bind_some] at hF
+        simp only [refDecls, hn, Option.bind_some, hF] at hu ⊢
+        exact hr.lower s r u hF hu hc
+  inst x h f ht := by
+    refine ⟨(truthOf_call (by rw [ht]; rfl)).2, ?_⟩
+    cases x
+    case Apply g a =>
+      rcases hsp : spine g with ⟨hd, k⟩
+      have hsx : (spine (.Apply g a)).1 = hd := by simp [spine, hsp]
+      simp only [inoxOps, hsp] at ht
+      cases hd
+      case UConst s T =>
+        simp only at ht
+        split at ht
+        · next hh =>
+          cases hrs : refs s with
+          | none => rw [hrs] at ht; cases ht
+          | some r =>
+            rw [hrs] at ht
+            simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at ht
+            obtain ⟨rfl, rfl⟩ := ht
+            have hnm : (nameOf (spine (SmtTerm.Apply g a)).1).bind refs = some r := by
+              rw [hsx]; simp [nameOf, hrs]
+            have htm : (refDecls refs rank).tmpl (spine (SmtTerm.Apply g a)).1 = r.2 := by
+              simp only [refDecls, hnm]
+            have hky : (refDecls refs rank).keys (spine (SmtTerm.Apply g a)).1 =
+                r.1.map fun p => (p.1, p.2, SmtTerm.None) := by
+              simp only [refDecls, hnm]
+            rw [htm, hky]
+            have hlen : r.1.length = (spineOf (SmtTerm.Apply g a)).2.length := by
+              rw [(spineOf_spine _).2]
+              simp only [spine, hsp]
+              exact hr.arity s r (k + 1) hrs (by simp only [Bool.and_eq_true] at hh; exact hh.1)
+            refine ⟨_, fun s' T' => find_zip_isSome _ (fun _ _ _ _ => rfl) _ _ hlen, fun e he => ?_,
+              (hr.fixed s r _ hrs fun e he => ?_).1, (hr.fixed s r _ hrs fun e he => ?_).2,
+              (inoxOps_outCost_freshenL ..).le, (inoxOps_outCost_freshenL ..).le⟩
+            · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp he
+              exact arg_of_mem_spineOf (List.of_mem_zip hq).2
+            all_goals
+              obtain ⟨q, hq, rfl⟩ := List.mem_map.mp he
+              exact (List.of_mem_zip hq).1
+        · cases ht
+      all_goals simp at ht
+    all_goals (change none = _ at ht; cases ht)
+  shape e₀ L x u hd hu := by
+    obtain ⟨h, f, ht, hu'⟩ := hu
+    refine ⟨?_, hshape e₀ L x u hd ⟨h, f, ht, hu'⟩⟩
+    rcases hu' with rfl | rfl
+    · exact (hlets x _ _ ht).1
+    · exact (hlets x _ _ ht).2
+
+/-- **The fuel that the generator needs for a source of Inox**, where the refinements are declared in order: any
+fuel above `3 * termSize e₀ + outCost e₀`, with the cost of the calls that the order gives. -/
+theorem fuelOk_inox (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f)
+    (hR : Sites.LetsTame.ReplHyp (inoxOps heads refs bnd)) (hr : RefsOk heads refs rank)
+    (hshape : ∀ e₀ L x u, Sites.DeclS (inoxOps heads refs bnd) e₀ L x → Sites.TruthU (inoxOps heads refs bnd) x u →
+      ¬ Free (fun s => (inoxOps heads refs bnd).call s = true) u →
+        Sites.TameS (inoxOps heads refs bnd) false u ∧ Sites.DeepR u ∧ Sites.QFree (inoxOps heads refs bnd) u)
+    {e₀ : SmtTerm} (ht : Sites.TameS (inoxOps heads refs bnd) false e₀) (hl : Sites.LetsOk (inoxOps heads refs bnd) e₀)
+    (hq : Sites.QFree (inoxOps heads refs bnd) e₀) {n : Nat} (hn : 3 * termSize e₀ + outCost (inoxOps heads refs bnd) ((refDecls refs rank).cost (inoxOps heads refs bnd)) e₀ < n) :
+    Sites.FuelOk (inoxOps heads refs bnd) e₀ n :=
+  have hO := inoxOps_hyp heads refs bnd hlets
+  fuelOk_cost hO (truthDecl_inox hlets hr hshape)
+    (outCost_of_repl hO (fun F _ _ h => Decls.cost_mono _ _ F h) hR) ht hl hq hn
+
+end
+
+end Inox.Rules.Coverage.Gen
