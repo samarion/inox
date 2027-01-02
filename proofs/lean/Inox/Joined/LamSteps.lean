@@ -210,11 +210,15 @@ def calleesIn : Nat → Expr → List Id
       | none => []
 
 /-- The lambdas that are operations, which the body `q` of the query applies: those that `L` has of
-the functions that `q` calls, and of the variables of the query that `q` calls (`lamBodies`). -/
+the functions that `q` calls, and of the variables of the query that `q` calls (`lamBodies`). Those of fewer
+parameters come first: the solver's lambda takes only the operands that aren't constants, so that `(x, y) => f(x, y)`
+stands for no operation that `y => f(c, y)` does. -/
 def opLams (L : Link) (q : Expr) : List (Expr → Option Expr) :=
-  if L.lf.isEmpty && L.lc.isEmpty && L.lm.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c =>
+  if L.lf.isEmpty && L.lc.isEmpty && L.lm.isEmpty then [] else
+  let ms := (calleesIn 1000 q).eraseDups.filterMap fun c =>
     ((L.lf.lookup c).or ((L.lc.lookup c).or (L.lm.lookup c))).bind fun (ps, a, _) =>
-      if (opArgs a).isSome then some (asApplied ps a) else none
+      if (opArgs a).isSome then some (ps.length, asApplied ps a) else none
+  (ms.mergeSort fun a b => a.1 ≤ b.1).map Prod.snd
 
 /-- `b` with the operations that `ms` takes as applications of lambdas (`applyOps`), and `b` with those of them that
 mention a variable that isn't one of the input, which `known` tells: the solver has no lambda for an operation on

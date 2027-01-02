@@ -117,7 +117,7 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := js } Re).program
-        (lamEntries (withMerges C Re)) ∧
+        (admEntries C R0 (withMerges C Re)) ∧
         O1.TypesLams (withInterps C { R0 with interps := js } Re).program (typedEnc C R0 Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -125,9 +125,9 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
   intro vs hv
   rcases hIP' with hIP' | hq
   · exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
-      (hno _) vs (hs vs hv)
+      (hno (guardInterps C R0 Re is)) vs (hs vs hv)
   · exact no_solution_of_admCheckQI h1 h2 h3 h4 h5 h6 h hK _ hid' hq hfit' hit' (guardsOk_guardInterps hO hit)
-      (hno _) vs (hs vs hv)
+      (hno (guardInterps C R0 Re is)) vs (hs vs hv)
 
 /-- **`no_solution_of_admCheck_any` where the encoded input only has no congruent solutions**: where the
 variables of the encoded input are of types of `congruentTysB`, its solutions are congruent wherever the

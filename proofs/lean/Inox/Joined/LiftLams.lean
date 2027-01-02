@@ -241,6 +241,17 @@ def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × L
         (b :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
     | none => acc
 
+/-- The body `b` of a lambda of the parameters `ps` of the simplified input, or that of the lambda of the input whose
+closures the oracle admits (`InputRead.admits`) that the steps of the simplification make it of (`simpBodies`), where
+it admits none of the first. -/
+def beforeSimps (R : InputRead) (ps : List Param) (b : Expr) : Expr := match R.admits with
+  | none => b
+  | some A =>
+    let A := A.filter fun e => Inox.Lowered.paramsEq 1000 e.1 ps
+    if A.any fun e => Inox.Lowered.exprEq 1000 e.2.1 b then b else
+      ((A.find? fun e => (simpBodies R (lamBodyStep R ((param_ids ps).zip (erase_all (param_types ps)) ++ R.vars) false)
+        [] ps e.2.1).any (Inox.Lowered.exprEq 1000 · b)).map (·.2.1)).getD b
+
 /-- The lambdas `lams` that variables of the query name, followed by those of their bodies that read
 no parameter of the lambda around them, `n` deep, with the variables that name them (`named`) in the
 equations `eqs` of the applications of the lambda around them (`lamEqs`). A lambda that `lams` has
@@ -261,10 +272,17 @@ def innerLams (eqs : List Equation) (named : Id → Bool) :
           else acc ++ [(y', ps', b')]
     if more.isEmpty then lams else innerLams eqs named n (lams ++ more)
 
-/-- The operations of the body `b` of a lambda of the input in the places of the applications of codes that are
-constants in the body `q` of its equation: the constant, the function that applies it, the number of its operands
-and the operation, to the depth `n`. -/
-def opsAt : Nat → Expr → Expr → List (Id × Id × Nat × Expr)
+/-- The operands `es` of an operation in the body of a lambda of the parameters `xs` that the solver's lambda for it
+takes, `n` of them: those that mention these parameters, each once if there are more than `n`. -/
+def ownOperands (xs : List Id) (n : Nat) (es : List Expr) : List Expr :=
+  let all := es.filter fun e => xs.any (occurs_free · e)
+  if all.length == n then all else all.foldl (init := []) fun acc e =>
+    if acc.any (exprEq 1000 e) then acc else acc ++ [e]
+
+/-- The operations of the body `b` of a lambda of the parameters `xs` of the input in the places of the applications of
+codes that are constants in the body `q` of its equation: the constant, the function that applies it, the number of
+its operands and the operation, to the depth `n`. -/
+def opsAt (xs : List Id) : Nat → Expr → Expr → List (Id × Id × Nat × Expr)
   | 0, _, _ => []
   | n + 1, b, q =>
     let kids (e : Expr) : List Expr := match e with
@@ -272,26 +290,32 @@ def opsAt : Nat → Expr → Expr → List (Id × Id × Nat × Expr)
       | .Application f es => f :: es
       | .FunctionInvocation _ _ es | .ADT _ _ es => es
       | .IsConstructor a _ | .ADTSelector a _ => [a]
+      | .IfExpr c a b => [c, a, b]
       | e => match operands e with
         | some (_, es) => es
         | none => []
-    let all := ((kids b).zip (kids q)).flatMap fun (b, q) => opsAt n b q
+    let all (bs qs : List Expr) := (bs.zip qs).flatMap fun (b, q) => opsAt xs n b q
     match q, opArgs b with
-    | .FunctionInvocation g _ (.FunctionInvocation c _ [] :: es), some _ => (c, g, es.length, b) :: all
-    | _, _ => all
+    | .FunctionInvocation g _ (.FunctionInvocation c _ [] :: es), some bs
+    | .FunctionInvocation g _ (.Variable c :: es), some bs =>
+      (c, g, es.length, b) :: all (ownOperands xs es.length bs) es
+    | _, _ => all (kids b) (kids q)
 
 /-- The lambda that the solver makes of the operation `t` of the body of a lambda of the parameters `xs`, which takes
-`n` operands, of the types `Ts`: those that mention these parameters. Its own parameters are named after `c`. -/
+`n` operands, of the types `Ts`: those of `ownOperands`. Its own parameters are named after `c`. -/
 def opLambda (c : Id) (xs : List Id) (n : Nat) (Ts : List Ty) (t : Expr) : Option (List Param × Expr) := do
   let es ← opArgs t
-  let own (e : Expr) : Bool := xs.any (occurs_free · e)
-  if (es.filter own).length != n || Ts.length != n then failure
-  let (ps, es') := es.foldl (fun ((ps, acc) : List Param × List Expr) e =>
-    match if own e then Ts[ps.length]? else none with
-    | some T => let x := c ++ "$" ++ toString ps.length
-      (ps ++ [.Param x T], acc ++ [.Variable x])
-    | none => (ps, acc ++ [e])) ([], [])
-  (withArgs t es').map (ps, ·)
+  let own := ownOperands xs n es
+  if own.length != n || Ts.length != n then failure
+  let zs := own.zipIdx.map fun (e, i) => (e, c ++ "$" ++ toString i)
+  -- an operand that stands twice among those of the lambda has two parameters
+  let twice := (es.filter fun e => xs.any (occurs_free · e)).length == n
+  let args := es.foldl (init := (([] : List Expr), zs)) fun (acc, left) e =>
+    match (if twice then left else zs).find? fun (e', _) => exprEq 1000 e e' with
+    | some (_, z) => (acc ++ [.Variable z], left.filter (·.2 != z))
+    | none => (acc ++ [e], left)
+  let t' ← withArgs t args.1
+  some ((zs.zip Ts).map fun ((_, z), T) => .Param z T, t')
 
 /-- The lambdas that the solver makes of operations of the bodies of the lambdas `lams` (`opLambda`) and that the
 certificate has no equation of in `eqs`, as it unfolds no application of them: constants (`named`) that the equations
@@ -302,7 +326,7 @@ def unstatedOps (eqs : List Equation) (named : Id → Bool) (apps : List (Id × 
     | none => acc
     | some (y, _) => lams.foldl (init := acc) fun acc (y', ps, b) =>
       if y' != y then acc else
-      (opsAt 1000 b (Inox.Bridge.bodyOf e)).foldl (init := acc) fun acc (c, g, n, t) =>
+      (opsAt (param_ids ps) 1000 b (Inox.Bridge.bodyOf e)).foldl (init := acc) fun acc (c, g, n, t) =>
         if !named c || (lams ++ acc).any (·.1 == c) || eqs.any (fun e => (sigOf e).params.head?.any (·.1 == c)) then acc
         else match apps.lookup g with
           | some (.FunctionType Ts _) => match opLambda c (param_ids ps) n Ts t with

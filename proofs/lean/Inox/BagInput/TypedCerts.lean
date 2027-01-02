@@ -42,7 +42,7 @@ def typedEnc (C : Coverage) (R0 Re : InputRead) : List LamEntry :=
   if (exactFns C).isEmpty then [] else
     let LC := lamsCertOf C R0 (withMerges C Re)
     typedExact C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
-      (typedCertsOf R0 LC) (lamEntries Re)
+      (typedCertsOf R0 LC) (admEntries C R0 Re)
 
 theorem typedCertsOf_sub {R0 : InputRead} {LC : LamsCert} : ∀ c ∈ typedCertsOf R0 LC, c ∈ LC.allCerts := by
   intro c hc
@@ -104,7 +104,7 @@ theorem typesLams_enc {O O1 : Oracle} (hO : O.Sound) (hR : O.Respects) (hTA : O.
     (h : CarriesLams O O1 C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) { R0 with interps := is }
       { Re with interps := js } ((lamsCertOf C R0 (withMerges C Re)).insts C R0)
       ((lamsCertOf C R0 (withMerges C Re)).instsE C R0 Re) (lamsCertOf C R0 (withMerges C Re)).allCerts
-      (lamEntries Re)) :
+      (admEntries C R0 Re)) :
     O1.TypesLams ({ Re with interps := js } : InputRead).program (typedEnc C R0 Re) := by
   unfold typedEnc
   split

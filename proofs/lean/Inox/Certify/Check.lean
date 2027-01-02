@@ -848,18 +848,24 @@ def LetNames.varRen (ds : LetNames) : List (Id × Id) :=
     | .Variable y => some (constId d.c, y)
     | _ => none
 
-/-- Whether `t` is a constructor applied to terms without constants, such as the empty bag. -/
-def isGroundData (t : Term) : Bool := (Inox.Rules.headTerm t matches .DtCons _ _ _) && (constsOf t).isEmpty
+/-- Whether `t` is a constructor applied to terms, such as the empty bag. -/
+def isData (t : Term) : Bool := Inox.Rules.headTerm t matches .DtCons _ _ _
 
-/-- The constants that a step of `r` defines as other constants, or as data without constants (`isGroundData`), each
-with that term. -/
+/-- The constants that a step of `r` defines as other constants, or as data (`isData`), each with that term, where these
+constants are replaced in turn. -/
 def constDefs (r : TermSteps) : List (Term × Term) :=
-  r.fresh.filterMap fun
+  let ds := r.fresh.filterMap fun
     | .define c t@(.UConst _ _) => some (c, t)
-    | .define c t | .defineGuarded c _ t => if isGroundData t then some (c, t) else none
+    | .define c t | .defineGuarded c _ t => if isData t then some (c, t) else none
     | _ => none
+  let data := ds.filter fun (_, t) => isData t
+  let rec go : Nat → List (Term × Term) → List (Term × Term)
+    | 0, ds => ds
+    | n + 1, ds => if data.any fun (c, _) => ds.any fun (_, t) => (constsOf t).contains c then
+        go n (ds.map fun (c, t) => (c, Inox.Bridge.replaceConsts data t)) else ds
+  go 10 ds
 
-/-- The steps `r` whose lambdas read each constant that a step defines as another one, or as data without constants, as that
+/-- The steps `r` whose lambdas read each constant that a step defines as another one, or as data, as that
 term (`constDefs`), such as the constant through which the solver reads a value of a datatype that a lambda captures: the lambdas of the steps are what the
 link relates to those of the input, and the steps keep their assumptions (`withConstDefs_same`). -/
 def withConstDefs (r : TermSteps) : TermSteps :=
@@ -948,10 +954,17 @@ def withoutRefl (r : TermSteps) : TermSteps :=
 theorem withoutRefl_same (r : TermSteps) :
     (withoutRefl r).assums = r.assums ∧ (withoutRefl r).trusted = r.trusted := ⟨rfl, rfl⟩
 
-/-- The steps `r`, after those without what their query says of a term alone (`withoutRefl`), if it says such. -/
+/-- The steps `r`, after those without what their query says of a term alone (`withoutRefl`), if it says such: with the
+constants of the variables of the input, and with those of what is left out that the lambdas mention. -/
 def reflForms (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : List TermSteps :=
   let r' := withoutRefl r
-  if r'.query.length == r.query.length then [r] else [withVars r' (varConsts certificate checked), r]
+  if r'.query.length == r.query.length then [r] else
+    let used := r.lambdas.flatMap fun e => constsOf e.term
+    let left := r'.query.flatMap constsOf
+    let vars := varConsts certificate checked
+    let gone := (r.query.flatMap constsOf).eraseDups.filter fun c =>
+      used.contains c && !left.contains c && !vars.contains c
+    [withVars r' (vars ++ gone), r]
 
 theorem reflForms_same {certificate : Logos.Sexp} {checked : Checked} {r r' : TermSteps}
     (h : r' ∈ reflForms certificate checked r) : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
