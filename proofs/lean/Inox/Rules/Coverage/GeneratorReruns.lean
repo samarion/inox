@@ -37,9 +37,6 @@ structure CallHyp (o : Ops) : Prop extends Hyp o where
   fnShaped : FnCallsShaped o
   /-- the refinements of the calls typed by truth have no calls and no lets -/
   truthPlain : TruthPlain o
-  /-- the calls of the refinements of a call typed by truth are calls of the call: of the arguments that its
-  parameters are put at (the merge reruns) -/
-  truthCalls : ∀ t h f, o.truthOf t = some (h, f) → ∀ fi, (CallIn o h fi → CallIn o t fi) ∧ (CallIn o f fi → CallIn o t fi)
 
 /-! ## The calls of a term -/
 
@@ -285,6 +282,7 @@ theorem Sites.RerunAt.desc {c : Clauses} {q b1 ta ea g fi : SmtTerm} (h : RerunA
   | merge f hd hg hq hp hr _ =>
     exact fun hd' => .merge f hd (through_desc hg hd') (fun b hb he => hq b hb fun hx => he (hx.desc hd'))
       (fun b hb he => hp b hb fun hx => he (hx.desc hd')) fun b hb he => hr b hb fun hx => he (hx.desc hd')
+  | truth _ hu hi ih => exact fun hd => .truth (ih hd) hu hi
 
 theorem Kn.desc {c : Clauses} {g g' t : SmtTerm} (h : Kn o D c g t) (hd : Desc c g g') : Kn o D c g' t :=
   fun fi hfi => (h fi hfi).desc hd
@@ -716,7 +714,7 @@ include hO
 
 
 /-- **The case of a call typed by truth knows what the operation does**: the clauses that it adds are of the call
-and of what `rq` makes of its refinements, whose calls are those of the call (`CallHyp.truthCalls`). -/
+and of what `rq` makes of its refinements, whose calls rerun as the call does (`RerunAt.truth`). -/
 theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
     {e : SmtTerm} {pol : Option Bool}
     (hop : CKg o D p A K (recOp o r p fs e) (fun _ => True) (fun x u => u = x))
@@ -731,10 +729,10 @@ theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Optio
     have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true := fun _ h =>
       h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
     obtain ⟨hlh, hlf⟩ := free_of_truth_lets hO.toHyp hX ht
-    have hnh : Der o D p A (fun t => K t ∨ t = c) h := fun cl hA hK =>
-      cl_of_sub (fun fi hfi => (hO.truthCalls _ _ _ ht fi).1 hfi) (Der.of (.inr rfl) cl hA hK)
-    have hnf : Der o D p A (fun t => K t ∨ t = c) fl := fun cl hA hK =>
-      cl_of_sub (fun fi hfi => (hO.truthCalls _ _ _ ht fi).2 hfi) (Der.of (.inr rfl) cl hA hK)
+    have hnh : Der o D p A (fun t => K t ∨ t = c) h := fun cl hA hK fi hfi =>
+      .truth (Der.of (.inr rfl) cl hA hK c (.here (hO.truthCall _ (by simp [ht])))) ⟨h, fl, ht, .inl rfl⟩ hfi
+    have hnf : Der o D p A (fun t => K t ∨ t = c) fl := fun cl hA hK fi hfi =>
+      .truth (Der.of (.inr rfl) cl hA hK c (.here (hO.truthCall _ (by simp [ht])))) ⟨h, fl, ht, .inr rfl⟩ hfi
     split
     · refine ckg_bind (hq h _ hnh hlh) fun t _ => ?_
       refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_imp (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl)))) fun _ _ => ?_
@@ -905,6 +903,7 @@ theorem MergeCtxR.rerunAt {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List
   | merge f hd hg' hq hp _ ih =>
     exact .merge f hd hg' (fun b hb he => hqp.trans (h.desc.trans (hq b hb he))) hp
       fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))
+  | truth _ hu hi ih => exact .truth (ih hg) hu hi
 
 theorem MergeCtxR.kn {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
     (h : MergeCtxR o D p c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
