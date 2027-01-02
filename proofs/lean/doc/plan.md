@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 00:57 (Zurich).
+Last update: January 2, 2027, 01:29 (Zurich).
 
 ## The goal
 
@@ -206,6 +206,9 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 01:29.** Joined the twenty-third batch: the repair for the 12 lost inputs with nested quantifiers (`bst-certificate`), which tries the instance with the
+  definitions in place after the other forms instead of first. Its thread ran the checker interpreted: the 12 are accepted, and so are the 111 of the 144 that had finished. Two
+  congruences of `BST-0`, which isn't accepted yet, are not found in this order; the next batch gets them. The one build of the batch has started.
 - **January 2, 2027, 00:57.** Joined the twenty-third batch: calls that Inox merges from the branches of a conditional, without the premise on reruns of the generator (`merge-reach-sites`).
   What the generator makes twice of the same argument is now shown to agree (`CallHyp.argRunHyp`), and `CallHyp.enablesSemBP_of_checkOn` needs only the check on
   the certificate, the kept conditions and calls, and `MergedSitesOk`. Its thread compiled the 245 modules of this part.
