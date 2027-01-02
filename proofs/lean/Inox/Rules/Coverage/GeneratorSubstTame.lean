@@ -474,6 +474,132 @@ theorem tameAt_subst (hO : OpsSubst o σ) (hσ : ∀ s T, substConst σ s T ≠ 
 termination_by t => sizeOf t
 decreasing_by all_goals first | exact argsOf_lt hbarg | exact argsOf_lt ha
 
+theorem inv_exists (hd : ¬ Moved σ d) {y : native_String} {T : SmtType} {b' : SmtTerm} :
+    substSmt σ d = .exists y T b' → ∃ b, d = .exists y T b ∧ substSmt σ b = b' := by
+  intro h
+  cases d
+  case UConst s T => rw [substSmt, not_moved hd s T rfl] at h; cases h
+  all_goals first | (simp only [substSmt] at h; obtain ⟨⟩ := h; exact ⟨_, rfl, rfl⟩) |
+    (simp only [substSmt] at h; cases h)
+
+/-- The subterms of an instance: those of the template, substituted, and those of the arguments. -/
+theorem subIn_subst : ∀ {t s : SmtTerm}, SubIn (substSmt σ t) s →
+    (∃ s₀, SubIn t s₀ ∧ ¬ Moved σ s₀ ∧ s = substSmt σ s₀) ∨
+      ∃ x T, substConst σ x T ≠ .UConst x T ∧ SubIn (substConst σ x T) s
+  | t, s, h => by
+    by_cases hm : Moved σ t
+    · obtain ⟨x, T, rfl, hn⟩ := hm
+      rw [substSmt] at h
+      exact .inr ⟨x, T, hn, h⟩
+    cases h with
+    | refl => exact .inl ⟨t, .refl, hm, rfl⟩
+    | arg ha hs =>
+      rw [argsOf_subst hm] at ha
+      obtain ⟨a, ha', rfl⟩ := List.mem_map.mp ha
+      rcases subIn_subst hs with ⟨s₀, h1, h2, h3⟩ | h
+      · exact .inl ⟨s₀, .arg ha' h1, h2, h3⟩
+      · exact .inr h
+termination_by t => sizeOf t
+decreasing_by exact argsOf_lt ha'
+
+theorem condDepth_zero {t : SmtTerm} (ha : ∀ x y, t ≠ .and x y) (ho : ∀ x y, t ≠ .or x y) (hn : ∀ x, t ≠ .not x)
+    (hi : ∀ x y, t ≠ .imp x y) : condDepth t = 0 := by
+  cases t <;> simp_all [condDepth]
+
+theorem condDepth_subst : ∀ {t : SmtTerm}, ¬ Moved σ t → PSafe σ t → condDepth (substSmt σ t) = condDepth t
+  | t, hm, hp => by
+    by_cases hA : ∃ x y, t = .and x y
+    · obtain ⟨x, y, rfl⟩ := hA
+      have hx := hp.conn (a := x) rfl (by simp [argsOf])
+      have hy := hp.conn (a := y) rfl (by simp [argsOf])
+      simp only [substSmt, condDepth, condDepth_subst hx (hp.sub (.arg (by simp [argsOf]) .refl)),
+        condDepth_subst hy (hp.sub (.arg (by simp [argsOf]) .refl))]
+      have e1 : (substSmt σ x == .Boolean false) = (x == .Boolean false) := by
+        by_cases h : x = .Boolean false
+        · subst h; rfl
+        · have h' : substSmt σ x ≠ .Boolean false := fun e => h ((subst_bool hx).mp e)
+          simp [h, h']
+      have e2 : (substSmt σ y == .Boolean false) = (y == .Boolean false) := by
+        by_cases h : y = .Boolean false
+        · subst h; rfl
+        · have h' : substSmt σ y ≠ .Boolean false := fun e => h ((subst_bool hy).mp e)
+          simp [h, h']
+      rw [e1, e2]
+    by_cases hO : ∃ x y, t = .or x y
+    · obtain ⟨x, y, rfl⟩ := hO
+      have hx := hp.conn (a := x) rfl (by simp [argsOf])
+      have hy := hp.conn (a := y) rfl (by simp [argsOf])
+      simp only [substSmt, condDepth, condDepth_subst hx (hp.sub (.arg (by simp [argsOf]) .refl)),
+        condDepth_subst hy (hp.sub (.arg (by simp [argsOf]) .refl))]
+      have e1 : (substSmt σ x == .Boolean true) = (x == .Boolean true) := by
+        by_cases h : x = .Boolean true
+        · subst h; rfl
+        · have h' : substSmt σ x ≠ .Boolean true := fun e => h ((subst_bool hx).mp e)
+          simp [h, h']
+      have e2 : (substSmt σ y == .Boolean true) = (y == .Boolean true) := by
+        by_cases h : y = .Boolean true
+        · subst h; rfl
+        · have h' : substSmt σ y ≠ .Boolean true := fun e => h ((subst_bool hy).mp e)
+          simp [h, h']
+      rw [e1, e2]
+    by_cases hI : ∃ x y, t = .imp x y
+    · obtain ⟨x, y, rfl⟩ := hI
+      have hx := hp.conn (a := x) rfl (by simp [argsOf])
+      have hy := hp.conn (a := y) rfl (by simp [argsOf])
+      simp only [substSmt, condDepth, condDepth_subst hx (hp.sub (.arg (by simp [argsOf]) .refl)),
+        condDepth_subst hy (hp.sub (.arg (by simp [argsOf]) .refl))]
+      have e2 : (substSmt σ y == .Boolean true) = (y == .Boolean true) := by
+        by_cases h : y = .Boolean true
+        · subst h; rfl
+        · have h' : substSmt σ y ≠ .Boolean true := fun e => h ((subst_bool hy).mp e)
+          simp [h, h']
+      rw [e2]
+    by_cases hN : ∃ x, t = .not x
+    · obtain ⟨x, rfl⟩ := hN
+      have hx := hp.conn (a := x) rfl (by simp [argsOf])
+      simp only [substSmt, condDepth, condDepth_subst hx (hp.sub (.arg (by simp [argsOf]) .refl))]
+    have h1 : ∀ x y, t ≠ .and x y := fun x y h => hA ⟨x, y, h⟩
+    have h2 : ∀ x y, t ≠ .or x y := fun x y h => hO ⟨x, y, h⟩
+    have h3 : ∀ x y, t ≠ .imp x y := fun x y h => hI ⟨x, y, h⟩
+    have h4 : ∀ x, t ≠ .not x := fun x h => hN ⟨x, h⟩
+    rw [condDepth_zero h1 h2 h4 h3, condDepth_zero (fun x y h => ?_) (fun x y h => ?_) (fun x h => ?_) (fun x y h => ?_)]
+    · obtain ⟨a, b, rfl, -, -⟩ := inv_and hm h; exact h1 a b rfl
+    · obtain ⟨a, b, rfl, -, -⟩ := inv_or hm h; exact h2 a b rfl
+    · obtain ⟨a, rfl, -⟩ := inv_not hm h; exact h4 a rfl
+    · obtain ⟨a, b, rfl, -, -⟩ := inv_imp hm h; exact h3 a b rfl
+termination_by t => sizeOf t
+
+/-- **A deep template is deep at deep arguments.** -/
+theorem deep_subst (hσ : ∀ s T, substConst σ s T ≠ .UConst s T → ArgOk o st (substConst σ s T)) {t : SmtTerm}
+    (hd : Deep t) (hp : PSafe σ t) : Deep (substSmt σ t) := fun s hs => by
+  rcases subIn_subst hs with ⟨s₀, h1, h2, rfl⟩ | ⟨x, T, hn, h⟩
+  · rw [condDepth_subst h2 (hp.sub h1.subB)]; exact hd s₀ h1
+  · exact (hσ x T hn).2.1 s h
+
+/-- **A template that keeps its quantifiers without calls does at arguments that do.** -/
+theorem qFree_subst (hσ : ∀ s T, substConst σ s T ≠ .UConst s T → ArgOk o st (substConst σ s T)) :
+    ∀ {t : SmtTerm}, QFree o t → PSafe σ t → QFree o (substSmt σ t)
+  | t, hq, hp => by
+    by_cases hm : Moved σ t
+    · obtain ⟨x, T, rfl, hn⟩ := hm
+      rw [substSmt]; exact (hσ x T hn).2.2.1
+    refine .mk (fun ⟨hf, hc⟩ => ?_) (fun a' ha' => ?_) (fun b' hb' => ?_)
+    · obtain ⟨y, T, c', he⟩ := exists_of_isForall hf
+      obtain ⟨x, rfl, hx⟩ := inv_not hm he
+      obtain ⟨c, rfl, hc'⟩ := inv_exists (hp.conn rfl (by simp [argsOf])) hx
+      have hfix : Fixes σ c := hp.bodies (.exists y T c) (.arg (by simp [argsOf]) .refl) c (by simp [bodiesOf])
+      rw [subst_forall hfix] at hf hc
+      exact (show Free _ _ from hq).not ⟨hf, hc⟩
+    · rw [argsOf_subst hm] at ha'
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp ha'
+      exact qFree_subst hσ ((show Free _ _ from hq).args a ha) (hp.sub (.arg ha .refl))
+    · rw [bodiesOf_subst hm] at hb'
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb'
+      rw [(hp.bodies t .refl b hb).subst]
+      exact (show Free _ _ from hq).bodies b hb
+termination_by t => sizeOf t
+decreasing_by exact argsOf_lt ha
+
 end tame
 
 end Inox.Rules.Coverage.Gen
