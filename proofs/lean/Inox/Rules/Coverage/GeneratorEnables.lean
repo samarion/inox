@@ -60,15 +60,31 @@ abbrev PrintedInstance.sites (I : PrintedInstance) : List (SmtTerm × SmtTerm) :
 abbrev PrintedInstance.σ (I : PrintedInstance) (j : SmtTerm × SmtTerm) : List (native_String × SmtType × SmtTerm) :=
   bindParams I.e.params (smtArgs j.2)
 
+/-- The clauses of the template of a body and those of the generator's run on it have the same meanings that the
+checker defines: the clause of the body is none of the merge. -/
+theorem mergedMeanings_genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat) :
+    mergedMeanings (genBody o start call e failing next).1 =
+      mergedMeanings ((Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St)).2.clauses := by
+  have hs : mergedSymbols (genBody o start call e failing next).1 =
+      mergedSymbols ((Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St)).2.clauses := by
+    unfold genBody
+    rcases (Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St) with ⟨p, s⟩
+    simp [mergedSymbols, List.filterMap_append]
+  unfold mergedMeanings
+  rw [hs]
+  unfold genBody
+  rcases (Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St) with ⟨p, s⟩
+  rfl
+
 /-- **The meanings of the template are the certificate's only definitions of their symbols**: each `define` step of
 the certificate of the symbol `w x` of a meaning `(x, m)` has `v m` for its right side, a term of a value sort with
 a plain head, and `w x` is a constant with an unreserved name. These are checked on each certificate
-(`meansB`): they are what the check of merged calls reads of the definitions (`MergeDefs.dl`, `bindsOf`). -/
+(`meansB`), for the meanings that the checker defines (`mergedMeanings`): they are what the check of merged calls reads of the definitions (`MergeDefs.dl`, `bindsOf`). -/
 structure PrintedInstance.MeansOk (r : TermSteps) (I : PrintedInstance) : Prop where
-  only : ∀ x ∈ I.run.2.clauses.meanings, ∀ d ∈ doneDefs r.fresh, d.1 = I.w x.1 → d.2 = I.v x.2
-  sort : ∀ x ∈ I.run.2.clauses.meanings, valueSortB (I.v x.2) = true
-  head : ∀ x ∈ I.run.2.clauses.meanings, plainHead (I.v x.2) = true
-  name : ∀ x ∈ I.run.2.clauses.meanings, ∃ s T, I.w x.1 = .UConst s T ∧ Unreserved s
+  only : ∀ x ∈ mergedMeanings I.run.2.clauses, ∀ d ∈ doneDefs r.fresh, d.1 = I.w x.1 → d.2 = I.v x.2
+  sort : ∀ x ∈ mergedMeanings I.run.2.clauses, valueSortB (I.v x.2) = true
+  head : ∀ x ∈ mergedMeanings I.run.2.clauses, plainHead (I.v x.2) = true
+  name : ∀ x ∈ mergedMeanings I.run.2.clauses, ∃ s T, I.w x.1 = .UConst s T ∧ Unreserved s
 
 /-- **The instance is printed from its template through its views**: the generator's hypotheses, the rows of
 the template printed through `w` and `v` (`PrintedExp`), `v` a homomorphism that keeps the start, a constant, and
@@ -88,9 +104,10 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
 is the printed meaning.** -/
 theorem PrintedInstance.Ok.dl_head {r : TermSteps} {I : PrintedInstance} (h : I.Ok r) {pre : List Extend.Step}
     (hpre : ∀ st ∈ pre, st ∈ r.fresh) (hsts : ∀ st ∈ I.sts, st ∈ pre) (cyc : List SmtTerm) {x : SmtTerm × SmtTerm}
-    (hx : x ∈ I.run.2.clauses.meanings) :
+    (hx : x ∈ mergedMeanings I.run.2.clauses) :
     ((pathsSemP (pathsOf r) cyc pre).mergeDefs.dl (I.w x.1)).head? = some (I.v x.2) := by
-  have hmem : (I.w x.1, I.v x.2) ∈ doneDefs pre := means_of_printedExp h.printed hsts x.1 x.2 hx
+  have hmem : (I.w x.1, I.v x.2) ∈ doneDefs pre :=
+    means_of_printedExp h.printed hsts x.1 x.2 (by rw [mergedMeanings_genBody]; exact hx)
   have hall : ∀ d ∈ doneDefs pre, d.1 = I.w x.1 → d.2 = I.v x.2 := by
     intro d hd h1
     refine h.means.only x hx d ?_ h1
