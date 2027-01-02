@@ -344,13 +344,33 @@ def inLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
         some ⟨[], [], .UConst (nm c) (trT (dataOf r) .IntegerType), .code h, T, .IntegerType⟩ else none
     | _, _ => none
 
+/-- The conditionals that the steps define constants as, of the types of the input that their expressions have (`termTy`), where
+functions of the query lift lambdas, which may capture these constants: neither the variables of the input nor the calls
+of its functions say what the types of these constants are. -/
+def caseRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
+  if L0.lf.isEmpty then [] else
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let defs := (typedScan R r L0).defs
+  (dataConsts (defs ++ nestedConsts defs)).flatMap fun d => match d with
+    | (.UConst _ T, u@(.ite _ _ _)) => D.flatMap fun a =>
+      let A := Ty.ADTType a.name []
+      if a.tuple || decide (trT D A ≠ T) then [] else
+      (L0.κ.map (·.1.2)).eraseDups.filterMap fun s =>
+        match termTy R { L0 with ur := [] } D S Γ (.data s) A u, termTy R (L0.withRefs R r) D S Γ (.data s) A u with
+        | some U, some V => if tyBeq U V then some ⟨[], [], u, .data s, erase U, A⟩ else none
+        | _, _ => none
+    | _ => []
+
 /-- The variables of the query that name lambdas of the input, and the calls that lift lambdas of the
 bodies of its functions, at the types of their closures, with
 the types of parameters at which the applications of these have values. Inox also types a closure where its
 applications have values of its type (`valLamRefs`), which it needs under total functions, as where the constraints
-say why these have values (`inLamRefs`). -/
+say why these have values (`inLamRefs`). The conditionals that lambdas may capture are also among these terms
+(`caseRefs`). -/
 def lamRefsD [TypedLams] (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
-  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0 ++ inLamRefs R r L0).map (·, fun _ => false)
+  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0 ++ (inLamRefs R r L0 ++ caseRefs R r L0)).map (·, fun _ => false)
 
 /-- The variables of the query that name lambdas of the input, at the types of their closures. -/
 def lamRefs [TypedLams] (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
@@ -909,6 +929,54 @@ theorem inLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
   obtain ⟨j, rfl⟩ := hj
   exact ⟨rfl, rfl, v, _, hV c _ hΓ _ hv, by simp [HasV], ⟨hT, vk_all hvk⟩, hvk⟩
 
+/-- The typings of `caseRefs` hold. -/
+theorem caseRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
+    {G : Graph} [G.Reads] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (.Env [] bs))
+    {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (.Env [] bs) M) :
+    ∀ t ∈ caseRefs R r L0, t.tenv = [] ∧ t.ctx = [] ∧ ∃ f f',
+      HoldsAt (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L0) M (.Env [] []) t.z t.k t.T t.A f f' := by
+  intro t ht
+  unfold caseRefs at ht
+  split at ht
+  · cases ht
+  obtain ⟨d, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  obtain ⟨a, -, ht⟩ := List.mem_flatMap.mp ht
+  dsimp only at ht
+  split at ht
+  · cases ht
+  obtain ⟨s, -, ht⟩ := List.mem_filterMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next U V h1 h2 =>
+  split at ht
+  swap
+  · cases ht
+  next hUV =>
+  obtain rfl := tyBeq_eq _ _ hUV
+  cases ht
+  obtain ⟨hB, hct, hcs⟩ : termTy R L (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (.data s) (.ADTType a.name []) _ = some U ∧
+      linkCT O (linkCd O R.program) R L0 = linkCT O (linkCd O R.program) R L ∧
+      (L0.sig R).cmap = (L.sig R).cmap := by
+    obtain ⟨_, rfl | rfl⟩ := hL.link
+    · exact ⟨by rw [termTy_inBs]; exact h1, rfl, rfl⟩
+    · exact ⟨by rw [termTy_inBs]; exact h2, rfl, rfl⟩
+  rw [hct, hcs]
+  obtain ⟨v, w, h1, h2, -, h4, h5⟩ := termTy_spec hO hRsp hTW hL hty hS hD hP hbs hEnv hw hcalls hV hB
+  exact ⟨rfl, rfl, w, v, h2, h1, ⟨h5 [], vk_all h4⟩, h4⟩
+
 /-- The variables of the query that name lambdas, and the calls that lift lambdas, hold function
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
@@ -938,7 +1006,8 @@ theorem lamRefsD_hold [TypedLams] [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
   · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
     rcases List.mem_append.mp ht with ht | ht
     swap
-    · obtain ⟨h1, h2, f, f', hf⟩ := inLamRefs_hold hL hbs hV t ht
+    · obtain ⟨h1, h2, f, f', hf⟩ := (List.mem_append.mp ht).elim (inLamRefs_hold hL hbs hV t)
+        (caseRefs_hold hO hRsp hTW hL hty hS hD hP hbs hEnv hw hcalls hV t)
       exact ⟨h1, h2, f, f', hf, fun _ h => by cases h⟩
     obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
     obtain ⟨bs', hc, f, f', hf⟩ :=
@@ -1477,7 +1546,7 @@ theorem lamRefsD_interps [TypedLams] (R : InputRead) (is : List Interpretation) 
     funext W V f T
     simp only [liftDetB, h3]
     rfl
-  simp only [lamRefsD, clLamRefs, liftLamRefs, h1, h4, h5, h2, contractVals_interps, contractTys_interps, withRefs_interps, valLamRefs_interps, inLamRefs_interps]
+  simp only [lamRefsD, clLamRefs, liftLamRefs, caseRefs, termTy_interps, h1, h4, h5, h2, contractVals_interps, contractTys_interps, withRefs_interps, valLamRefs_interps, inLamRefs_interps]
   rfl
 
 theorem liftCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
