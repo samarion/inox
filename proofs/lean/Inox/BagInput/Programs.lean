@@ -124,8 +124,40 @@ encoded program `R` is the checks of `pos` of the fields of bags that `encChecks
 def encInvsCheck (N : Inox.Bags.Names) (S : CSig) (R : InputRead) : Bool :=
   S.encInvs.isEmpty || match posOf N R with
   | some pos => S.encInvs.all fun (s, g) => (S.invs.lookup s).isNone &&
-      tidyInvCheck N R.funs R.ctors pos g (ctorsOfSort S s) (fun c => (S.encChecks.lookup c).getD [])
+      tidyInvFullCheck N R.funs R.ctors pos g (ctorsOfSort S s) (fun c => (S.encChecks.lookup c).getD [])
   | none => false
+
+theorem encInvsCheck_full {N : Inox.Bags.Names} {S : CSig} {R : InputRead} (h : encInvsCheck N S R = true) :
+    ∀ s g, S.sig.encInvs s = some g → S.sig.invs s = none →
+      ∃ pos cks, HasPos N pos R.program ∧ TidyInvFn N pos g cks R.program ∧
+        ∀ c fs, (S.sig.ctors c = some (s, fs) ∨ S.sig.pctors c = some (s, fs)) →
+          ChecksMarked R.program (S.sig.encChecks c) c cks ∧
+          ChecksBags N R.program c cks ∧
+          MarksCovered N R.program (S.sig.encChecks c) c cks := by
+  have hE : ∀ s g, S.sig.encInvs s = some g → S.sig.invs s = none → S.encInvs.lookup s = some g := by
+    intro s g h1 h2
+    have h1' : (match S.invs.lookup s with | some g => some g | none => S.encInvs.lookup s) = some g := h1
+    have h2' : S.invs.lookup s = none := h2
+    rwa [h2'] at h1'
+  intro s g h1 h2
+  have hg := hE s g h1 h2
+  unfold encInvsCheck at h
+  simp only [Bool.or_eq_true, List.isEmpty_iff] at h
+  rcases h with h | h
+  · rw [h] at hg; cases hg
+  split at h
+  · next pos hp =>
+    have hc := List.all_eq_true.1 h _ (mem_of_lookup hg)
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨cks, hf, hm⟩ := tidyInvFullCheck_sound (ss := R.sorts) (is := R.interps)
+      (q := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (ft := if R.total then .TotalFunctions else .PartialFunctions) hc.2
+    refine ⟨pos, cks, posCheck_sound (posOf_sound hp), hf, fun c fs hcs => hm c ?_⟩
+    simp only [ctorsOfSort, List.mem_filterMap, List.mem_append, beq_iff_eq]
+    rcases hcs with hcs | hcs
+    · exact ⟨(c, s, fs), .inl (mem_of_lookup hcs), by simp⟩
+    · exact ⟨(c, s, fs), .inr (mem_of_lookup hcs), by simp⟩
+  · cases h
 
 theorem encInvsCheck_sound {O : Oracle} (hO : O.Sound) {N : Inox.Bags.Names} {S : CSig} {R : InputRead}
     (hN : N.Distinct) (hB : Inox.Bags.HasBags N R.program) {eq : Id} (hW : Inox.Bags.HasWrap N eq R.program)
@@ -151,10 +183,10 @@ theorem encInvsCheck_sound {O : Oracle} (hO : O.Sound) {N : Inox.Bags.Names} {S 
     obtain ⟨hn, hg⟩ := hE s g h1 h2
     have hc := List.all_eq_true.1 h _ (mem_of_lookup hg)
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨cks, hf, hm⟩ := tidyInvCheck_sound (ss := R.sorts) (is := R.interps)
+    obtain ⟨cks, hf, hm⟩ := tidyInvFullCheck_sound (ss := R.sorts) (is := R.interps)
       (q := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (ft := if R.total then .TotalFunctions else .PartialFunctions) hc.2
-    refine ⟨hn, cks, hf, fun c fs hcs => hm c ?_⟩
+    refine ⟨hn, cks, hf, fun c fs hcs => (hm c ?_).1⟩
     simp only [ctorsOfSort, List.mem_filterMap, List.mem_append, beq_iff_eq]
     rcases hcs with hcs | hcs
     · exact ⟨(c, s, fs), .inl (mem_of_lookup hcs), by simp⟩

@@ -218,22 +218,214 @@ def InstRead.of (Ps P : Program) : InstRead :=
   let P := bareProg P
   ⟨Ps, P, erasedSorts Ps, erasedSorts P, erasedFuns Ps, erasedFuns P⟩
 
+/-- `sortDefCheck`, allowing the input program and the encoded program to have different invariants `I` and `I'`. -/
+def sortDefCheckEnc (Ps P : Program) (I I' : Option Id) (s : Id) :
+    Option (List Id × List (Id × List Param × List Param)) :=
+  match Ps, P with
+  | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ =>
+    match lookup_sort ss s, lookup_sort ss' s with
+    | .Ok (.Sort _ tps inv _), .Ok (.Sort _ tps' inv' _) =>
+      if inv == I && inv' == I' && tps' == tps &&
+          ((ctorsAt cs' s).all fun (c, _) => match lookup_ctor cs c with
+            | .Ok (.Constructor _ s' _) => s' == s
+            | _ => false)
+      then ((ctorsAt cs s).mapM fun ((c, ps) : Id × List Param) => match lookup_ctor cs' c with
+        | .Ok (.Constructor _ s' ps') => if s' == s then some (c, ps, ps') else none
+        | _ => none).map (tps, ·)
+      else none
+    | _, _ => none
+
+theorem sortDefCheckEnc_bare {Ps P : Program} {I I' : Option Id} {s : Id} :
+    sortDefCheckEnc (bareProg Ps) (bareProg P) I I' s = sortDefCheckEnc Ps P I I' s := by
+  cases Ps; cases P; rfl
+
+theorem sortDefCheckEnc_sound {Ps P : Program} {I I' : Option Id} {s : Id} {tps : List Id}
+    {ctors : List (Id × List Param × List Param)} (h : sortDefCheckEnc Ps P I I' s = some (tps, ctors)) :
+    SortDef Ps s tps I ∧ SortDef P s tps I' ∧
+      (∀ c ps, CtorDef Ps c s ps → ∃ ps', CtorDef P c s ps' ∧ (c, ps, ps') ∈ ctors) ∧
+      ∀ c ps, CtorDef P c s ps → ∃ ps', CtorDef Ps c s ps' := by
+  cases Ps with | Program fs cs ss is eq ft =>
+  cases P with | Program fs' cs' ss' is' eq' ft' =>
+  simp only [sortDefCheckEnc] at h
+  split at h
+  · next h1 h2 =>
+    simp only [Option.ite_none_right_eq_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+      Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hc'⟩, _, hc, rfl, rfl⟩ := h
+    refine ⟨⟨_, _, h1⟩, ⟨_, _, h2⟩, fun c ps ⟨_, h⟩ => ?_, fun c ps ⟨_, h⟩ => ?_⟩
+    · obtain ⟨b, hb, he⟩ := mapM_mem hc _ (ctorsAt_of_lookup h)
+      split at he
+      · next c' s' ps' h' =>
+        simp only [Option.ite_none_right_eq_some, beq_iff_eq, Option.some.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact ⟨ps', ⟨c', h'⟩, hb⟩
+      · cases he
+    · have h := hc' _ (ctorsAt_of_lookup h)
+      split at h
+      · next c' s' ps' h' => simp only [beq_iff_eq] at h; subst h; exact ⟨ps', c', h'⟩
+      · cases h
+  · cases h
+
+/-- Whether the types `t` and `t'` are a bag of `i` and its encoding as `BagArg` asks, possibly under refinements. -/
+def bagArgCheck (N : Names) (S : CSig) (Te : Types) (I : List SortInst) : Ty → Ty → Nat → Bool
+  | .BagType A, .ADTType s [A'], i =>
+    s == N.wbag && S.sig.foElem i &&
+      (refArgCheck N S Te I [] A A' (.elem i) || refArgCheck N S Te I [] A A' (S.sig.elemKind i)) &&
+      Te.any fun p => p.1 == i && tyEq p.2 (erase A)
+  | .RefinementType x t p, .RefinementType x' t' p', i =>
+    x == x' && bagArgCheck N S Te I t t' i && predCheck S Te [] (.bag i) x p p'
+  | _, _, _ => false
+
+theorem bagArgCheck_sound {N : Names} {S : CSig} {Te : Types} {I : List SortInst} :
+    ∀ {t t' : Ty} {i : Nat}, bagArgCheck N S Te I t t' i = true →
+      BagArg S.sig N (TeOf Te) (InstOf I) t t' i
+  | .BagType A, .ADTType s [A'], i, h => by
+    simp only [bagArgCheck, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+    obtain ⟨⟨⟨rfl, hfo⟩, h1⟩, ⟨⟨j, T⟩, hm, hj, hT⟩⟩ := h
+    cases hj
+    cases tyEq_eq hT
+    rcases h1 with h1 | h1
+    · exact .bag (refArgCheck_sound _ (Nat.lt_succ_self _) h1) ⟨.inl rfl, hfo⟩ hm
+    · exact .bag (refArgCheck_sound _ (Nat.lt_succ_self _) h1) ⟨.inr rfl, hfo⟩ hm
+  | .RefinementType x t p, .RefinementType x' t' p', i, h => by
+    simp only [bagArgCheck, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+    exact .refine (bagArgCheck_sound h1) (predCheck_sound h2)
+  | .BagType _, .ADTType _ [], _, h | .BagType _, .ADTType _ (_ :: _ :: _), _, h => by simp [bagArgCheck] at h
+  | .RefinementType _ _ _, t', _, h => by cases t' <;> simp [bagArgCheck] at h
+  | t, t', _, h => by cases t <;> cases t' <;> simp [bagArgCheck] at h
+
+/-- `BagArg` is preserved when extending a signature. -/
+theorem _root_.Inox.Encoded.BagArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
+    {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
+    {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
+    {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {t t' : Ty} {i : Nat}
+    (h : BagArg S N Te D t t' i) : BagArg (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te D t t' i := by
+  induction h with
+  | bag h hk hT => exact .bag (h.move hX) (hX.bag _ _ hk) hT
+  | refine _ hp ih => exact .refine ih hp
+
+theorem erase_ne_refine {x : Id} {u : Ty} {p : Expr} : ∀ t : Ty, erase t ≠ .RefinementType x u p
+  | .RefinementType _ t _ => erase_ne_refine t
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .TypeParameter _ | .ADTType _ _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .PiType _ _ | .SigmaType _ _
+  | .PropType => by simp [erase]
+
+theorem fieldEnc_unique {N : Names} {pred : Id → Expr → Expr → Prop} :
+    ∀ {F F' B1 B2 : Ty}, FieldEnc N pred F F' B1 → FieldEnc N pred F F' B2 → B1 = B2
+  | _, _, _, _, .base _, .base _ => rfl
+  | _, _, _, _, .refine h1 _, .refine h2 _ => fieldEnc_unique h1 h2
+  | _, _, _, _, .base h1, .refine _ _ => absurd h1 (erase_ne_refine _)
+  | _, _, _, _, .refine _ _, .base h2 => absurd h2 (erase_ne_refine _)
+
+theorem ctorKind_eq {S : Sig} {c s : Id} {args : List Ty} {k : Kind} {ks ks' : List Kind}
+    (h1 : CtorKind S c s args k ks) (h2 : CtorKind S c s args k ks') : ks = ks' := by
+  rcases h1 with ⟨-, rfl, fs1, hc1, rfl⟩ | ⟨fs1, κs1, rfl, hc1, rfl⟩
+  · rcases h2 with ⟨-, -, fs2, hc2, rfl⟩ | ⟨_, _, hk, -, -⟩
+    · rw [hc1] at hc2; cases hc2; rfl
+    · cases hk
+  · rcases h2 with ⟨-, hk, -, -, -⟩ | ⟨fs2, κs2, hk, hc2, rfl⟩
+    · cases hk
+    · cases hk; rw [hc1] at hc2; cases hc2; rfl
+
+theorem ctorIn_def {I Q : Id → Option Id} {c s : Id} {fs : List (Id × Kind)} {P : Program}
+    (h : CtorIn I c s fs P Q) : ∃ ps, CtorDef P c s ps := by
+  cases P with
+  | Program _ cs ss _ _ _ =>
+    obtain ⟨ps, _, hl, -, -⟩ := h
+    exact ⟨ps, c, hl⟩
+
+/-- Whether every field of constructor `c` marked `true` by `encChecks` has a bag kind `.bag i` and satisfies
+`bagArgCheck` (`RefInst.drops`), with no `true` marks past the end of the constructor's fields. -/
+def dropsCheck (N : Names) (S : CSig) (Te : Types) (I : List SortInst) (refs : List FieldRef)
+    (tps : List Id) (args args' : List Ty) (c : Id) : List Param → List Param → List Kind → Nat → Bool
+  | [], [], [], off => (((S.encChecks.lookup c).getD []).drop off).all (!·)
+  | .Param _ F :: ps, .Param _ F' :: ps', k :: ks, off =>
+    ((((S.encChecks.lookup c).getD [])[off]? != some true) || match k with
+      | .bag i => match fieldBase N refs (.bag i) F F' with
+        | some B => bagArgCheck N S Te I (fieldAt tps args B) (fieldAt tps args' (encTy N B)) i
+        | none => false
+      | _ => false) && dropsCheck N S Te I refs tps args args' c ps ps' ks (off + 1)
+  | _, _, _, _ => false
+
+theorem dropsCheck_sound {N : Names} {S : CSig} {Te : Types} {I : List SortInst} {refs : List FieldRef}
+    {tps : List Id} {args args' : List Ty} {c : Id} :
+    ∀ {ps ps' : List Param} {ks : List Kind} {off : Nat},
+      dropsCheck N S Te I refs tps args args' c ps ps' ks off = true →
+        (∀ j, (S.sig.encChecks c)[off + j]? = some true → ∃ i, ks[j]? = some (.bag i)) ∧
+        ∀ (j i : Nat) F F' B, (S.sig.encChecks c)[off + j]? = some true → ks[j]? = some (.bag i) →
+          (ps.map paramTy)[j]? = some F → (ps'.map paramTy)[j]? = some F' →
+          FieldEnc N (fun x p p' => (.bag i, x, p, p') ∈ refs) F F' B →
+            BagArg S.sig N (TeOf Te) (InstOf I) (fieldAt tps args B) (fieldAt tps args' (encTy N B)) i
+  | [], [], [], off, h => by
+    have hn : ∀ j, (S.sig.encChecks c)[off + j]? = some true → False := by
+      intro j hj
+      have hm : true ∈ (((S.encChecks.lookup c).getD []).drop off) := by
+        rw [List.mem_iff_getElem?]
+        exact ⟨j, by simpa [CSig.sig, List.getElem?_drop] using hj⟩
+      have := List.all_eq_true.1 h true hm
+      simp at this
+    exact ⟨fun j hj => (hn j hj).elim, fun j _ _ _ _ hj => (hn j hj).elim⟩
+  | .Param _ F :: ps, .Param _ F' :: ps', k :: ks, off, h => by
+    simp only [dropsCheck, Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨h0, hr⟩ := h
+    obtain ⟨ih1, ih2⟩ := dropsCheck_sound hr
+    constructor
+    · intro j hj
+      cases j with
+      | zero =>
+        simp only [Nat.add_zero] at hj
+        simp only [CSig.sig] at hj
+        have h0' := h0.resolve_left (by simp [hj])
+        cases k with
+        | bag i => exact ⟨i, rfl⟩
+        | _ => simp at h0'
+      | succ j =>
+        exact ih1 j (by rwa [show off + 1 + j = off + (j + 1) by omega])
+    · intro j i F0 F0' B hj hk hF hF' hfe
+      cases j with
+      | zero =>
+        simp only [Nat.add_zero] at hj
+        simp only [CSig.sig] at hj
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
+        subst hk
+        simp only [List.map_cons, List.getElem?_cons_zero, Option.some.injEq, paramTy] at hF hF'
+        subst hF hF'
+        have h0' := h0.resolve_left (by simp [hj])
+        split at h0'
+        · next B' hB' =>
+          cases fieldEnc_unique hfe (fieldBase_sound hB')
+          exact bagArgCheck_sound h0'
+        · cases h0'
+      | succ j =>
+        exact ih2 j i F0 F0' B (by rwa [show off + 1 + j = off + (j + 1) by omega])
+          (by simpa using hk) (by simpa using hF) (by simpa using hF') hfe
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by
+    simp [dropsCheck] at h
+
 /-- Whether a sort at type arguments with refinements is one of `RefInst`, with those of `I`, and the coverage has its
-invariant without the refinements. -/
+invariant without the refinements. Sorts whose invariant exists only in the encoded program are also accepted when
+their marked bag fields satisfy `dropsCheck`. -/
 def instCheck (C : Coverage) (Te : Types) (L : InstRead) (I : List SortInst) : SortInst → Bool
   | (s, args, args', k) =>
     let es := erase_all args
-    match sortDefCheck L.Ps L.P (C.sig.invs.lookup s) s with
+    match sortDefCheckEnc L.Ps L.P (C.sig.invs.lookup s) (C.sig.sig.encInvs s) s with
     | some (tps, ctors) =>
       let refs := refsFor C.refs s es tps
-      C.sig.encInvEq s && args.length == tps.length && noBags C.names es && tysEq (erase_all args') (encTys C.names es) &&
+      args.length == tps.length && noBags C.names es && tysEq (erase_all args') (encTys C.names es) &&
       hasInst I (s, es, encTys C.names es, k) && L.okS.contains s && orTrees C.names L.okP s &&
       noFunsCheck L.okS.contains args && noFunsCheck (orTrees C.names L.okP) args' &&
       ((C.sig.invs.lookup s).isNone || C.ranges.any fun r => r.1 == s && tysEq r.2.1 es && kindEq r.2.2 k) &&
       (refs.all fun (_, _, p, p') => erasedPred L.funsS L.Ps p && erasedPred L.funsP L.P p') &&
       ctors.all fun (c, ps, ps') => match ctorKinds C.sig c s args k with
         | some ks => fieldsInstCheck C.names (refArgCheck C.names C.sig Te I []) L.okS.contains (orTrees C.names L.okP) refs
-            tps args args' ps ps' ks
+            tps args args' ps ps' ks &&
+          (C.sig.encInvEq s || dropsCheck C.names C.sig Te I refs tps args args' c ps ps' ks 0)
         | none => false
     | none => false
 
@@ -241,7 +433,7 @@ def instCheck (C : Coverage) (Te : Types) (L : InstRead) (I : List SortInst) : S
 (`SameInsts`). -/
 def instSameCheck (C : Coverage) (Te : Types) (L : InstRead) (I : List SortInst) : SortInst → Bool
   | (s, args, args', k) =>
-    match sortDefCheck L.Ps L.P (C.sig.invs.lookup s) s with
+    match sortDefCheckEnc L.Ps L.P (C.sig.invs.lookup s) (C.sig.sig.encInvs s) s with
     | some (tps, ctors) => ctors.all fun (c, ps, ps') => match ctorKinds C.sig c s args k with
         | some ks => fieldsInstCheck C.names (refSameCheck C.names C.sig Te I []) L.okS.contains (orTrees C.names L.okP)
             (refsFor C.refs s (erase_all args) tps) tps args args' ps ps' ks
@@ -277,7 +469,7 @@ end
 /-- The sorts at type arguments that the fields of one hold, and the one without the refinements. -/
 def instStep (C : Coverage) (L : InstRead) : SortInst → List SortInst
   | (s, args, args', k) => (s, erase_all args, encTys C.names (erase_all args), k) ::
-    match sortDefCheck L.Ps L.P (C.sig.invs.lookup s) s with
+    match sortDefCheckEnc L.Ps L.P (C.sig.invs.lookup s) (C.sig.sig.encInvs s) s with
     | some (tps, ctors) => ctors.flatMap fun (c, ps, ps') =>
       ((ps.zip ps').zip ((ctorKinds C.sig c s args k).getD [])).flatMap fun ((p, p'), k) =>
         let rec go : Ty → Ty → List SortInst
@@ -442,12 +634,22 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
     · subst hJ; cases hs
     · subst hJ; exact keepAll_all _ _ _ hs
   generalize (refInsts C R0.program Re.program Te).all = I at all
+  have hce : encInvsCheck C.names C.sig Re = true := by
+    have h0 := h
+    simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
+    simp only [programsCheck, Bool.and_eq_true] at hsig
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hce⟩, -⟩, -⟩, -⟩ := hsig
+    exact hce.2
+  have hcm := encInvsCheck_full hce
   have parts : ∀ {s args args' k}, InstOf I s args args' k → ∃ tps, RefInst R0.program Re.program C.sig.sig C.names
       (TeOf Te) (InstOf I) (InstPred C) (erasedSorts (bareProg R0.program)).contains
         (orTrees C.names (erasedSorts (bareProg Re.program))) s args args' k tps ∧
       ((C.sig.invs.lookup s).isNone ∨ (s, erase_all args, k) ∈ C.ranges) ∧
       (∀ k' x p p', InstPred C s (erase_all args) tps k' x p p' → HoldsErased O R0.program p ∧ HoldsErased O Re.program p') ∧
-      C.sig.sig.encInvs s = C.sig.sig.invs s := by
+      (C.sig.sig.encInvs s ≠ C.sig.sig.invs s →
+        ∀ c ps ps' ks, CtorDef R0.program c s ps → CtorDef Re.program c s ps' → CtorKind C.sig.sig c s args k ks →
+          ∀ j, (C.sig.sig.encChecks c)[j]? = some true → ∃ i, ks[j]? = some (.bag i)) := by
     intro s args args' k hs
     have h := all hs
     simp only [instCheck, InstRead.of] at h
@@ -455,11 +657,10 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
     swap
     · cases h
     next tps ctors hd =>
-    rw [sortDefCheck_bare] at hd
-    obtain ⟨h1, h2, h3, h4⟩ := sortDefCheck_sound hd
+    rw [sortDefCheckEnc_bare] at hd
+    obtain ⟨h1, h2, h3, h4⟩ := sortDefCheckEnc_sound hd
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.or_eq_true, List.any_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hE, hl⟩, hn⟩, he⟩, hp⟩, oS⟩, oP⟩, fS⟩, fP⟩, hi⟩, hr⟩, hcs⟩ := h
-    have hE := CSig.encInvEq_sound hE
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hl, hn⟩, he⟩, hp⟩, oS⟩, oP⟩, fS⟩, fP⟩, hi⟩, hr⟩, hcs⟩ := h
     have hi : (C.sig.invs.lookup s).isNone ∨ (s, erase_all args, k) ∈ C.ranges := by
       refine hi.imp_right fun ⟨⟨s', bs, k'⟩, hm, ⟨h5, h6⟩, h7⟩ => ?_
       dsimp only at h5 h6 h7
@@ -467,8 +668,28 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       cases tysEq_eq h6
       cases kindEq_eq h7
       exact hm
-    refine ⟨tps, ⟨hl, hn, tysEq_eq he, hasInst_mem hp, oS, oP, (noFunsCheck_sound _ fS).2, (noFunsCheck_sound _ fP).2, h1, (by rw [hE]; exact h2),
-      fun c ps hc => ?_, h4, fun hE' => absurd hE hE', fun hE' => absurd hE hE'⟩, hi, fun k' x p p' hx => ?_, hE⟩
+    have hdrop : C.sig.sig.encInvs s ≠ C.sig.sig.invs s → ∀ c ps ps' ks,
+        CtorDef R0.program c s ps → CtorDef Re.program c s ps' → CtorKind C.sig.sig c s args k ks →
+        (∀ j, (C.sig.sig.encChecks c)[j]? = some true → ∃ i, ks[j]? = some (.bag i)) ∧
+        ∀ (j i : Nat) F F' B, (C.sig.sig.encChecks c)[j]? = some true → ks[j]? = some (.bag i) →
+          (ps.map paramTy)[j]? = some F → (ps'.map paramTy)[j]? = some F' →
+          FieldEnc C.names (InstPred C s (erase_all args) tps (.bag i)) F F' B →
+            BagArg C.sig.sig C.names (TeOf Te) (InstOf I) (fieldAt tps args B) (fieldAt tps args' (encTy C.names B)) i := by
+      intro hE c ps ps' ks hc hc' hk
+      obtain ⟨ps0, hc0, hm⟩ := h3 c ps hc
+      cases hc'.eq hc0
+      have h := hcs _ hm
+      dsimp only at h
+      split at h
+      · next ks' hk' =>
+        cases ctorKind_eq hk (ctorKinds_sound hk')
+        have hd := h.2.resolve_left fun hEq => hE (CSig.encInvEq_sound hEq)
+        exact dropsCheck_sound (off := 0) hd
+      · cases h
+    refine ⟨tps, ⟨hl, hn, tysEq_eq he, hasInst_mem hp, oS, oP, (noFunsCheck_sound _ fS).2, (noFunsCheck_sound _ fP).2, h1, h2,
+      fun c ps hc => ?_, h4, fun hE => ?_, fun hE c ps ps' ks hc hc' hk j i F F' B hj hk' hF hF' hfe =>
+        (hdrop hE c ps ps' ks hc hc' hk).2 j i F F' B (by simpa using hj) hk' hF hF' hfe⟩, hi, fun k' x p p' hx => ?_,
+      fun hE c ps ps' ks hc hc' hk j hj => (hdrop hE c ps ps' ks hc hc' hk).1 j (by simpa using hj)⟩
     · obtain ⟨ps', hc', hm⟩ := h3 c ps hc
       have h := hcs _ hm
       dsimp only at h
@@ -476,27 +697,61 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       · next ks hk =>
         exact ⟨ps', ks, hc', ctorKinds_sound hk,
           fieldsInstCheck_sound (A := RefArg C.sig.sig C.names (TeOf Te) (InstOf I) [])
-            (fun t t' k h => refArgCheck_sound _ (Nat.lt_succ_self _) h) h⟩
+            (fun t t' k h => refArgCheck_sound _ (Nat.lt_succ_self _) h) h.1⟩
       · cases h
+    · show C.sig.invs.lookup s = none
+      cases hi : C.sig.invs.lookup s with
+      | none => rfl
+      | some g =>
+        exfalso
+        exact hE (show (match C.sig.invs.lookup s with | some g => some g | none => C.sig.encInvs.lookup s) = C.sig.invs.lookup s
+          by simp [hi])
     · have h := hr _ hx
       exact ⟨erasedPred_bare hO h.1, erasedPred_bare hO h.2⟩
   refine ⟨erasedSorts_bare hO, erasedSorts_trees (erasedSorts_bare hO) hB.bags hB.sort hB.wrap hB.onlyTrees hB.onlyWrap,
     by simp [orTrees], fun s args args' k hs => ?_, fun s args args' k hs g hg => ?_, fun s args args' k tps _ hl =>
       hR s _ tps (by rw [length_erase_all, hl]), fun s args args' k tps hs hd k' x p p' hx => ?_,
-      fun s args args' k tps g hs _ hg hn => Option.noConfusion (hg.symm.trans (((parts hs).choose_spec.2.2.2).trans hn))⟩
-  · obtain ⟨tps, h, -, -, hE⟩ := parts hs
+    fun s args args' k tps g hs hri hg hn => ?_⟩
+  · obtain ⟨tps, h, -, -, -⟩ := parts hs
     exact ⟨tps, { h with
       ctorS := fun c ps hc => by
         obtain ⟨ps', ks, h1, h2, h3⟩ := h.ctorS c ps hc
         exact ⟨ps', ks, h1, h2, h3.mono fun ⟨B, h1, h2, h3, h4⟩ => ⟨B, h1, h2, h3, h4.move (sigOf_extends hfa)⟩⟩
-      drops := fun hE' => absurd hE hE' }⟩
-  · obtain ⟨tps, -, hi, -⟩ := parts hs
+      drops := fun hE c ps ps' ks hc hc' hk j i F F' B hj hk' hF hF' hfe =>
+        (h.drops hE c ps ps' ks hc hc' hk j i F F' B hj hk' hF hF' hfe).move (sigOf_extends hfa) }⟩
+  · obtain ⟨tps, -, hi, -, -⟩ := parts hs
     replace hg : C.sig.invs.lookup s = some g := hg
     rcases hi with hi | hi
     · rw [hg] at hi; cases hi
     · exact hI s _ k hi g hg
   · obtain ⟨tps', h, -, hp, -⟩ := parts hs
     exact hp k' x p p' ((sortDef_eq hd h.sortS).1 ▸ hx)
+  · obtain ⟨tps', h, -, -, hkb⟩ := parts hs
+    have hE : C.sig.sig.encInvs s ≠ C.sig.sig.invs s := by
+      intro heq
+      have : some g = none := hg.symm.trans (heq.trans hn)
+      cases this
+    have hct : ∀ c ps', CtorDef Re.program c s ps' →
+        ∃ fs, (C.sig.sig.ctors c = some (s, fs) ∨ C.sig.sig.pctors c = some (s, fs)) := by
+      intro c ps' hc'
+      obtain ⟨ps, hc⟩ := hri.ctorP c ps' hc'
+      obtain ⟨-, ks, -, hk, -⟩ := hri.ctorS c ps hc
+      rcases hk with ⟨-, -, fs, hc1, -⟩ | ⟨fs, _, -, hc1, -⟩
+      · exact ⟨fs, .inl hc1⟩
+      · exact ⟨fs, .inr hc1⟩
+    obtain ⟨pos, cks, hPos, hfn, hcm⟩ := hcm s g hg hn
+    refine encInvAt_of hO hB.typing hB.names hB.bags hB.sort hB.wrap hB.onlyTrees hB.onlyWrap hPos hfn
+      (fun c ps' hc' => by obtain ⟨fs, hfs⟩ := hct c ps' hc'; exact (hcm c fs hfs).1)
+      (fun c ps' hc' => by obtain ⟨fs, hfs⟩ := hct c ps' hc'; exact (hcm c fs hfs).2.1)
+      (fun c ps' hc' => by obtain ⟨fs, hfs⟩ := hct c ps' hc'; exact (hcm c fs hfs).2.2)
+      (fun c ks hk => by
+        have hcdS : ∃ ps, CtorDef R0.program c s ps := by
+          rcases hk with ⟨-, -, fs, hc1, -⟩ | ⟨fs, _, -, hc1, -⟩
+          · exact ctorIn_def (hB.ctorS c s fs hc1)
+          · exact ctorIn_def (hB.pctorS c s fs hc1)
+        obtain ⟨ps, hc⟩ := hcdS
+        obtain ⟨ps', -, hc', -, -⟩ := h.ctorS c ps hc
+        exact hkb hE c ps ps' ks hc hc' hk)
 
 /-- The sorts of `refInsts` that are of `SameInsts` at `sigOf C`. -/
 theorem refInsts_same (hc : sigOfCheck C = true) (Te : Types) :
@@ -518,8 +773,8 @@ theorem refInsts_same (hc : sigOfCheck C = true) (Te : Types) :
   swap
   · cases h
   next tps' ctors hd' =>
-  rw [sortDefCheck_bare] at hd'
-  obtain ⟨h1, -, h3, -⟩ := sortDefCheck_sound hd'
+  rw [sortDefCheckEnc_bare] at hd'
+  obtain ⟨h1, -, h3, -⟩ := sortDefCheckEnc_sound hd'
   cases (sortDef_eq hd h1).1
   obtain ⟨ps', hc', hm⟩ := h3 c ps hcd
   have h := List.all_eq_true.1 h _ hm
