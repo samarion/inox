@@ -2561,6 +2561,24 @@ theorem CallHyp.argRun (hK : ConstHeadless o) (n : Nat) : ArgRunNL o (fun q a =>
   · obtain ⟨h1, h2, h3⟩ := hcs.pth y (mem_drop_of_prefix hcs.grow.paths hy hn)
     exact ⟨h1, through_of_gen (fun _ h => h) (fun _ h => h) h2, h3⟩
 
+
+/-- **`rec` reruns the calls of the terms that it made, at every fuel** (`RunHyp`), on terms with lets free of
+calls: the clauses that it adds and its result rerun what their input does, under guards through its path, and the
+result has lets free of calls too. -/
+theorem CallHyp.runHyp (hK : ConstHeadless o) (n : Nat) :
+    RunHyp o (LF o) (fun q fs u pol => Gen.rec o n q fs u pol) := by
+  intro q b1 ta ea fs u pol s hu hr
+  obtain ⟨hcs, -, hkn⟩ := (hO.lv_argRunS hK n).1.1 ⟨q, b1, ta, ea⟩ q (fun _ => False) (fun t => t = u) fs u pol
+    (Der.of rfl) hu s .here (fun _ h => h.elim) fun t ht => ht ▸ hr
+  obtain ⟨h4, -⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n q fs u pol (badLet_iff.mp hu).1
+    (badLet_iff.mp hu).2 s
+  refine ⟨hcs.grow.csub hcs.means, fun x hx => hcs.grow.guarded.subset hx, fun x hx hn hh => ?_,
+    fun y hy hn => ?_, hkn _ rfl, badLet_iff.mpr h4, hcs.grow.next⟩
+  · obtain ⟨h1, h2⟩ := hcs.cls x (mem_drop_of_prefix hcs.grow.guarded hx hn) hh
+    exact ⟨through_of_gen (fun _ h => h) (fun _ h => h) h1, h2⟩
+  · obtain ⟨h1, h2, h3⟩ := hcs.pth y (mem_drop_of_prefix hcs.grow.paths hy hn)
+    exact ⟨h1, through_of_gen (fun _ h => h) (fun _ h => h) h2, h3⟩
+
 end
 
 end Inox.Rules.Coverage.Gen
