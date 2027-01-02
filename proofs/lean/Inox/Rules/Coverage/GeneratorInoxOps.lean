@@ -282,7 +282,9 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   specialAnd x y := rfl
   specialOr x y := rfl
   specialBool b := rfl
-  noQuotEq t := rfl
+  quotEqEq t h := by cases h
+  repSelApp _ _ h := by cases h
+  eqvApp _ _ h := by cases h
   truthApp t h := by cases h
   truthPlain _ _ _ h := by cases h
   noQuotArg t := rfl
@@ -358,6 +360,7 @@ theorem chainB_rt {m bd : SmtTerm} (hm : ∃ c x y, m = .ite c x y) :
 
 /-- **Inox's operations keep the terms that aren't special** under the replacement of a let variable. -/
 theorem inoxOps_replHyp (heads : List (native_String × Nat)) : ReplHyp (inoxOps heads) where
+  quotRepl _ _ _ _ _ _ _ := rfl
   truthRepl _ _ _ _ _ _ _ := rfl
   specialRepl m bd n t hm' hbd ht := by
     have hm := ite_of_letVarOf hm'

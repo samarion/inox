@@ -402,6 +402,17 @@ theorem ckg_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.gua
   rw [run_modifyC]
   exact ⟨cs_of_eq (Nat.le_refl _) (hg _) (hp _) (hd _) (hm _), trivial, fun _ h => h.elim⟩
 
+theorem ckg_typing (q re : SmtTerm) (t : QTyping) : CKg o D p A K (G.typing q re t) (fun _ => True) (fun _ _ => False) :=
+  ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
+
+theorem ckg_notePolarized (o : Ops) (d : SmtTerm) (known : Option Bool) :
+    CKg o D p A K (G.notePolarized o d known) (fun _ => True) (fun _ _ => False) := by
+  unfold G.notePolarized
+  split
+  · exact fun s _ _ _ => ⟨cs_of_eq (Nat.le_refl _) rfl rfl (List.prefix_refl _) (List.prefix_refl _), trivial,
+      fun _ h => h.elim⟩
+  · exact ckg_pure trivial fun _ h => h.elim
+
 theorem ckg_get : CKg o D p A K (get : G St) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
   rw [run_get]; exact ⟨CS.refl s, trivial, fun _ h => h.elim⟩
 
@@ -2017,7 +2028,62 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
       (hrs _ (List.mem_append_right _ (List.mem_singleton_self _))) hq ha hs
   · exact hO.ckg_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
   · split
-    · rename_i heq; rw [hO.noQuotEq] at heq; cases heq
+    · rename_i a b _ _ _ _ _ _ heq
+      obtain ⟨hda, hna⟩ := hsub (a := a) (by simp [argsOf])
+      obtain ⟨hdb, hnb⟩ := hsub (a := b) (by simp [argsOf])
+      have hlf : ∀ {x : SmtTerm} {pol' : Option Bool} {A' K' : SmtTerm → Prop}, LF o x →
+          CKg o D p A' K' (rec o n p fs x pol') (fun _ => True) (fun x u => u = x) →
+          CKg o D p A' K' (rec o n p fs x pol') (fun r => LF o r) (fun x u => u = x) :=
+          fun {x pol' A' K'} hx hm s hq ha hs => by
+        obtain ⟨h1, -, h3⟩ := hm s hq ha hs
+        obtain ⟨h4, -⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n p fs _ pol' (badLet_iff.mp hx).1
+          (badLet_iff.mp hx).2 s
+        exact ⟨h1, badLet_iff.mpr h4, h3⟩
+      have hleaf : ∀ {f : SmtTerm} {A' K' : SmtTerm → Prop}, argsOf f = [] → bodiesOf f = [] →
+          Der o D p A' K' f ∧ LF o f := fun hfa hfb =>
+        ⟨fun _ _ _ fi h => by
+          cases h with
+          | here hc => obtain ⟨_, _, rfl, _⟩ := hO.callApp _ hc; simp [argsOf] at hfa
+          | arg ha _ => simp [hfa] at ha
+          | body hb _ => simp [hfb] at hb,
+          freeX_of_args iteMarks_badLet (fun _ _ _ h => by subst h; simp [argsOf] at hfa) hfb (by simp [hfa])⟩
+      have happ : ∀ {f x : SmtTerm} {A' K' : SmtTerm → Prop}, o.call (.Apply f x) = false →
+          Der o D p A' K' f → Der o D p A' K' x → Der o D p A' K' (.Apply f x) := fun hc hf hx c ha hs fi h => by
+        cases h with
+        | here h => rw [hc] at h; cases h
+        | arg hm h =>
+          simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hm
+          rcases hm with rfl | rfl
+          · exact hf c ha hs fi h
+          · exact hx c ha hs fi h
+        | body hb _ => simp [bodiesOf] at hb
+      have hselD : ∀ {re : SmtTerm} {A' K' : SmtTerm → Prop}, Der o D p A' K' re → Der o D p A' K' (o.repSel re) :=
+        fun {re A' K'} hd => by
+          obtain ⟨f, hf, hfa, hfb, hc⟩ := hO.repSelApp a b heq re
+          rw [hf] at hc ⊢
+          exact happ hc (hleaf (A' := A') (K' := K') hfa hfb).1 hd
+      have hselL : ∀ {re : SmtTerm}, LF o re → LF o (o.repSel re) := fun {re} hl => by
+        obtain ⟨f, hf, hfa, hfb, -⟩ := hO.repSelApp a b heq re
+        rw [hf]
+        exact freeX_apply iteMarks_badLet (hleaf (A' := A) (K' := K) hfa hfb).2 hl
+      refine ckg_bind (hlf hna (hL.1 D p A K fs a none hda hna)) fun re1 hl1 => ?_
+      refine ckg_bind (hlf hnb (hL.1 D p A _ fs b none (wk hdb (fun _ h => h) fun _ h => .inl h) hnb)) fun re2 hl2 => ?_
+      refine ckg_bind (ckg_fresh hO _ _) fun qe _ => ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq (Der.of (by simp)) (hO.der_eq (Der.of (by simp))
+        (Der.of (by simp))))) fun _ _ => ?_
+      refine ckg_bind (ckg_meaning _ _) fun _ _ => ?_
+      refine ckg_bind (hlf (hselL hl1) (hL.1 D p A _ fs _ none (hselD (Der.of (by simp))) (hselL hl1))) fun r1 hr1 => ?_
+      refine ckg_bind (hlf (hselL hl2) (hL.1 D p A _ fs _ none (hselD (Der.of (by simp))) (hselL hl2))) fun r2 hr2 => ?_
+      obtain ⟨f, hf, hfa, hfb, hc1, hc2⟩ := hO.eqvApp a b heq r1 r2
+      have hle : LF o (o.eqvCall (.eq a b) r1 r2) := by
+        rw [hf]
+        exact freeX_apply iteMarks_badLet (freeX_apply iteMarks_badLet (hleaf (A' := A) (K' := K) hfa hfb).2 hr1) hr2
+      refine ckg_bind (hL.1 D p A _ fs _ _ (by
+        rw [hf] at hc2 ⊢
+        exact happ hc2 (happ hc1 (hleaf hfa hfb).1 (Der.of (by simp))) (Der.of (by simp))) hle) fun d _ => ?_
+      refine ckg_bind (ckg_notePolarized o d _) fun _ _ => ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq (Der.of (by simp)) (Der.of (by simp)))) fun _ _ => ?_
+      exact ckg_bind (ckg_typing _ _ _) fun _ _ => ckg_pure trivial fun u hu => hu ▸ Der.of (by simp)
     · rcases recTail_truth hO.toHyp (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs _ pol
         with h | h <;> rw [h]
       · exact hop
@@ -2490,6 +2556,24 @@ theorem CallHyp.argRun (hK : ConstHeadless o) (n : Nat) : ArgRunNL o (fun q a =>
   obtain ⟨hcs, hkn⟩ := (hO.lv_argRunS hK n).2.2 ⟨q, b1, ta, ea⟩ s hb hnt hne
   refine ⟨hcs.grow.csub hcs.means, fun x hx => hcs.grow.guarded.subset hx, fun x hx hn hh => ?_,
     fun y hy hn => ?_, hkn, ⟨n, q, [], none, s, rfl⟩⟩
+  · obtain ⟨h1, h2⟩ := hcs.cls x (mem_drop_of_prefix hcs.grow.guarded hx hn) hh
+    exact ⟨through_of_gen (fun _ h => h) (fun _ h => h) h1, h2⟩
+  · obtain ⟨h1, h2, h3⟩ := hcs.pth y (mem_drop_of_prefix hcs.grow.paths hy hn)
+    exact ⟨h1, through_of_gen (fun _ h => h) (fun _ h => h) h2, h3⟩
+
+
+/-- **`rec` reruns the calls of the terms that it made, at every fuel** (`RunHyp`), on terms with lets free of
+calls: the clauses that it adds and its result rerun what their input does, under guards through its path, and the
+result has lets free of calls too. -/
+theorem CallHyp.runHyp (hK : ConstHeadless o) (n : Nat) :
+    RunHyp o (LF o) (fun q fs u pol => Gen.rec o n q fs u pol) := by
+  intro q b1 ta ea fs u pol s hu hr
+  obtain ⟨hcs, -, hkn⟩ := (hO.lv_argRunS hK n).1.1 ⟨q, b1, ta, ea⟩ q (fun _ => False) (fun t => t = u) fs u pol
+    (Der.of rfl) hu s .here (fun _ h => h.elim) fun t ht => ht ▸ hr
+  obtain ⟨h4, -⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n q fs u pol (badLet_iff.mp hu).1
+    (badLet_iff.mp hu).2 s
+  refine ⟨hcs.grow.csub hcs.means, fun x hx => hcs.grow.guarded.subset hx, fun x hx hn hh => ?_,
+    fun y hy hn => ?_, hkn _ rfl, badLet_iff.mpr h4, hcs.grow.next⟩
   · obtain ⟨h1, h2⟩ := hcs.cls x (mem_drop_of_prefix hcs.grow.guarded hx hn) hh
     exact ⟨through_of_gen (fun _ h => h) (fun _ h => h) h1, h2⟩
   · obtain ⟨h1, h2, h3⟩ := hcs.pth y (mem_drop_of_prefix hcs.grow.paths hy hn)
