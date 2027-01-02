@@ -1346,7 +1346,6 @@ theorem gen_kitIn : ∀ n : Nat,
                 nok_bind (nok_failure hO hK p c' _ hc'.1) fun _ _ =>
                   nok_mono (hrec _ p fs b pol hb pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
             · exact nok_bind (nok_fresh hO _ _) fun f _ =>
-                nok_bind (nok_hidden _ _) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
                 nok_bind (nok_noteFailure _) fun _ _ => nok_bind (nok_defn _ _) fun _ _ =>
                 nok_bind (nok_fresh hO _ _) fun h _ => nok_bind (nok_fresh hO _ _) fun fl _ =>
                 nok_bind (nok_define _ _ _ _ _) fun _ _ =>
@@ -1354,6 +1353,7 @@ theorem gen_kitIn : ∀ n : Nat,
                 nok_bind (hrec _ h fs c _ hc pre rfl) fun c'' hc'' => nok_bind (nok_guarded _ _ _ fun _ => hc''.1) fun _ _ =>
                 nok_bind (hrec _ fl fs c _ hc pre rfl) fun e' he' =>
                 nok_bind (nok_guarded _ _ _ fun _ => freeX_not hM he'.1) fun _ _ =>
+                nok_bind (nok_hidden _ _) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
                 nok_mono (hrec _ p fs b pol hb pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
       | none =>
       dsimp only

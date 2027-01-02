@@ -608,14 +608,14 @@ theorem tk_levels (o : Ops) : ∀ n : Nat,
           · split
             · exact tk_bind (R fs c _ (.inl rfl)) fun c' _ => tk_bind (tk_failure c' _ (.inl rfl)) fun _ _ =>
                 R fs b pol (.inl rfl)
-            · exact tk_bind (tk_fresh _ _) fun f _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ =>
-                tk_bind (tk_meaning _ _) fun _ _ => tk_bind (tk_noteFailure _) fun _ _ =>
+            · exact tk_bind (tk_fresh _ _) fun f _ => tk_bind (tk_noteFailure _) fun _ _ =>
                 tk_bind (tk_defn _ _) fun _ _ => tk_bind (tk_fresh _ _) fun h _ => tk_bind (tk_fresh _ _) fun fl _ =>
                 tk_define_bind (.inl rfl) <| tk_define_bind (.inl rfl) <|
                 tk_bind (R fs c _ (.inr (.inl (.inr rfl)))) fun _ _ =>
                 tk_bind (tk_guarded (.inr (.inl (.inr rfl)))) fun _ _ =>
                 tk_bind (R fs c _ (.inr (.inr rfl))) fun _ _ =>
-                tk_bind (tk_guarded (.inr (.inr rfl))) fun _ _ => R fs b pol (.inl rfl)
+                tk_bind (tk_guarded (.inr (.inr rfl))) fun _ _ =>
+                tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_bind (tk_meaning _ _) fun _ _ => R fs b pol (.inl rfl)
       | none =>
       dsimp only
       cases hl : letOf e with

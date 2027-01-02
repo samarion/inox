@@ -4613,6 +4613,32 @@ theorem spec_failFresh {pre : List PathRow → Prop} (hpre : Mono pre) (p c : Sm
   refine spec_bindQ (Q := fun _ => True) (spec_defn _ _) (fun _ _ => ?_) hpre
   exact hk f hf
 
+/-- The failure literal of an assumption whose condition is encoded by polarity, before its meaning, which is that of
+the condition as the fails branch encodes it (`spec_failMeant`). -/
+theorem spec_failFreshE {pre : List PathRow → Prop} (hpre : Mono pre) (p : SmtTerm) {β : Type}
+    {k : SmtTerm → G β} {R : List PathRow → β → Prop} (hk : ∀ f, NoCall o f → Spec o start e₀ N (k f) pre R) :
+    Spec o start e₀ N (do
+        let f ← G.fresh o "fail" .Bool
+        G.noteFailure f
+        G.defn (.imp f p) ("assume", "failure-path")
+        k f) pre R := by
+  refine spec_bindQ (spec_fresh_noCall hO "fail" .Bool) (fun f hf => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_noteFailure _) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_defn _ _) (fun _ _ => ?_) hpre
+  exact hk f hf
+
+omit hO in
+/-- The meaning of a failure literal, `p ∧ ¬e`, and its clause, which is not printed. -/
+theorem spec_failMeant {pre : List PathRow → Prop} (hpre : Mono pre) (p f e : SmtTerm) {β : Type}
+    {k : G β} {R : List PathRow → β → Prop} (hk : Spec o start e₀ N k pre R) :
+    Spec o start e₀ N (do
+        G.guarded p (.eq f (andC [p, .not e])) meantTag
+        G.meaning f (andC [p, .not e])
+        k) pre R := by
+  refine spec_bindQ (Q := fun _ => True) (spec_guardedHidden _ _ rfl) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_meaning _ _) (fun _ _ => ?_) hpre
+  exact hk
+
 /-- A path under `p` where the condition `cond`, which has no call, holds. -/
 theorem spec_blkPath {pre : List PathRow → Prop} (hpre : Mono pre) (p cond : SmtTerm) (cs role : String)
     (hc : NoCall o cond) {β : Type} {k : SmtTerm → G β} {R : List PathRow → β → Prop}
@@ -5012,11 +5038,11 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
           · exact spec_bindT (hrec p fs c _ hc hlc) fun c' hc' =>
               spec_bindT (spec_failureT hO _ hc'.1) fun _ _ => spec_post (hrec p fs b pol hb hlb) fun _ _ h =>
                 ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
-          · refine spec_failFresh hO mono_true p c fun f hf => ?_
+          · refine spec_failFreshE hO mono_true p fun f hf => ?_
             refine spec_twoPaths hO mono_true p f hf fun h fl _ _ => ?_
             refine spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1) ?_
             exact spec_bindT (hrec fl fs c _ hc hlc) fun e' he' =>
-              spec_bindT (spec_guardedT _ (noCall_not hO he'.1)) fun _ _ =>
+              spec_bindT (spec_guardedT _ (noCall_not hO he'.1)) fun _ _ => spec_failMeant mono_true p f e' <|
                 spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
       | none =>
       dsimp only
@@ -9556,12 +9582,12 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
           exact spec_pre hbr fun _ hp => hp.1.1
         · next hq =>
           have hpc : (o.partialFns && polarized o c) = true := by simpa using hq
-          refine spec_failFresh hO mono_pathLits p c fun f hf => ?_
+          refine spec_failFreshE hO mono_pathLits p fun f hf => ?_
           refine spec_twoPaths hO mono_pathLits p f hf fun h fl _ _ => ?_
           refine spec_guardedOf mono_pathLits h _ (hcf hpc h _) ?_
           refine spec_bindQ (Q := NoCall o) (spec_pre (hcf hpc fl _) fun _ _ => trivial) (fun e' he' => ?_) mono_pathLits
           exact spec_bindQ (Q := fun _ => True) (spec_guarded _ _ _ fun _ _ => calls_of_noCall (noCall_not hO he'))
-            (fun _ _ => hbr) mono_pathLits
+            (fun _ _ => spec_failMeant mono_pathLits p f e' hbr) mono_pathLits
       | none =>
       dsimp only
       cases hl : letOf e with
