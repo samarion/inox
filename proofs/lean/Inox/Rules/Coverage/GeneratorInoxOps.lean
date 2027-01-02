@@ -342,7 +342,7 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs)
   eqvApp _ _ h := by cases h
   truthApp _ h := (truthOf_call h).1
   truthPlain := hplain
-  truthCall _ h := (truthOf_call h).2
+  truthCall _ h := .inl (truthOf_call h).2
   noQuotArg t := rfl
   noClass t := rfl
   noInv t := by simp [inoxOps]
