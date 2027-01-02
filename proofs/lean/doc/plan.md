@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 07:04 (Zurich).
+Last update: January 2, 2027, 07:07 (Zurich).
 
 ## The goal
 
@@ -209,6 +209,8 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 07:07.** Joined the twenty-sixth batch: the definitions of negated instances are read again where a failure is strict (`bst-certificate-25`). Its thread ran the 144 inputs
+  with nested quantifiers, all accepted, and has 6 of 504 facts of `BST-0` left, 12 before.
 - **January 2, 2027, 07:04.** Joined the twenty-sixth batch: the first part of quotient equalities in the generator's model, for any quotient sort (`quotient-equality-generator`; the proofs on
   reach, lets and reruns still leave them out through `Hyp.noQuotEq`), and sites below replaced lets (`site-repl`). Not built together yet.
 - **January 2, 2027, 07:04.** The twenty-fifth batch is built and measured (`20040ca7c`): see [Checks](#checks). Nothing is lost. The twenty-sixth batch starts, with assumed quantifiers
