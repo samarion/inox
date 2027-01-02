@@ -1,0 +1,170 @@
+; Sigma types with three or more components, whose later components (and not only the last one)
+; depend on the first one. The type of a later component refers to the earlier components, which
+; must be the components of the same tuple.
+
+(define-type Nat () (! Int :var n :restrict (<= 0 n)))
+
+; (n: {n | 0 <= n}, y: {y | y <= n}, BigInt): the second component depends on the first
+(define-type Second () (Tuple (! Nat :var n) (! Int :var y :restrict (<= y n)) Int))
+
+; (n: {n | 0 <= n}, BigInt, z: {z | z <= n}, BigInt): the third component depends on the first
+(define-type Third () (Tuple (! Nat :var n) Int (! Int :var z :restrict (<= z n)) Int))
+
+; (n: {n | 0 <= n}, BigInt, {z | z <= n}): the last component depends on the first
+(define-type Last () (Tuple (! Nat :var n) Int (! Int :var z :restrict (<= z n))))
+
+(declare-const s Second)
+(declare-const t Third)
+(declare-const l Last)
+
+; free variable, second component
+(push 1)
+(assert (not (<= ((_ tuple.select 1) s) ((_ tuple.select 0) s))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; free variable, third component
+(push 1)
+(assert (not (<= ((_ tuple.select 2) t) ((_ tuple.select 0) t))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; free variable, last component
+(push 1)
+(assert (not (<= ((_ tuple.select 2) l) ((_ tuple.select 0) l))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; models of free variables: the first component must be large enough
+(push 1)
+(assert (= ((_ tuple.select 1) s) 3))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (= ((_ tuple.select 2) t) 3))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (and (= ((_ tuple.select 1) s) 3) (< ((_ tuple.select 0) s) 3)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (and (= ((_ tuple.select 2) t) 3) (< ((_ tuple.select 0) t) 3)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; holds in a quantifier
+(push 1)
+(assert (not (forall ((w Second)) (<= ((_ tuple.select 1) w) ((_ tuple.select 0) w)))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (forall ((w Third)) (<= ((_ tuple.select 2) w) ((_ tuple.select 0) w)))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; doesn't hold in a quantifier
+(push 1)
+(assert (not (forall ((w Second)) (< ((_ tuple.select 1) w) ((_ tuple.select 0) w)))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (forall ((w Third)) (< ((_ tuple.select 2) w) ((_ tuple.select 0) w)))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; in domain
+(push 1)
+(declare-const g (-> (Tuple Int Int Int) Int))
+(assert (not (=> (forall ((w Second)) (= (g w) 1)) (= (g (tuple 1 1 0)) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(declare-const g (-> (Tuple Int Int Int Int) Int))
+(assert (not (=> (forall ((w Third)) (= (g w) 1)) (= (g (tuple 1 0 1 0)) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; outside domain, where only the dependent component is outside of its type
+(push 1)
+(declare-const g (-> (Tuple Int Int Int) Int))
+(assert (not (=> (forall ((w Second)) (= (g w) 1)) (= (g (tuple 0 1 0)) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(declare-const g (-> (Tuple Int Int Int Int) Int))
+(assert (not (=> (forall ((w Third)) (= (g w) 1)) (= (g (tuple 0 0 1 0)) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; outside domain, where the dependent component is that of a free variable, which lies in its type
+; with another first component
+(push 1)
+(declare-const g (-> (Tuple Int Int Int) Int))
+(assert (not (=> (forall ((w Second)) (= (g w) 1)) (= (g (tuple 0 ((_ tuple.select 1) s) 0)) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(declare-const g (-> (Tuple Int Int Int Int) Int))
+(assert (not (=> (forall ((w Third)) (= (g w) 1)) (= (g (tuple 0 0 ((_ tuple.select 2) t) 0)) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; outside domain, where the dependent component is that of a counterexample of another quantifier
+; over the same type
+(push 1)
+(declare-const g (-> (Tuple Int Int Int) Int))
+(assert (not (=> (forall ((w Second)) (= (g w) 1))
+  (forall ((w Second)) (= (g (tuple 0 ((_ tuple.select 1) w) 0)) 1)))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(declare-const g (-> (Tuple Int Int Int Int) Int))
+(assert (not (=> (forall ((w Third)) (= (g w) 1))
+  (forall ((w Third)) (= (g (tuple 0 0 ((_ tuple.select 2) w) 0)) 1)))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; a Bag component whose refinement depends on the first component
+(push 1)
+(declare-const p (Tuple (! Int :var n :restrict (<= 0 n)) (! (Bag Int) :var y :restrict (<= (bag.multiplicity 1 y) n)) Int))
+(assert (not (<= (bag.multiplicity 1 ((_ tuple.select 1) p)) ((_ tuple.select 0) p))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; a refined Bag component that isn't the last one, and depends on no other component
+(push 1)
+(declare-const p (Tuple Int (! (Bag Int) :var y :restrict (<= (bag.multiplicity 1 y) 3)) Int))
+(assert (not (<= (bag.multiplicity 1 ((_ tuple.select 1) p)) 3)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
