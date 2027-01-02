@@ -581,9 +581,11 @@ with the query then uses only what holds of this oracle:
 - the oracle has the closures of these types that it doesn't admit as opaque (`Oracle.Opaque`), so that evaluation
   still keeps every closure admitted or opaque (`keepsAdmitted_varOracle`), and what it says of a type of functions is
   known only where it has no opaque closures (`Oracle.TypingWF`, `Oracle.NoOpaque`, `varOracle_typing`);
-- it admits the closures of the lambdas of the encoded input (`InputRead.exact`, `InputRead.admLams`,
-  `InterpsOk.lams`). So a lambda is of its type where Inox types the values that it captures (`lamAdm`,
-  `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean));
+- it admits the closures of the lambdas of the encoded input that encode one of the input (`admEntries`,
+  `InputRead.exact`, `InputRead.admLams`, `InterpsOk.lams`). So a lambda is of its type where Inox types the values
+  that it captures (`lamAdm`, `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)). Inox simplifies
+  the encoded input, which makes `b => P(3, Bag(..))` of the encoding of `b => { val d = b ++ c; P(3, d) }`. This lambda is
+  no encoding, and nothing is known of its closures: a quantifier is instantiated with the lambda that it comes from;
 - the checks that would need any other closure to be admitted, such as a default value of a type of functions, are off.
 
 Functions have to be total there, as partial functions leave open whether an admissible closure is typed, and the
@@ -1764,6 +1766,13 @@ differ.
   mentions its name. The query names it in such a clause too, and the
   constraint has the lambda that the body of the input has in its place
   (`innerTemplateLams`).
+- Inox also makes an operation of the body of a lambda on operands that mention its parameters a lambda of its
+  own: `Node(0, b.tree, c.tree)` in `b => P(3, Bag(Node(0, b.tree, c.tree)))` is `t => Node(0, t, c.tree)` at
+  `b.tree`. Where nothing unfolds this lambda, the certificate has no body of it either. The query names it too
+  (`unstatedCodes`), and the link takes the lambda that the operation of the input gives, at as many operands as the
+  solver applies it to (`opLambda`, `unstatedOps` in [`LiftLams.lean`](../Inox/Joined/LiftLams.lean)).
+- The body of a lambda may mention a constant that the certificate defines outside of it, such as the constant for an
+  empty bag. Where the definition is data, its value stands in the body (`withConstDefs`).
 - A variable of the input, or an uninterpreted function without parameters, that only
   lambdas mention is in no clause of the query. Where the link needs it, the query gets the
   clause `c = c`, where `c` is the constant that the certificate names for it, which the

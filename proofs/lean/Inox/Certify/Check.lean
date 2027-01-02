@@ -147,7 +147,7 @@ def noValHints (checked : Checked) (codes : Bool) : List (Id × Id) :=
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
 function values with, and with the symbols of the variables of the input (`loweredVars`), of the
 codes of its uninterpreted functions (`loweredCodes`) and of the lambdas that only the bodies of its lambdas
-mention (`Inox.Joined.innerTemplateLams`), and with the functions of the constant maps and of the classes of quotients. -/
+mention (`Inox.Joined.innerTemplateLams`, `Inox.Joined.unstatedCodes`), and with the functions of the constant maps and of the classes of quotients. -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -158,7 +158,7 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
     ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
     codes := loweredCodes certificate checked,
-    inner := (Inox.Joined.innerTemplateLams certificate).map (·.1),
+    inner := ((Inox.Joined.innerTemplateLams certificate).map (·.1) ++ Inox.Joined.unstatedCodes certificate).eraseDups,
     noVals := noValHints checked !fns.apps.isEmpty,
     consts := constFunNames checked ++ classFunNames certificate checked }
 
@@ -907,14 +907,25 @@ def LetNames.varRen (ds : LetNames) : List (Id × Id) :=
     | .Variable y => some (constId d.c, y)
     | _ => none
 
-/-- The constants that a step of `r` defines as other constants, each with that one. -/
-def constDefs (r : TermSteps) : List (Term × Term) :=
-  r.fresh.filterMap fun
-    | .define c t@(.UConst _ _) => some (c, t)
-    | _ => none
+/-- Whether `t` is a constructor applied to terms, such as the empty bag. -/
+def isData (t : Term) : Bool := Inox.Rules.headTerm t matches .DtCons _ _ _
 
-/-- The steps `r` whose lambdas read each constant that a step defines as another one as that one (`constDefs`), such as the
-constant through which the solver reads a value of a datatype that a lambda captures: the lambdas of the steps are what the
+/-- The constants that a step of `r` defines as other constants, or as data (`isData`), each with that term, where these
+constants are replaced in turn. -/
+def constDefs (r : TermSteps) : List (Term × Term) :=
+  let ds := r.fresh.filterMap fun
+    | .define c t@(.UConst _ _) => some (c, t)
+    | .define c t | .defineGuarded c _ t => if isData t then some (c, t) else none
+    | _ => none
+  let data := ds.filter fun (_, t) => isData t
+  let rec go : Nat → List (Term × Term) → List (Term × Term)
+    | 0, ds => ds
+    | n + 1, ds => if data.any fun (c, _) => ds.any fun (_, t) => (constsOf t).contains c then
+        go n (ds.map fun (c, t) => (c, Inox.Bridge.replaceConsts data t)) else ds
+  go 10 ds
+
+/-- The steps `r` whose lambdas read each constant that a step defines as another one, or as data, as that
+term (`constDefs`), such as the constant through which the solver reads a value of a datatype that a lambda captures: the lambdas of the steps are what the
 link relates to those of the input, and the steps keep their assumptions (`withConstDefs_same`). -/
 def withConstDefs (r : TermSteps) : TermSteps :=
   match constDefs r with
@@ -1145,6 +1156,30 @@ def withoutRefl (r : TermSteps) : TermSteps :=
 theorem withoutRefl_same (r : TermSteps) :
     (withoutRefl r).assums = r.assums ∧ (withoutRefl r).trusted = r.trusted := ⟨rfl, rfl⟩
 
+/-- The steps `r`, after those without what their query says of a term alone (`withoutRefl`), if it says such: with the
+constants of the variables of the input, and with those of what is left out that the lambdas mention. -/
+def reflForms (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : List TermSteps :=
+  let r' := withoutRefl r
+  if r'.query.length == r.query.length then [r] else
+    let used := r.lambdas.flatMap fun e => constsOf e.term
+    let left := r'.query.flatMap constsOf
+    let vars := varConsts certificate checked
+    let gone := (r.query.flatMap constsOf).eraseDups.filter fun c =>
+      used.contains c && !left.contains c && !vars.contains c
+    [withVars r' (vars ++ gone), r]
+
+theorem reflForms_same {certificate : Logos.Sexp} {checked : Checked} {r r' : TermSteps}
+    (h : r' ∈ reflForms certificate checked r) : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  unfold reflForms at h
+  dsimp only at h
+  split at h
+  · obtain rfl := List.mem_singleton.mp h
+    exact ⟨rfl, rfl⟩
+  · rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨(withVars_same _ _).1.trans (withoutRefl_same r).1, (withVars_same _ _).2.trans (withoutRefl_same r).2⟩
+    · obtain rfl := List.mem_singleton.mp h
+      exact ⟨rfl, rfl⟩
+
 /-- `armsWhy` of the steps `r`, or else of these without what their query says of a term alone (`withoutRefl`). -/
 def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : Option Bool) (r : TermSteps)
     (Rs : List InputRead) : Option String :=
@@ -1285,7 +1320,8 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (caps : 
     readingsWhy certificate checked caps (usedSteps checked r)
         ((withTermLets (opReadings certificate (inputReadings R0 sigsAt plain))).map atLooses) <|>
       if ByResults.on || caps == some true then none else
-        bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
+        (reflForms certificate checked r).findSome? fun r =>
+          bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
   | .error _ => none
 
 read_once termsWhy
