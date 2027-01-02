@@ -1,0 +1,10 @@
+; the contents of the tails of two lists whose tails are permutations of each other are equal
+(set-info :status unsat)
+(declare-datatypes ((List 1)) ((par (A) ((Nil) (Cons (head A) (tail (List A)))))))
+(define-fun-rec content ((l (List Int))) (Bag Int) (ite ((_ is Cons) l) (bag.insert (content (tail l)) (head l)) (as bag.empty Int)))
+(declare-const k1 (List Int))
+(declare-const k2 (List Int))
+(assert (= k1 (Cons 0 (Cons 1 (Cons 2 (as Nil (List Int)))))))
+(assert (= k2 (Cons 0 (Cons 2 (Cons 1 (as Nil (List Int)))))))
+(assert (not (= (content (tail k1)) (content (tail k2)))))
+(check-sat)
