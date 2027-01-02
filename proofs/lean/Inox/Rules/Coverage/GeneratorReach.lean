@@ -9966,15 +9966,15 @@ def ArgRunHyp (o : Ops) : Prop := ∃ A S, ArgPred o A S ∧ ∀ n, ArgRun o A (
 clauses, for a source tame but for calls in the conditions of assumptions that `rec` walks under the path of
 the assumption (`TameS o false`): a call of a guarded clause is at a site of the paths, or is the call of a
 merged blocker, whose branches have their calls at sites. -/
-theorem bodySites_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
+theorem bodySites_msite_budget {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
     (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Deep e₀))
-    (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : genFuel e₀ ≤ n) :
+    (next : Nat) (hfr : FreshBelow o next e₀) {β : SmtTerm → Nat} (hB : Budget o e₀ β) (K : Nat) (hfit : Fits o β K e₀)
+    (n : Nat) (hn : 3 * termSize e₀ + K < n) :
     ∀ q ∈ bodySites o start ((rec o n start [] e₀ none).run { next }).1
         ((rec o n start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((rec o n start [] e₀ none).run { next }).2.clauses q.1 q.2 := by
-  have hspec := (spec_rec (start := start) (e₀ := e₀) (β := fun _ => 0) hO hA hR hRp (budget_zero fun t h f ht =>
-    ⟨(hO.truthPlain t h f ht).1.weaken fun _ h => .inl h, (hO.truthPlain t h f ht).2.weaken fun _ h => .inl h⟩) n).1 0 next start [] e₀ none [] true
-    (he.imp id fun h => ⟨h.1, Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn, fun L' s hs hw => .inl ⟨_, L', s, fun l hl => ⟨l, by simpa using hl, .refl, rfl⟩, hw, .refl, hs⟩, ⟨.inl hfr, Fits.zero _⟩, (fun h => by cases h), .inl h.2⟩)
+  have hspec := (spec_rec (start := start) (e₀ := e₀) (β := β) hO hA hR hRp hB n).1 K next start [] e₀ none [] true
+    (he.imp id fun h => ⟨h.1, hn, fun L' s hs hw => .inl ⟨_, L', s, fun l hl => ⟨l, by simpa using hl, .refl, rfl⟩, hw, .refl, hs⟩, ⟨.inl hfr, hfit⟩, (fun h => by cases h), .inl h.2⟩)
   obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq, Nat.le_refl _⟩ .start
   intro q hq
   unfold bodySites at hq
@@ -9986,13 +9986,31 @@ theorem bodySites_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Na
   · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
   · exact (hres fi (callIn_of_invocations hfi)).mSite
 
+theorem bodyRows_blk_budget {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
+    {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀)
+    {β : SmtTerm → Nat} (hB : Budget o e₀ β) (K : Nat) (hfit : Fits o β K e₀) (n : Nat) (hn : 3 * termSize e₀ + K < n) :
+    ∀ q ∈ ((rec o n start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 := by
+  have hspec := (spec_rec (start := start) (e₀ := e₀) (β := β) hO hA hR hRp hB n).1 K next start [] e₀ none [] true
+    (he.imp id fun h => ⟨h.1.relax, hn, fun L' s hs hw => .inl ⟨_, L', s, fun l hl => ⟨l, by simpa using hl, .refl, rfl⟩, hw, .refl, hs⟩, ⟨.inl hfr, hfit⟩, (fun h => by cases h), .inl h.2⟩)
+  exact (hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq, Nat.le_refl _⟩ .start).1.2.2.1
+
+/-- Where the refinements have no calls (`Hyp.truthPlain`), at any fuel from the model's. -/
+theorem bodySites_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
+    (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Deep e₀))
+    (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : genFuel e₀ ≤ n) :
+    ∀ q ∈ bodySites o start ((rec o n start [] e₀ none).run { next }).1
+        ((rec o n start [] e₀ none).run { next }).2.clauses,
+      MSite o start e₀ ((rec o n start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
+  bodySites_msite_budget hO hA hR hRp he next hfr (budget_zero fun t h f ht =>
+    ⟨(hO.truthPlain t h f ht).1.weaken fun _ h => .inl h, (hO.truthPlain t h f ht).2.weaken fun _ h => .inl h⟩) 0
+    (Fits.zero _) n (Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn)
+
 theorem bodyRows_blk_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
     {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : genFuel e₀ ≤ n) :
-    ∀ q ∈ ((rec o n start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 := by
-  have hspec := (spec_rec (start := start) (e₀ := e₀) (β := fun _ => 0) hO hA hR hRp (budget_zero fun t h f ht =>
-    ⟨(hO.truthPlain t h f ht).1.weaken fun _ h => .inl h, (hO.truthPlain t h f ht).2.weaken fun _ h => .inl h⟩) n).1 0 next start [] e₀ none [] true
-    (he.imp id fun h => ⟨h.1.relax, Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn, fun L' s hs hw => .inl ⟨_, L', s, fun l hl => ⟨l, by simpa using hl, .refl, rfl⟩, hw, .refl, hs⟩, ⟨.inl hfr, Fits.zero _⟩, (fun h => by cases h), .inl h.2⟩)
-  exact (hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq, Nat.le_refl _⟩ .start).1.2.2.1
+    ∀ q ∈ ((rec o n start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
+  bodyRows_blk_budget hO hA hR hRp he next hfr (budget_zero fun t h f ht =>
+    ⟨(hO.truthPlain t h f ht).1.weaken fun _ h => .inl h, (hO.truthPlain t h f ht).2.weaken fun _ h => .inl h⟩) 0
+    (Fits.zero _) n (Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn)
 
 /-- At the model's fuel. -/
 theorem bodySites_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
