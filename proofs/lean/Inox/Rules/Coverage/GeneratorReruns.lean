@@ -1972,8 +1972,7 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
   · exact hO.ckg_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
   · split
     · rename_i heq; rw [hO.noQuotEq] at heq; cases heq
-    · rw [hO.noQuotArg]
-      simp only [hO.noClass, hO.noInv, Option.isSome_none, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    · rw [recTail_op hO.toHyp]
       exact hop
 
 end

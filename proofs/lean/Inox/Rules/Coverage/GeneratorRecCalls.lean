@@ -274,6 +274,31 @@ theorem tk_quotRep (re : SmtTerm) : TK p A (quotRep o p re) (fun _ => True) := b
         tk_bind (Q := fun _ => True) (fun _ _ => ⟨gr_of_eq (Nat.le_refl _) rfl (List.prefix_refl _) (List.prefix_refl _), trivial⟩)
           fun _ _ => tk_pure trivial
 
+theorem tk_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool} (hr : ∀ a, TK p A (r a) (fun _ => True))
+    (hq : ∀ a q, TK p A (rq a q) (fun _ => True)) : TK p A (recTruth o r rq p fs e pol) (fun _ => True) := by
+  unfold recTruth
+  refine tk_bind (tk_recOp hr) fun call _ => ?_
+  split
+  · exact tk_pure trivial
+  · split
+    · exact tk_bind (hq _ _) fun _ _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
+    · exact tk_bind (hq _ _) fun _ _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
+    · exact tk_bind (hq _ _) fun _ _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ =>
+        tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_pure trivial
+
+theorem tk_recTail {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool} (hr : ∀ a, TK p A (r a) (fun _ => True))
+    (hq : ∀ a q, TK p A (rq a q) (fun _ => True)) : TK p A (recTail o r rq p fs e pol) (fun _ => True) := by
+  unfold recTail
+  split
+  · exact tk_bind (hr _) fun x' _ => tk_bind (tk_quotRep x') fun _ _ => tk_pure trivial
+  · split
+    · exact tk_recTruth hr hq
+    · split
+      · exact tk_recCons hr
+      · exact tk_recOp hr
+
 theorem tk_letBound (re : SmtTerm) : TK p A (letBound o p re) (fun _ => True) := by
   unfold letBound
   split
@@ -594,12 +619,7 @@ theorem tk_levels (o : Ops) : ∀ n : Nat,
       cases e
       all_goals try dsimp only
       all_goals first
-        | with_reducible exact tk_recOp (fun a => R fs a none (.inl rfl))
-        | (split
-           · exact tk_bind (R fs _ none (.inl rfl)) fun x' _ => tk_bind (tk_quotRep x') fun _ _ => tk_pure trivial
-           · split
-             · exact tk_recCons fun a => R fs a none (.inl rfl)
-             · exact tk_recOp fun a => R fs a none (.inl rfl))
+        | exact tk_recTail (fun a => R fs a none (.inl rfl)) (fun a q => R fs a q (.inl rfl))
         | skip
       case eq a b =>
         cases hq : o.quotEq (.eq a b)
@@ -610,12 +630,7 @@ theorem tk_levels (o : Ops) : ∀ n : Nat,
             tk_bind (R fs _ none (.inl rfl)) fun r1 _ => tk_bind (R fs _ none (.inl rfl)) fun r2 _ =>
             tk_bind (R fs _ none (.inl rfl)) fun d _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ =>
             tk_pure trivial
-        · dsimp only
-          split
-          · exact tk_bind (R fs _ none (.inl rfl)) fun x' _ => tk_bind (tk_quotRep x') fun _ _ => tk_pure trivial
-          · split
-            · exact tk_recCons fun a => R fs a none (.inl rfl)
-            · exact tk_recOp fun a => R fs a none (.inl rfl)
+        · exact tk_recTail (fun a => R fs a none (.inl rfl)) (fun a q => R fs a q (.inl rfl))
       case «forall» x T b => exact tk_recForall fun a pol' => R fs a pol' (.inl rfl)
       case not x => exact tk_bind (hrec p fs x _) fun _ _ => tk_pure trivial
       case imp l r =>

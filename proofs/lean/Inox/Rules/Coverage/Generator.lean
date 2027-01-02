@@ -299,9 +299,12 @@ structure Ops where
   fnCall : SmtTerm → Bool := fun _ => false
   /-- the sorts that have a value for sure (`hasInstance(tpe) == Some(true)`) -/
   inhabited : SmtType → Bool := fun _ => true
-  /-- the calls of Boolean functions whose result type says what their result is, whose typing is by truth
-  (`typingByTruth(fi.tfd, fi.args).isDefined`) -/
-  byTruth : SmtTerm → Bool := fun _ => false
+  /-- `typingByTruth(fi.tfd, fi.args)`: of a call of a Boolean function whose result type refines `Boolean`,
+  what the refinement says at its arguments where the call holds and where it doesn't -/
+  truthOf : SmtTerm → Option (SmtTerm × SmtTerm) := fun _ => none
+  /-- `exactlyTyped(fi.tfd)`: the calls of functions whose result type says what their result is, and which
+  never fail -/
+  exactly : SmtTerm → Bool := fun _ => false
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -496,7 +499,7 @@ def quantified (c : SmtTerm) : Bool := mentions isForall 1000 c
 /-- `polarized`: the encoding of the term depends on its polarity, as that of a quantifier, of an
 equality of values of a quotient, or of a call whose typing is by truth. -/
 def polarized (o : Ops) (c : SmtTerm) : Bool :=
-  mentions (fun t => isForall t || o.quotEq t || o.byTruth t) 1000 c
+  mentions (fun t => isForall t || o.quotEq t || (o.truthOf t).isSome) 1000 c
 
 /-- `hasUnguardedOperation`: a partial operation whose definedness the facts don't give. -/
 def unguarded (o : Ops) : Nat → List SmtTerm → SmtTerm → Bool
@@ -562,6 +565,32 @@ def recOp (o : Ops) (r : SmtTerm → G SmtTerm) (p : SmtTerm) (fs : List SmtTerm
     | some g' => do G.failure o p g' "guard"; pure res
     | none => pure res
   | none => pure res
+
+/-- The case of the calls typed by truth (`case fi: FunctionInvocation if (pol.isDefined || exactlyTyped(fi.tfd)) &&
+typingByTruth(fi.tfd, fi.args).isDefined`): the call of what `r` makes of the arguments, with the failure of its
+guard as `recOp` has it, and where its polarity is known, the refinement that its truth there gives, which `rq`
+makes at the polarity `true` (`storeTypingByTruth`); where it isn't, the refinement where it holds, which `rq`
+makes at none, holds where the call does and fails where it doesn't. -/
+def recTruth (o : Ops) (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
+    (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) : G SmtTerm := do
+  let call ← recOp o r p fs e
+  match o.truthOf call with
+  | none => pure call
+  | some (h, fl) =>
+    match pol with
+    | some true => do
+      let t ← rq h (some true)
+      G.guarded p (.imp call t) ("function-invocation", "typing-by-truth")
+      pure call
+    | some false => do
+      let t ← rq fl (some true)
+      G.guarded p (.imp (.not call) t) ("function-invocation", "typing-by-truth")
+      pure call
+    | none => do
+      let t ← rq h none
+      G.guarded p (.imp call t) ("function-invocation", "typing-by-truth")
+      G.guarded p (.imp (.not call) (.not t)) ("function-invocation", "typing-by-truth")
+      pure call
 
 /-- The case of the constructions with an invariant (`case adt: ADT if guard(adt).isDefined`): the
 construction of what `r` makes of the arguments, bound to a fresh symbol that the path `p` defines
@@ -897,6 +926,19 @@ def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm
 
 end G
 
+/-- The last cases of `rec`, of a term that is none of the others, where `r` makes what its subterms are and
+`rq` what a term is at a polarity: a read of the representative of a quotient (`quotientRepresentation`), a call
+typed by truth where its polarity is known or its function is exactly typed (`recTruth`), a construction of a
+quotient or with an invariant (`recCons`), and any other operation (`recOp`). -/
+def recTail (o : Ops) (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
+    (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) : G SmtTerm :=
+  match o.quotArg e with
+  | some x => do pure (o.reselect e (← quotRep o p (← r x)))
+  | none =>
+  if (pol.isSome || o.exactly e) && (o.truthOf e).isSome then recTruth o r rq p fs e pol
+  else if (o.classOf e).isSome || (o.partialFns && o.construction e && (o.guard e).isSome) then recCons o r p fs e
+  else recOp o r p fs e
+
 mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
 is in the clauses, at the polarity `pol`, to the depth `n`. -/
@@ -986,13 +1028,7 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
         let d ← rec o n p fs (o.eqvCall e r1 r2) none
         G.guarded p (.eq qe d) ("equals", "quotient-equality")
         pure qe
-      | _, _ =>
-      match o.quotArg e with
-      | some x => do pure (o.reselect e (← quotRep o p (← rec o n p fs x none)))
-      | none =>
-      if (o.classOf e).isSome || (o.partialFns && o.construction e && (o.guard e).isSome) then
-        recCons o (fun a => rec o n p fs a none) p fs e
-      else recOp o (fun a => rec o n p fs a none) p fs e
+      | _, _ => recTail o (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs e pol
 
 /-- The `Let` case: the variables of `marks` in turn, each bound to what its value is, or to a
 symbol defined as that, in `b`. -/

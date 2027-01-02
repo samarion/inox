@@ -1305,14 +1305,13 @@ theorem gen_kitIn : ∀ n : Nat,
       dsimp only
       have hP : Plain o e := ⟨hs', hab, hl⟩
       have hq := hO.noQuotEq e
-      have hqa := hO.noQuotArg e
-      have hcl := hO.noClass e
-      have hk := hO.noInv e
       cases e
       case «forall» x T b' =>
         exact nok_recForall hO hK (fun p' a pol' ha => hrec _ p' fs a pol' (hI.ofX a ha) pre rfl) (hI.quant _ _ _ he hP)
       all_goals try dsimp only
-      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      all_goals try simp only [hq]
+      all_goals try dsimp only
+      all_goals try rw [recTail_op hO]
       all_goals first
         | exact nok_recOp hO hK (fun a ha => hrec _ p fs a none
             (hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) ha) pre rfl)

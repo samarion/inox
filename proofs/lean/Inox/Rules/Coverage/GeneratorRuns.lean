@@ -365,6 +365,31 @@ theorem rk_quotRep (p re : SmtTerm) : RK o I D L (quotRep o p re) (fun _ => True
     · exact rk_fresh_bind fun n _ => rk_hidden (.inr ⟨by decide, rfl⟩)
         (rk_bind (rk_readValue _ _) fun _ _ => rk_bind (rk_noteRead _ _ _) fun _ _ => rk_pure trivial)
 
+theorem rk_recTruth {p : SmtTerm} {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool} (hr : ∀ a, RK o I D L (r a) (fun _ => True))
+    (hq : ∀ a q, RK o I D L (rq a q) (fun _ => True)) : RK o I D L (recTruth o r rq p fs e pol) (fun _ => True) := by
+  unfold recTruth
+  refine rk_bind (rk_recOp hr) fun call _ => ?_
+  split
+  · exact rk_pure trivial
+  · split
+    · exact rk_bind (hq _ _) fun _ _ => rk_bind (rk_guarded (by decide)) fun _ _ => rk_pure trivial
+    · exact rk_bind (hq _ _) fun _ _ => rk_bind (rk_guarded (by decide)) fun _ _ => rk_pure trivial
+    · exact rk_bind (hq _ _) fun _ _ => rk_bind (rk_guarded (by decide)) fun _ _ =>
+        rk_bind (rk_guarded (by decide)) fun _ _ => rk_pure trivial
+
+theorem rk_recTail {p : SmtTerm} {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
+    {e : SmtTerm} {pol : Option Bool} (hr : ∀ {I D : SmtTerm → Prop} {L : Nat} a, RK o I D L (r a) (fun _ => True))
+    (hq : ∀ a q, RK o I D L (rq a q) (fun _ => True)) : RK o I D L (recTail o r rq p fs e pol) (fun _ => True) := by
+  unfold recTail
+  split
+  · exact rk_bind (hr _) fun x' _ => rk_bind (rk_quotRep _ x') fun _ _ => rk_pure trivial
+  · split
+    · exact rk_recTruth (fun a => hr a) hq
+    · split
+      · exact rk_recCons hr
+      · exact rk_recOp (fun a => hr a)
+
 theorem rk_letBound (p re : SmtTerm) : RK o I D L (letBound o p re) (fun _ => True) := by
   unfold letBound
   split
@@ -803,12 +828,7 @@ theorem rk_levels : ∀ n : Nat,
       cases e
       all_goals try dsimp only
       all_goals first
-        | with_reducible exact rk_recOp (fun a => (hrec p fs a none).gen)
-        | (split
-           · exact rk_bind (hrec p fs _ none).gen fun x' _ => rk_bind (rk_quotRep _ x') fun _ _ => rk_pure trivial
-           · split
-             · exact rk_recCons fun a => (hrec p fs a none).gen
-             · exact rk_recOp fun a => (hrec p fs a none).gen)
+        | exact rk_recTail (fun a => (hrec p fs a none).gen) (fun a q => (hrec p fs a q).gen)
         | skip
       case eq a b =>
         cases hq : o.quotEq (.eq a b)
@@ -819,12 +839,7 @@ theorem rk_levels : ∀ n : Nat,
             rk_bind (hrec p fs _ none).gen fun r1 _ => rk_bind (hrec p fs _ none).gen fun r2 _ =>
             rk_bind (hrec p fs _ none).gen fun d _ => rk_bind (hg (by decide) (by decide)) fun _ _ =>
             rk_pure trivial
-        · dsimp only
-          split
-          · exact rk_bind (hrec p fs _ none).gen fun x' _ => rk_bind (rk_quotRep _ x') fun _ _ => rk_pure trivial
-          · split
-            · exact rk_recCons fun a => (hrec p fs a none).gen
-            · exact rk_recOp fun a => (hrec p fs a none).gen
+        · exact rk_recTail (fun a => (hrec p fs a none).gen) (fun a q => (hrec p fs a q).gen)
       case «forall» x T b => exact rk_recForall fun a pol' => (hrec p fs a pol').gen
       case not x => exact rk_bind (hrec p fs x _) fun _ _ => rk_pure trivial
       case imp l r =>

@@ -134,9 +134,10 @@ theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte, ha, hl]
-      obtain ⟨hq, hqa, hcl, hk⟩ := hpl
+      have hq := hpl.1
       split
-      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      all_goals try simp only [hq]
+      all_goals try rw [recTail_plain hpl]
       all_goals first
         | (simp [opCase] at hc; done)
         | exact ret_recOp fun a h => ih a h n p none (hf.arg h)
