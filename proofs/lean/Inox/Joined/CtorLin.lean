@@ -578,7 +578,7 @@ theorem Known.truth_ok {K : Known} {tys : List TypeBinding} {bs : List Binding} 
     rwa [exprBeq_eq _ _ he] at this
 
 /-- What `ctorLinB` needs of the atoms: a value, and at least zero for the multiplicities in the bags of `pos`. -/
-def AtomR (O : Oracle) (P : Program) (env : Env) (pos : Expr → Bool) (e : Expr) : Prop :=
+def LinAtom (O : Oracle) (P : Program) (env : Env) (pos : Expr → Bool) (e : Expr) : Prop :=
   IntVal O P env e ∧ ∀ x b, e = .MultiplicityInBag x b → pos b = true → ∀ j n, eval O P true j env e = .Ok (.IntV n) → 0 ≤ n
 
 theorem intLeaf_ok (hO : EvalOk O P) {D : List Expr} (hD : ∀ e ∈ D, IntVal O P env e) :
@@ -655,7 +655,7 @@ theorem atomExprs_ok {Ls : List LinF} (h : ∀ L ∈ Ls, AtomsOk O P env L) : �
 
 theorem linNN_ok (hO : EvalOk O P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {bs : List Binding} {K : Known}
     (hK : KnownV A O P tys K bs) (hΓ : IntCtx Γ bs) {pos : Expr → Bool} (L : LinF)
-    (hL : FormOf (AtomR O P (.Env tys bs) pos) L) (h : linNN pos Γ K L = true) : 0 ≤ linV O P (.Env tys bs) L := by
+    (hL : FormOf (LinAtom O P (.Env tys bs) pos) L) (h : linNN pos Γ K L = true) : 0 ≤ linV O P (.Env tys bs) L := by
   have ha : AtomsOk O P (.Env tys bs) L := fun t ht => (hL t ht).1
   refine nonneg_ok hO hK (fun F hF => ?_) ha h
   have hl : ∀ M ∈ [L], AtomsOk O P (.Env tys bs) M := fun M hM => by rw [List.mem_singleton.mp hM]; exact ha
@@ -686,9 +686,9 @@ theorem construct_lin (hO : EvalOk O P) {pos : Expr → Bool} {Γ : List (Id × 
     (hv : eval_list O P true m (.Env tys bs) es = .Ok vs)
     (hint : ∀ a ∈ es, int a = true → ∀ v, eval O P true m (.Env tys bs) a = .Ok v → ∃ n, v = .IntV n)
     (hR : ∀ a ∈ es, ∀ n, eval O P true m (.Env tys bs) a = .Ok (.IntV n) →
-      FormOf (AtomR O P (.Env tys bs) pos) (linOf a))
+      FormOf (LinAtom O P (.Env tys bs) pos) (linOf a))
     (hmul : ∀ a b, mul (.MultiplicityInBag a b) = true → ((∃ n, a = .IntegerLiteral n) ∨ a ∈ es) →
-      ((∃ n, b = .IntegerLiteral n) ∨ b ∈ es) → AtomR O P (.Env tys bs) pos (.MultiplicityInBag a b))
+      ((∃ n, b = .IntegerLiteral n) ∨ b ∈ es) → LinAtom O P (.Env tys bs) pos (.MultiplicityInBag a b))
     (tps : List Ty) (env'' : Env) :
     ∃ j0, ∀ j, j0 ≤ j → construct O P true j env'' c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env'') tps)) vs) := by
   obtain ⟨fns, cs, ss, is, q, ft⟩ := P

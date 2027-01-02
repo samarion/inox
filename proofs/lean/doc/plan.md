@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 03:07 (Zurich).
+Last update: January 2, 2027, 04:13 (Zurich).
 
 ## The goal
 
@@ -207,6 +207,8 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 04:13.** Joined the twenty-fourth batch while it builds: negated quantifiers over a quotient with an invariant, and functions that apply a function argument next to
+  quotients (`nested-quantifier-instances`). Repaired a clash of two definitions named `AtomR`, the only failure of the build so far.
 - **January 2, 2027, 03:07.** Joined the twenty-fourth batch: functions that build a quotient with an invariant next to quantifiers, refinements of input variables next to quotients,
   and typing symbols of sets, tuples and datatypes built from class calls (`nested-quantifier-instances`). The one build of the batch has started.
 - **January 2, 2027, 03:02.** Joined the twenty-fourth batch: nested and sibling quantifiers around function values, with 20 more inputs of its thread's suites accepted
