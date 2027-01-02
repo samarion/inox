@@ -376,6 +376,27 @@ theorem MSite.tree {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g fi : SmtTer
   | decl hx hd hw ha => exact fun gs fi₀ hc => ⟨0, .leaf ⟨_, .decl hx hd hw ha, hc⟩⟩
   | declAt hx hd hw ha => exact fun gs fi₀ hc => ⟨0, .leaf ⟨_, .declAt hx hd hw ha, hc⟩⟩
 
+/-- **The check of merged calls accepts the call at a merged site**, as deep as the merged definitions
+(`p.mergeDefs.size + 1`, `hT`: the merged blockers above the site nest no deeper than there are definitions), where
+the gate lets it run (`hgate`), the leaf check accepts at the leaves (`hleaf`, L4 with the sites), and the cases of
+merged blockers are as in `reachedMergedN_of_tree`. -/
+theorem mergedAt_of_tree (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) (c : SmtTerm) {o : Ops}
+    {cl : Clauses} {Leaf : List SmtTerm → SmtTerm → Prop} {v : SmtTerm → SmtTerm}
+    {R : List (SmtTerm × Bool) → List (SmtTerm × Bool) → Prop}
+    (hR : ∀ K new u, R K new →
+      R (K ++ p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2))
+        ((p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2)).filter fun l => !K.contains l))
+    (hleaf : ∀ gs g, Leaf gs g → ∀ K new, R K new → (∀ g' ∈ gs, Holds K (v g')) → Holds K (v g) →
+      mergeLeaf s p p.mergeDefs J K c = true)
+    (hM : ∀ g bm bl t, (.eq (orC bl) bm, t) ∈ cl.defs → Through cl bm g → ∀ K new, R K new → Holds K (v g) →
+      ∃ x y, (.or x y, true) ∈ new ∧ ∀ u ∈ orLeaves (.or x y), ∃ b ∈ bl, u = v b)
+    (hX : ∀ g b, Excl o cl g b → ∀ K, Holds K (v g) → Holds K (v b) → clashK K = true)
+    {g : SmtTerm} (hT : MergeTree o cl Leaf (p.mergeDefs.size + 1) [] g) {K : List (SmtTerm × Bool)}
+    (hK : R K K) (hg : Holds K (v g)) (hgate : mergeGate p.mergeDefs K c = true) : MergedAt s p J K c := by
+  unfold MergedAt reachedMerged
+  rw [hgate, reachedMergedN_of_tree s p _ _ J c hR hleaf hM hX hT K K hK (fun _ h => by cases h) hg]
+  simp
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
