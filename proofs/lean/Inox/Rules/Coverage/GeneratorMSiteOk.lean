@@ -171,6 +171,49 @@ theorem mergedSite_of_desc {r : TermSteps} {I : PrintedInstance} (ok : I.Ok r) {
   exact reachedBy_of_site_hold ok.hyp p ok.homo ok.vstart ok.start hg hcl (List.mem_append_left _ hj) hj1 ok.eq
     ok.term hh hpb hσ hq2 hexp hkept hcalls hs
 
+/-! ### The merged sites: the shape of the check
+
+At a merged blocker `bm`, the literals of the guard make its disjunction hold (`mem_of_holds_or`), and the check
+of merged calls accepts where, in each case of the disjunction, the literals clash (a blocker that the guard
+excludes, `clashK_of_excl`) or `reachedBy` finds the call with the arguments picked (`pickNorm`) under them. -/
+
+/-- Literals that make a disjunction hold have it. -/
+theorem mem_of_holds_or {K : List (SmtTerm × Bool)} {x y : SmtTerm} (h : Holds K (.or x y)) :
+    (.or x y, true) ∈ K := by
+  cases h with
+  | lits h => exact h.self
+
+/-- The leaf of the check of merged calls accepts where its literals clash. -/
+theorem mergeLeaf_of_clash (s : CondSrc) (p : Paths) (md : MergeDefs) (J : List (SmtTerm × SmtTerm))
+    {K : List (SmtTerm × Bool)} (c : SmtTerm) (h : clashK K = true) : mergeLeaf s p md J K c = true := by
+  unfold mergeLeaf; simp only [h, Bool.true_or]
+
+/-- The leaf of the check of merged calls accepts where `reachedBy` finds the call with its arguments picked
+under the literals, the calls of `J` too. -/
+theorem mergeLeaf_of_reachedBy (s : CondSrc) (p : Paths) (md : MergeDefs) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm)
+    (h : reachedBy p.eqs p.base p.alls
+      (J ++ J.map fun j => (j.1, Bridge.spine (smtHead j.2) ((smtArgs j.2).map (pickNorm md K))))
+      (K ++ K.map fun l => (pickNorm md K l.1, l.2)) (Bridge.spine (smtHead c) ((smtArgs c).map (pickNorm md K))) = true) :
+    mergeLeaf s p md J K c = true := by
+  unfold mergeLeaf; simp only [h, Bool.true_or, Bool.or_true]
+
+/-- **The check of merged calls accepts at a merged blocker whose disjunction the literals make hold**, where in
+each case of it the literals of the case clash, or `reachedBy` finds the picked call under them. -/
+theorem mergedAt_of_cases (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) {K : List (SmtTerm × Bool)}
+    (c : SmtTerm) {x y : SmtTerm} (hK : Holds K (.or x y))
+    (h : ∀ u ∈ orLeaves (.or x y),
+      let K' := K ++ p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2)
+      clashK K' = true ∨ reachedBy p.eqs p.base p.alls
+        (J ++ J.map fun j => (j.1, Bridge.spine (smtHead j.2) ((smtArgs j.2).map (pickNorm p.mergeDefs K'))))
+        (K' ++ K'.map fun l => (pickNorm p.mergeDefs K' l.1, l.2))
+        (Bridge.spine (smtHead c) ((smtArgs c).map (pickNorm p.mergeDefs K'))) = true) :
+    MergedAt s p J K c :=
+  mergedAt_of_leaves s p J c (mem_of_holds_or hK) fun u hu => by
+    rcases h u hu with h | h
+    · exact mergeLeaf_of_clash s p _ J c h
+    · exact mergeLeaf_of_reachedBy s p _ J _ c h
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
