@@ -567,6 +567,10 @@ structure Link where
   query guards by calls of typing functions, with these functions and their datatypes of Logos
   (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
+  /-- the datatypes of the input with an invariant, without type parameters, whose quantifiers the query
+  guards by calls of typing functions that `typFnOk` doesn't accept but whose fields match by their kinds
+  (`Inox.Joined.typFnEntryK`), with these functions and their datatypes of Logos -/
+  typFnsK : List (Ty × Id × Id) := []
   /-- the types of the input, such as those of sets of quotients, whose quantifiers the query guards by a
   typing symbol over a sort that isn't a datatype, with the kind of their values, the symbol and the sort -/
   typSyms : List (Ty × LK × Id × Ty) := []
@@ -3342,18 +3346,44 @@ theorem fnSorts_ok (L : Link) (R : InputRead) :
 of such instances: it is one of `fnSorts`. -/
 def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool := (L.fnSorts R).contains i
 
-/-- The type `T` of a variable is that of no instance of `fnSorts`. -/
+/-- The type `T` of a variable is that of no instance of `fnSorts`, or of one whose values hold no function values
+(`Link.dataKind`). -/
 def Link.noFnVarTy (L : Link) (R : InputRead) : Ty → Bool
-  | .ADTType s Us => !(L.fnSorts R).any fun i => L.instIs R i s Us
+  | .ADTType s Us => !(L.fnSorts R).any fun i => L.instIs R i s Us && !L.dataKind R i
   | _ => true
 
-/-- A variable of a type of `noFnVarTy` is of no instance of `fnSorts`. -/
+mutual
+/-- `f` holds of each component of datatypes of a type of tuples, at any nesting, and of the type where it is another. -/
+def compsAll (f : Ty → Bool) : Ty → Bool
+  | .TupleType Ts => compsAlls f Ts
+  | T => f T
+/-- `compsAll` of each type. -/
+def compsAlls (f : Ty → Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => compsAll f T && compsAlls f Ts
+end
+
+/-- A variable of a type of `noFnVarTy` is of no instance of `fnSorts` but those of `dataKind`. -/
 theorem noFnVarTy_fnSort {L : Link} {R : InputRead} {s : Id} {Us : List Ty} {i : Id}
-    (h : L.noFnVarTy R (.ADTType s Us) = true) (hi : L.instIs R i s Us = true) : L.fnSort R i = false := by
+    (h : L.noFnVarTy R (.ADTType s Us) = true) (hi : L.instIs R i s Us = true) (hk : L.dataKind R i = false) :
+    L.fnSort R i = false := by
   simp only [Link.noFnVarTy, Bool.not_eq_true', List.any_eq_false] at h
   cases hf : L.fnSort R i with
   | false => rfl
-  | true => exact absurd hi (h i (List.contains_iff_mem.mp hf))
+  | true => exact absurd (by simp [hi, hk]) (h i (List.contains_iff_mem.mp hf))
+
+/-- The instance of a type that isn't of `noFnVarTy`. -/
+theorem fnSort_of_var {L : Link} {R : InputRead} {T : Ty} (h : L.noFnVarTy R T = false) :
+    ∃ s Us, T = .ADTType s Us ∧ L.instIs R (L.nm s (erase_all Us)) s Us = true ∧
+      L.fnSort R (L.nm s (erase_all Us)) = true := by
+  unfold Link.noFnVarTy at h
+  split at h
+  · next s Us =>
+    simp only [Bool.not_eq_false', List.any_eq_true, Bool.and_eq_true] at h
+    obtain ⟨i, hi, h1, -⟩ := h
+    obtain rfl := (instIs_spec h1).1
+    exact ⟨s, Us, rfl, h1, List.contains_iff_mem.mpr hi⟩
+  · cases h
 
 theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i = true) :
     L.dataSortsOk R (L.dataSorts R) = true := by
@@ -3393,6 +3423,28 @@ theorem dataArg_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
   simp only at h
   split at h
   · next hc => cases h; simpa using hc
+  · cases h
+
+/-- The instance of the sort `s` at the type arguments `Us` of the values of a component of a variable of a type of
+tuples: one of `dataArg`, or one with fields of function values (`fnSort`). -/
+def Link.compArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Option Id :=
+  let i := L.nm s (erase_all Us)
+  if (L.dataKind R i || L.fnSort R i && (!R.total || R.looseArgs || tysEqB (erase_all Us) Us)) && L.instIs R i s Us
+  then some i else none
+
+theorem compArg_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty} (h : L.compArg R s Us = some i) :
+    i = L.nm s (erase_all Us) ∧ L.instIs R i s Us = true ∧ (L.dataKind R i = true ∨ L.dataKind R i = false ∧
+      L.fnSort R i = true ∧ (!R.total || R.looseArgs || tysEqB (erase_all Us) Us) = true) := by
+  unfold Link.compArg at h
+  simp only at h
+  split at h
+  · next hc =>
+    cases h
+    simp only [Bool.and_eq_true, Bool.or_eq_true (L.dataKind _ _)] at hc
+    refine ⟨rfl, hc.2, ?_⟩
+    cases hd : L.dataKind R (L.nm s (erase_all Us)) with
+    | true => exact .inl rfl
+    | false => exact .inr ⟨rfl, hc.1.resolve_left (by simp [hd])⟩
   · cases h
 
 /-- The instance of the sort `s` at the type arguments `Us` of values that are results of function
@@ -4970,7 +5022,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | none => none
   held := heldSet R.funs R.ctors R.sorts
   heldSel := heldIds R.funs R.ctors R.sorts
-  typFns := L.typFns
+  typFns := L.typFns ++ L.typFnsK
   typSyms := L.typSyms
   invSorts := L.invSorts
   shapes i := some (R.ctors.filterMap fun
@@ -5361,7 +5413,7 @@ def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
         L.instIs R i s Us then
       (.Variable y, .data i)
     else ctxOf y T
-  | .TupleType Ts => match compKinds (L.dataArg R) (L.compFn R) Ts with
+  | .TupleType Ts => match compKinds (L.compArg R) (L.compFn R) Ts with
     | some ks => match L.td.lookup y with
       | some (c, _) => (.Variable y, .tupd c ks)
       | none => (.Variable y, .tuple ks)
@@ -5396,12 +5448,12 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
       (∃ i s Us, T = .ADTType s Us ∧
         (L.dataKind R i || L.fnSort R i && (!R.total || R.looseArgs || tysEqB (erase_all Us) Us)) = true ∧
         L.instIs R i s Us = true ∧ L.ctxD R y T = (.Variable y, .data i)) ∨
-      (∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
+      (∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.compArg R) (L.compFn R) Ts = some ks ∧
         L.td.lookup y = none ∧ L.ctxD R y T = (.Variable y, .tuple ks)) ∨
       (∃ i s Us x B p, T = .RefinementType x B p ∧ baseTy B = .ADTType s Us ∧
         L.dataKind R i = true ∧ L.instIs R i s Us = true ∧
         L.ctxD R y T = (.Variable y, .data i)) ∨
-      ∃ Ts ks c fs, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
+      ∃ Ts ks c fs, T = .TupleType Ts ∧ compKinds (L.compArg R) (L.compFn R) Ts = some ks ∧
         L.td.lookup y = some (c, fs) ∧ L.ctxD R y T = (.Variable y, .tupd c ks) := by
   unfold Link.ctxD; split
   · dsimp only
@@ -5431,7 +5483,7 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
 the datatype of `T`: the types match (`tdTyOk`) and the components of the tuples have kinds. -/
 def Link.tdOk (L : Link) (R : InputRead) (D : List Data) (c : Id) (T' T : Ty) : Bool :=
   tdTyOk D L.μ c T' T && match T' with
-    | .TupleType Ts => (compKinds (L.dataArg R) (L.compFn R) Ts).isSome
+    | .TupleType Ts => (compKinds (L.compArg R) (L.compFn R) Ts).isSome
     | _ => false
 
 /-- A variable of the input of the type of tuples `T'` of a kind of `Link.fk` that is lowered to the
@@ -5462,11 +5514,11 @@ theorem tdFnOk_spec {L : Link} {R : InputRead} {D : List Data} {c : Id} {T' T : 
 
 theorem ctxD_td {L : Link} {R : InputRead} {D : List Data} {c y : Id} {fs : List Id} {T' T : Ty}
     (h : L.tdOk R D c T' T = true) (hy : L.td.lookup y = some (c, fs)) :
-    ∃ Ts ks, T' = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
+    ∃ Ts ks, T' = .TupleType Ts ∧ compKinds (L.compArg R) (L.compFn R) Ts = some ks ∧
       L.ctxD R y T' = (.Variable y, .tupd c ks) := by
   simp only [Link.tdOk, Bool.and_eq_true] at h
   obtain ⟨Ts, s, d, i, fs', rfl, -⟩ := tdTyOk_spec h.1
-  have h2 : (compKinds (L.dataArg R) (L.compFn R) Ts).isSome = true := h.2
+  have h2 : (compKinds (L.compArg R) (L.compFn R) Ts).isSome = true := h.2
   obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp h2
   exact ⟨Ts, ks, rfl, hks, by simp only [Link.ctxD, hks, hy]⟩
 

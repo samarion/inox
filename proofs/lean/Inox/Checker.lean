@@ -247,6 +247,13 @@ structure Checked where
   steppedLambdas : List Sexp := []
   /-- the other lambdas of these constraints, as Inox simplifies them, where they are none of `queryLambdas` -/
   reducedLambdas : List Sexp := []
+  /-- for each rule, in the order of `applied`, the template of its instance and the values that the
+  instance gives the template's symbols, in the order of the certificate (`(instance k ((x v) …))`, whose
+  clauses are those of the template with these values, `checkRule`), and none for a rule that is no
+  instance; as the certificate prints them, which `abstracted` doesn't change -/
+  unfolds : List (Option (Nat × List (Sexp × Sexp))) := []
+  /-- the parameters and the clauses of each template, as `unfolds` numbers them -/
+  templateClauses : List (List Sexp × List Sexp) := []
 
 /-- The names that the lets of `e` bind. -/
 def letNames : Sexp → List String
@@ -369,6 +376,9 @@ structure Rules where
   /-- the values that each rule's instance makes, as `applied`, and the empty list for a rule that
   is no instance -/
   made : Array (List Sexp) := #[]
+  /-- for each rule, as `applied`, the template of its instance and the values that the instance gives the
+  template's symbols (`(instance k ((x v) …))`), and none for a rule that is no instance -/
+  unfolds : Array (Option (Nat × List (Sexp × Sexp))) := #[]
   /-- the meanings of the local symbols of the templates, by template -/
   meanings : Std.HashMap Nat (List (String × Sexp)) := {}
   /-- the source expressions of the instances of `expression` kind, instantiated -/
@@ -1016,6 +1026,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
                         counterexamples, skolems := skolemsAll,
                         tags := state.tags.push (templateTags[ti]?.getD []),
                         defined := state.defined.push defs, made := state.made.push made,
+                        unfolds := state.unfolds.push (some (ti, pairs)),
                         meanings := state.meanings.insert ti ms }
     | none =>
       if isInstance then fail s!"a {kind} rule has no instance"
@@ -1028,6 +1039,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         | _ => false) then "Typed" else kind
       let state := { state with applied := state.applied.push (kind, built),
                                 defined := state.defined.push [], made := state.made.push [],
+                                unfolds := state.unfolds.push none,
                                 tags := state.tags.push (built.map fun _ => none) }
       for i in is do
         if !expected.contains (text (testers clauses[i]!)) then
@@ -1740,7 +1752,8 @@ def check (certificate : Sexp) : Check Checked := do
       expressions := queryExpressions, truths := state.truths.toList,
       counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
-      tags := state.tags.toList, unconstrained, made, starts := state.starts.toList })
+      tags := state.tags.toList, unconstrained, made, starts := state.starts.toList,
+      unfolds := state.unfolds.toList, templateClauses := templates.toList })
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

@@ -136,7 +136,7 @@ theorem site_red_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTe
     {K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ p.withNorm (p.under (w g)), l ∈ K') (hcl : clashK K' = false)
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
     (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
-    (hkept : KeptConds o e₀) (hs : Site o start e₀ P g fi) :
+    (hkept : KeptWays o e₀) (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x b, (x, b) ∈ L → red K' (v (plainOf x)) = .Boolean b) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
@@ -146,7 +146,7 @@ theorem site_red_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTe
   obtain ⟨U, hU, hwu⟩ := Within.used hwi
   have hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
       LinkedIn (p.withNorm (p.under (w g))) v U c extra := fun _ _ c _ extra _ ho =>
-    linkedIn_of_kept hO hF hv (hkept U _ hwu) c extra ho
+    linkedIn_of_kept hO hF hv ((hkept L _ hwi hc).1 U hwu) c extra ho
   refine ⟨U, _, fun x b hx => red_of_dec_clash hcl
     ((dec_of_under_exp p hF hv hvs hsc hrow hexp hlink hL (x, b) (hU _ hx) hx).mono hK), hwu.within.reach hf, hc,
     ⟨L, hwi⟩, fun hk hu => ?_⟩
@@ -159,7 +159,7 @@ theorem site_red_exp {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTe
     (hcl : clashK (p.withNorm (p.under (w g))) = false)
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
     (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
-    (hkept : KeptConds o e₀) (hs : Site o start e₀ P g fi) :
+    (hkept : KeptWays o e₀) (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x b, (x, b) ∈ L → red (p.withNorm (p.under (w g))) (v (plainOf x)) = .Boolean b) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
@@ -178,7 +178,7 @@ theorem reachedBy_of_site_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm 
     {cq : SmtTerm} (hq2 : cq = substSmt (bindParams e.params (smtArgs j.2)) fi)
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
     (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
-    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀) (hs : Site o start e₀ P g fi) :
+    (hkept : KeptWays o e₀) (hs : Site o start e₀ P g fi) :
     reachedBy p.eqs p.base p.alls J K' cq = true := by
   have hF : NoFalse (p.withNorm (p.under (w g))) := fun hm => noFalse_of_clashK hcl (hK _ hm)
   have hk : known K' j.1 = some true := by
@@ -186,7 +186,7 @@ theorem reachedBy_of_site_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm 
     rw [hj1]
     exact known_of_mem_clash hcl (hK _ (start_mem_under p hF hv hvs hsc hrow hexp hL))
   obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_ext hO p hv hvs hsc hK hcl hrow hexp hkept hs
-  obtain ⟨hk', hu⟩ := hcalls L' s hwi hc
+  obtain ⟨-, hk', hu⟩ := hkept L' s hwi hc
   obtain ⟨L'', hL'', hr''⟩ := hr.sub
   refine reachedBy_of_body _ _ _ hj hk ?_
   rw [hq2, hfi hk' hu]
@@ -231,7 +231,7 @@ theorem enablesSemBQ_of_sites_exp (sc : CondSrc) (p : Paths) (J cands : List (Sm
     rw [hbg, hj1]
     exact known_of_mem_clash hcl' (start_mem_under p (noFalse_of_clashK hcl') hv hvs hsc hrow hexp hL)
   · rw [hbg]
-    obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_exp hO p hv hvs hsc hcl' hrow hexp hkept hs
+    obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_exp hO p hv hvs hsc hcl' hrow hexp (keptWays_of_kept hkept hcalls) hs
     obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
     obtain ⟨L'', hL'', hr''⟩ := hr.sub
     refine ⟨L'', plainOf s, fun x y hx => by rw [hσ x (hL'' _ hx).2]; exact hred x y (hL'' _ hx).1, hr'', ?_⟩
@@ -277,15 +277,15 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       let K := (pathsSemP p0 cyc done).withNorm ((pathsSemP p0 cyc done).under (__eo_to_smt b))
       clashK K = true ∨ MergedAt sc (pathsSemP p0 cyc done) J K q.2 ∨
-        ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
+        ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next fuel : Nat)
           (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧
+          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧ genFuel e₀ ≤ fuel ∧
           ((NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) ∧
-          PrintedExp w v (genBody o start call e₀ failing next).1 sts ∧ (∀ st ∈ sts, st ∈ done) ∧
-          (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
-            ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
-          (MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses g fi →
-            Site o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths g fi ∨
+          PrintedExp w v (genBody o start call e₀ failing next fuel).1 sts ∧ (∀ st ∈ sts, st ∈ done) ∧
+          (g, fi) ∈ bodySites o start ((rec o fuel start [] e₀ none).run { next }).1
+            ((rec o fuel start [] e₀ none).run { next }).2.clauses ∧
+          (MSite o start e₀ ((rec o fuel start [] e₀ none).run { next }).2.clauses g fi →
+            Site o start e₀ ((rec o fuel start [] e₀ none).run { next }).2.clauses.paths g fi ∨
               MergedAt sc (pathsSemP p0 cyc done) J K q.2) ∧
           Homo v ∧ v start = w start ∧ (∃ s T, w start = .UConst s T) ∧
           __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
@@ -299,9 +299,9 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
   rcases h b hb q hq hqc with h | h | h
   · exact .inl h
   · exact .inr (.inl h)
-  obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, hR, hRp, hfr, he, hpr, hd, hsite, hm, hv, hvs, hsc,
+  obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, fuel, sts, j, e, lhs, hO, hR, hRp, hfr, hfu, he, hpr, hd, hsite, hm, hv, hvs, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id fun h => ⟨h.1.relax, h.2⟩) next hfr _ hsite) with hA | hM
+  rcases hm (bodySites_msite_at hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id fun h => ⟨h.1.relax, h.2⟩) next hfr fuel hfu _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
   refine .inr (.inr ⟨o, w, v, start, e₀, g, fi, _, j, e, lhs, hO, hv, hvs, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,

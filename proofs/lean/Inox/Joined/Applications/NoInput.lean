@@ -108,6 +108,14 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
+/-- `HeldData` of the function values that Inox types (`CodeTy`). -/
+theorem heldData_codeTy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {r : TermSteps} {L : Link} [PerLink O R L] (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true) {CT : DCodes}
+    (hCT : L.Takes R cd CT) :
+    HeldData O L R (CodeTy O R L) CT cd := fun hfs hi hU hcl ht => by
+  have h := fnSort_of_has_type hO hTW hψ hfs hi hcl (fun ht ha => tysEqB_eq (by simpa [ht, ha] using hU)) ht
+  exact ⟨has_cd_mono CodeTyE.codeTy (fun _ h => h) (fun _ h => h) h.1, h.2 cd CT hCT _ rfl⟩
+
 /-- The environment of the variables of the query, whose values are `g`, is related to that of the
 variables of the input by the context of the link, where `Cl` holds of the sets and maps in the values, as it does of distinct ones. -/
 theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link} [PerLink O R L]
@@ -119,6 +127,8 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hff : List.Forall₂ (fun v T => FieldFns O R T v ∨
       ((∀ Ts, T ≠ .TupleType Ts) ∧ L.noFnVarTy R T = true)) vs (R.vars.map Prod.snd))
+    (hheld : List.Forall₂ (fun v T => ∀ Ts, T = .TupleType Ts → (compKinds (L.compArg R) (L.compFn R) Ts).isSome = true →
+      HeldAt O R (fun s Us => (L.dataArg R s Us).isNone) T v) vs (R.vars.map Prod.snd))
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
@@ -332,10 +342,14 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
         have hF' : CompFn O R (.TupleType Ts) (.TupleV vs0) := by
           replace hF := hF.resolve_right fun h => h.1 _ rfl
           cases hv2; simpa only [FieldFns, CompFn] using hF
+        obtain ⟨v', hv1', hH⟩ := bind_lookup_typed R.vars vs bs hbs hheld x _ h2
+        rw [hv1] at hv1'
+        cases hv1'
+        replace hH := hH _ rfl (by rw [hks]; rfl)
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
           (CT := CT) (cd := cd) codesT_plain (fun _ _ h => codeTy_clo h)
           (fun _ _ _ hg hw hS => (compFn_codeTy hg hw).imp (CodeTyE.codeTy _ _) fun h => h hS cd CT hCT)
-          (fun _ _ _ _ _ _ => trivial) (T := .TupleType Ts) hv2 hF'
+          (fun _ _ _ _ _ _ => trivial) (heldData_codeTy hO hTW hψ hCT) (T := .TupleType Ts) hv2 hF' hH
           (by simp only [compKind, hks]; rfl) hvr0
         rw [hwe] at hvk
         simp only [VK] at hvk
@@ -421,15 +435,16 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
             · rw [hlv' rfl]; exact ⟨_, rfl, rfl⟩
       · rw [he] at hyk
         cases hyk
-        rcases Bool.or_eq_true_iff.mp hdk with hdk | hfn
-        swap
-        · -- a variable of a sort with fields of function values
+        cases hdk0 : L.dataKind R i with
+        | false =>
+          -- a variable of a sort with fields of function values
+          have hfn := (Bool.or_eq_true_iff.mp hdk).resolve_left (by simp [hdk0])
           obtain ⟨v', hv1', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff x _ h2
           rw [hv1] at hv1'
           cases hv1'
           obtain ⟨hfn, hUs⟩ := Bool.and_eq_true_iff.mp hfn
           obtain ⟨hcl, E, ht⟩ := fieldFns_adt (hF.resolve_right fun h => by
-            simp [noFnVarTy_fnSort h.2 hi] at hfn)
+            simp [noFnVarTy_fnSort h.2 hi hdk0] at hfn)
           have h := fnSort_of_has_type hO hTW hψ hfn hi hcl
             (fun ht ha => tysEqB_eq (by simpa [ht, ha] using hUs)) ht
           have hh := has_cd_mono CodeTyE.codeTy (fun _ h => h) (fun _ h => h) h.1
@@ -437,12 +452,14 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
             vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R)
               (fun _ _ h => codeTy_clo h) (fnSort_notRich hfn) (hvr rfl rfl) hh (h.2 cd CT hCT _ rfl),
             fun _ _ => by simp only [fevalA, hlv]⟩
-        have hd := has_dataKind (Cd := CodeTy O R L) hdk hi (fun _ _ _ _ _ _ => trivial) hv2
-        exact ⟨(has_cd_mono (Cd1 := CodeTy O R L) (Cd2 := { CodeTy O R L with coll := Cl }) (fun _ _ h => h) (fun _ h => h) hCl hd), lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
-          vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R)
-              (fun _ _ h => codeTy_clo h) (dataKind_notRich hdk) (hvr rfl rfl) hd
-            (.noClo (dataKind_noClo hdk hd)),
-          fun _ _ => by simp only [fevalA, hlv]⟩
+        | true =>
+          have hdk := hdk0
+          have hd := has_dataKind (Cd := CodeTy O R L) hdk hi (fun _ _ _ _ _ _ => trivial) hv2
+          exact ⟨(has_cd_mono (Cd1 := CodeTy O R L) (Cd2 := { CodeTy O R L with coll := Cl }) (fun _ _ h => h) (fun _ h => h) hCl hd), lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
+            vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R)
+                (fun _ _ h => codeTy_clo h) (dataKind_notRich hdk) (hvr rfl rfl) hd
+              (.noClo (dataKind_noClo hdk hd)),
+            fun _ _ => by simp only [fevalA, hlv]⟩
       · -- a variable of a type of tuples, of the kinds of its components
         rw [he] at hyk
         cases hyk
@@ -452,10 +469,14 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
         have hF' : CompFn O R (.TupleType Ts) v := by
           replace hF := hF.resolve_right fun h => h.1 _ rfl
           cases hv2; simpa only [FieldFns, CompFn] using hF
+        obtain ⟨v', hv1', hH⟩ := bind_lookup_typed R.vars vs bs hbs hheld x _ h2
+        rw [hv1] at hv1'
+        cases hv1'
+        replace hH := hH _ rfl (by rw [hks]; rfl)
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
           (CT := CT) (cd := cd) codesT_plain (fun _ _ h => codeTy_clo h)
           (fun _ _ _ hg hw hS => (compFn_codeTy hg hw).imp (CodeTyE.codeTy _ _) fun h => h hS cd CT hCT)
-          (fun _ _ _ _ _ _ => trivial) (T := .TupleType Ts) hv2 hF' (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
+          (fun _ _ _ _ _ _ => trivial) (heldData_codeTy hO hTW hψ hCT) (T := .TupleType Ts) hv2 hF' hH (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
         exact ⟨(has_cd_mono (Cd1 := CodeTy O R L) (Cd2 := { CodeTy O R L with coll := Cl }) (fun _ _ h => h) (fun _ h => h) hCl hh), lowerT R.ctors R.sorts cd (L.sig R).ctors _ v, hvk, fun _ _ => by simp only [fevalA, hlv]⟩
       · -- a variable of a refinement of a datatype
         rw [he] at hyk

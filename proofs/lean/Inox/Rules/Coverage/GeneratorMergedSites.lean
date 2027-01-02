@@ -27,6 +27,13 @@ include hO
 calls, and tame terms whose fresh symbols are below the next one. -/
 def LFSrc (o : Ops) (N : Nat) (e : SmtTerm) : Prop := LF o e ∨ (TameS o false e ∧ FreshBelow o N e)
 
+/-- The generator's constant results from `Bare` terms are headless: they are `Bare` (`rec_bare`). -/
+theorem CallHyp.constHeadless : ConstHeadless o := by
+  intro n p fs v pol st s T hv hr
+  have h := rec_bare hO.toHyp hO.guardLets hO.fnShaped n p fs v pol st hv
+  rw [hr] at h
+  exact Classical.not_not.mp h.not
+
 /-- Lets free of calls, with `Bare` values, are kept by the generator: they are a property of the merged
 arguments. -/
 theorem CallHyp.argPred_lf (hRp : LetsTame.ReplHyp o) : ArgPred o (LF o) (LFSrc o) where
@@ -45,14 +52,14 @@ theorem CallHyp.argPred_lf (hRp : LetsTame.ReplHyp o) : ArgPred o (LF o) (LFSrc 
   src _ _ h := .inl h
   srcMono _ _ _ hN h := h.imp id fun h => ⟨h.1, h.2.mono hN⟩
   tame _ _ h hfr := .inr ⟨h, hfr⟩
+  letFree _ _ h := .inl (h.weaken fun u hu => by
+    rcases hu with ⟨hl, -⟩ | ⟨x, v, hv, -⟩
+    · exact .inr hl
+    · exact .inl (by simp [hv]))
   free _ h hl := badLet_of_noCall h hl
-
-/-- The generator's constant results from `Bare` terms are headless: they are `Bare` (`rec_bare`). -/
-theorem CallHyp.constHeadless : ConstHeadless o := by
-  intro n p fs v pol st s T hv hr
-  have h := rec_bare hO.toHyp hO.guardLets hO.fnShaped n p fs v pol st hv
-  rw [hr] at h
-  exact Classical.not_not.mp h.not
+  leaf f hfa hfb := freeX_of_args iteMarks_badLet (fun _ _ _ h => by subst h; simp [argsOf] at hfa) hfb (by simp [hfa])
+  app _ _ hf hx := freeX_apply iteMarks_badLet hf hx
+  reruns n := hO.runHyp hO.constHeadless n
 
 /-- The rerun of the merged arguments with lets free of calls, at every fuel. -/
 theorem CallHyp.argRun_lf (n : Nat) : ArgRun o (LF o) (fun q a => Gen.rec o n q [] a none) := by

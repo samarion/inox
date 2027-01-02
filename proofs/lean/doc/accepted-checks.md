@@ -43,20 +43,93 @@ uninterpreted sort. With `g : () → U`, where `U` is an uninterpreted sort, and
 the outer lambda with `U` bound to `Int` is admitted, but what it returns isn't: it captures a value of the sort `U`, where the type of `y` resolves to `Int`. So evaluation leaves the admitted values,
 and the check can't ask less (`opsClosed`) unless the semantics lets a closure only bind type parameters that no uninterpreted sort is named as.
 
+## Calls in terms that a template takes from a declaration
+
+Inox's generator takes some terms from declarations rather than from the body it encodes. One is the refinement of a callee's
+result type, for a call typed by truth (`typing-by-truth`: `call => holds`, `!call => fails`, or at no polarity
+`call => typing`, `!call => !typing`). The other is the equivalence of a quotient sort, at the representatives of an equality.
+The model's site kind for their calls is `MSite.decl`. Its anchor is a call at a site under `g`, or what `rec` made of a term at a
+place that the path of `g` reaches, in the source or in a declaration term of another anchor, so nested ones come for free. The
+call is listed with its declaration term `u` in `Ops.declOf x`, together with the value `b` of `x` under which the clause holding
+`u` reaches it. It sits within `u` under the literals `L`, and it is reached under the literals of the path of `g`, then `(x, b)`
+where `b` is some value, then `L`.
+
+The checker already reaches these calls, through `reachedBy0`'s base disjunct. The clause that holds `u` is a clause of the
+template's instance, such as `(=> start!0 (=> (big!0 c!0) (> (sq!0 c!0) 10)))`, so it is a base clause, and `reaches K c true`
+walks it through the implication into `u`. Two inputs check this, both accepted by the checker of twenty-fifth-batch 20040ca7c
+(`generator-reach/decl-inputs/` in the project files). In `refcall`, the result refinement of `big` calls `sq` at an argument
+that the query never evaluates. In `refnested`, the refinement of `bigNext` is a call `big (x+1)` typed by truth, whose own
+refinement calls `sq (x+1)`. Of the six certificates with typing-by-truth clauses, five hold no call in those clauses other
+than the typed call. Their refinements are quantifiers, which become `true` or `inst!k`. The model leaves these out for the
+same reason that it leaves out calls in the bodies of source quantifiers (`TameAt`). In matchers-of-callees, the base
+disjunct reaches `content!0 l!0`.
+
+**What the model leaves out: calls typed by truth.** The model's `inoxOps` has `truthOf = none`, so it has no call typed by
+truth at all, and the top theorems say nothing yet of programs with refined results, which are the reason for this part of
+the generator. `Hyp.truthPlain` (refinements have no calls and no lets) and `Hyp.truthCall` (only calls are typed by truth)
+hold of it trivially for that reason, not because Inox meets them. The walk of refinements with calls is in place:
+`spec_rec` walks them at their declaration sites under a budget (`Budget`, `Fits`), the top level takes any budget
+(`bodySites_msite_budget`, `bodyRows_blk_budget`), and `budget_cost`
+([`GeneratorCost.lean`](../Inox/Rules/Coverage/GeneratorCost.lean)) gives the budget from a premise on the declarations
+only, `TruthDecl`: the refinements of a call are its function's templates at the call's arguments, and the calls of a
+function's templates are of functions declared before it (`Decls.Lower`). It still takes that the generator's outputs cost
+no more than its inputs (`OutCost`, in progress). `inoxOps` now takes the refinements of the functions (`Refs`) and its `truthOf` is `typingByTruth`; `inoxOps_hyp` takes `truthPlain` of them as a premise and `inoxOps_replHyp` takes `truthRepl`. Open: dropping `truthPlain`, which the merge reruns (`CallHyp.ckg_recTruth`), `free_truth` and the specs of sources without calls still use; the refinements with binders (`Good.truth`, `Good.truthFree`, `freshenLocals`). **Not modeled**: `exactlyTyped` (`Ops.exactly` stays `false`), so the model has no call typed by truth at no polarity.
+
+No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
+planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
+below in case a refinement ever stops appearing among the clauses.
+Soundness: the refinement is not run by `feval`. `has_type` on `RefinementType x u prop` asks the oracle
+`holds P (env_bind env x v) prop`. The right side of `holds` in `Oracle.rhsWith` (Semantics.lean, `Question.holds`) is
+`∃ fuel v, eval_with O qa P true fuel env prop = Ok v ∧ value_holds_with O qa P v`. So with `O.Sound`, on a well-founded question
+(`Oracle.Sound.det`, `Answered.holds_up`), a true `holds` gives a run of the prop with `x` bound to the call's value, and that run
+goes through the calls on its path. The premise is that the call's result is known to have its declared type (from the program's
+typing or the typing of calls), so that `holds` is asked at all. The argument works for either value of a Boolean result, and it
+works the same way for the call of a quotient's equivalence.
+
+## Bodies with quantifiers
+
+**No body with a quantifier is covered by the site theorems unless it has no call at all.** `TameAt` asks
+`o.special e = false` at every node, and `Hyp.specialExists` makes every `.exists` special. The forall form that the
+checker reads, `(not (exists x T … (not P)))`, has the `.exists` as its operand, so no term with a quantifier is
+`Tame`. Such a body is then covered only through the other disjunct, `NoCall o e₀ ∧ LetsOk o e₀`, and `NoCall` goes
+into the bodies of quantifiers. A call anywhere in a body with a quantifier, inside or outside the quantifier,
+therefore puts the whole body outside `bodySites_msite` and `bodyRows_blk`. The `bodiesOf` clause of `TameAt` is
+never used on a quantifier for the same reason.
+
+The plan to close this is in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
+function's template, a forall node of `TameAt` asks for its lifted assumptions and closed conjuncts what it asks
+of operands, and for each conjunct that keeps variables only what its own template needs, so that a body whose
+quantifiers have no calls is `Tame` with no other premise. In the quantifier's template (`genQuant`), the calls of
+each conjunct are at sites under the blocker of the instance, whose variables the instance substitutes.
+
 ## The `Enables` steps of targets that mean their calls
 
 For an `Enables` step of a target that means the calls of a template (`isCyc`), the checker asks `enablesSemBP`
 ([`EnablesCheck.lean`](../Inox/Rules/EnablesCheck.lean)): under each blocker, each call that the target guards
 is reached. `CallHyp.enablesSemBP_of_checkOn` ([`GeneratorCheck.lean`](../Inox/Rules/Coverage/GeneratorCheck.lean))
-proves that it accepts, for the generator's model of Inox's templates (`CallHyp`, which `inoxOps` meets), under
-these premises:
+proves that it accepts, for the generator's model of Inox's templates, under these premises:
 
 | Premise | What it says | Status |
 |---|---|---|
-| `printedCheckOn r o hd nm Fs` | The certificate prints each instance found by the search (`findAll`) through its views (`okB`: the rows and the meanings that the checker defines, `mergedMeanings`, are `define` steps, the start is a constant, the body is tame and mentions no fresh name, and the two views agree on it, `PrintedInstance.Ok.wv`), and each blocker of an `Enables` step of a target that means its calls is the image of a site of an instance before it (`siteB`). It gives `PrintedThroughViews` (`printedThroughViews_of_checkOn`) | **Checked, not proved**: it's a check on one certificate. On the regression certificates regenerated with the current Inox, every instance found passes, and every merged instance that the model covers is found: Formulas-1 12/12, flatmap-is-associative 2/2, BinarySearchTreeQuant2-1 1/1. Those of STLCTerms-3 (calls typed by truth) and MergeSort2 (quotient equalities) use parts of the generator that the model doesn't have yet; for STLCTerms-3, the checker's equation of the function is the body before simplification, and Inox's template is of the simplified one (`source-definitions`). The calls below the lets that Inox keeps name them (`(mergeSort (_1 lt!0))`), which the naming view gives where a `define` prints the let. Open: that it holds of every certificate that the model prints, from how the instances are made (the image of the template under its substitution), without the search |
-| `KeptCalls o F.e₀` | The calls of a body have their arguments kept (`Keep`) and no marks | **Check** (`keptCallsB`, in `printedCheckOn`; `keptCalls_of_keptCallsB`): the arguments are operations and negations of such (`keepOpB`, `Keep.op`, `Keep.not`) and unmarked. It holds of 31/31 instances of flatmap, 2/2 of lambdas, 13/19 of Formulas-1 and 2/3 of BST-1: the others have calls whose argument is the value of a `let` that has calls (`(f (ite ? …))`), which the replacement view of `SiteA` (`site-repl`, `plain_rt`) is for |
-| `KeptConds o F.e₀` | The conditions on the way to each call of a body, and the arguments of its calls, are what the generator keeps of them (`Keep`, no mark), and so are the conjunctions and disjunctions that the generator's conditions come from (`Origin.andG`, `orG`) | **Premise, and `KeptConds` can't hold as stated** where a call of the body is under a condition that is true (the branch of an `ite`, the right of an `and` or `=>`): it asks that every group `g` of conjuncts with that condition be kept, whatever its other conjuncts, and a group with a call isn't (`not_keptConds`, `not_keptCondsNeg`). The groups that it should be about are those that the run makes of the conditions of the body with the facts of the run (`Origin.andG` at `GeneratorReach` `recAnd`); `Keep` also asks for every set of facts, where the run has one. What is needed: `Origin.andG`/`orG` carry the source conjunction and the facts, and `KeptConds` is about those only; then it is a check on the body |
-| `MergedSitesOk r Is` | Each merged site of a printed instance is a site of the paths, or the check of merged calls accepts it (`MergedAt`) | **Premise**, being proved: L2 (`site_red_ext`, `reachedBy_of_site_ext`) and L3 (`side_val`, `clashK_of_excl`, [`GeneratorSides.lean`](../Inox/Rules/Coverage/GeneratorSides.lean)) are theorems; L1 (`mergedAt_of_leaves`, the gate of the check of merged calls), L4 (the picks of the merged arguments) and L5 (the induction on merged sites) are in progress |
-| `hhd`, `hnm` | The symbols that `hd` refuses have no head, and `nm` tells every fresh name | Theorems for `inoxOps`: `inoxHd_headless`, `inoxOps_freshName` ([`GeneratorInoxOps.lean`](../Inox/Rules/Coverage/GeneratorInoxOps.lean)) |
+| `CallHyp o` | The operations of the generator are those of Inox's templates (`Hyp`, with the calls and the merged arguments) | Theorem for `inoxOps` ([`GeneratorInoxOps.lean`](../Inox/Rules/Coverage/GeneratorInoxOps.lean)); it gives `ArgRunHyp` (`CallHyp.argRunHyp`) |
+| `hhd`, `hnm` | The symbols that `hd` refuses have no head, and `nm` tells every fresh name | Theorems for `inoxOps`: `inoxHd_headless`, `inoxOps_freshName` |
+| `printedCheckOn r o hd nm Fs` | The certificate prints each instance found by the search (`findAll`) through its views (`okB`: the rows and the meanings that the checker defines, `mergedMeanings`, are `define` steps, the start is a constant, the body is tame and mentions no fresh name, and the two views agree on it, `PrintedInstance.Ok.wv`); each blocker of an `Enables` step of a target that means its calls is the image of a site of an instance before it (`siteB`); and the bodies' conditions aren't nested 999 deep (`deepB`) | **Checked, not proved**: it's a check on one certificate. On the regression certificates regenerated with the current Inox, every instance found passes `okB`, and every merged instance that the model covers is found (Formulas-1 12/12, flatmap 2/2, BST-1 1/1); `deepB` holds of all (flatmap 31/31, BST-1 3/3, Formulas-1 19/19, lambdas 2/2). STLCTerms-3 and MergeSort2 use parts of the generator that the model doesn't have yet; for STLCTerms-3, the checker's equation of the function is the body before simplification, and Inox's template is of the simplified one. Toward a theorem: an instance is the image of its template under the substitution that its `Unfold` rule lists (`(instance k ((x v) …))`, which `checkRule` checks; `TermSteps.unfolds`, `templateClauses` on `template-instances`), and `PrintedInstance.Ok.image` ([`GeneratorImage.lean`](../Inox/Rules/Coverage/GeneratorImage.lean)) gives the instance's `Ok` from the template's, composed with the substitution, where it takes the start to a constant and the certificate defines the instance's meanings once. What is left: the template's own `define` steps, and `Ok` of each template once, which is the correspondence of Inox's templates with the model's (`genBody`) |
+| `MergedSitesOk r Is` | Each merged site of a printed instance is a site of the paths, or the check of merged calls accepts it (`MergedAt`) | **Premise**, being proved. It goes through `siteAIsSite_of_kept`, which asks `KeptWays`: the way to each call of the body kept (`KeptWay`: the literals that the call is under, `WithinU`, are `KeptLit`, and the call keeps its arguments and has no marks). The lemmas on sites (`site_red_ext`, `site_red_hold`, `reachedBy_of_site_ext`, `reachedBy_of_site_hold`, `site_w_eq`, `mergedSite_of_site`, `mergedSite_of_desc`, `SiteA.site_of_kept`, `SiteA.view_of_kept`) read it only at the site's own call and otherwise pass it on, so a weaker fact can replace it. The check `keptWaysB` says so (`keptWays_of_keptWaysB`) of flatmap 29/31, lambdas 2/2, BST-1 2/3 and Formulas-1 13/19: every literal on the way to a call passes, and the instances that fail have a call whose argument is the value of a `let` with calls (`(f (ite ? …))`), which the generator replaces (`SiteA`); what it asks of the replaced call is the run's meanings |
 | `LetsTame.ReplHyp o` | The generator's replacement of let values keeps what the proof asks | Theorem for `inoxOps`: `inoxOps_replHyp` |
-| `ArgRunHyp o` | The merged arguments rerun the calls of the branches | Theorem (`CallHyp.argRunHyp`, [`GeneratorMergedSites.lean`](../Inox/Rules/Coverage/GeneratorMergedSites.lean)), no longer a premise |
+
+`KeptConds` and `KeptCalls` are no premises of the theorem, and `printedCheckOn` checks neither. Where a body meets them, `keptCondsB` and `keptCallsB` say so (`keptConds_of_keptCondsB`, `keptCalls_of_keptCallsB`); `keptCondsB` checks every condition of the body, also those below which there is no call, and holds of flatmap 29/31, lambdas 2/2, BST-1 2/3 and Formulas-1 0/19 (conditions with assumption marks or with calls), where `keptWaysB`, which reads only the ways to calls, holds of Formulas-1 13/19.
+
+## Calls whose arguments are let variables
+
+Some calls take as an argument a let variable whose value has calls, such as `(f (ite ? …))` in 6 of 19 instances of
+Formulas-1 and 1 of 3 of BST-1. The generator replaces the variable's mark by the symbol that it binds the variable
+to (`Repl`, `SiteA`), so `KeptCalls` can't be asked of the source call, which has the mark. It is asked of the
+replaced call instead. `SiteR.view_of_kept` ([`GeneratorSiteRepl.lean`](../Inox/Rules/Coverage/GeneratorSiteRepl.lean))
+takes a site whose replaced call has no marks and kept arguments (`SiteR`, `ReplDone`). Through a substitution that maps each
+symbol the generator binds a let variable to onto the view of the variable's plain value, it gives the site's call
+the plain form of the source call, under the literals of the path (`Repl.plain_view`, from `plain_rt`). The search's
+expanding view gives that map wherever the certificate defines the let symbol (`PrintedExp.means`, `mexp`).
+
+| Premise | What it says | Status |
+|---|---|---|
+| `SiteAReplaced o start e₀ P` | Each site of the generator's run (`SiteA`) has the marks of the arguments of its call replaced (`SiteR`) | **Open premise.** A check on the body can't see what the generator replaced, so this is to be proved on the generator's side (each let that encloses a call has its marks replaced in the call), once the changes to `SiteA` of `model-truth-quotients` have landed |

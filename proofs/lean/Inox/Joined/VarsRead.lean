@@ -476,16 +476,16 @@ theorem readSortTy_ref_cases (c : Ctx) (B : List String) (k : Nat) (base : Sexp)
 /-- The type at which `readVar` reads a variable whose sort, without its refinements, is read as a type
 of function values, where `rv` is the list of `readRefinedVar` at the variable. -/
 theorem readVar_arrow {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {extEqs : Bool}
-    {x x'' : Id} {s : Sexp} {T R0 : Ty}
+    {outs : List Id} {x x'' : Id} {s : Sexp} {T R0 : Ty}
     (hv : readVar c t rv (x, s) = .ok (x'', T))
-    (hrv : rv.lookup x = (readRefinedVar c t extEqs (x, s)).map Prod.snd)
+    (hrv : rv.lookup x = (readRefinedVar c t extEqs outs (x, s)).map Prod.snd)
     (h0 : readSortTy c [] 100 (peelRefs 100 s).1 = some R0) (hR : isArrowTy R0 = true) :
     T = plainTy R0 := by
   obtain ⟨xs, hxs⟩ := readSortTy_arrow h0 hR
   rcases peelRefs_cases 99 s with hs | ⟨base, y, p, rfl, hs⟩
   · rw [hs] at hxs h0
     subst hxs
-    have hn : readRefinedVar c t extEqs (x, .expr (.atom "->" :: xs)) = none := by
+    have hn : readRefinedVar c t extEqs outs (x, .expr (.atom "->" :: xs)) = none := by
       simp [readRefinedVar, varRefs]
     rw [hn] at hrv
     unfold readVar at hv
@@ -667,10 +667,10 @@ theorem readRefVarTy_agree {c : Ctx} {t : Table} {rv : List (String × Ty × Exp
 /-- Where `readVarFunTy` records the type of a variable of function values, `readVar` reads the variable
 at its `varTy`, where `rv` is the list of `readRefinedVar` at the variable. -/
 theorem readVarFunTy_agree {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {extEqs : Bool}
-    {intVars : List Id} {funTys : List (Id × Ty)} {x x' x'' : Id} {s : Sexp} {T T' : Ty}
+    {outs : List Id} {intVars : List Id} {funTys : List (Id × Ty)} {x x' x'' : Id} {s : Sexp} {T T' : Ty}
     (h : readVarFunTy c extEqs intVars funTys (x, s) = some (x', T'))
     (hv : readVar c t rv (x, s) = .ok (x'', T))
-    (hrv : rv.lookup x = (readRefinedVar c t extEqs (x, s)).map Prod.snd) : varTy T' = T := by
+    (hrv : rv.lookup x = (readRefinedVar c t extEqs outs (x, s)).map Prod.snd) : varTy T' = T := by
   obtain ⟨-, R0, h0, hR, he⟩ := readVarFunTy_some h
   rw [he, readVar_arrow hv hrv h0 hR]
 
@@ -761,8 +761,8 @@ theorem readVar_fst {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {x 
   simp only at h
   (repeat' split at h) <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
-theorem readRefinedVar_fst {c : Ctx} {t : Table} {extEqs : Bool} {x x' : Id} {s : Sexp} {T : Ty} {e : Expr}
-    (h : readRefinedVar c t extEqs (x, s) = some (x', T, e)) : x' = x := by
+theorem readRefinedVar_fst {c : Ctx} {t : Table} {extEqs : Bool} {outs : List Id} {x x' : Id} {s : Sexp} {T : Ty}
+    {e : Expr} (h : readRefinedVar c t extEqs outs (x, s) = some (x', T, e)) : x' = x := by
   unfold readRefinedVar at h
   simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨_, _, _, _, h⟩ := h
@@ -900,7 +900,8 @@ theorem readsVars_lists {certificate : Sexp} {t : Table} {c : Ctx} {extEqs : Boo
     · have := P2 (mem_readUnintVars hp) hq rfl
       simp only [Prod.mk.injEq] at this
       exact hps this.2.1.symm
-  have hrv : ∀ {x s}, (x, s) ∈ declared → rv.lookup x = (readRefinedVar c t extEqs (x, s)).map Prod.snd :=
+  have hrv : ∀ {x s}, (x, s) ∈ declared →
+      rv.lookup x = (readRefinedVar c t extEqs (declared.map Prod.fst) (x, s)).map Prod.snd :=
     fun hx => lookup_filterMap readRefinedVar_fst P1 hx
   have hfun : ∀ {x T}, (x, T) ∈ funTys → ∃ ps ret, (x, ps, ret) ∈ unints ∧ ps ≠ [] ∧
       readUnintFunTy certificate t c (x, ps, ret) = .ok (some (x, T)) := by

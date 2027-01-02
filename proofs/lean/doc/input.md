@@ -586,6 +586,9 @@ with the query then uses only what holds of this oracle:
   that it captures (`lamAdm`, `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)). Inox simplifies
   the encoded input, which makes `b => P(3, Bag(..))` of the encoding of `b => { val d = b ++ c; P(3, d) }`. This lambda is
   no encoding, and nothing is known of its closures: a quantifier is instantiated with the lambda that it comes from;
+- a lambda in the body of a function captures the arguments of a call of that function. These have their types where
+  they are variables of the input, or expressions of such variables whose values are data (`termTy`, `termTy_spec` in
+  [`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean));
 - the checks that would need any other closure to be admitted, such as a default value of a type of functions, are off.
 
 Functions have to be total there, as partial functions leave open whether an admissible closure is typed, and the
@@ -2608,7 +2611,10 @@ connectives, assumptions, conditionals or calls of functions of the input, and
 mentions its own variable only (`ownOnly`), is read the same way, with the
 conjunction of the constraints of its refinements, innermost first
 (`peelRefs`): a value is of the sort where each predicate evaluates to `true`,
-which is where the conjunction does. The refinement of a parameter of a
+which is where the conjunction does. The predicates may also mention the other
+variables that the input declares, such as `(! Rat :var r :restrict (not (= r x)))`
+for a variable `x`: the constraint reads them as the other constraints do, as
+variables of the input, whose values are those of the same solution. The refinement of a parameter of a
 quantifier, of a lambda or of a function is read with equalities, connectives,
 assumptions, calls, applications and selections too (`Input.readPure`).
 

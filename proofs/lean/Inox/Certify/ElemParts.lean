@@ -148,7 +148,7 @@ def goodItems (B : SmtTerm → Option (List SmtTerm × Ty)) (defs : List (SmtTer
     | none => none
 
 /-- The type that `Rs` gives the term, with its tests. -/
-def termTy (Rs : List (SmtTerm × List SmtTerm × Ty)) (t : SmtTerm) : Option (List SmtTerm × Ty) :=
+def elemMemTy (Rs : List (SmtTerm × List SmtTerm × Ty)) (t : SmtTerm) : Option (List SmtTerm × Ty) :=
   Rs.findSome? fun p => if p.1 = t then some p.2 else none
 
 /-- The terms that one of `ts` states to be in a set that `goodTy` gives a type, with the type of its elements, under
@@ -189,10 +189,10 @@ def elemClausesWith (S : List Sig) (Γ : List (Id × Ty)) (B : SmtTerm → Optio
       -- the terms that are in sets, each with the parts that the steps select of it
       let ms := ms.map fun m => (m, ts.filter fun t => selBase t = m.1)
       goodInvs D S B defs (usesElem defs 100) is ts ++
-        (ms.flatMap fun m => goodInvs D S (termTy [m.1]) [] (fun a => selBase a = m.1.1) is ts) ++ qs.flatMap fun q => match classShape D S q with
+        (ms.flatMap fun m => goodInvs D S (elemMemTy [m.1]) [] (fun a => selBase a = m.1.1) is ts) ++ qs.flatMap fun q => match classShape D S q with
         | none => []
         | some k =>
-          let es := goodItems D B defs q k us ++ ms.flatMap fun m => goodItems D (termTy [m.1]) [] q k m.2
+          let es := goodItems D B defs q k us ++ ms.flatMap fun m => goodItems D (elemMemTy [m.1]) [] q k m.2
           if es.isEmpty then [] else itemClauses D k es (es ++ testedItems D q k Γ [] ts)
   else []
 
@@ -404,10 +404,10 @@ theorem elemClausesWith_hold (hty : LogosTyping) (hw : model_wf M) (hC : ∀ m, 
   split at hc
   · cases hc
   have hD' := dataOk_of_check hD
-  have hm : ∀ m ∈ memTys D B defs ts, ∀ t gs T, termTy [m] t = some (gs, T) →
+  have hm : ∀ m ∈ memTys D B defs ts, ∀ t gs T, elemMemTy [m] t = some (gs, T) →
       GoodTerm D (OwnOrHeld G O P D qs is) M t gs T := by
     intro m hm t gs T h
-    simp only [termTy, List.findSome?_cons, List.findSome?_nil] at h
+    simp only [elemMemTy, List.findSome?_cons, List.findSome?_nil] at h
     split at h
     · next h' =>
       split at h'

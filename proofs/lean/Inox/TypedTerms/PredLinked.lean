@@ -83,6 +83,7 @@ def linkPred (R : InputRead) (r : TermSteps) (L : Link) : PredSig where
     | _ => []
   plain := (L.refinements R).isEmpty
   plainNs := plainNames (L.refinements R) (dataOf r)
+  alts e := [Inox.Joined.retypeE (Inox.Joined.lowTy L.τs L.μ) 1000 e]
 
 /-- The program of the query, whose constructors have the refinements of the fields of the input,
 has the datatypes that the quantifiers of `linkPred` range over without refinements. -/

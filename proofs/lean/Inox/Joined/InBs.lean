@@ -471,11 +471,24 @@ theorem branchesOk_inBs (F A M Q p i σ iv) (cs : List Constructor) :
   | nil => intro; rfl
   | cons c cs ih => intro e; cases c; simp only [branchesOk, ih]; rfl
 
+theorem branchesOkK_inBs (A free fk nm Q p i iv) (cs : List Constructor) :
+    ∀ e, branchesOkK A free fk nm (L.withInBs bs) Q p i iv cs e = branchesOkK A free fk nm L Q p i iv cs e := by
+  induction cs with
+  | nil => intro; rfl
+  | cons c cs ih => intro e; cases c; simp only [branchesOkK, ih]; rfl
+
+theorem typFnsKOk_inBs : typFnsKOk R r (L.withInBs bs) = typFnsKOk R r L := by
+  have h : ∀ Q free A, typFnEntryK R (L.withInBs bs) Q free A = typFnEntryK R L Q free A := by
+    intro Q free A; funext e; unfold typFnEntryK; simp only [branchesOkK_inBs]; rfl
+  unfold typFnsKOk
+  simp only [h, linkProgram_inBs, keptPairs_inBs, freeElem_inBs]
+  rfl
+
 theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L := by
   have h : typFnOk R (L.withInBs bs) = typFnOk R L := by
     funext Q M A; unfold typFnOk typFnEntryOk; simp only [branchesOk_inBs]; rfl
   unfold typFnsCheck
-  rw [h]
+  rw [h, typFnsKOk_inBs]
   rfl
 
 theorem classOk_inBs : (L.withInBs bs).classOk R = L.classOk R := rfl

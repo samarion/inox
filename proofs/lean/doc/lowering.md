@@ -404,11 +404,27 @@ of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
 A variable of a function type is applied by its dispatcher, whose graph gives the results of the function
 value in the input (`appsBy`, `Lowered/QuotientApps.lean`). The solver's dispatchers give equal results at
 equal codes, so a certificate says something only of the function values that are congruent: those that
-give results of one class at arguments of one class (`InputRead.Congruent`). `certify_sound` concludes that
+give results of one class at arguments of one class (`InputRead.Congruent`). Arguments that hold function values
+are related field by field, where the function values that they hold are equal and congruent (`CongruentArgsAt`,
+`Quotient/CongruentArgs.lean`). Where no variable holds a function of such arguments (`InputRead.cmpVars`), the
+function values take and return compared values only (`CongruentAt`). `certify_sound` concludes that
 an input has no solution with such function values (`InputRead.CongruentValues`), which are all of them for an
 input without quotients or without variables of functions. The arguments and results of the dispatchers are
 scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`dispatchTys`,
-`Joined/QuotTypes.lean`).
+`Joined/QuotTypes.lean`). The arguments may also be of datatypes that hold function values and values of quotients
+(`Link.holdSorts`, `Joined/HoldArgs.lean`). A dispatcher of scalars and of function values may give function values,
+also of functions that take values of quotients (`resCodeOk`).
+
+A variable of a datatype with fields of function types may have values that hold function values
+(`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes as components, at any
+nesting (`HeldAt`, `Joined/HeldAt.lean`). Each function value in such a value is congruent and has a code at each
+dispatcher of its type. Where the datatypes of these variables hold integers, Booleans, function values
+of first-order types and other such datatypes, a value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
+They may also hold other scalars, sets and maps of scalars, tuples and values of quotients (`Link.heldMix`). The
+representatives of their values then have the same types (`typed_repV`, `Joined/HeldRep.lean`), and hold the same
+function values. Sets and maps of values of quotients represent values of these types too, since a value equals its
+representative, so that distinct elements have distinct representatives (`heldElsB`, `Lowered/RepEqual.lean`). The link lowers such a datatype along the types of its fields where these are tuples, or datatypes that
+hold some (`richVarTy`, `Link.heldComp`).
 
 A function of the input that reads the representations of its arguments may be unfolded by the solver at a
 value of a quotient that the input constructs, with the representation that it constructs it from. The graph
@@ -522,6 +538,23 @@ variable, and the typing symbols hold of every value next to quotients, so that 
 and their conjuncts are lowered to as clauses (`atomX_hold`, `Certify/VarClauses.lean`): these hold in the model as the
 constraints do in the solution of the input (`QuotCtx.atoms`).
 
+The typing of a variable of a datatype whose fields are refined states the refinement of a field at its selection, under
+the guards of the constructors selected. Next to quotients, the query may assume such an atom where the refinement at the part of
+the variable of the input, under the same guards of the constructors of the input (`inPartOf`, `guardIn`), is lowered to the
+atom under the guards of the query (`guardQ`, `refHold` in `Joined/QuotLink.lean`), and the query knows these constructors. The
+value of the variable is of its type, so the predicate of the refinement holds of the part where the guards do, on the graph
+that the input is read with for a predicate that reads no representation (`guardIn_holds`, `Joined/RefHolds.lean`).
+
+The typing of a set of refined elements unfolds the set to its first element and the rest, and states the refinement of
+the element. The typings of the query know the unfoldings of sets that they are within (`isTyping` passes them to the
+atoms, `Joined/SetUnfold.lean`): there the set has a first element, the value of the variable of the element, and the
+rest is the set of the others (`Heads`), so an element of an unfolding of a rest is one of the set that the unfoldings
+start from (`heads_elem`). Next to quotients, the query may assume the refinement of the elements of a set variable of
+the input at an element of such an unfolding where the predicate of the refinement is lowered to the atom, with its
+variable lowered to the element (`refSetHold`). The element of the query is the lowering of one of the set of the input,
+which is of the refinement, so the predicate holds of it (`refine_feval`), and the lowering holds in the query for any
+environments whose values relate (`hHoldG`).
+
 A quantifier over sets or tuples that hold values of quotients is guarded by the typing symbol of their type. `symLows`
 (`Certify/SymClauses.lean`) gives the terms of the steps of which the symbol holds: the variables of the input, and the
 sets, tuples and datatypes (`ctorLows`) that the steps build from these and from calls of class functions (`classCalls`),
@@ -619,14 +652,25 @@ with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`)
 with functions of quotients, it has the same value with any members of the classes of the arguments, as the function
 values are congruent. The clause of the application is then with the members that the certificate has
 (`lamReadsX`, `Certify/LamReads.lean`, `quotLamReads_runs`, `Certify/LamReadsLink.lean`), so that a construction in
-the body is one of these. The simplified body of a
+the body is one of these. The same holds of the reads of captured values of quotients: the closure of other values that
+the query passes the same values for has the same code (`Recap`). Such a body may also apply
+the function values that the lambda captures to what it reads (`heldA_graph`, `Joined/HeldApps.lean`), and the calls in
+what the clauses say that an application gives are calls of the query where the application has a value (`lamCands`,
+`Rules/LamReach.lean`), so a lambda may be applied to its own result. The link has no dispatchers of types that
+no function value of the input has (`Link.withoutRanks`), which the solver applies for its ranks of recursive functions. A body that builds values of quotients, for which the
+query has variables, has a clause with these constructions. Two lambdas that are the same up to the names of their
+variables are equal where the values that they capture are equal (`quotLamEqX`, `Certify/QuotLamPairs.lean`); equal
+values of a quotient can have different representations, and the function values agree with both. The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 
 - those with lets around a lambda that the query lifts to a function,
+- those that need two lambdas to be equal since the values of quotients that their bodies build are,
 - those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
-- those that unfold a function whose results are function values, and that the query defines
-  by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
+- those that unfold a function whose results are function values of a type that the query quantifies over, and that the
+  query defines by an equation, at a value of a quotient that the input constructs (`ansEqOk`, `oneVal`),
+- those with variables of datatypes that hold function values next to bags, or whose
+  sorts have an invariant (`heldTyOk`),
 - those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,

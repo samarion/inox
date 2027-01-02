@@ -299,9 +299,26 @@ structure Ops where
   fnCall : SmtTerm → Bool := fun _ => false
   /-- the sorts that have a value for sure (`hasInstance(tpe) == Some(true)`) -/
   inhabited : SmtType → Bool := fun _ => true
-  /-- the calls of Boolean functions whose result type says what their result is, whose typing is by truth
-  (`typingByTruth(fi.tfd, fi.args).isDefined`) -/
-  byTruth : SmtTerm → Bool := fun _ => false
+  /-- `typingByTruth(fi.tfd, fi.args)`: of a call of a Boolean function whose result type refines `Boolean`,
+  what the refinement says at its arguments where the call holds and where it doesn't -/
+  truthOf : SmtTerm → Option (SmtTerm × SmtTerm) := fun _ => none
+  /-- `exactlyTyped(fi.tfd)`: the calls of functions whose result type says what their result is, and which
+  never fail -/
+  exactly : SmtTerm → Bool := fun _ => false
+  /-- whether the equivalence of the quotient of the equality `e` quantifies (`quantifyingEquivalence`): its
+  body is a quantifier that the simplifier inlines, or its result type says that its result is one -/
+  quantEqv : SmtTerm → Bool := fun _ => false
+  /-- whether the simplifier inlines the calls of the equivalence of the quotient of the equality `e`
+  (`inlinedEquality`), which are then encoded without a polarity -/
+  inlinedEqv : SmtTerm → Bool := fun _ => false
+
+/-- What the clauses say of a value of a quotient (the `TemplateInstantiator` of `storeQuotientTyping`).
+Only the comparison of two values, which the equalities of quotients make, is modelled. -/
+inductive QTyping where
+  /-- `QuotientCompared`: the value is compared with `other`, by an equality at the polarity `pol` where it
+  is known and the equivalence quantifies -/
+  | compared (other : SmtTerm) (pol : Option Bool)
+  deriving Inhabited
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -320,6 +337,8 @@ structure Clauses where
   /-- `registerQuantification`: the templates of the quantifiers, each with the path that it is under,
   its polarity, the literal of its instances where negative, and the quantifier -/
   quants : List (SmtTerm × Bool × Option SmtTerm × SmtTerm) := []
+  /-- `storeQuotientTyping`: what the clauses say, on a path, of a value of a quotient -/
+  typings : List (SmtTerm × SmtTerm × QTyping) := []
   deriving Inhabited
 
 /-- The state of the generator: the number of fresh symbols made, and the clauses. -/
@@ -330,6 +349,9 @@ structure St where
   builds : List (SmtTerm × SmtTerm) := []
   /-- `quotientReads`: the representatives read on a path, of a value -/
   reads : List ((SmtTerm × SmtTerm) × SmtTerm) := []
+  /-- `polarizedCalls`: the calls of equivalences that equalities of quotients make, with the polarity that
+  they unfold at, the latest first -/
+  polarized : List (SmtTerm × Option Bool) := []
   deriving Inhabited
 
 abbrev G := StateM St
@@ -359,7 +381,7 @@ def Clauses.all (c : Clauses) : List (SmtTerm × Tag) :=
 def callFree (o : Ops) (t : SmtTerm) : Bool :=
   !o.call t && (Inox.Fresh.argsOf t).attach.all (fun ⟨a, _⟩ => callFree o a) &&
     match t with
-    | .forall _ _ b => callFree o b
+    | .exists _ _ b => callFree o b
     | _ => true
 termination_by sizeOf t
 decreasing_by
@@ -441,6 +463,19 @@ def own {α : Type} (m : G α) : G α := do
 def quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) : G Unit :=
   modifyC fun c => { c with quants := c.quants ++ [(p, pol, inst, q)] }
 
+/-- `storeQuotientTyping`: on the path `p`, the clauses say `t` of the value `re` of a quotient. -/
+def typing (p re : SmtTerm) (t : QTyping) : G Unit :=
+  modifyC fun c => { c with typings := c.typings ++ [(p, re, t)] }
+
+/-- `polarizedCalls(fi) = if (polarizedCalls.get(fi).forall(_ == known)) known else None`: the call `d` of an
+equivalence, where it is a call of a function, unfolds at the polarity `known` of its equality, unless an
+equality at another polarity made it too. -/
+def notePolarized (o : Ops) (d : SmtTerm) (known : Option Bool) : G Unit :=
+  if o.fnCall d then
+    modify fun s => { s with polarized :=
+      (d, if (s.polarized.lookup d).all (· == known) then known else none) :: s.polarized }
+  else pure ()
+
 /-- `quotientReads`: the representative `rep` is read on the path `p` of the value `re`. -/
 def noteRead (p re rep : SmtTerm) : G Unit :=
   modify fun s => { s with reads := s.reads ++ [((p, re), rep)] }
@@ -472,23 +507,45 @@ end
 def negatedF (c : SmtTerm) : List SmtTerm := negated 1000 c
 def conjunctsF (c : SmtTerm) : List SmtTerm := conjuncts 1000 c
 
-/-- Whether a term is a quantifier, which `mentions` doesn't see into: `argsOf` has no operand of a
-binder. -/
-def isForall : SmtTerm → Bool
-  | .forall .. => true
+/-- The variables of a chain of existentials and its body. -/
+def existsVars : SmtTerm → List (native_String × SmtType) × SmtTerm
+  | .exists x T b => let (vs, b') := existsVars b; ((x, T) :: vs, b')
+  | b => ([], b)
+
+/-- The chain of existentials of the variables `vs` over `b`. -/
+def existsOf (vs : List (native_String × SmtType)) (b : SmtTerm) : SmtTerm :=
+  vs.foldr (fun (x, T) b => .exists x T b) b
+
+/-- **A quantifier, as the checker reads it**: `__eo_to_smt` reads `(forall ((x T) …) P)` as
+`(not (exists x T … (not P)))`, whose variables and body this gives. -/
+def asForall : SmtTerm → Option (List (native_String × SmtType) × SmtTerm)
+  | .not (.exists x T b) => match existsVars b with
+    | (vs, .not P) => some ((x, T) :: vs, P)
+    | _ => none
+  | _ => none
+
+/-- Whether a term is an existential, as the chain of one of a quantifier (`asForall`). -/
+def isExists : SmtTerm → Bool
+  | .exists .. => true
   | _ => false
+
+/-- Whether a term is a quantifier (`asForall`), which `mentions` doesn't see into: `argsOf` has no operand of
+a binder. -/
+def isForall (t : SmtTerm) : Bool := (asForall t).isSome
 
 /-- Whether a term is a call, an assumption or a construct that the model doesn't cover, at the
 depth `n`: what makes `exprOps.isSimple` false. -/
 def hasCall (o : Ops) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => o.call t || o.special t || isForall t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
+  | n + 1, t => o.call t || o.special t || isForall t || isExists t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
       (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => hasCall o n a
 
-/-- Whether a subterm of `t` is one that `q` says, to the depth `n`. -/
+/-- Whether a subterm of `t` is one that `q` says, to the depth `n`: not in the body of a binder, of which
+`argsOf` has no operand, nor in a quantifier (`isForall`), whose chain of existentials is no subterm of the
+source. -/
 def mentions (q : SmtTerm → Bool) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => q t || (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => mentions q n a
+  | n + 1, t => q t || (!isForall t && (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => mentions q n a)
 
 /-- `quantified`: the term has a quantifier. -/
 def quantified (c : SmtTerm) : Bool := mentions isForall 1000 c
@@ -496,7 +553,7 @@ def quantified (c : SmtTerm) : Bool := mentions isForall 1000 c
 /-- `polarized`: the encoding of the term depends on its polarity, as that of a quantifier, of an
 equality of values of a quotient, or of a call whose typing is by truth. -/
 def polarized (o : Ops) (c : SmtTerm) : Bool :=
-  mentions (fun t => isForall t || o.quotEq t || o.byTruth t) 1000 c
+  mentions (fun t => isForall t || o.quotEq t || (o.truthOf t).isSome) 1000 c
 
 /-- `hasUnguardedOperation`: a partial operation whose definedness the facts don't give. -/
 def unguarded (o : Ops) : Nat → List SmtTerm → SmtTerm → Bool
@@ -563,6 +620,32 @@ def recOp (o : Ops) (r : SmtTerm → G SmtTerm) (p : SmtTerm) (fs : List SmtTerm
     | none => pure res
   | none => pure res
 
+/-- The case of the calls typed by truth (`case fi: FunctionInvocation if (pol.isDefined || exactlyTyped(fi.tfd)) &&
+typingByTruth(fi.tfd, fi.args).isDefined`): the call of what `r` makes of the arguments, with the failure of its
+guard as `recOp` has it, and where its polarity is known, the refinement that its truth there gives, which `rq`
+makes at the polarity `true` (`storeTypingByTruth`); where it isn't, the refinement where it holds, which `rq`
+makes at none, holds where the call does and fails where it doesn't. -/
+def recTruth (o : Ops) (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
+    (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) : G SmtTerm := do
+  let call ← recOp o r p fs e
+  match o.truthOf call with
+  | none => pure call
+  | some (h, fl) =>
+    match pol with
+    | some true => do
+      let t ← rq h (some true)
+      G.guarded p (.imp call t) ("function-invocation", "typing-by-truth")
+      pure call
+    | some false => do
+      let t ← rq fl (some true)
+      G.guarded p (.imp (.not call) t) ("function-invocation", "typing-by-truth")
+      pure call
+    | none => do
+      let t ← rq h none
+      G.guarded p (.imp call t) ("function-invocation", "typing-by-truth")
+      G.guarded p (.imp (.not call) (.not t)) ("function-invocation", "typing-by-truth")
+      pure call
+
 /-- The case of the constructions with an invariant (`case adt: ADT if guard(adt).isDefined`): the
 construction of what `r` makes of the arguments, bound to a fresh symbol that the path `p` defines
 as it, and, unless the facts `fs` hold the guard, the failure of the invariant of that symbol, which
@@ -604,14 +687,14 @@ def quotRep (o : Ops) (p re : SmtTerm) : G SmtTerm := do
     G.noteRead p re rep
     pure rep
 
-/-- The variables of nested quantifiers and their body. -/
-def forallVars : SmtTerm → List (native_String × SmtType) × SmtTerm
-  | .forall x T b => let (vs, b') := forallVars b; ((x, T) :: vs, b')
-  | b => ([], b)
+/-- The variables of a quantifier and its body (`asForall`); none of a term that is not one. -/
+def forallVars (q : SmtTerm) : List (native_String × SmtType) × SmtTerm := (asForall q).getD ([], q)
 
-/-- The quantifier of the variables `vs` over `b`. -/
+/-- The quantifier of the variables `vs` over `b`, as the checker reads it (`asForall`). -/
 def mkForall (vs : List (native_String × SmtType)) (b : SmtTerm) : SmtTerm :=
-  vs.foldr (fun (x, T) b => .forall x T b) b
+  match vs with
+  | [] => b
+  | (x, T) :: vs => .not (.exists x T (existsOf vs (.not b)))
 
 /-- Whether the variable `x` of sort `T` occurs in a term, to the depth `n`. -/
 def mentionsVar (x : native_String) (T : SmtType) : Nat → SmtTerm → Bool
@@ -671,6 +754,20 @@ def recForall (o : Ops) (r : SmtTerm → SmtTerm → Option Bool → G SmtTerm) 
       G.quant ni true none fa
       pure inst
   pure (andC res)
+
+/-- **A term as Inox prints it in a meaning** (`builder.abstracted`): a quantifier that `rec` reaches at the
+polarity `true` is printed as what its conjuncts are in the source, `(assume q true)` for each conjunct with
+variables, which the checker reads as `true`, and the conjunct for each without. Negations flip the polarity,
+conjunctions and disjunctions keep it; the rest is printed as it is. -/
+def absQ (o : Ops) (pos : Bool) : SmtTerm → SmtTerm
+  | .not x =>
+    if pos && isForall (.not x) then
+      let (vs, b) := forallVars (o.liftAsm (.not x)).2
+      andC ((forallConjuncts o vs b).map fun (c, args) => if args.isEmpty then c else .Boolean true)
+    else .not (absQ o (!pos) x)
+  | .and x y => .and (absQ o pos x) (absQ o pos y)
+  | .or x y => .or (absQ o pos x) (absQ o pos y)
+  | e => e
 
 /-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
 def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
@@ -897,6 +994,19 @@ def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm
 
 end G
 
+/-- The last cases of `rec`, of a term that is none of the others, where `r` makes what its subterms are and
+`rq` what a term is at a polarity: a read of the representative of a quotient (`quotientRepresentation`), a call
+typed by truth where its polarity is known or its function is exactly typed (`recTruth`), a construction of a
+quotient or with an invariant (`recCons`), and any other operation (`recOp`). -/
+def recTail (o : Ops) (r : SmtTerm → G SmtTerm) (rq : SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm)
+    (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) : G SmtTerm :=
+  match o.quotArg e with
+  | some x => do pure (o.reselect e (← quotRep o p (← r x)))
+  | none =>
+  if (pol.isSome || o.exactly e) && (o.truthOf e).isSome then recTruth o r rq p fs e pol
+  else if (o.classOf e).isSome || (o.partialFns && o.construction e && (o.guard e).isSome) then recCons o r p fs e
+  else recOp o r p fs e
+
 mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
 is in the clauses, at the polarity `pol`, to the depth `n`. -/
@@ -910,9 +1020,10 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       if o.partialFns && quantified c then do
         -- the failure literal of an assumption of a quantifier is free on its path: the
         -- condition holds where it doesn't fail
+        -- its meaning is printed with the quantifiers of the condition as the source has them (`absQ`)
         let f ← G.fresh o "fail" .Bool
-        G.guarded p (.eq f (andC [p, .not c])) meantTag
-        G.meaning f (andC [p, .not c])
+        G.guarded p (.eq f (andC [p, .not (absQ o true c)])) meantTag
+        G.meaning f (andC [p, .not (absQ o true c)])
         G.noteFailure f
         G.defn (.imp f p) ("assume", "failure-path")
         let h ← G.fresh o "b" .Bool
@@ -944,7 +1055,9 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
     | some (marks, b) => recLets o n p fs marks b pol
     | none =>
     match e with
-    | .not x => do pure (.not (← rec o n p fs x (pol.map (!·))))
+    | .not x =>
+      if isForall (.not x) then recForall o (fun p a pol => rec o n p fs a pol) p (.not x) pol
+      else do pure (.not (← rec o n p fs x (pol.map (!·))))
     | .imp l r =>
       if !isSimple o fs e then recOr o n p fs [.not l, r] pol
       else do pure (impliesC 1000 (← rec o n p fs l none) (← rec o n p fs r none))
@@ -970,7 +1083,6 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1
       G.meaning r (.ite c' t' el')
       pure r
-    | .forall _ _ _ => recForall o (fun p a pol => rec o n p fs a pol) p e pol
     | e =>
       match e, o.quotEq e with
       | .eq a b, true => do
@@ -981,18 +1093,20 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
         let qe ← G.fresh o "qe" .Bool
         G.guarded p (.eq qe (.eq re1 re2)) ("equals", "definition")
         G.meaning qe (.eq re1 re2)
+        -- the representatives are read once, here (`rep`, `q`), or are those that the values are built
+        -- from (`abs`)
         let r1 ← rec o n p fs (o.repSel re1) none
         let r2 ← rec o n p fs (o.repSel re2) none
-        let d ← rec o n p fs (o.eqvCall e r1 r2) none
+        -- an equivalence that quantifies is called at the polarity of the equality, where it is known, so
+        -- that its quantifiers are instantiated or skolemized and not both; one that is inlined is called
+        -- at none
+        let known := if o.quantEqv e then pol else none
+        let d ← rec o n p fs (o.eqvCall e r1 r2) (if o.inlinedEqv e then none else known)
+        G.notePolarized o d known
         G.guarded p (.eq qe d) ("equals", "quotient-equality")
+        G.typing p re1 (.compared re2 known)
         pure qe
-      | _, _ =>
-      match o.quotArg e with
-      | some x => do pure (o.reselect e (← quotRep o p (← rec o n p fs x none)))
-      | none =>
-      if (o.classOf e).isSome || (o.partialFns && o.construction e && (o.guard e).isSome) then
-        recCons o (fun a => rec o n p fs a none) p fs e
-      else recOp o (fun a => rec o n p fs a none) p fs e
+      | _, _ => recTail o (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs e pol
 
 /-- The `Let` case: the variables of `marks` in turn, each bound to what its value is, or to a
 symbol defined as that, in `b`. -/
@@ -1075,16 +1189,16 @@ def termSize (t : SmtTerm) : Nat := 1 + ((Inox.Fresh.argsOf t).attach.map fun �
 termination_by sizeOf t
 decreasing_by exact Inox.Fresh.argsOf_lt ‹_›
 
-/-- The depth to which the generator walks `e`: enough for each of its cases (`rec` takes one level for
+/-- The depth to which the generator walks `e`, at least (the templates take any fuel from it on): enough for each of its cases (`rec` takes one level for
 each subterm, and `andChain` and `orChain` one for each operand before the next). -/
 def genFuel (e : SmtTerm) : Nat := 3 * termSize e + 1
 
 /-- The clauses of the template of the expression `e` under the blocker `start`, as
 `mkClauses0` makes them (`(=> start p)`, the root), with the failures asserted not to hold, as the
 templates of formulas do (`Template.encode`), and the number of fresh symbols that they make. -/
-def genClauses (o : Ops) (start e : SmtTerm) (pol : Option Bool := some true) (next : Nat := 0) :
-    Clauses × Nat :=
-  let (p, s) := (rec o (genFuel e) start [] e pol).run { next }
+def genClauses (o : Ops) (start e : SmtTerm) (pol : Option Bool := some true) (next : Nat := 0)
+    (fuel : Nat := genFuel e) : Clauses × Nat :=
+  let (p, s) := (rec o fuel start [] e pol).run { next }
   let c := s.clauses
   ({ c with guarded := c.guarded ++ [(start, p, ("root", "holds"))],
             defs := c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next)
@@ -1093,8 +1207,9 @@ def genClauses (o : Ops) (start e : SmtTerm) (pol : Option Bool := some true) (n
 call `call`: `(=> start (= call p))`, or where the function may fail (`failing`), `(=> start (=> (not
 fails) (= call p)))` with the literal `fails` of its failure (`FunctionTemplates.scala`). Its failures
 are not asserted not to hold: they define whether the call fails. -/
-def genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat := 0) : Clauses × Nat :=
-  let (p, s) := (rec o (genFuel e) start [] e none).run { next }
+def genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat := 0) (fuel : Nat := genFuel e) :
+    Clauses × Nat :=
+  let (p, s) := (rec o fuel start [] e none).run { next }
   let c := s.clauses
   let fails := o.fresh s.next "fails" .Bool
   let result := if failing then SmtTerm.imp (.not fails) (.eq call p) else .eq call p
@@ -1107,9 +1222,9 @@ of its instances; where its evaluation may fail (`failing`), `p` is `(or p fails
 `fails` of its failure (`orOf`, as Inox's `Or` prints), and its failures are not asserted not to hold.
 An instance is the template at the arguments of a matcher, under the blocker of the matcher, and a
 counterexample is the negative template at fresh values. -/
-def genQuant (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (next : Nat := 0) :
-    Clauses × Nat :=
-  let (p, s) := (rec o (genFuel e) start [] e none).run { next }
+def genQuant (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (next : Nat := 0)
+    (fuel : Nat := genFuel e) : Clauses × Nat :=
+  let (p, s) := (rec o fuel start [] e none).run { next }
   let c := s.clauses
   let fails := o.fresh s.next "fails" .Bool
   let body := SmtTerm.imp dom (if failing then orOf [p, fails] else p)
@@ -1141,9 +1256,9 @@ def rankClauses (o : Ops) (rank : SmtTerm → Option SmtTerm) (self diverges sta
 
 /-- The clauses of a body with its rank clauses. -/
 def genBodyRanked (o : Ops) (rank : SmtTerm → Option SmtTerm) (self diverges start call e : SmtTerm)
-    (failing : Bool) (next : Nat := 0) : Clauses × Nat × List (SmtTerm × Tag) :=
-  let (p, s) := (rec o (genFuel e) start [] e none).run { next }
-  let (c, n) := genBody o start call e failing next
+    (failing : Bool) (next : Nat := 0) (fuel : Nat := genFuel e) : Clauses × Nat × List (SmtTerm × Tag) :=
+  let (p, s) := (rec o fuel start [] e none).run { next }
+  let (c, n) := genBody o start call e failing next fuel
   (c, n, rankClauses o rank self diverges start p s.clauses)
 
 end Inox.Rules.Coverage.Gen

@@ -1047,6 +1047,8 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
     Free P (o.eqvCall e r1 r2)
   /-- the assumptions lifted out of a quantifier, and what is left of it, are parts of it -/
   lift : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e, Free P e → (∀ a ∈ (o.liftAsm e).1, Free P a) ∧ Free P (o.liftAsm e).2
+  /-- what the refinement of a call typed by truth says mentions only what the call does -/
+  truth : ∀ (P : SmtTerm → Prop), Leafy P → ∀ t h f, o.truthOf t = some (h, f) → Free P t → Free P h ∧ Free P f
   /-- the calls are those of the context, which are applications -/
   call : ∀ t, o.fnCall t = X.isCall t
   /-- whether an application is a call depends only on its function and its number of arguments -/
@@ -1526,10 +1528,10 @@ theorem okAt_mapMα {α : Type} {k : Nat} {f : α → G SmtTerm} :
     · exact hb.grows g2
     · exact hbs r hr
 
-/-- A quantifier over a term that mentions no symbol of no stored meaning mentions none either. -/
-theorem free_unclosed_forall {s : St} {x : native_String} {T : SmtType} {b : SmtTerm}
-    (hb : Free (Unclosed X s) b) : Free (Unclosed X s) (.forall x T b) := by
-  have hn : ¬ Unclosed X s (.forall x T b) := fun ⟨_, _, d, hn, hm, hc⟩ => by
+/-- An existential over a term that mentions no symbol of no stored meaning mentions none either. -/
+theorem free_unclosed_exists {s : St} {x : native_String} {T : SmtType} {b : SmtTerm}
+    (hb : Free (Unclosed X s) b) : Free (Unclosed X s) (.exists x T b) := by
+  have hn : ¬ Unclosed X s (.exists x T b) := fun ⟨_, _, d, hn, hm, hc⟩ => by
     have := seen_of_occurs hm hb (by simpa [Occurs, mentionsName] using hn)
     rcases hc with hc | hc
     · exact hc this.1
@@ -1537,12 +1539,12 @@ theorem free_unclosed_forall {s : St} {x : native_String} {T : SmtType} {b : Smt
   refine ⟨hn, by simp [argsOf], fun c hc => ?_⟩
   simp only [bodiesOf, List.mem_singleton] at hc; subst hc; exact hb
 
-theorem free_unclosed_mkForall {s : St} {b : SmtTerm} (hb : Free (Unclosed X s) b) :
-    ∀ vs : List (native_String × SmtType), Free (Unclosed X s) (mkForall vs b)
-  | [] => hb
-  | (x, T) :: vs => by
-    simp only [mkForall, List.foldr_cons]
-    exact free_unclosed_forall (free_unclosed_mkForall hb vs)
+/-- A quantifier over a term that mentions no symbol of no stored meaning mentions none either. -/
+theorem free_unclosed_mkForall {s : St} {b : SmtTerm} (hb : Free (Unclosed X s) b)
+    (vs : List (native_String × SmtType)) : Free (Unclosed X s) (mkForall vs b) :=
+  mkForall_up (fun _ h => ⟨fun hu => by simp [Unclosed, argsOf] at hu, fun a ha => by
+      simp only [argsOf, List.mem_singleton] at ha; subst ha; exact h, by simp [bodiesOf]⟩)
+    (fun _ _ _ h => free_unclosed_exists h) hb
 
 /-- **The other operators keep the state**, when their arguments do. -/
 theorem okAt_recOp {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : SmtTerm → G SmtTerm} {p : SmtTerm}
@@ -1650,6 +1652,18 @@ theorem okAt_noteRead {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) {rep :
   · exact hs.reads x hx
   · exact hr
 
+theorem okAt_notePolarized {k : Nat} {s : St} (hs : Inv2 X s) (o : Ops) (d : SmtTerm) (kn : Option Bool) :
+    OkAt X k s (G.notePolarized o d kn) (fun _ _ => True) := by
+  unfold G.notePolarized
+  split
+  · exact ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, hs.builds, hs.reads, hs.young, hs.calls, hs.heads, hs.pathsLt,
+      hs.defsLt, hs.guards⟩, grows_of_clauses (Nat.le_refl _) rfl, trivial⟩
+  · exact okAt_pure hs trivial
+
+theorem okAt_typing {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) (t : QTyping) :
+    OkAt X k s (G.typing p re t) (fun _ _ => True) :=
+  okAt_modifyC hs rfl rfl rfl (fun _ h => .inl h)
+
 theorem okAt_get {k : Nat} {s : St} (hs : Inv2 X s) : OkAt X k s (get : G St) (fun s' st => st = s') :=
   ⟨hs, Grows.refl k s, rfl⟩
 
@@ -1737,6 +1751,64 @@ theorem okAt_recCons {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : Sm
   · exact okAt_pure hs5 hv5
 
 theorem not_eqForm_imp {a b : SmtTerm} : ¬ EqForm X (.imp a b) := fun ⟨_, _, _, h, _⟩ => by cases h
+
+/-- The call typed by truth is known, and so are the clauses of its refinement. -/
+theorem okAt_recTruth {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : SmtTerm → G SmtTerm}
+    {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hp : Free (Unclosed X s) p) (he : Known X s e)
+    (hr : ∀ a ∈ argsOf e, ∀ s', Inv2 X s' → Grows X s.next s s' → OkAt X s.next s' (r a) (fun s'' r => Known X s'' r))
+    (hq : ∀ a q s', Inv2 X s' → Grows X s.next s s' → Known X s' a →
+      OkAt X s.next s' (rq a q) (fun s'' r => Known X s'' r)) :
+    OkAt X s.next s (recTruth o r rq p fs e pol) (fun s' r => Known X s' r) := by
+  unfold recTruth
+  refine okAt_bind (okAt_recOp hG hs hp he hr) fun s1 call hs1 g1 hc => ?_
+  split
+  · exact okAt_pure hs1 hc
+  · next h fl ht =>
+    obtain ⟨hh, hf⟩ := hG.truth _ (bad_leaf hG s1) _ _ _ ht hc
+    split
+    · refine okAt_bind (hq _ _ s1 hs1 g1 hh) fun s2 t hs2 g2 htt => ?_
+      have hk : Known X s2 (.imp call t) := free_imp (bad_leaf hG s2) (Known.grows g2 hc) htt
+      exact okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows (g1.trans g2) hp) (.inl hk)
+        (fun _ => CallsKnown.of_known hk) (.of_known hs2 hk)) fun s3 _ hs3 g3 _ =>
+        okAt_pure hs3 (Known.grows (g2.trans g3) hc)
+    · refine okAt_bind (hq _ _ s1 hs1 g1 hf) fun s2 t hs2 g2 htt => ?_
+      have hk : Known X s2 (.imp (.not call) t) :=
+        free_imp (bad_leaf hG s2) (free_not (bad_leaf hG s2) (Known.grows g2 hc)) htt
+      exact okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows (g1.trans g2) hp) (.inl hk)
+        (fun _ => CallsKnown.of_known hk) (.of_known hs2 hk)) fun s3 _ hs3 g3 _ =>
+        okAt_pure hs3 (Known.grows (g2.trans g3) hc)
+    · refine okAt_bind (hq _ _ s1 hs1 g1 hh) fun s2 t hs2 g2 htt => ?_
+      have hk : Known X s2 (.imp call t) := free_imp (bad_leaf hG s2) (Known.grows g2 hc) htt
+      refine okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows (g1.trans g2) hp) (.inl hk)
+        (fun _ => CallsKnown.of_known hk) (.of_known hs2 hk)) fun s3 _ hs3 g3 _ => ?_
+      have hk' : Known X s3 (.imp (.not call) (.not t)) :=
+        free_imp (bad_leaf hG s3) (free_not (bad_leaf hG s3) (Known.grows (g2.trans g3) hc))
+          (free_not (bad_leaf hG s3) (Known.grows g3 htt))
+      exact okAt_bind (okAt_guarded hG hs3 _ (free_unclosed_grows ((g1.trans g2).trans g3) hp) (.inl hk')
+        (fun _ => CallsKnown.of_known hk') (.of_known hs3 hk')) fun s4 _ hs4 g4 _ =>
+        okAt_pure hs4 (Known.grows ((g2.trans g3).trans g4) hc)
+
+/-- The last cases of `rec` make known terms from known ones. -/
+theorem okAt_recTail {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : SmtTerm → G SmtTerm}
+    {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hp : Free (Unclosed X s) p) (he : Known X s e)
+    (hr : ∀ a s', Inv2 X s' → Grows X s.next s s' → Known X s' a →
+      OkAt X s.next s' (r a) (fun s'' r => Known X s'' r))
+    (hq : ∀ a q s', Inv2 X s' → Grows X s.next s s' → Known X s' a →
+      OkAt X s.next s' (rq a q) (fun s'' r => Known X s'' r)) :
+    OkAt X s.next s (recTail o r rq p fs e pol) (fun s' r => Known X s' r) := by
+  unfold recTail
+  split
+  · next x hx =>
+    exact okAt_bind (hr x s hs (Grows.refl _ _) (hG.quotArg _ (bad_leaf hG s) _ _ hx he))
+      fun s1 x' hs1 g1 hx' => okAt_bind (okAt_quotRep hG hs1 g1.next (free_unclosed_grows g1 hp) hx')
+      fun s2 r hs2 g2 hr => okAt_pure hs2 (hG.reselect _ (bad_leaf hG s2) _ _ (Known.grows (g1.trans g2) he) hr)
+  · split
+    · exact okAt_recTruth hG hs hp he (fun a ha s' hs' g' => hr a s' hs' g' (Known.grows g' (he.arg ha))) hq
+    · split
+      · exact okAt_recCons hG hs hp he fun a s' hs' g' ha => hr a s' hs' g' ha
+      · exact okAt_recOp hG hs hp he fun a ha s' hs' g' => hr a s' hs' g' (Known.grows g' (he.arg ha))
 
 theorem shortAnd_imp (a : native_String) (A : SmtType) (c : native_String) (C : SmtType) :
     impliesC 1000 (notC (.UConst a A)) (notC (.UConst c C)) = .imp (.not (.UConst a A)) (.not (.UConst c C)) := rfl

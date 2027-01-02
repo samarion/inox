@@ -1895,14 +1895,23 @@ def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
     if ((ctxOver vs (fvT c.T)).isNone || !tyEq 100 (erase c.T) c.T) && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
-/-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, whose arguments have
-other such constants, with the definitions of these in their places. -/
+/-- The definitions `defs` of constants as data, other than Booleans: as constructions, fields or conditionals. -/
+def dataConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  defs.filter fun d => (match d.1 with
+    | .UConst _ .Bool => false
+    | _ => true) && match smtHead d.2 with
+    | .DtCons _ _ _ | .DtSel _ _ _ _ | .ite _ _ _ => true
+    | _ => false
+
+/-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, and
+those as data (`dataConsts`), such as of a bag that a lambda captures, with the definitions of the constants in them in
+their places, where there are any. -/
 def nestedConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  let ds := defs.filter fun d => (match d.1 with
+  let ds := (defs.filter fun d => (match d.1 with
     | .UConst _ .Int => true
     | _ => false) && (match smtHead d.2 with
     | .UConst _ _ => true
-    | _ => false)
+    | _ => false)) ++ dataConsts defs
   let σ := Inox.Rules.bindsOf ds
   ds.filterMap fun d => let t := Inox.Rules.normT σ 8 d.2; if t = d.2 then none else some (d.1, t)
 
@@ -1916,7 +1925,8 @@ theorem nestedConsts_ok {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (h : D
   split at hp
   · cases hp
   cases hp
-  have hds : ∀ d ∈ ds, __smtx_model_eval M d.1 = __smtx_model_eval M d.2 := fun d hd => h d (List.mem_filter.mp hd).1
+  have hds : ∀ d ∈ ds, __smtx_model_eval M d.1 = __smtx_model_eval M d.2 := fun d hd =>
+    (List.mem_append.mp hd).elim (fun hd => h d (List.mem_filter.mp hd).1) fun hd => h d (List.mem_filter.mp hd).1
   refine (hds d hd).trans (Inox.Rules.eval_normT (fun e he => ?_) 8 d.2).symm
   obtain ⟨d', hd', he⟩ := List.mem_filterMap.mp he
   split at he

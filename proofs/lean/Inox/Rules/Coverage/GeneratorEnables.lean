@@ -22,8 +22,9 @@ The intended model check (`intendedCheck`, in `rulesCheck`) asks of each `Enable
 means its calls (`isCyc`) that its blockers reach them (`enablesSemBP`, `LoopCut.enablesMeant_iff`).
 `enablesSemBP_of_printed` gives that for a certificate whose instances are printed from the generator's
 templates through one view each, with the rows as the check reads them: expanded (`PrintedInstance`,
-`PrintedExp`, `PrintedThroughViews`), where the conditions and calls of the bodies are kept (`KeptConds`,
-`KeptCalls`).
+`PrintedExp`, `PrintedThroughViews`); the sites of the merged calls are those of the paths or accepted by
+the check of merged calls (`MergedSitesOk`), which the lemmas on sites give where the ways to the calls of the
+bodies are kept (`KeptWays`).
 -/
 
 namespace Inox.Rules.Coverage.Gen
@@ -47,10 +48,12 @@ structure PrintedInstance where
   sts : List Extend.Step
   e : Equation
   lhs : SmtTerm
+  /-- the fuel of the run: any from `genFuel e₀` on -/
+  fuel : Nat := genFuel e₀
 
 /-- The generator's run on the body of the instance. -/
 abbrev PrintedInstance.run (I : PrintedInstance) : SmtTerm × St :=
-  (Gen.rec I.o (genFuel I.e₀) I.start [] I.e₀ none).run ({ next := I.next } : St)
+  (Gen.rec I.o I.fuel I.start [] I.e₀ none).run ({ next := I.next } : St)
 
 /-- The sites that the generator lists for the body of the instance. -/
 abbrev PrintedInstance.sites (I : PrintedInstance) : List (SmtTerm × SmtTerm) :=
@@ -62,18 +65,18 @@ abbrev PrintedInstance.σ (I : PrintedInstance) (j : SmtTerm × SmtTerm) : List 
 
 /-- The clauses of the template of a body and those of the generator's run on it have the same meanings that the
 checker defines: the clause of the body is none of the merge. -/
-theorem mergedMeanings_genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat) :
-    mergedMeanings (genBody o start call e failing next).1 =
-      mergedMeanings ((Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St)).2.clauses := by
-  have hs : mergedSymbols (genBody o start call e failing next).1 =
-      mergedSymbols ((Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St)).2.clauses := by
+theorem mergedMeanings_genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next fuel : Nat) :
+    mergedMeanings (genBody o start call e failing next fuel).1 =
+      mergedMeanings ((Gen.rec o fuel start [] e none).run ({ next := next } : St)).2.clauses := by
+  have hs : mergedSymbols (genBody o start call e failing next fuel).1 =
+      mergedSymbols ((Gen.rec o fuel start [] e none).run ({ next := next } : St)).2.clauses := by
     unfold genBody
-    rcases (Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St) with ⟨p, s⟩
+    rcases (Gen.rec o fuel start [] e none).run ({ next := next } : St) with ⟨p, s⟩
     simp [mergedSymbols, List.filterMap_append]
   unfold mergedMeanings
   rw [hs]
   unfold genBody
-  rcases (Gen.rec o (genFuel e) start [] e none).run ({ next := next } : St) with ⟨p, s⟩
+  rcases (Gen.rec o fuel start [] e none).run ({ next := next } : St) with ⟨p, s⟩
   rfl
 
 /-- **The meanings of the template are the certificate's only definitions of their symbols**: each `define` step of
@@ -92,7 +95,7 @@ the equation of the body among those of the certificate. -/
 structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   hyp : Hyp I.o
   tame : (NoCall I.o I.e₀ ∧ LetsOk I.o I.e₀) ∨ Tame I.o I.e₀
-  printed : PrintedExp I.w I.v (genBody I.o I.start I.call I.e₀ I.failing I.next).1 I.sts
+  printed : PrintedExp I.w I.v (genBody I.o I.start I.call I.e₀ I.failing I.next I.fuel).1 I.sts
   homo : Homo I.v
   vstart : I.v I.start = I.w I.start
   start : ∃ s T, I.w I.start = .UConst s T
@@ -101,6 +104,8 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   means : I.MeansOk r
   /-- the two views agree on the subterms of the body, which mentions no symbol of the template -/
   wv : ∀ x, SubIn I.e₀ x → I.w (plainOf x) = I.v (plainOf x)
+  /-- the run's fuel is at least the model's -/
+  fuelOk : genFuel I.e₀ ≤ I.fuel
 
 /-- **The first definition of the symbol of a meaning, among steps of the certificate that contain the instance's,
 is the printed meaning.** -/
@@ -183,8 +188,8 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
   · exact .inl h
   have ok := hp.1 I hI
   have hms : MSite I.o I.start I.e₀ I.run.2.clauses g fi :=
-    bodySites_msite ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
-      (ok.tame.imp id fun h => ⟨h.relax, hD I hI h⟩) I.next (hfr I hI) _ hs
+    bodySites_msite_at ok.hyp (hR I hI).choose_spec.choose_spec.1 (hR I hI).choose_spec.choose_spec.2 (hRp I hI)
+      (ok.tame.imp id fun h => ⟨h.relax, hD I hI h⟩) I.next (hfr I hI) I.fuel ok.fuelOk _ hs
   rcases hm I hI ok pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms with hr | hM
   · by_cases hcl : clashK ((pathsSemP (pathsOf r) (semTargets r) pre).withNorm
         ((pathsSemP (pathsOf r) (semTargets r) pre).under (__eo_to_smt b))) = true

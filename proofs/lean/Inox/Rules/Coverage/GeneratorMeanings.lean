@@ -71,10 +71,10 @@ theorem ret_mapM {f : SmtTerm → G SmtTerm} : ∀ {l : List SmtTerm}, (∀ a �
     rw [List.mapM_cons]
     refine ret_bind (h a (by simp)) (ret_bind (ret_mapM fun a ha => h a (by simp [ha])) (ret_pure _))
 
-/-- The operators that `rec` walks by `recOp`: not quantifiers, which `recForall` encodes by their
-instances. -/
+/-- The operators that `rec` walks by `recOp`: not negations, nor so quantifiers, which `recForall` encodes by
+their instances, nor existentials, which are special. -/
 def opCase : SmtTerm → Bool
-  | .not _ | .imp _ _ | .and _ _ | .or _ _ | .ite _ _ _ | .forall _ _ _ => false
+  | .not _ | .imp _ _ | .and _ _ | .or _ _ | .ite _ _ _ | .exists _ _ _ => false
   | _ => true
 
 /-- The conditions that `rec`, with the facts `fs`, gives back as they are: operators (`recOp`), calls
@@ -83,7 +83,7 @@ that `andC`, `orC` and `impliesC` rebuild as they are. -/
 inductive Keep (o : Ops) (fs : List SmtTerm) : SmtTerm → Prop
   | op {e : SmtTerm} : o.special e = false → assumeOf e = none → letOf e = none → opCase e = true →
       Plainly o e → (∀ a ∈ argsOf e, Keep o fs a) → Keep o fs e
-  | not {x : SmtTerm} : o.special (.not x) = false → Keep o fs x → Keep o fs (.not x)
+  | not {x : SmtTerm} : o.special (.not x) = false → isForall (.not x) = false → Keep o fs x → Keep o fs (.not x)
   | ite {c a b : SmtTerm} : o.special (.ite c a b) = false → assumeOf (.ite c a b) = none →
       letOf (.ite c a b) = none → isSimple o fs (.ite c a b) = true → Keep o fs (.ite c a b)
   | and {x y : SmtTerm} : o.special (.and x y) = false →
@@ -134,19 +134,20 @@ theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte, ha, hl]
-      obtain ⟨hq, hqa, hcl, hk⟩ := hpl
+      have hq := hpl.1
       split
-      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      all_goals try simp only [hq]
+      all_goals try rw [recTail_plain hpl]
       all_goals first
         | (simp [opCase] at hc; done)
         | exact ret_recOp fun a h => ih a h n p none (hf.arg h)
-  | @not x hs _ ih =>
+  | @not x hs hfa _ ih =>
     intro n p pol hf
     cases n with
     | zero => rw [rec]; exact ret_floor (hf.resolve_right (by omega)) _
     | succ n =>
       unfold rec
-      simp only [hs, Bool.false_eq_true, ↓reduceIte]
+      simp only [hs, Bool.false_eq_true, ↓reduceIte, hfa]
       exact ret_bind (ih n p _ (hf.arg (by simp [argsOf]))) (ret_pure _)
   | @ite c a b hs ha hl hsim =>
     intro n p pol hf
@@ -313,8 +314,14 @@ def KeptLit (o : Ops) (neg : SmtTerm → Bool) (l : SmtTerm × Bool) : Prop :=
     (l.2 = false → neg l.1 = true ∧ (∀ x ∈ orFlat l.1, NegOk x ∧ ∀ z ∈ orFlat x, NegOk z) ∧
       ∀ fs, Keep o fs (orC [l.1]))
 
+theorem plainly_bool (hO : Hyp o) (b : Bool) : Plainly o (.Boolean b) := by
+  refine ⟨?_, hO.noQuotArg _, hO.noClass _, hO.noInv _, hO.truth_of_app fun _ _ h => by cases h⟩
+  cases h : o.quotEq (.Boolean b)
+  · rfl
+  · obtain ⟨_, _, h'⟩ := hO.quotEqEq _ h; cases h'
+
 theorem keep_bool (hO : Hyp o) (b : Bool) (fs : List SmtTerm) : Keep o fs (.Boolean b) :=
-  .op (hO.specialBool b) rfl rfl rfl (hO.plainly _) (by simp [argsOf])
+  .op (hO.specialBool b) rfl rfl rfl (plainly_bool hO b) (by simp [argsOf])
 
 theorem orC_not (y : SmtTerm) : orC [.not y] = .not y := by
   rw [orC_eq]
@@ -436,11 +443,16 @@ theorem dec_of_orRun (hO : Hyp o) (hF : NoFalse K) (hw : Homo w) {g : List SmtTe
       rw [this, hw.bool] at hc; exact absurd hc (not_holds_false hF)
   · exact dec_of_negs hF hw (hB K w hF hw hc) hq hl hu hn
 
+theorem Keep.notForall {o : Ops} {fs : List SmtTerm} {y : SmtTerm} (h : Keep o fs y) : isForall (.not y) = false := by
+  cases h with
+  | op _ _ _ hc => cases y <;> simp_all [opCase, isForall, asForall]
+  | _ => simp [isForall, asForall]
+
 theorem keep_orC_lit (hO : Hyp o) {neg : SmtTerm → Bool} {q : SmtTerm} {l : SmtTerm × Bool} (hl : l ∈ orLits q)
     (hk : KeptLit o neg l) : ∀ fs, Keep o fs (orC [q]) := by
   rcases mem_orLits hl with rfl | ⟨y, rfl, rfl⟩
   · exact hk.2.2.2 rfl |>.2.2
-  · intro fs; rw [orC_not]; exact .not (hO.specialNot y) (hk.1 fs)
+  · intro fs; rw [orC_not]; exact .not (hO.specialNot y) (hk.1 fs).notForall (hk.1 fs)
 
 /-- **The links of the conditions that the generator keeps**: the source conditions that a site is under are
 kept (`KeptLit`); the runs of the groups of the operands of the conjunctions and disjunctions give the rest

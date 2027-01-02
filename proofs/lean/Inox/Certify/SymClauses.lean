@@ -1153,7 +1153,7 @@ def symElemsX (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List 
   let ts := stepSubterms r
   let cs := (symCallees r L ts ++ (symLows R r L Q es).map (·.2)).filter fun p =>
     repKind es.contains p.2.2.2.1 && (wrapsIn p.2.2.2.1).all (tauWrap L)
-  elemClausesWith (dataOf r) (sigsR r) (queryVars r) (termTy (cs.map fun p => (p.1, p.2.1, p.2.2.2.2)))
+  elemClausesWith (dataOf r) (sigsR r) (queryVars r) (elemMemTy (cs.map fun p => (p.1, p.2.1, p.2.2.2.2)))
     (quotClasses R r L Q es) (elemInvs R r L es) (stepDefs r) ts
 
 /-- **The clauses `symElemsX` hold** in the intended models of a solution of the query that a solution of the input

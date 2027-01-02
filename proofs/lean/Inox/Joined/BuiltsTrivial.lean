@@ -1381,11 +1381,7 @@ theorem builts_of_trivB {O : Oracle} {R : InputRead} (h : builtsTrivB R = true) 
         (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }
           (({ R with interps := is } : InputRead).Answers O)) (fun _ => none) [B]
         (({ R with interps := is } : InputRead).Answers O)
-        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
-          Inox.Quotient.CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O
-            ({ R with interps := is } : InputRead).program
-            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O
-              ({ R with interps := is } : InputRead).program) f) := by
+        (linkI (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }) := by
   intro B hB
   obtain ⟨hf, -, tparams, params, pts, ret, body, body0, body1, rs, hl, ht, -, hrs, hr, hsb, -, -, -, -, -, hpc, -⟩ := hB
   rw [← builtsTrivB_interps R is] at h
@@ -1413,11 +1409,7 @@ theorem builts_of_okB {O : Oracle} {R : InputRead} {T : List Id} (h : builtsOkB 
         (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }
           (({ R with interps := is } : InputRead).Answers O)) (fun _ => none) [B]
         (({ R with interps := is } : InputRead).Answers O)
-        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
-          Inox.Quotient.CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O
-            ({ R with interps := is } : InputRead).program
-            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O
-              ({ R with interps := is } : InputRead).program) f) := by
+        (linkI (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }) := by
   intro B hB hm
   obtain ⟨-, -, tparams, params, pts, ret, body, body0, body1, rs, hl, ht, -, hrs, hr, hsb, -, -, -, -, -, hpc, -⟩ := hB
   have h' : builtsOkB ({ R with interps := is } : InputRead).program T = true := by

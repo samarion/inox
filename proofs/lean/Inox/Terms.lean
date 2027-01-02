@@ -1731,6 +1731,11 @@ structure TermSteps where
   /-- what the query assumes of `true` of the sets that their typings take elements out of
   (`assumeSplit`) -/
   splits : List Term := []
+  /-- for each rule, the template of its instance and the values that the instance gives the template's
+  symbols (`Checked.unfolds`), and the parameters and clauses of the templates (`Checked.templateClauses`),
+  as the certificate prints them: an instance's clauses are those of its template at these values -/
+  unfolds : List (Option (Nat × List (Sexp × Sexp))) := []
+  templateClauses : List (List Sexp × List Sexp) := []
 
 /-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
 (= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
@@ -4108,7 +4113,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let called (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs => v == c && typingCall.is rhs
       | _ => false
-    let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+    let tagDefs := (facts.zip (factTags checked counts ruleTerms (fresh ++ fresh0))).filterMap fun (t, tag) =>
       match tag, t with
       | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
       | some ("typing", "result"),
@@ -4197,7 +4202,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- a comparison of bags has where its expression is its equation, is `e`, where nothing else defines it and all
     -- such facts of it agree; and so is the class of a representation without variables, which the instances share,
     -- and which is this representation where the function of the classes is the identity (`FnHints.consts`)
-    let roots := ((facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+    let roots := ((facts.zip (factTags checked counts ruleTerms (fresh ++ fresh0))).filterMap fun (t, tag) =>
       if tag != some ("root", "holds") && tag != some ("adt", "definition") then none else match t with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) rhs) =>
         if isBool c then none else match rhs with
@@ -4295,6 +4300,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             strict.map fun _ => ("Define", .atom "guarded"),
           cx := cxRead,
           tags,
+          unfolds := checked.unfolds, templateClauses := checked.templateClauses,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           -- those of the instances read with their definitions in place are only steps: their
           -- counterexamples are fresh, and no source expression has their instances
