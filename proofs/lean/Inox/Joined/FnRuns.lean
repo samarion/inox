@@ -129,12 +129,16 @@ def typedClo (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List
     (Ts : List Ty) (U : Ty) : Bool :=
   (tcvTys ss (tcvSorts cs ss) Ts && (param_ids ps).length == Ts.length &&
     lamsPure cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b) &&
-  valuedIn W fs cs ss GT A 200 (q && Ts.all (foArg cs ss)) σ
+  (valuedIn W fs cs ss GT A 200 (q && Ts.all (foArg cs ss)) σ
     ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
-    ((param_ids ps).zip Ts ++ Γ) b &&
+    ((param_ids ps).zip Ts ++ Γ) b ||
+  !F.calls.isEmpty && valuedS fs cs ss GT 1000 σ (semVars ((param_ids ps).zip Ts ++ Γ)
+    (parTyped fs cs ss (param_ids ps) Ts ++ D.filter fun p => !mem_id p.1 (param_ids ps)) b)
+    ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
+    ((param_ids ps).zip Ts ++ Γ) b) &&
   typedAs W V TF fs cs ss GT A AL n (q && Ts.all (foArg cs ss)) σ
     ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
-    ((param_ids ps).zip Ts ++ Γ) (D.filter fun p => !mem_id p.1 (param_ids ps)) b U &&
+    ((param_ids ps).zip Ts ++ Γ) (parTyped fs cs ss (param_ids ps) Ts ++ D.filter fun p => !mem_id p.1 (param_ids ps)) b U &&
   lamAdm AL cs ss GT σ Γ (boundTysOf Γ D) ps b U
 
 /-- **The closure of a lambda that `typedClo` accepts has values of its type**, and is of it where it is congruent. -/
@@ -151,19 +155,23 @@ theorem typedClo_runs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Progr
     (h : typedClo W V TF (pFs P) (pCs P) (pSs P) GT A AL n q σ F Γ D ps b Ts U = true)
     (hU : erase (.FunctionType Ts U) = .FunctionType Ts U) (hΓ : CtxV O P Γ vs)
     (hB : CtxBound Γ vs (.Lambda ps b)) (hF : KnownV (.admitted O P) O P [] F vs) (hE : q = true → E Γ vs) (hD : VarsT O P D vs)
-    (ht : TCV O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)))
+    (hC : F.calls ≠ [] → TotalFns P) (ht : TCV O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)))
     (hN : O.AdmitNeed P (.ClosureV ps b (.Env [] vs))) :
     FnRuns O P Ts U (.ClosureV ps b (.Env [] vs)) := by
-  simp only [typedClo, Bool.and_eq_true, beq_iff_eq] at h
+  simp only [typedClo, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨⟨h1, h4⟩, hL⟩, h5⟩, h6⟩, h7⟩ := h
   simp only [erase, Ty.FunctionType.injEq] at hU
   refine runs_lam hO hTW ht (lamAdm_env hO hTW hAL hGT hΓ hB hD h7 hU.1 hU.2 ht) h1 hU.1 hU.2
     (fun qa hqa E vs' hvs hvN ho => ?_)
   obtain ⟨bs, m, r, hbs, g1, g2, g3, g4, hm⟩ :=
-    lam_body_value hO hW hGT hA hU.1 hag hΓ hB (fun vs' bs hpv hbs => knownV_pars hpv hbs <| knownV_keep hF fun x hx => by
+    lam_body_valueS hO hTW hW hGT hA hU.1 hag hΓ hB (fun vs' bs hpv hbs => knownV_pars hpv hbs <| knownV_keep hF fun x hx => by
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hx
         exact Inox.Bridge.lookup_bind_not _ hbs fun hm => by simp [Inox.Canon.mem_id_iff.mpr hm] at hx)
-      hE h4 h5 hL hvs (parsV_of_open hTW hTF hvs ho)
+      hE h4 (fun _ bs hbs => varsT_bind hD hbs (q := fun f => !mem_id f (param_ids ps)) (fun f hf hm => by
+        simp [Inox.Canon.mem_id_iff.mpr hm] at hf))
+      (h5.imp_right fun h => by
+        rw [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+        exact ⟨hC h.1, h.2⟩) hL hvs (parsV_of_open hTW hTF hvs ho) ho
   have hr := Inox.Truth.feval_sound_guarded_with hO hTW hqa
     (Inox.Complete.feval_of_eval hO hRsp hTW
       (eval_up (evalOk_of_sound hO) (le_max_left m 0) hm))
@@ -173,8 +181,8 @@ theorem typedClo_runs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Progr
     simp only [h1, dite_false, hbs, Int.add_sub_cancel]
     simpa using hr
   exact ⟨_, r, ha, typedAs_sound hO hRsp hTW hW hGT hA hR hAL hV hTF n _ hag _ _ _ b U _ h6 hU.2
-    g1 g2 g3 g4 (varsT_bind hD hbs (q := fun f => !mem_id f (param_ids ps)) (fun f hf hm => by
-      simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) m r hm (resAll_tcv hO ht hvs qa hqa _ r ha)
+    g1 g2 g3 g4 (varsT_append (parTyped_ok hO hTW.toAnswered ho hbs) <| varsT_bind hD hbs (q := fun f => !mem_id f (param_ids ps)) (fun f hf hm => by
+      simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) hC m r hm (resAll_tcv hO ht hvs qa hqa _ r ha)
     (admitNeed_apply hO.toSoundRest hN hvN ha)⟩
 
 end Inox.Joined

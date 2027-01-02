@@ -462,7 +462,7 @@ theorem lamHead_sound [InterpsOk O R] (hRsp : O.Respects) {W : List (Callee × L
     rw [tcE_erased' hT] at ht
     refine typedAs_sound hO hRsp hTW hW hGT (rich_head hO hTW hGT hV (lamHead_sound hRsp hW hV n))
       (fun _ _ _ => HeadV.typed) InterpsOk.admits hV (fun _ _ h => by cases h) 200 true hag {} Γ (headTys R Γ) _ T vs h hU hΓ hB knownV_nil
-      (fun _ => hE) (headTys_ok hE) m v hv ht ?_
+      (fun _ => hE) (headTys_ok hE) (fun h => absurd rfl h) m v hv ht ?_
     by_cases hN : O.AdmitsAny R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)
     refine .inr (.inr ?_)

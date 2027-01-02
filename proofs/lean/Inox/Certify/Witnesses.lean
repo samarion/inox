@@ -119,8 +119,9 @@ def letsTyped (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda [] e)).all (fun x => (ibVarTy Γ x).isSome) &&
-    typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda [] e)) (typedHeads R W V (R.stepGt (.Lambda [] e)))
-      R.admits 200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) e (.FunctionType Ts U) &&
+    withSems R (fun C => typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda [] e))
+      (typedHeads R W V (R.stepGt (.Lambda [] e))) R.admits 200 (capHeads R L c kd as) []
+      { funs := capFuns R L kd as, calls := C } Γ (capTyped R L kd as) e (.FunctionType Ts U)) &&
     lamNeed R L c kd as [] e
 
 theorem letsTyped_inBs (R : InputRead) (L : Link) (bs : List Binding) :
@@ -132,7 +133,7 @@ theorem letsTyped_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 theorem letsTyped_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     letsTyped { R with interps := is } L = letsTyped R L := by
   funext W V c kd as ds ps b Ts U
-  simp only [letsTyped, capHeads, capTys, capVTy_interps, lamNeed_interps, typedHeads_interps]
+  simp only [letsTyped, capHeads, capTys, capVTy_interps, lamNeed_interps, typedHeads_interps, withSems_interps]
   rfl
 
 /-- What an expression has as value is a closure that the typings need where that of the lambda without
@@ -164,6 +165,7 @@ theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp :
   simp only [letsTyped, Bool.and_eq_true] at hc
   obtain ⟨⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩, hnd⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
+  obtain ⟨C, hb, hCv, hCt⟩ := withSems_ok hO hRsp hTW hb
   have hN := lamNeed_ok hO hTW hR hcl hS h (fun x hx => by
       obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hfv x (fvE_sound _ hx))
       obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hT)
@@ -175,7 +177,7 @@ theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp :
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ (by simpa [occurs_free, occurs_free_params, param_ids, mem_id] using hx))
       exact ⟨hbd x, fun _ => hs⟩)
-    (knownV_funs (capFuns_vals hO hTW hR h)) (capHeads_ok hTW hR h) (capTyped_ok hTW hR h) _ _ hv htcv (admitNeed_eval hO hN hv) E)
+    (knownV_calls (capFuns_vals hO hTW hR h) hCv) (capHeads_ok hTW hR h) (capTyped_ok hTW hR h) hCt _ _ hv htcv (admitNeed_eval hO hN hv) E)
 
 /-- The lambda that the function `f` of the query lifts, of the parameters `ps` and the body `b`, whose
 closures the dispatcher `h` applies, has values of its type, with the lets around it (`letsTyped`), if there
