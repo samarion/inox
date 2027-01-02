@@ -1885,9 +1885,9 @@ inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
       (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g →
       (∀ b ∈ bl, ¬ Excl o c g b → MSite o start e₀ c b (f b)) → (∀ b ∈ bl, ¬ Excl o c g b → Picks o c b fi (f b)) →
       MSite o start e₀ c g fi
-  /-- a call at a merged site under `g` is at one under each guard `b` that goes through `g`, which implies `g`:
+  /-- a call at a site under `g` is at a merged site under each guard `b` that goes through `g`, which implies `g`:
   the clauses that `rec` adds when it runs again on what it made of a term are under blockers below its path -/
-  | desc {g b fi : SmtTerm} : Through c g b → MSite o start e₀ c g fi → MSite o start e₀ c b fi
+  | desc {g b fi : SmtTerm} : Through c g b → SiteA o start e₀ c.paths g fi → MSite o start e₀ c b fi
 
 /-- Each call of `t` is at a merged site under `g`. -/
 def CallsM (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (g t : SmtTerm) : Prop :=
@@ -1952,7 +1952,7 @@ theorem MSite.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub 
   | merge f hd ht _ hp ih =>
     exact .merge f (hc.defs _ hd) (ht.mono hc) (fun b hb hx => ih b hb fun h => hx (h.mono hc)) fun b hb hx =>
       (hp b hb fun h => hx (h.mono hc)).mono hc
-  | desc ht _ ih => exact .desc (ht.mono hc) ih
+  | desc ht h => exact .desc (ht.mono hc) (h.mono hc.paths)
 
 theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g t : SmtTerm}
     (h : CallsM o start e₀ c g t) : CallsM o start e₀ c' g t := fun fi hfi => (h fi hfi).mono hc
