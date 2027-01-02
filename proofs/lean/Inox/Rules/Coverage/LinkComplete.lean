@@ -340,6 +340,7 @@ private theorem fnTyGraph_cgFn_eq {L : Link} {R : InputRead} {T : Ty} {g : Id}
 /-- Mutual soundness/agreement of `kA` with `(L.sig R).kindAt` across all types.
 The side conditions are precisely that every wrapper in `L.τ` also has a sort in `L.τs`, and that
 every collection element/key/value type is closed so `closedErase` equals `some (erase _)`. -/
+mutual
 def KaCompat (L : Link) (R : InputRead) : Ty → Prop
   | .TypeParameter a => ∀ c, L.τ.lookup a = some c → (L.τs.lookup a).isSome = true
   | .ADTType _ _ => True
@@ -349,13 +350,13 @@ def KaCompat (L : Link) (R : InputRead) : Ty → Prop
   | .MapType A B => closedTy A = true ∧ closedTy B = true ∧ KaCompat L R A ∧ KaCompat L R B
   | .SigmaType ps U => KaCompatP L R ps ∧ KaCompat L R U
   | _ => True
-where
-  KaCompatL (L : Link) (R : InputRead) : List Ty → Prop
-    | [] => True
-    | T :: Ts => KaCompat L R T ∧ KaCompatL L R Ts
-  KaCompatP (L : Link) (R : InputRead) : List Param → Prop
-    | [] => True
-    | .Param _ T :: ps => KaCompat L R T ∧ KaCompatP L R ps
+def KaCompatL (L : Link) (R : InputRead) : List Ty → Prop
+  | [] => True
+  | T :: Ts => KaCompat L R T ∧ KaCompatL L R Ts
+def KaCompatP (L : Link) (R : InputRead) : List Param → Prop
+  | [] => True
+  | .Param _ T :: ps => KaCompat L R T ∧ KaCompatP L R ps
+end
 
 mutual
 /-- For any type `T` satisfying `KaCompat L R T`, if `kA` computes a kind `k` (using `Link.nmE`
@@ -416,23 +417,26 @@ theorem kA_kindAt_all {L : Link} {R : InputRead} {dom : Id → List Ty → Bool}
     simp only [kA, Option.map_eq_some_iff] at h
     obtain ⟨g, hg, rfl⟩ := h
     exact kindAt_pi_link L R (fnTyGraph_cgFn_eq hg)
-  | .SigmaType ps U, k, hc, h => by
-    rw [kA_sigma] at h
-    have hT : KaCompat.KaCompatL L R (param_types ps ++ [U]) := by
-      have aux : ∀ ps : List Param, KaCompat.KaCompatP L R ps →
-          KaCompat.KaCompatL L R (param_types ps ++ [U]) := fun ps hp => by
+  | .SigmaType ps U, _, hc, h => by
+    simp only [kA, Option.map_eq_some_iff] at h
+    obtain ⟨allKs, hps, rfl⟩ := h
+    cases hU : kA L.τ dom L.nmE (L.cgFn R) U with
+    | none =>
+      simp only [hU] at hps
+      have : ∀ ps : List Param, kPs L.τ dom L.nmE (L.cgFn R) ps none = none := fun ps => by
         induction ps with
-        | nil => exact ⟨hc.2, trivial⟩
-        | cons p ps ih =>
-          cases p; exact ⟨hp.1, ih hp.2⟩
-      exact aux ps hc.1
-    rw [kindAt_sigma_eq_tuple]
-    exact kA_kindAt_all (T := .TupleType (param_types ps ++ [U])) hT h
+        | nil => rfl
+        | cons p ps ih => cases p; simp [kPs, ih]
+      simp [this] at hps
+    | some kU =>
+      simp only [hU] at hps
+      obtain ⟨ks, hks, rfl⟩ := kPs_kindsOfPs_all hc.1 hps
+      exact kindAt_sigma_link L R (kA_kindAt_all hc.2 hU) hks
   | .PropType, _, _, h | .BagType _, _, _, h => by simp [kA] at h
 
 /-- `kAs` matches `kindsOfTys (L.sig R)` across lists of types. -/
 theorem kAs_kindsOfTys_all {L : Link} {R : InputRead} {dom : Id → List Ty → Bool} :
-    ∀ {Ts : List Ty} {ks : List LK}, KaCompat.KaCompatL L R Ts →
+    ∀ {Ts : List Ty} {ks : List LK}, KaCompatL L R Ts →
       kAs L.τ dom L.nmE (L.cgFn R) Ts = some ks → kindsOfTys (L.sig R) Ts = some ks
   | [], ks, _, h => by simp only [kAs, Option.some.injEq] at h; subst h; rfl
   | T :: Ts, ks, hc, h => by
@@ -448,9 +452,31 @@ theorem kAs_kindsOfTys_all {L : Link} {R : InputRead} {dom : Id → List Ty → 
           rw [← kindAt_link_eq]; exact kA_kindAt_all hc.1 hk
         have h2 := kAs_kindsOfTys_all hc.2 hks
         simp [kindsOfTys, h1, h2]
+
+/-- `kPs` matches `kindsOfPs (L.sig R)` across parameter lists. -/
+theorem kPs_kindsOfPs_all {L : Link} {R : InputRead} {dom : Id → List Ty → Bool} :
+    ∀ {ps : List Param} {tail allKs : List LK}, KaCompatP L R ps →
+      kPs L.τ dom L.nmE (L.cgFn R) ps (some tail) = some allKs →
+      ∃ ks, kindsOfPs (L.sig R) ps = some ks ∧ allKs = ks ++ tail
+  | [], tail, allKs, _, h => by
+    simp only [kPs, Option.some.injEq] at h; exact ⟨[], rfl, h.symm⟩
+  | .Param _ T :: ps, tail, allKs, hc, h => by
+    simp only [kPs] at h
+    cases hk : kA L.τ dom L.nmE (L.cgFn R) T with
+    | none => simp [hk] at h
+    | some k0 =>
+      cases hks : kPs L.τ dom L.nmE (L.cgFn R) ps (some tail) with
+      | none => simp [hk, hks] at h
+      | some rest =>
+        simp only [hk, hks, Option.some.injEq] at h; subst h
+        have h1 : kindOfTy (L.sig R) T = some k0 := by
+          rw [← kindAt_link_eq]; exact kA_kindAt_all hc.1 hk
+        obtain ⟨ks, hks', rfl⟩ := kPs_kindsOfPs_all hc.2 hks
+        exact ⟨k0 :: ks, by simp [kindsOfPs, h1, hks'], rfl⟩
 end
 
 /-- `KaCompat` for types handled by `ekOf` / `smKind` (which contain no function values). -/
+mutual
 def EkCompat (L : Link) (R : InputRead) : Ty → Prop
   | .TypeParameter a => ∀ c, L.τ.lookup a = some c → (L.τs.lookup a).isSome = true
   | .ADTType s Us =>
@@ -461,13 +487,13 @@ def EkCompat (L : Link) (R : InputRead) : Ty → Prop
   | .MapType A B => closedTy A = true ∧ closedTy B = true ∧ EkCompat L R A ∧ EkCompat L R B
   | .SigmaType ps U => EkCompatP L R ps ∧ EkCompat L R U
   | _ => True
-where
-  EkCompatL (L : Link) (R : InputRead) : List Ty → Prop
-    | [] => True
-    | T :: Ts => EkCompat L R T ∧ EkCompatL L R Ts
-  EkCompatP (L : Link) (R : InputRead) : List Param → Prop
-    | [] => True
-    | .Param _ T :: ps => EkCompat L R T ∧ EkCompatP L R ps
+def EkCompatL (L : Link) (R : InputRead) : List Ty → Prop
+  | [] => True
+  | T :: Ts => EkCompat L R T ∧ EkCompatL L R Ts
+def EkCompatP (L : Link) (R : InputRead) : List Param → Prop
+  | [] => True
+  | .Param _ T :: ps => EkCompat L R T ∧ EkCompatP L R ps
+end
 
 mutual
 /-- `ekOf` using `L.ds R` matches `(L.sig R).kindAt` across all element/collection/ADT types. -/
@@ -534,23 +560,26 @@ theorem ekOf_kindAt_all {L : Link} {R : InputRead} :
           rw [kindAt_map_link L R (ekOf_kindAt_all hc.2.2.1 hkA) (ekOf_kindAt_all hc.2.2.2 hkB)]
           simp [closedErase, hc.1, hc.2.1]
   | .SigmaType ps U, _, hc, h => by
-    rw [ekOf_sigma] at h
-    have hT : EkCompat.EkCompatL L R (param_types ps ++ [U]) := by
-      have aux : ∀ ps : List Param, EkCompat.EkCompatP L R ps →
-          EkCompat.EkCompatL L R (param_types ps ++ [U]) := fun ps hp => by
+    simp only [ekOf, Option.map_eq_some_iff] at h
+    obtain ⟨allKs, hps, rfl⟩ := h
+    cases hU : ekOf L.τ (L.ds R) U with
+    | none =>
+      simp only [hU] at hps
+      have : ∀ ps : List Param, ekPs L.τ (L.ds R) ps none = none := fun ps => by
         induction ps with
-        | nil => exact ⟨hc.2, trivial⟩
-        | cons p ps ih =>
-          cases p; exact ⟨hp.1, ih hp.2⟩
-      exact aux ps hc.1
-    rw [kindAt_sigma_eq_tuple]
-    exact ekOf_kindAt_all (T := .TupleType (param_types ps ++ [U])) hT h
+        | nil => rfl
+        | cons p ps ih => cases p; simp [ekPs, ih]
+      simp [this] at hps
+    | some kU =>
+      simp only [hU] at hps
+      obtain ⟨ks, hks, rfl⟩ := ekPs_kindsOfPs_all hc.1 hps
+      exact kindAt_sigma_link L R (ekOf_kindAt_all hc.2 hU) hks
   | .FunctionType _ _, _, _, h | .PiType _ _, _, _, h
   | .PropType, _, _, h | .BagType _, _, _, h => by simp [ekOf] at h
 
 /-- `ekOfs` matches `kindsOfTys (L.sig R)`. -/
 theorem ekOfs_kindsOfTys_all {L : Link} {R : InputRead} :
-    ∀ {Ts : List Ty} {ks : List LK}, EkCompat.EkCompatL L R Ts →
+    ∀ {Ts : List Ty} {ks : List LK}, EkCompatL L R Ts →
       ekOfs L.τ (L.ds R) Ts = some ks → kindsOfTys (L.sig R) Ts = some ks
   | [], ks, _, h => by simp only [ekOfs, Option.some.injEq] at h; subst h; rfl
   | T :: Ts, ks, hc, h => by
@@ -566,6 +595,27 @@ theorem ekOfs_kindsOfTys_all {L : Link} {R : InputRead} :
           rw [← kindAt_link_eq]; exact ekOf_kindAt_all hc.1 hk
         have h2 := ekOfs_kindsOfTys_all hc.2 hks
         simp [kindsOfTys, h1, h2]
+
+/-- `ekPs` matches `kindsOfPs (L.sig R)` across parameter lists. -/
+theorem ekPs_kindsOfPs_all {L : Link} {R : InputRead} :
+    ∀ {ps : List Param} {tail allKs : List LK}, EkCompatP L R ps →
+      ekPs L.τ (L.ds R) ps (some tail) = some allKs →
+      ∃ ks, kindsOfPs (L.sig R) ps = some ks ∧ allKs = ks ++ tail
+  | [], tail, allKs, _, h => by
+    simp only [ekPs, Option.some.injEq] at h; exact ⟨[], rfl, h.symm⟩
+  | .Param _ T :: ps, tail, allKs, hc, h => by
+    simp only [ekPs] at h
+    cases hk : ekOf L.τ (L.ds R) T with
+    | none => simp [hk] at h
+    | some k0 =>
+      cases hks : ekPs L.τ (L.ds R) ps (some tail) with
+      | none => simp [hk, hks] at h
+      | some rest =>
+        simp only [hk, hks, Option.some.injEq] at h; subst h
+        have h1 : kindOfTy (L.sig R) T = some k0 := by
+          rw [← kindAt_link_eq]; exact ekOf_kindAt_all hc.1 hk
+        obtain ⟨ks, hks', rfl⟩ := ekPs_kindsOfPs_all hc.2 hks
+        exact ⟨k0 :: ks, by simp [kindsOfPs, h1, hks'], rfl⟩
 end
 
 /-- `tabK` matches `(L.sig R).kindAt (.MapType A B)` for finite-tag maps. -/
@@ -609,6 +659,7 @@ theorem smKind_kindAt {L : Link} {R : InputRead} {T : Ty} {k : LK}
   | _ => simp [smKind] at h
 
 /-- Agreement of `L.compFn R` with `fnTyGraph (L.cg R)` across nested tuples and refinements. -/
+mutual
 def CompFnCompat (L : Link) (R : InputRead) : Ty → Prop
   | .RefinementType _ T _ => CompFnCompat L R T
   | .TupleType Ts => CompFnCompatL L R Ts
@@ -619,10 +670,10 @@ def CompFnCompat (L : Link) (R : InputRead) : Ty → Prop
     ∀ g, L.compFn R (.PiType ps W) = some g →
       fnTyGraph (L.cg R) (erase (.PiType ps W)) = some g
   | _ => True
-where
-  CompFnCompatL (L : Link) (R : InputRead) : List Ty → Prop
-    | [] => True
-    | T :: Ts => CompFnCompat L R T ∧ CompFnCompatL L R Ts
+def CompFnCompatL (L : Link) (R : InputRead) : List Ty → Prop
+  | [] => True
+  | T :: Ts => CompFnCompat L R T ∧ CompFnCompatL L R Ts
+end
 
 mutual
 /-- `compKind` using `L.compArg R` and `L.compFn R` matches `(L.sig R).kindAt` across all
@@ -665,7 +716,7 @@ theorem compKind_kindAt {L : Link} {R : InputRead} :
 /-- `compKinds` matches `kindsOfTys (L.sig R)` when each component satisfies `CompFnCompat`. -/
 theorem compKinds_kindsOfTys {L : Link} {R : InputRead} :
     ∀ {Ts : List Ty} {ks : List LK},
-      CompFnCompat.CompFnCompatL L R Ts →
+      CompFnCompatL L R Ts →
       compKinds (L.compArg R) (L.compFn R) Ts = some ks → kindsOfTys (L.sig R) Ts = some ks
   | [], ks, _, h => by simp only [compKinds, Option.some.injEq] at h; subst h; rfl
   | T :: Ts, ks, hc, h => by
@@ -728,7 +779,7 @@ def LinkVarExact (L : Link) (R : InputRead) (x : Id) (T : Ty) : Prop :=
                  | _ => False
                | .TupleType Ts =>
                  match compKinds (L.compArg R) (L.compFn R) Ts with
-                 | some _ => L.td.lookup y = none ∧ CompFnCompat.CompFnCompatL L R Ts
+                 | some _ => L.td.lookup y = none ∧ CompFnCompatL L R Ts
                  | none => False
                | _ => plainVarTy T = true))))
 
