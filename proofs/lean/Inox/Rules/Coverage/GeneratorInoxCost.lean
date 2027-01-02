@@ -3,6 +3,8 @@ module
 public import Inox.Rules.Coverage.GeneratorCost
 public import Inox.Rules.Coverage.GeneratorFreshenCost
 public import Inox.Rules.Coverage.GeneratorSubstTame
+public import Inox.Rules.Coverage.GeneratorFreshenShape
+public import Inox.Rules.Coverage.GeneratorInoxTruth
 
 @[expose] public section
 
@@ -245,5 +247,107 @@ theorem inoxOps_opsSubst (heads : List (native_String × Nat)) (refs : Refs) (bn
     cases hd
     case UConst s T => exact absurd ⟨s, T, rfl⟩ hn
     all_goals rfl
+
+/-! ## The shape of the refinements of Inox's calls -/
+
+section
+variable {heads : List (native_String × Nat)} {refs : Refs} {bnd : Binders} {rank : native_String → Nat}
+
+theorem truthOf_inox {x h f : SmtTerm} (ht : (inoxOps heads refs bnd).truthOf x = some (h, f)) :
+    ∃ s r, refs s = some r ∧ h = freshenL (bnd x) [] (substSmt (argSubst r.1 x) r.2.1) ∧
+      f = freshenL (bnd x) [] (substSmt (argSubst r.1 x) r.2.2) := by
+  cases x
+  case Apply g a =>
+    rcases hsp : spine g with ⟨hd, k⟩
+    simp only [inoxOps, hsp] at ht
+    cases hd
+    case UConst s T =>
+      simp only at ht
+      split at ht
+      · cases hrs : refs s with
+        | none => rw [hrs] at ht; cases ht
+        | some r =>
+          rw [hrs] at ht
+          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at ht
+          obtain ⟨rfl, rfl⟩ := ht
+          exact ⟨s, r, hrs, rfl, rfl⟩
+      · cases ht
+    all_goals simp at ht
+  all_goals (change none = _ at ht; cases ht)
+
+theorem letFree_of_freshenL {ρ : native_String → native_String} {t : SmtTerm}
+    (h : Sites.LetFree (freshenL ρ [] t)) : Sites.LetFree t :=
+  (free_freshenL_iff (P := fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true)
+    (fun env s => by simp [letVarOf_freshenL, letOf_freshenL]) [] t).mp h
+
+/-- **The refinements of Inox's calls at the calls that the generator makes are tame, deep and keep their
+quantifiers without calls**, where the templates are, with their parameters at safe places, and the arguments of
+the calls are (`hargs`). -/
+theorem inox_shape (hρ : ∀ t, Function.Injective (bnd t)) (hr : RefsOk heads refs rank)
+    (htm : ∀ s r (σ : Subst), refs s = some r → (∀ e ∈ σ, (e.1, e.2.1) ∈ r.1) → ∀ t, (t = r.2.1 ∨ t = r.2.2) →
+      Sites.TameS (inoxOps heads refs bnd) false t ∧ Sites.Deep t ∧ Sites.QFree (inoxOps heads refs bnd) t ∧ PSafe σ t)
+    (hch : ∀ x s r, refs s = some r → ∀ t, (t = r.2.1 ∨ t = r.2.2) → ChoiceFree (bnd x) (substSmt (argSubst r.1 x) t))
+    (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f)
+    (hargs : ∀ e₀ L x, Sites.DeclS (inoxOps heads refs bnd) e₀ L x → (inoxOps heads refs bnd).call x = true →
+      ∀ a ∈ (spineOf x).2, ArgOk (inoxOps heads refs bnd) false a) :
+    ∀ e₀ L x u, Sites.DeclS (inoxOps heads refs bnd) e₀ L x → Sites.TruthU (inoxOps heads refs bnd) x u →
+      ¬ Free (fun s => (inoxOps heads refs bnd).call s = true) u →
+        Sites.TameS (inoxOps heads refs bnd) false u ∧ Sites.DeepR u ∧ Sites.QFree (inoxOps heads refs bnd) u := by
+  intro e₀ L x u hd ⟨h, f, ht, hu⟩ _
+  have hlf := hlets x h f ht
+  obtain ⟨s, r, hrs, rfl, rfl⟩ := truthOf_inox ht
+  have hc := (truthOf_call (heads := heads) (refs := refs) (bnd := bnd) (t := x) (by rw [ht]; rfl)).2
+  have hσ : ∀ s' T, substConst (argSubst r.1 x) s' T ≠ .UConst s' T →
+      ArgOk (inoxOps heads refs bnd) false (substConst (argSubst r.1 x) s' T) := by
+    intro s' T hn
+    rcases substConst_cases (argSubst r.1 x) s' T with ⟨e, he, heq⟩ | heq
+    · rw [heq]
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp he
+      exact hargs e₀ L x hd hc _ (List.of_mem_zip hq).2
+    · exact absurd heq hn
+  have hkeys : ∀ e ∈ argSubst r.1 x, (e.1, e.2.1) ∈ r.1 := by
+    intro e he
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp he
+    exact (List.of_mem_zip hq).1
+  have key : ∀ t, (t = r.2.1 ∨ t = r.2.2) → Sites.LetFree (freshenL (bnd x) [] (substSmt (argSubst r.1 x) t)) →
+      Sites.TameS (inoxOps heads refs bnd) false (freshenL (bnd x) [] (substSmt (argSubst r.1 x) t)) ∧
+        Sites.DeepR (freshenL (bnd x) [] (substSmt (argSubst r.1 x) t)) ∧
+        Sites.QFree (inoxOps heads refs bnd) (freshenL (bnd x) [] (substSmt (argSubst r.1 x) t)) := by
+    intro t ht' hl
+    obtain ⟨hT, hD, hQ, hP⟩ := htm s r _ hrs hkeys t ht'
+    have hH : HeadsFixed (argSubst r.1 x) t := by
+      rcases ht' with rfl | rfl
+      · exact (hr.fixed s r _ hrs hkeys).1
+      · exact (hr.fixed s r _ hrs hkeys).2
+    have htame := tameAt_subst (inoxOps_opsSubst heads refs bnd _) hσ t true hT hP hH (letFree_of_freshenL hl)
+      fun _ => rfl
+    exact ⟨inoxOps_tameAt_freshenL (hρ x) renEnv_nil htame (hch x s r hrs t ht'),
+      .inl (deep_freshenL (deep_subst hσ hD hP)),
+      (inoxOps_qFree_freshenL []).mpr (qFree_subst hσ hQ hP)⟩
+  rcases hu with rfl | rfl
+  · exact key _ (.inl rfl) hlf.1
+  · exact key _ (.inr rfl) hlf.2
+
+/-- **The fuel that the generator needs for a source of Inox, with refinements that call earlier functions**:
+`fuelOk_inox` with the shape of the refinements from that of their templates (`inox_shape`). -/
+theorem fuelOk_inox_tmpl (hρ : ∀ t, Function.Injective (bnd t))
+    (hlets : ∀ t h f, (inoxOps heads refs bnd).truthOf t = some (h, f) →
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f)
+    (hR : Sites.LetsTame.ReplHyp (inoxOps heads refs bnd)) (hr : RefsOk heads refs rank)
+    (htm : ∀ s r (σ : Subst), refs s = some r → (∀ e ∈ σ, (e.1, e.2.1) ∈ r.1) → ∀ t, (t = r.2.1 ∨ t = r.2.2) →
+      Sites.TameS (inoxOps heads refs bnd) false t ∧ Sites.Deep t ∧ Sites.QFree (inoxOps heads refs bnd) t ∧ PSafe σ t)
+    (hch : ∀ x s r, refs s = some r → ∀ t, (t = r.2.1 ∨ t = r.2.2) → ChoiceFree (bnd x) (substSmt (argSubst r.1 x) t))
+    (hargs : ∀ e₀ L x, Sites.DeclS (inoxOps heads refs bnd) e₀ L x → (inoxOps heads refs bnd).call x = true →
+      ∀ a ∈ (spineOf x).2, ArgOk (inoxOps heads refs bnd) false a)
+    {e₀ : SmtTerm} (ht : Sites.TameS (inoxOps heads refs bnd) false e₀)
+    (hq : Sites.QFree (inoxOps heads refs bnd) e₀) (hl : Sites.LetsOk (inoxOps heads refs bnd) e₀)
+    {n : Nat} (hn : 3 * termSize e₀ + outCost (inoxOps heads refs bnd) ((refDecls refs rank).cost (inoxOps heads refs bnd)) e₀ < n) :
+    Sites.FuelOk (inoxOps heads refs bnd) e₀ n :=
+  fuelOk_inox hlets hR hr (inox_shape hρ hr htm hch hlets hargs) ht hq hl hn
+
+end
 
 end Inox.Rules.Coverage.Gen
