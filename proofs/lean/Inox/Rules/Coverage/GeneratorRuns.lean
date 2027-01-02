@@ -849,8 +849,10 @@ theorem rk_levels : ∀ n : Nat,
             rk_bind (hg (by decide) (by decide)) fun _ _ => rk_bind (rk_typing _ _ _) fun _ _ =>
             rk_pure trivial
         · exact rk_recTail (fun a => (hrec p fs a none).gen) (fun a q => (hrec p fs a q).gen)
-      case «forall» x T b => exact rk_recForall fun a pol' => (hrec p fs a pol').gen
-      case not x => exact rk_bind (hrec p fs x _) fun _ _ => rk_pure trivial
+      case not x =>
+        split
+        · exact rk_recForall fun a pol' => (hrec p fs a pol').gen
+        · exact rk_bind (hrec p fs x _) fun _ _ => rk_pure trivial
       case imp l r =>
         split
         · exact hor p fs _ pol

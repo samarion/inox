@@ -104,7 +104,10 @@ the congruence that it asks of function values, field by field
 function types hold the same congruent function value, of a first-order type, and their other fields
 are related as arguments of their types; two such results are related (`ResRel`, `FieldRel` with
 `ResFn`) where they are built by the same constructor, their fields of function types hold congruent
-function values, and their other fields are related as results of their types. Its `lamReads` asks
+function values, and their other fields are related as results of their types. `CongruentValues` asks the
+same of a function value among `vs` (`linkI`): where a variable holds functions of such datatypes, or functions of
+functions, the function values are congruent in this sense, and otherwise (`InputRead.cmpVars`) they take and give
+compared values, as it asked of all of them before. The `lamReads` of `QuotientsAssumed` asks
 that the body of such a lambda gives the same value as its closure where the result holds such a
 datatype (`resFnFree`), as it already did where the result is a function value. Where the types at
 which a function value is admitted have no such datatypes, `congruentArgsAt_iff_cmp`
@@ -274,6 +277,19 @@ asked is not proved.
   holds a function of another type, as a merge of maps of functions does with the keys of its
   arguments, or one whose result and parameters are both refined, nothing tells that this function
   has results of its types at all arguments.
+- **Functions whose results are datatypes that hold bags of refined elements.** For example
+  `V : Int => HB[{y | 0 < y}]` with `HB[T] = MkHB(hb: Bag[T], hi: Int)` (the samples
+  `refined-datatypes_results_v_rhb` and `w_rhb`). The encoder's trees keep keys of multiplicity 0, so the encoding
+  of such a result is of the encoded type only where its trees are tidy. The route that is being proved gives the
+  encoded sort an invariant that checks the trees of its fields of bags with a function `pos`
+  ([`TidyInv.lean`](../Inox/TidyInv.lean)): where it holds, of the data that evaluation gives, these fields wrap
+  sums (`checked_fieldTrees`, `eval_fieldTrees`, `apply_fieldTrees`). The results of functions are tidy only at
+  arguments of the encodings of their types (`TArgs`), and the data is as `Ask.checked` asks only at arguments of
+  types without function values (`checked_of_typed`). Until the encoder drops the keys of multiplicity 0 where it
+  builds such data, and the checker takes these invariants, such inputs are refused. `pos` checks one level of
+  trees: the keys of nested bags, as in `V : Int => MkB(b: Bag[Bag[{y | 0 < y}]])`, or a bag as the type argument
+  of a field of bags, as in `V : Int => HB[Bag[{y | 0 < y}]]`, aren't checked, so these inputs stay refused even
+  then; a check of the keys' own trees would cover them.
 - **Bags next to variables whose functions take functions of bags.** For example `f : (Bag[Int] => Int) => Int`
   (certificate q2 of the function-quantifiers samples). The arm over the bag encoding (`varsWhy`) answers
   the class function of the bags with the identity (`dfltBody`), where a fact of q2 needs the class of the

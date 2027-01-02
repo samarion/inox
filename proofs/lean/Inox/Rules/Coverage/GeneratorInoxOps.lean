@@ -15,7 +15,7 @@ public import Inox.Rules.Coverage.GeneratorReach
   many arguments as its arity, and that is no fresh symbol;
 - an application is special where its function is not a chain of applications down to a term without
   operands (`chainB`), and so are the binders `exists` and `choice`; quantifiers are not, since `rec`
-  encodes them by their instances (`recForall`);
+  encodes them by their instances (`recForall`) before it reaches their existentials (`asForall`);
 - the guard of a selector of a datatype of more than one constructor is its tester, unless it selects
   from a construction of that constructor; that of a division or a modulo is that its divisor is not zero;
 - the `n`-th fresh symbol of the prefix `pfx` is named `gen!pfx!n`, which no function of `heads` is
@@ -333,6 +333,7 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs)
   guardCalls := guard_calls
   guardAtom := guard_atom
   specialNot x := rfl
+  specialExists x T b := rfl
   specialAnd x y := rfl
   specialOr x y := rfl
   specialBool b := rfl

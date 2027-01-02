@@ -1153,7 +1153,7 @@ structure InKit {o : Ops} {X isB : SmtTerm → Prop} (hK : Kit o X isB) (In : Na
     (2 ≤ (orParts (.or x y)).length ∨ ∀ q ∈ orParts (.or x y), Free X q) ∧
     ∀ q ∈ orParts (.or x y), In N q ∧ In N (orC [q])
   imp : ∀ {N} l r, In N (.imp l r) → Plain o (.imp l r) → ∀ q ∈ [SmtTerm.not l, r], In N q ∧ In N (orC [q])
-  quant : ∀ {N} x T b, In N (.forall x T b) → Plain o (.forall x T b) → Free X (.forall x T b)
+  quant : ∀ {N} e, isForall e = true → In N e → Plain o e → Free X e
   lNil : ∀ {N} b, InL N [] b → In N b
   lSkip : ∀ {N} m ms b, InL N (m :: ms) b → letVarOf m = none → InL N ms b
   lVal : ∀ {N} m ms b x v, InL N (m :: ms) b → letVarOf m = some (x, v) →
@@ -1385,8 +1385,6 @@ theorem gen_kitIn : ∀ n : Nat,
         exact nok_bind (nok_typing _ _ _) fun _ _ => nok_pure ⟨hq.1, fun _ => hq.2.1⟩
       have hq : o.quotEq e = false := by simpa using hqe
       cases e
-      case «forall» x T b' =>
-        exact nok_recForall hO hK (fun p' a pol' ha => hrec _ p' fs a pol' (hI.ofX a ha) pre rfl) (hI.quant _ _ _ he hP)
       case Apply f a =>
         dsimp only
         try simp only [hq]
@@ -1405,12 +1403,17 @@ theorem gen_kitIn : ∀ n : Nat,
       all_goals first
         | exact nok_recOp hO hK (fun a ha => hrec _ p fs a none
             (hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) ha) pre rfl)
-            (fun _ _ _ h => by cases h) (fun b hb => by simp [bodiesOf] at hb)
+            (fun _ _ _ h => by cases h) (fun b hb => by
+              first
+                | (simp [bodiesOf] at hb; done)
+                | exact absurd hs' (by rw [hO.specialExists]; decide))
         | skip
       case not x =>
-        exact nok_bind (hrec _ p fs x _ (hI.arg _ x he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h)
-          (by simp [argsOf])) pre rfl) fun x' hx' =>
-          nok_pure ⟨freeX_not hM hx'.1, fun hbe => free_not hL (hx'.2 (hbe.arg (by simp [argsOf])))⟩
+        split
+        · exact nok_recForall hO hK (fun p' a pol' ha => hrec _ p' fs a pol' (hI.ofX a ha) pre rfl) (hI.quant _ (by assumption) he hP)
+        · exact nok_bind (hrec _ p fs x _ (hI.arg _ x he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+            (by simp [argsOf])) pre rfl) fun x' hx' =>
+            nok_pure ⟨freeX_not hM hx'.1, fun hbe => free_not hL (hx'.2 (hbe.arg (by simp [argsOf])))⟩
       case imp l r =>
         have hl : In pre.2 l := hI.arg _ l he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) (by simp [argsOf])
         have hr : In pre.2 r := hI.arg _ r he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) (by simp [argsOf])
@@ -1609,7 +1612,7 @@ theorem gen_kit {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X 
       imp := fun _ _ he _ q hq => by
         have hq' := freeX_pair (freeX_not hM (he.arg (by simp [argsOf]))) (he.arg (by simp [argsOf])) q hq
         exact ⟨hq', freeX_orC hM (one hq')⟩
-      quant := fun _ _ _ he _ => he
+      quant := fun _ _ he _ => he
       lNil := fun _ h => h.2
       lSkip := fun _ _ _ h _ => ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
       lVal := fun m _ _ x v h hv => ⟨(h.1 m (by simp) x v hv).1, (h.1 m (by simp) x v hv).2.imp id (·.from _)⟩
@@ -2260,16 +2263,25 @@ theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet 
       rcases hq with rfl | rfl
       · exact ⟨.inr ⟨hn, hfl⟩, by rw [orC_not]; exact .inr ⟨hn, hfl⟩⟩
       · exact ⟨.inr ⟨hr, hfr⟩, .inr ⟨(orC_tame hO hr (TameS.imp ht.1)).1, (orC_tame hO hr (TameS.imp ht.1)).2.2.1 _ hfr⟩⟩
-  quant x T b h _ := h.elim id fun ht => by
-    cases ht.1 with
-    | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 =>
-      have hb := hq b (by simp [bodiesOf])
-      have hnc : NoCall o b := noCall_of_free (free_weakenP (fun _ h => .inl h) hb)
-      have hlo : LetsOk o b := free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) hb
-      refine ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h), fun a ha => (by simp [argsOf] at ha),
-        fun b' hb' => ?_⟩
-      simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'
-      exact badLet_of_noCall hnc hlo
+  quant e hfa h _ := h.elim id fun ht => by
+    obtain ⟨⟨vs, P⟩, hq⟩ := Option.isSome_iff_exists.mp hfa
+    obtain ⟨rfl, hne⟩ := asForall_eq hq
+    match vs, hne with
+    | (y, U) :: vs, _ =>
+      change Free _ (.not (.exists y U (existsOf vs (.not P))))
+      change TameS o _ (.not (.exists y U (existsOf vs (.not P)))) ∧ _ at ht
+      cases ht.1.arg (a := .exists y U (existsOf vs (.not P))) (by simp [argsOf]) (by simp [visited, argsOf]) with
+      | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 =>
+        have hb := hq (existsOf vs (.not P)) (by simp [bodiesOf])
+        have hnc : NoCall o (existsOf vs (.not P)) := noCall_of_free (free_weakenP (fun _ h => .inl h) hb)
+        have hlo : LetsOk o (existsOf vs (.not P)) := free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) hb
+        have hex : Free _ (.exists y U (existsOf vs (.not P))) := ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h),
+          fun a ha => (by simp [argsOf] at ha), fun b' hb' => by
+            simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'
+            exact badLet_of_noCall hnc hlo⟩
+        refine ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h), fun a ha => ?_,
+          fun b' hb' => by simp [bodiesOf] at hb'⟩
+        simp only [argsOf, List.mem_singleton] at ha; subst ha; exact hex
   lNil b h := h.elim (fun h => .inl h.2) fun h => .inr h.2
   lSkip m ms b h _ := h.elim (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩)
     fun h => .inr ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩

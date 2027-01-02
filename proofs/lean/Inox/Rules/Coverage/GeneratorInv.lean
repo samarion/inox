@@ -1528,10 +1528,10 @@ theorem okAt_mapMα {α : Type} {k : Nat} {f : α → G SmtTerm} :
     · exact hb.grows g2
     · exact hbs r hr
 
-/-- A quantifier over a term that mentions no symbol of no stored meaning mentions none either. -/
-theorem free_unclosed_forall {s : St} {x : native_String} {T : SmtType} {b : SmtTerm}
-    (hb : Free (Unclosed X s) b) : Free (Unclosed X s) (.forall x T b) := by
-  have hn : ¬ Unclosed X s (.forall x T b) := fun ⟨_, _, d, hn, hm, hc⟩ => by
+/-- An existential over a term that mentions no symbol of no stored meaning mentions none either. -/
+theorem free_unclosed_exists {s : St} {x : native_String} {T : SmtType} {b : SmtTerm}
+    (hb : Free (Unclosed X s) b) : Free (Unclosed X s) (.exists x T b) := by
+  have hn : ¬ Unclosed X s (.exists x T b) := fun ⟨_, _, d, hn, hm, hc⟩ => by
     have := seen_of_occurs hm hb (by simpa [Occurs, mentionsName] using hn)
     rcases hc with hc | hc
     · exact hc this.1
@@ -1539,12 +1539,12 @@ theorem free_unclosed_forall {s : St} {x : native_String} {T : SmtType} {b : Smt
   refine ⟨hn, by simp [argsOf], fun c hc => ?_⟩
   simp only [bodiesOf, List.mem_singleton] at hc; subst hc; exact hb
 
-theorem free_unclosed_mkForall {s : St} {b : SmtTerm} (hb : Free (Unclosed X s) b) :
-    ∀ vs : List (native_String × SmtType), Free (Unclosed X s) (mkForall vs b)
-  | [] => hb
-  | (x, T) :: vs => by
-    simp only [mkForall, List.foldr_cons]
-    exact free_unclosed_forall (free_unclosed_mkForall hb vs)
+/-- A quantifier over a term that mentions no symbol of no stored meaning mentions none either. -/
+theorem free_unclosed_mkForall {s : St} {b : SmtTerm} (hb : Free (Unclosed X s) b)
+    (vs : List (native_String × SmtType)) : Free (Unclosed X s) (mkForall vs b) :=
+  mkForall_up (fun _ h => ⟨fun hu => by simp [Unclosed, argsOf] at hu, fun a ha => by
+      simp only [argsOf, List.mem_singleton] at ha; subst ha; exact h, by simp [bodiesOf]⟩)
+    (fun _ _ _ h => free_unclosed_exists h) hb
 
 /-- **The other operators keep the state**, when their arguments do. -/
 theorem okAt_recOp {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : SmtTerm → G SmtTerm} {p : SmtTerm}

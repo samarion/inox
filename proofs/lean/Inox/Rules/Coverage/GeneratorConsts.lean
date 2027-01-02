@@ -52,10 +52,18 @@ def mayConst : SmtTerm → Bool
   | .ite (.xor _ (.Boolean false)) b _ => mayConst b
   | .ite (.xor c (.Boolean true)) b _ => isMarkCond c || mayConst b
   | .imp _ _ => true
-  | .forall _ _ _ => true
+  | .not (.exists _ _ _) => true
   | .and x y => (andParts (.and x y)).any fun q => (andFlat q).any leafy
   | .or x y => (orParts (.or x y)).any fun q => (orFlat q).any leafy
   | _ => false
+
+theorem mayConst_of_isForall {e : SmtTerm} (h : isForall e = true) : mayConst e = true := by
+  cases e
+  case not x =>
+    cases x
+    case «exists» => rfl
+    all_goals simp [isForall, asForall] at h
+  all_goals simp [isForall, asForall] at h
 
 theorem ne_uconst_of_mayConst {e : SmtTerm} (h : mayConst e = false) : ∀ w T, e ≠ .UConst w T := by
   rintro w T rfl; simp [mayConst] at h
@@ -415,7 +423,14 @@ theorem mayConst_replaceT_back (hm : (letVarOf m).isSome = true) (hbd : ∃ s T,
     exact ⟨q, hq, hu⟩
   case UConst => rfl
   case imp => rfl
-  case «forall» => rfl
+  case not a =>
+    rcases replaceT_cases (k := k) (t := .not a) (m := m) (bd := bd) with ⟨h1, -⟩ | ⟨k', h'⟩
+    · rw [h1]; exact mayConst_of_letVarOf hm
+    rw [h'] at h
+    simp only [withArgsOf, argsOf, List.map_cons, List.map_nil, List.getD_cons_zero] at h
+    rcases replaceT_cases (k := k') (t := a) (m := m) (bd := bd) with ⟨-, h3⟩ | ⟨k'', h3⟩
+    · obtain ⟨s, T, rfl⟩ := hbd; rw [h3] at h; simp [mayConst] at h
+    · rw [h3] at h; cases a <;> simp_all [withArgsOf, mayConst]
   all_goals exact mayConst_back_gen hm h fun as => by simp [withArgsOf, mayConst]
 termination_by sizeOf t
 
@@ -779,8 +794,10 @@ theorem ck_levels : ∀ n : Nat,
             · split
               · exact ck_recCons fun a => (hrec p fs a none).gen
               · exact ck_recOp (fun a => (hrec p fs a none).gen) hne
-      case «forall» x T b => simp [mayConst] at hme
-      case not x => exact ck_bind (nk_of o (hrec p fs x _).gen) fun _ _ => ck_pure fun _ _ h => by cases h
+      case not x =>
+        split
+        · rw [mayConst_of_isForall (by assumption)] at hme; cases hme
+        · exact ck_bind (nk_of o (hrec p fs x _).gen) fun _ _ => ck_pure fun _ _ h => by cases h
       case imp l r => simp [mayConst] at hme
       case and x y =>
         refine ck_recAnd hfresh hinj fun q hq u hu => ?_
@@ -1130,24 +1147,26 @@ theorem constIn_of_andParts {e x u : SmtTerm} (hx : x ∈ andParts e) (h : Const
 termination_by sizeOf e
 decreasing_by subst_vars; assumption
 
-theorem forallVars_cases (t : SmtTerm) : (forallVars t).2 = t ∨ ∃ x T b, t = .forall x T b := by
-  cases t <;> simp [forallVars]
+theorem constIn_forallVars {t u : SmtTerm} (h : ConstIn (forallVars t).2 u) : ConstIn t u :=
+  forallVars_up (R := fun t => ConstIn t u) (fun _ h => .arg (by simp [argsOf]) h)
+    (fun _ _ _ h => .body (by simp [bodiesOf]) h) h
 
-theorem constIn_forallVars {t u : SmtTerm} (h : ConstIn (forallVars t).2 u) : ConstIn t u := by
-  rcases forallVars_cases t with he | ⟨x, T, b, rfl⟩
-  · rwa [he] at h
-  · have he : (forallVars (.forall x T b)).2 = (forallVars b).2 := by simp only [forallVars]
-    have hlt : sizeOf b < sizeOf (SmtTerm.forall x T b) := by simp
-    rw [he] at h
-    exact .body (by simp [bodiesOf]) (constIn_forallVars h)
-termination_by sizeOf t
-decreasing_by subst_vars; assumption
+theorem constIn_existsOf {b u : SmtTerm} (h : ConstIn b u) :
+    ∀ vs : List (native_String × SmtType), ConstIn (existsOf vs (.not b)) u
+  | [] => .arg (by simp [existsOf, argsOf]) h
+  | (_, _) :: vs => .body (by simp [existsOf, bodiesOf]) (constIn_existsOf h vs)
 
-theorem argC_of_constIn_forall {x : native_String} {T : SmtType} {b u : SmtTerm} (h : ConstIn (.forall x T b) u) :
-    ArgC (.forall x T b) u := by
-  cases h with
-  | arg ha _ => simp [argsOf] at ha
-  | body hb h => exact .body hb h
+/-- The constants of the body of a quantifier are those that `rec` may give back of it. -/
+theorem argC_of_constIn_forallVars {q u : SmtTerm} (hf : isForall q = true) (h : ConstIn (forallVars q).2 u) :
+    ArgC q u := by
+  obtain ⟨⟨vs, b⟩, hq⟩ := Option.isSome_iff_exists.mp hf
+  rw [forallVars_of_some hq] at h
+  obtain ⟨rfl, hne⟩ := asForall_eq hq
+  match vs, hne with
+  | (x, T) :: vs, _ =>
+    show ArgC (.not (.exists x T (existsOf vs (.not b)))) u
+    exact .arg (a := .exists x T (existsOf vs (.not b))) (by simp [valArgs, argsOf])
+      (.body (by simp [bodiesOf]) (constIn_existsOf h vs))
 
 theorem argC_guardedConjs {mf : SmtTerm → Bool} {u : SmtTerm} : ∀ (before ps : List SmtTerm) {c : SmtTerm},
     c ∈ guardedConjs mf before ps → ArgC c u → ∃ y ∈ before ++ ps, ArgC y u
@@ -1309,14 +1328,14 @@ theorem nl_recCons (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T) 
 
 theorem nl_recForall (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T)
     (hQf : QFresh o Q) {L : Nat} {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm}
-    {x : native_String} {T : SmtType} {b : SmtTerm} {pol : Option Bool}
-    (hlift : o.liftAsm (.forall x T b) = ([], .forall x T b)) (he : OQ Q L (.forall x T b))
+    {e : SmtTerm} {pol : Option Bool} (hf : isForall e = true)
+    (hlift : o.liftAsm e = ([], e)) (he : OQ Q L e)
     (hr : ∀ c pol', OQ Q L c → NL L (r p c pol') (fun y N => OQ Q N y)) :
-    NL L (recForall o r p (.forall x T b) pol) (fun y N => OQ Q N y) := by
+    NL L (recForall o r p e pol) (fun y N => OQ Q N y) := by
   unfold recForall
   rw [hlift]
   simp only [List.mapM_nil, pure_bind]
-  generalize hfv : forallVars (.forall x T b) = vb
+  generalize hfv : forallVars e = vb
   obtain ⟨vs, b'⟩ := vb
   dsimp only
   have hc : ∀ ca ∈ forallConjuncts o vs b', OQ Q L ca.1 := by
@@ -1325,8 +1344,8 @@ theorem nl_recForall (hQm : QMono Q) (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx
     obtain ⟨c0, hc0, rfl⟩ := List.mem_map.mp hca
     obtain ⟨y, hy, h⟩ := argC_guardedConjs [] _ hc0 hu
     simp only [List.nil_append] at hy
-    have h' : ConstIn (forallVars (.forall x T b)).2 u := by rw [hfv]; exact constIn_of_andParts hy h.constIn
-    exact he u (argC_of_constIn_forall (constIn_forallVars h'))
+    have h' : ConstIn (forallVars e).2 u := by rw [hfv]; exact constIn_of_andParts hy h.constIn
+    exact he u (argC_of_constIn_forallVars hf h')
   refine nl_bind (nl_mapM (P := True) hQm fun ca hca => ?_) fun res L' _ hres =>
     nl_pure hQm fun u hu => by obtain ⟨y, hy, h⟩ := argC_andC hu; exact hres.2 trivial y hy u h
   obtain ⟨c, args⟩ := ca
@@ -1523,11 +1542,11 @@ theorem rec_argConsts : ∀ n : Nat,
             · split
               · exact nl_recCons hfresh hQf fun a => (hrec p fs a none).gen
               · exact nl_recOp hQm he (harg p fs _ L he)
-      case «forall» x T b =>
-        exact nl_recForall hQm hfresh hQf (hlift _) he fun c pol' hc => ihrec p fs c pol' L hc
       case not x =>
-        exact nl_bind (ihrec p fs x _ L (hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he)) fun x' L' _ hx' =>
-          nl_pure hQm fun u hu => hx' u (argC_not hu)
+        split
+        · exact nl_recForall hQm hfresh hQf (by assumption) (hlift _) he fun c pol' hc => ihrec p fs c pol' L hc
+        · exact nl_bind (ihrec p fs x _ L (hsub (mem_valArgs (by intro _ _ h; cases h) (by simp [argsOf])) he)) fun x' L' _ hx' =>
+            nl_pure hQm fun u hu => hx' u (argC_not hu)
       case imp l r =>
         split
         · refine nl_recOr hQm hfresh hQf hinj fun q hq => ?_

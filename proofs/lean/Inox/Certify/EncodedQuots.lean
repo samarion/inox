@@ -142,9 +142,10 @@ def encodedLawsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
 
 /-- The check of an encoded input whose quotients meet what the solver assumes (`quotients_of_encoded`): its laws hold
 (`encodedLawsB`), and the invariants of its sorts and the refinements of the results of its uninterpreted functions
-read no representation. -/
+read no representation. The functions that its variables hold are of values that the program compares. -/
 def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
-  encodedLawsB L R && (Inox.Joined.invsHeldB R.funs R.ctors R.sorts && Inox.Joined.refsHeldB R)
+  encodedLawsB L R && (Inox.Joined.invsHeldB R.funs R.ctors R.sorts && (Inox.Joined.refsHeldB R &&
+    (!R.takesFns || R.cmpVars (cmpSorts R.program))))
 
 /-! ## What the checks give -/
 
@@ -701,8 +702,7 @@ theorem assumption_builts_of_encoded
     let R' : InputRead := { R with interps := is }
     QuotientAssumption (LinkRep (cmpSorts R'.program) O R'.program) O R'.program (fieldShapes R'.program)
       (fun _ => none) (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final (R'.Answers O)
-      (fun f => R'.hasFns = true →
-        CongruentAt (cmpSorts R'.program) O R'.program (LinkRep (cmpSorts R'.program) O R'.program) f)
+      (linkI (cmpSorts R'.program) O R')
       (fun f => R'.props.contains f = true) ∧
     (HasQuotients R'.program →
       ∀ B, R'.BuiltForm O true B →
@@ -713,8 +713,7 @@ theorem assumption_builts_of_encoded
         BuiltWith (fun v w => Veq O R'.program v w true) O R'.program
           (LinkRep (cmpSorts R'.program) O R'.program) (linkCh (cmpSorts R'.program) O R' (R'.Answers O))
           (fun _ => none) [B] (R'.Answers O)
-          (fun f => R'.hasFns = true →
-            CongruentAt (cmpSorts R'.program) O R'.program (LinkRep (cmpSorts R'.program) O R'.program) f)) := by
+          (linkI (cmpSorts R'.program) O R')) := by
   intro R'
   let dc := encodedDecls L.N L.inv L.eq R
   have hE : dc.E = cmpSorts R'.program := show cmpSorts R.program = _ from cmpSorts_congr rfl rfl
@@ -751,9 +750,14 @@ theorem assumption_builts_of_encoded
     have hfns : R'.hasFns = true := by
       simp only [InputRead.hasFns, Bool.or_eq_true]
       exact .inl h6
+    have hcv : R'.cmpVars (cmpSorts R'.program) = true := by
+      have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2).2
+      rw [hfv, Bool.not_true, Bool.false_or] at h
+      rw [show cmpSorts R'.program = cmpSorts R.program from cmpSorts_congr rfl rfl]
+      exact h
     have hIa : HasQuotients R'.program → ∀ T v ts u, erase T = .FunctionType ts u →
         admitted O R'.program T v = true →
-        (R'.hasFns = true → CongruentAt (cmpSorts R'.program) O R'.program Rep v) →
+        linkI (cmpSorts R'.program) O R' v →
         (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
           ∃ w, Classes.Same v w ∧ (w = v ∨ (dc.rules R'.program O).Coded O R'.program Rep) ∧ R'.Answers O w ∧
             CongruentFn O R'.program Rep (shapeA ts) (shapeT u) w) ∨
@@ -761,17 +765,17 @@ theorem assumption_builts_of_encoded
           ((dc.congruent O R'.program Rep (R'.Answers O)).rules R'.program O)
           O R'.program Rep (SameTys O) (.fn (stA dc.E ts) (stT dc.E u)) v := by
       intro hQ T' v ts u hT' ha hv
-      obtain ⟨c1, c2, c3⟩ := hv hfns T' ts u hT' ha
+      obtain ⟨c1, c2, c3⟩ := (hv hfns).2 hcv T' ts u hT' ha
       rw [hE]
       exact .inl ⟨c1, c2, v, .refl v, .inl rfl,
         ⟨.inl h6, hQ, closure_of_admitted ha, v, .refl v, .inl ⟨_, _, c3⟩⟩, c3⟩
     have QA := assumption_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
-      (I := fun f => R'.hasFns = true → CongruentAt (cmpSorts R'.program) O R'.program Rep f)
+      (I := linkI (cmpSorts R'.program) O R')
       H.check rfl hO (hT R'.program) H.laws hRe H.equal (H.decls _) K.cls rfl K.clo K.unint hN hIa
     rw [encodedDecls_A] at QA
     refine ⟨QA.anyPr _, fun hQ B hB hbb _ => ?_⟩
     have BV := builtVeq_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
-      (I := fun f => R'.hasFns = true → CongruentAt (cmpSorts R'.program) O R'.program Rep f) (Bs := [B])
+      (I := linkI (cmpSorts R'.program) O R') (Bs := [B])
       H.check rfl hO (hT R'.program) H.laws hRe (H.decls _) K.cls rfl K.clo K.unint hIa hQ hch (hdata B hB hbb)
     rw [encodedDecls_A] at BV
     rw [linkCh_least QA.reads]
@@ -783,8 +787,7 @@ theorem assumption_builts_of_encoded
       H.check rfl hO (hT R'.program) H.laws hRe H.equal (H.decls _) K.cls rfl K.clo K.unint hN
       (fun _ _ _ _ _ _ _ hv => hv.elim)
     rw [encodedDecls_A] at QA
-    have QA' := QA.ofNoFn (I' := fun f => R'.hasFns = true →
-        CongruentAt (cmpSorts R'.program) O R'.program (LinkRep (cmpSorts R'.program) O R'.program) f)
+    have QA' := QA.ofNoFn (I' := linkI (cmpSorts R'.program) O R')
       fun vs bs _ ht => ?_
     · refine ⟨QA'.anyPr _, fun hQ B hB hbb hnf => ?_⟩
       have BV := builtVeq_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
@@ -845,8 +848,7 @@ theorem assumption_of_encoded
     let R' : InputRead := { R with interps := is }
     QuotientAssumption (LinkRep (cmpSorts R'.program) O R'.program) O R'.program (fieldShapes R'.program)
       (fun _ => none) (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final (R'.Answers O)
-      (fun f => R'.hasFns = true →
-        CongruentAt (cmpSorts R'.program) O R'.program (LinkRep (cmpSorts R'.program) O R'.program) f)
+      (linkI (cmpSorts R'.program) O R')
       (fun f => R'.props.contains f = true) :=
   (assumption_builts_of_encoded hO hT h is hU).1
 
@@ -910,9 +912,7 @@ theorem builts_of_encB
         (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead)
           (({ R with interps := is } : InputRead).Answers O))
         (fun _ => none) [B] (({ R with interps := is } : InputRead).Answers O)
-        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
-          CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program
-            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program) f) := by
+        (linkI (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }) := by
   unfold builtsEncB at hb
   obtain ⟨hT0, hall⟩ := Bool.and_eq_true_iff.mp hb
   intro B hB
@@ -951,9 +951,7 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
         (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead)
           (({ R with interps := is } : InputRead).Answers O))
         (fun _ => none) [B] (({ R with interps := is } : InputRead).Answers O)
-        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
-          CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program
-            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program) f)) :
+        (linkI (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is })) :
     ({ R with interps := is } : InputRead).QuotientsOk O
       (LamCheck.Holds (some (encodedLams L)) { R with interps := is }) true := by
   let R' : InputRead := { R with interps := is }
@@ -990,7 +988,7 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
     unints := fun f θ ts u i => hU f θ ts u i
     invs := Inox.Joined.invsRead_of_held (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).1
     refs := Inox.Joined.refsRead_of_held (R := { R with interps := is })
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2 }
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2).1 }
 
 end
 

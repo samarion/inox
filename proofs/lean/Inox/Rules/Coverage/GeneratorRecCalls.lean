@@ -640,8 +640,10 @@ theorem tk_levels (o : Ops) : ∀ n : Nat,
             tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_bind (tk_typing _ _ _) fun _ _ =>
             tk_pure trivial
         · exact tk_recTail (fun a => R fs a none (.inl rfl)) (fun a q => R fs a q (.inl rfl))
-      case «forall» x T b => exact tk_recForall fun a pol' => R fs a pol' (.inl rfl)
-      case not x => exact tk_bind (hrec p fs x _) fun _ _ => tk_pure trivial
+      case not x =>
+        split
+        · exact tk_recForall fun a pol' => R fs a pol' (.inl rfl)
+        · exact tk_bind (hrec p fs x _) fun _ _ => tk_pure trivial
       case imp l r =>
         split
         · exact hor p fs _ pol
