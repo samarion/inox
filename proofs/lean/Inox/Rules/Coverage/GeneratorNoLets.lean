@@ -645,6 +645,12 @@ theorem freeX_withArgsOf {t : SmtTerm} {as : List SmtTerm} (hI : ∀ c a b, t �
   ⟨hX.not_of fun c a b h => by obtain ⟨c', x', y', h'⟩ := withArgsOf_ite h; exact hI c' x' y' h',
     fun a ha => has a (argsOf_withArgsOf t as hl ▸ ha), fun b hb => ht.bodies b (bodies_withArgsOf hl hb)⟩
 
+theorem freeX_withArgsOf' {t : SmtTerm} {as : List SmtTerm} (hI : ∀ c a b, t ≠ .ite c a b)
+    (ht : ∀ b ∈ bodiesOf t, Free X b) (has : ∀ a ∈ as, Free X a) (hl : as.length = (argsOf t).length) :
+    Free X (withArgsOf t as) :=
+  ⟨hX.not_of fun c a b h => by obtain ⟨c', x', y', h'⟩ := withArgsOf_ite h; exact hI c' x' y' h',
+    fun a ha => has a (argsOf_withArgsOf t as hl ▸ ha), fun b hb => ht b (bodies_withArgsOf hl hb)⟩
+
 theorem freeX_foldl_apply : ∀ {args : List SmtTerm} {h : SmtTerm}, Free X h → (∀ a ∈ args, Free X a) →
     Free X (args.foldl .Apply h)
   | [], _, hh, _ => hh
@@ -701,19 +707,23 @@ theorem printed_replaceCall {c v : SmtTerm} {gs : List (SmtTerm × SmtTerm × Ta
   · simp [hxh] at hh
 end
 
-/-- The guarded clauses are those of `pre`, then clauses whose printed bodies have the property. -/
-def NInv (X : SmtTerm → Prop) (pre : List (SmtTerm × SmtTerm × Tag)) (s : St) : Prop :=
-  ∃ new, s.clauses.guarded = pre ++ new ∧ Printed X new
+/-- A prefix of guarded clauses and a bound on the fresh symbols: the state that a run starts from. -/
+abbrev Pre : Type := List (SmtTerm × SmtTerm × Tag) × Nat
+
+/-- The guarded clauses are those of `pre.1`, then clauses whose printed bodies have the property, and the next
+fresh symbol is from `pre.2` on. -/
+def NInv (X : SmtTerm → Prop) (pre : Pre) (s : St) : Prop :=
+  (∃ new, s.clauses.guarded = pre.1 ++ new ∧ Printed X new) ∧ pre.2 ≤ s.next
 
 /-- `m` keeps `NInv X pre` and gives what `Q` says. -/
-def NOk (X : SmtTerm → Prop) (pre : List (SmtTerm × SmtTerm × Tag)) {α : Type} (m : G α) (Q : α → Prop) : Prop :=
+def NOk (X : SmtTerm → Prop) (pre : Pre) {α : Type} (m : G α) (Q : α → Prop) : Prop :=
   ∀ s, NInv X pre s → Q (m s).1 ∧ NInv X pre (m s).2
 
 section
-variable {X : SmtTerm → Prop} {pre : List (SmtTerm × SmtTerm × Tag)}
+variable {X : SmtTerm → Prop} {pre : Pre}
 
-theorem NInv.le {s : St} (h : NInv X pre s) : pre.length ≤ s.clauses.guarded.length := by
-  obtain ⟨new, h1, -⟩ := h; rw [h1]; simp
+theorem NInv.le {s : St} (h : NInv X pre s) : pre.1.length ≤ s.clauses.guarded.length := by
+  obtain ⟨⟨new, h1, -⟩, -⟩ := h; rw [h1]; simp
 
 theorem nok_pure {α : Type} {Q : α → Prop} {a : α} (h : Q a) : NOk X pre (pure a : G α) Q :=
   fun _ hs => ⟨h, hs⟩
@@ -734,21 +744,21 @@ theorem nok_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.gua
     NOk X pre (G.modifyC f) (fun _ => True) := by
   intro s hs
   rw [modifyC_run]
-  obtain ⟨new, h1, h2⟩ := hs
-  exact ⟨trivial, new, (hg _).trans h1, h2⟩
+  obtain ⟨⟨new, h1, h2⟩, hN⟩ := hs
+  exact ⟨trivial, ⟨new, (hg _).trans h1, h2⟩, hN⟩
 
 theorem nok_get : NOk X pre (get : G St) (NInv X pre) := fun _ hs => ⟨hs, hs⟩
 
 /-- A fresh symbol is a constant, and has the properties that `Kit.fresh` gives. -/
 theorem nok_fresh {o : Ops} (hO : Hyp o) (pfx : String) (T : SmtType) :
     NOk X pre (G.fresh o pfx T) (fun r => (∃ n, r = o.fresh n pfx T) ∧ ∃ s U, r = .UConst s U) :=
-  fun s hs => ⟨⟨⟨s.next, rfl⟩, hO.freshLeaf s.next pfx T⟩, hs⟩
+  fun s hs => ⟨⟨⟨s.next, rfl⟩, hO.freshLeaf s.next pfx T⟩, hs.1, Nat.le_succ_of_le hs.2⟩
 
 theorem nok_guarded (b e : SmtTerm) (t : Tag) (he : hiddenTag t = false → Free X e) :
     NOk X pre (G.guarded b e t) (fun _ => True) := by
   intro s hs
-  obtain ⟨new, h1, h2⟩ := hs
-  refine ⟨trivial, new ++ [(b, e, t)], ?_, h2.append ?_⟩
+  obtain ⟨⟨new, h1, h2⟩, hN⟩ := hs
+  refine ⟨trivial, ⟨new ++ [(b, e, t)], ?_, h2.append ?_⟩, hN⟩
   · change s.clauses.guarded ++ [(b, e, t)] = _
     rw [h1, List.append_assoc]
   · intro q hq hh
@@ -813,7 +823,6 @@ structure Kit (o : Ops) (X isB : SmtTerm → Prop) : Type where
   /-- the constants that may replace a subterm -/
   Bd : SmtTerm → Prop
   bdB : ∀ b, (∃ s T, b = .UConst s T) → Free isB b → Bd b
-  letB : ∀ m x v, Free X m → letVarOf m = some (x, v) → Free isB v ∨ ConstsBd o Bd v
   /-- the terms that are replaced -/
   A : SmtTerm → Prop
   markA : ∀ m x v, letVarOf m = some (x, v) → A m
@@ -824,7 +833,7 @@ structure Kit (o : Ops) (X isB : SmtTerm → Prop) : Type where
 
 section
 variable {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X isB)
-variable {pre : List (SmtTerm × SmtTerm × Tag)}
+variable {pre : Pre}
 
 include hO hK
 
@@ -854,23 +863,23 @@ theorem nok_letBound {p re : SmtTerm} (hre : Free X re) (hreB : (∃ s T, re = .
       nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hK.marks hlt.1 hre) fun _ _ =>
         nok_bind (nok_meaning _ _) fun _ _ => nok_pure ⟨hlt.2.2, hK.bdB _ hlt.2.2 hlt.2.1, fun _ => hlt.2.1⟩
 
-theorem nok_floor {e : SmtTerm} (T : SmtType) (he : Free X e) :
+theorem nok_floor {e : SmtTerm} (T : SmtType) (he : callFree o e = true → Free X e) :
     NOk X pre (G.floor o e T) (fun r => Free X r ∧ (Free isB e → Free isB r)) := by
   unfold G.floor
   refine nok_bind (nok_outside e) fun _ _ => ?_
   split
-  · exact nok_pure ⟨he, id⟩
+  · next hc => exact nok_pure ⟨he hc, id⟩
   · exact nok_mono (nok_freshK hO hK _ _) fun _ h => ⟨h.1, fun _ => h.2.1⟩
 
 theorem nok_recOp {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
     (hr : ∀ a ∈ argsOf e, NOk X pre (r a) (fun r' => Free X r' ∧ (Free isB a → Free isB r')))
-    (hI : ∀ c a b, e ≠ .ite c a b) (he : Free X e) :
+    (hI : ∀ c a b, e ≠ .ite c a b) (he : ∀ b ∈ bodiesOf e, Free X b) :
     NOk X pre (recOp o r p fs e) (fun r' => Free X r' ∧ (Free isB e → Free isB r')) := by
   unfold recOp
   refine nok_bind (Q := fun r' => Free X r' ∧ (Free isB e → Free isB r')) ?_ fun res hres => ?_
   · unfold mapArgsM
     refine nok_bind (Q := fun as => as.length = (argsOf e).length ∧ ∀ a ∈ as, Free X a ∧ (Free isB e → Free isB a))
-      ?_ fun as has => nok_pure ⟨freeX_withArgsOf hK.marks hI he (fun a ha => (has.2 a ha).1) has.1,
+      ?_ fun as has => nok_pure ⟨freeX_withArgsOf' hK.marks hI he (fun a ha => (has.2 a ha).1) has.1,
         fun hbe => free_withArgsOf hK.leafy hbe (fun a ha => (has.2 a ha).2 hbe) has.1⟩
     have key : ∀ l : List SmtTerm, (∀ a ∈ l, NOk X pre (r a) (fun r' => Free X r' ∧ (Free isB e → Free isB r'))) →
         NOk X pre (l.mapM r) (fun as => as.length = l.length ∧ ∀ a ∈ as, Free X a ∧ (Free isB e → Free isB a)) := by
@@ -1015,21 +1024,21 @@ theorem nok_mergeLoop {r : SmtTerm → SmtTerm → G SmtTerm}
 fresh constants for the merged calls, and the clauses of the merged arguments are those of `r`. -/
 theorem nok_mergeCalls {r : SmtTerm → SmtTerm → G SmtTerm}
     (hr : ∀ q a, Free X a → ∀ pre, NOk X pre (r q a) (Free X)) {cond : SmtTerm} (hc : ∃ s T, cond = .UConst s T)
-    {k0 k1 : Nat} (hk0 : pre.length ≤ k0) (hk1 : pre.length ≤ k1) :
+    {k0 k1 : Nat} (hk0 : pre.1.length ≤ k0) (hk1 : pre.1.length ≤ k1) :
     NOk X pre (G.mergeCalls o r cond k0 k1) (fun _ => True) := by
   unfold G.mergeCalls
   refine nok_bind nok_get fun st hst => ?_
-  obtain ⟨new, hgs, hnew⟩ := hst
-  have hdrop : ∀ {k : Nat}, pre.length ≤ k → st.clauses.guarded.drop k = new.drop (k - pre.length) := by
+  obtain ⟨⟨new, hgs, hnew⟩, hN⟩ := hst
+  have hdrop : ∀ {k : Nat}, pre.1.length ≤ k → st.clauses.guarded.drop k = new.drop (k - pre.1.length) := by
     intro k hk
     rw [hgs, List.drop_append, List.drop_eq_nil_of_le hk, List.nil_append]
-  have htake : st.clauses.guarded.take k0 = pre ++ new.take (k0 - pre.length) := by
+  have htake : st.clauses.guarded.take k0 = pre.1 ++ new.take (k0 - pre.1.length) := by
     rw [hgs, List.take_append, List.take_of_length_le hk0]
   dsimp only
   split
   · exact nok_pure trivial
-  refine nok_bind (Q := fun _ => True) (fun s _ => ⟨trivial, new.take (k0 - pre.length), ?_,
-    hnew.sub fun x hx => List.mem_of_mem_take hx⟩) fun _ _ => ?_
+  refine nok_bind (Q := fun _ => True) (fun s hs0 => ⟨trivial, ⟨new.take (k0 - pre.1.length), ?_,
+    hnew.sub fun x hx => List.mem_of_mem_take hx⟩, by rw [modifyC_run]; exact hs0.2⟩) fun _ _ => ?_
   · rw [modifyC_run]; exact htake
   have hT : Printed X ((st.clauses.guarded.drop k0).take (k1 - k0)) :=
     hnew.sub fun x hx => by
@@ -1044,10 +1053,10 @@ theorem nok_mergeCalls {r : SmtTerm → SmtTerm → G SmtTerm}
   obtain ⟨T', E'⟩ := TE
   obtain ⟨hT', hE'⟩ := hTE
   intro s hs
-  obtain ⟨new2, h2, hn2⟩ := hs
-  refine ⟨trivial, new.take (k0 - pre.length) ++ T' ++ E' ++ new2.drop (k0 - pre.length), ?_,
+  obtain ⟨⟨new2, h2, hn2⟩, hN2⟩ := hs
+  refine ⟨trivial, ⟨new.take (k0 - pre.1.length) ++ T' ++ E' ++ new2.drop (k0 - pre.1.length), ?_,
     (((hnew.sub fun x hx => List.mem_of_mem_take hx).append hT').append hE').append
-      (hn2.sub fun x hx => List.mem_of_mem_drop hx)⟩
+      (hn2.sub fun x hx => List.mem_of_mem_drop hx)⟩, hN2⟩
   rw [modifyC_run]
   change st.clauses.guarded.take k0 ++ T' ++ E' ++ s.clauses.guarded.drop k0 = _
   rw [htake, h2, List.drop_append, List.drop_eq_nil_of_le hk0, List.nil_append]
@@ -1055,12 +1064,418 @@ theorem nok_mergeCalls {r : SmtTerm → SmtTerm → G SmtTerm}
 
 /-! ### The generator -/
 
+end
+
+/-- A term that `rec` walks by its operator: no uncovered construct, assumption or let. -/
+def Plain (o : Ops) (e : SmtTerm) : Prop := o.special e = false ∧ assumeOf e = none ∧ letOf e = none
+
+/-- What the generator needs of its inputs (`In`; `InL` for the variables of a let that are still to bind and its
+body) to make outputs of the property `X` of a `Kit`: terms of `X` are inputs, the inputs that it keeps whole
+have `X` (those without calls, the uncovered constructs and the assumptions that mention one, and quantifiers),
+and the parts that it walks are inputs. -/
+structure InKit {o : Ops} {X isB : SmtTerm → Prop} (hK : Kit o X isB) (In : Nat → SmtTerm → Prop)
+    (InL : Nat → List SmtTerm → SmtTerm → Prop) : Prop where
+  ofX : ∀ {N} e, Free X e → In N e
+  keep : ∀ {N} e, In N e → NoCall o e → Free X e
+  special : ∀ {N} e, In N e → o.special e = true → Free X e
+  mentionsSp : ∀ {N} e c b, In N e → o.special e = false → assumeOf e = some (c, b) →
+    mentions o.special 1000 c = true → Free X e
+  assume : ∀ {N} e c b, In N e → o.special e = false → assumeOf e = some (c, b) →
+    mentions o.special 1000 c = false → In N c ∧ In N b
+  lets : ∀ {N} e ms b, In N e → o.special e = false → assumeOf e = none → letOf e = some (ms, b) → InL N ms b
+  arg : ∀ {N} e a, In N e → Plain o e → (∀ x y, e ≠ .and x y) → (∀ x y, e ≠ .or x y) → a ∈ argsOf e → In N a
+  andParts : ∀ {N} x y, In N (.and x y) → Plain o (.and x y) →
+    (2 ≤ (andParts (.and x y)).length ∨ ∀ q ∈ andParts (.and x y), Free X q) ∧
+    ∀ q ∈ andParts (.and x y), In N q ∧ In N (andC [q])
+  orParts : ∀ {N} x y, In N (.or x y) → Plain o (.or x y) →
+    (2 ≤ (orParts (.or x y)).length ∨ ∀ q ∈ orParts (.or x y), Free X q) ∧
+    ∀ q ∈ orParts (.or x y), In N q ∧ In N (orC [q])
+  imp : ∀ {N} l r, In N (.imp l r) → Plain o (.imp l r) → ∀ q ∈ [SmtTerm.not l, r], In N q ∧ In N (orC [q])
+  quant : ∀ {N} x T b, In N (.forall x T b) → Plain o (.forall x T b) → Free X (.forall x T b)
+  lNil : ∀ {N} b, InL N [] b → In N b
+  lSkip : ∀ {N} m ms b, InL N (m :: ms) b → letVarOf m = none → InL N ms b
+  lVal : ∀ {N} m ms b x v, InL N (m :: ms) b → letVarOf m = some (x, v) →
+    In N v ∧ (Free isB v ∨ ConstsBd o hK.Bd v)
+  /-- the variable bound to what `letBound` makes of the value, in a run from a state above the bound -/
+  lStep : ∀ {N} m ms b x v n p fs (st : St), InL N (m :: ms) b → letVarOf m = some (x, v) → N ≤ st.next →
+    (∃ s T, (letBound o p (rec o n p fs v none st).1 (rec o n p fs v none st).2).1 = .UConst s T) →
+    hK.Bd (letBound o p (rec o n p fs v none st).1 (rec o n p fs v none st).2).1 →
+    InL (letBound o p (rec o n p fs v none st).1 (rec o n p fs v none st).2).2.next ms
+      (replaceT m (letBound o p (rec o n p fs v none st).1 (rec o n p fs v none st).2).1 1000 b)
+  lFloor : ∀ {N} ms b, InL N ms b → callFree o b = true → Free X b
+
+theorem andOf_eq_foldr (es : List SmtTerm) : andOf es = es.foldr .and (.Boolean true) := by cases es <;> rfl
+theorem orOf_eq_foldr (es : List SmtTerm) : orOf es = es.foldr .or (.Boolean false) := by cases es <;> rfl
+
+theorem noCall_andOf_mem {o : Ops} {x : SmtTerm} : ∀ {es : List SmtTerm}, NoCall o (andOf es) → x ∈ es → NoCall o x
+  | [], _, hx => by simp at hx
+  | e :: es, h, hx => by
+    rw [andOf_eq_foldr, List.foldr_cons] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.arg (by simp [argsOf])
+    · exact noCall_andOf_mem (by rw [andOf_eq_foldr]; exact h.arg (by simp [argsOf])) hx
+
+theorem noCall_orOf_mem {o : Ops} {x : SmtTerm} : ∀ {es : List SmtTerm}, NoCall o (orOf es) → x ∈ es → NoCall o x
+  | [], _, hx => by simp at hx
+  | e :: es, h, hx => by
+    rw [orOf_eq_foldr, List.foldr_cons] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.arg (by simp [argsOf])
+    · exact noCall_orOf_mem (by rw [orOf_eq_foldr]; exact h.arg (by simp [argsOf])) hx
+
+theorem group_nil {o : Ops} : ∀ {l : List (SmtTerm × List SmtTerm)}, simpleGroups.group o l = [] → l = []
+  | [], _ => rfl
+  | (e, f) :: rest, h => by
+    rw [simpleGroups.group] at h
+    split at h <;> simp at h
+
+theorem group_cases (o : Ops) (l : List (SmtTerm × List SmtTerm)) :
+    ∀ g ∈ simpleGroups.group o l, (∃ q, g = [q]) ∨ ∀ y ∈ g, ∃ f, isSimple o f y = true := by
+  fun_induction simpleGroups.group o l with
+  | case1 => intro g hg; simp at hg
+  | case2 e f rest _ span ih =>
+    intro g hg
+    simp only [List.mem_cons] at hg
+    rcases hg with rfl | hg
+    · refine .inr fun y hy => ?_
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hy
+      exact ⟨q.2, by simpa using List.all_eq_true.mp List.all_takeWhile q hq⟩
+    · exact ih g hg
+  | case3 e f rest _ ih =>
+    intro g hg
+    simp only [List.mem_cons] at hg
+    rcases hg with rfl | hg
+    · exact .inl ⟨e, rfl⟩
+    · exact ih g hg
+
+theorem group_single (o : Ops) (l : List (SmtTerm × List SmtTerm)) (g : List SmtTerm)
+    (h : simpleGroups.group o l = [g]) (hl : 2 ≤ l.length) : ∀ y ∈ g, ∃ f, isSimple o f y = true := by
+  match l, h, hl with
+  | (e, f) :: rest, h, hl =>
+    rw [simpleGroups.group] at h
+    split at h
+    · simp only [List.cons.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      intro y hy
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hy
+      exact ⟨q.2, by simpa using List.all_eq_true.mp List.all_takeWhile q hq⟩
+    · simp only [List.cons.injEq] at h
+      have := group_nil h.2
+      subst this
+      simp at hl
+
+theorem facts_length (o : Ops) {next : SmtTerm → List SmtTerm} :
+    ∀ (fs ps : List SmtTerm), (simpleGroups.facts next fs ps).length = ps.length
+  | _, [] => by simp [simpleGroups.facts]
+  | fs, e :: es => by simp [simpleGroups.facts, facts_length o _ es]
+
+theorem simpleGroups_cases {o : Ops} {fs ps : List SmtTerm} {next : SmtTerm → List SmtTerm} {g : List SmtTerm}
+    (hg : g ∈ simpleGroups o fs ps next) : (∃ q, g = [q]) ∨ ∀ y ∈ g, ∃ f, isSimple o f y = true := by
+  unfold simpleGroups at hg
+  exact group_cases o _ g hg
+
+theorem simpleGroups_single {o : Ops} {fs ps : List SmtTerm} {next : SmtTerm → List SmtTerm} {x : SmtTerm}
+    (F : List SmtTerm → SmtTerm) (h : (simpleGroups o fs ps next).map F = [x]) (hl : 2 ≤ ps.length) :
+    ∃ g, g ∈ simpleGroups o fs ps next ∧ x = F g ∧ ∀ y ∈ g, ∃ f, isSimple o f y = true := by
+  obtain ⟨g, hg, rfl⟩ : ∃ g, simpleGroups o fs ps next = [g] ∧ x = F g := by
+    cases hs : simpleGroups o fs ps next with
+    | nil => rw [hs] at h; cases h
+    | cons g gs =>
+      rw [hs] at h
+      cases gs with
+      | nil => simp at h; exact ⟨g, rfl, h.symm⟩
+      | cons _ _ => simp at h
+  refine ⟨g, by rw [hg]; simp, rfl, group_single o _ g (by unfold simpleGroups at hg; exact hg) ?_⟩
+  rw [facts_length o]; exact hl
+
+section
+variable {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X isB)
+variable {In : Nat → SmtTerm → Prop} {InL : Nat → List SmtTerm → SmtTerm → Prop} (hI : InKit hK In InL)
+include hO hK hI
+
+set_option maxHeartbeats 4000000 in
 set_option linter.unusedTactic false in
-/-- **The generator keeps a property of the terms that only conditionals break** (`Kit`): on inputs of the
-property, what each case makes has it, and so have the bodies of the printed clauses that it adds after those
-of `pre`; what it makes of inputs of `isB` has `isB`. `recLets` is given values of its marks of both properties
-and a body of the property. -/
-theorem gen_kit : ∀ n : Nat,
+/-- **The generator makes outputs of a property that only conditionals break** (`Kit`) of inputs that it keeps
+whole only where they have it (`InKit`): what each case makes has it, and so have the bodies of the printed
+clauses that it adds after those of `pre`; what it makes of inputs of `isB` has `isB`. -/
+theorem gen_kitIn : ∀ n : Nat,
+    (∀ N p fs e pol, In N e → ∀ pre : Pre, pre.2 = N →
+      NOk X pre (rec o n p fs e pol) (fun r => Free X r ∧ (Free isB e → Free isB r))) ∧
+    (∀ N p fs ms b pol, InL N ms b → ∀ pre : Pre, pre.2 = N →
+      NOk X pre (recLets o n p fs ms b pol) (fun r => Free X r ∧
+        ((∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free isB v) → Free isB b → Free isB r))) ∧
+    (∀ N p fs ps pol, (2 ≤ ps.length ∨ ∀ x ∈ ps, Free X x) → (∀ x ∈ ps, In N x ∧ In N (andC [x])) →
+      ∀ pre : Pre, pre.2 = N →
+      NOk X pre (recAnd o n p fs ps pol) (fun r => Free X r ∧ ((∀ x ∈ ps, Free isB x) → Free isB r))) ∧
+    (∀ N r p fs xs pol, Free X r → (∀ x ∈ xs, In N x) → ∀ pre : Pre, pre.2 = N →
+      NOk X pre (andChain o n r p fs xs pol) (fun r' => Free X r' ∧ ((∀ x ∈ xs, Free isB x) → Free isB r'))) ∧
+    (∀ N p fs ps pol, (2 ≤ ps.length ∨ ∀ x ∈ ps, Free X x) → (∀ x ∈ ps, In N x ∧ In N (orC [x])) →
+      ∀ pre : Pre, pre.2 = N →
+      NOk X pre (recOr o n p fs ps pol) (fun r => Free X r ∧ ((∀ x ∈ ps, Free isB x) → Free isB r))) ∧
+    (∀ N r p fs xs pol, Free X r → (∀ x ∈ xs, In N x) → ∀ pre : Pre, pre.2 = N →
+      NOk X pre (orChain o n r p fs xs pol) (fun r' => Free X r' ∧ ((∀ x ∈ xs, Free isB x) → Free isB r')))
+  | 0 => by
+    have hM := hK.marks
+    have hL := hK.leafy
+    refine ⟨fun N p fs e pol he pre hpre => ?_, fun N p fs ms b pol hms pre hpre => ?_,
+      fun N p fs ps pol _ hps pre hpre => ?_, fun N r p fs xs pol hr hxs pre hpre => ?_,
+      fun N p fs ps pol _ hps pre hpre => ?_, fun N r p fs xs pol hr hxs pre hpre => ?_⟩ <;> subst hpre
+    · rw [rec]; exact nok_floor hO hK _ fun hc => hI.keep e he (noCall_of_callFree hc)
+    · rw [recLets]
+      exact nok_mono (nok_floor hO hK _ fun hc => hI.lFloor ms b hms hc) fun _ h => ⟨h.1, fun _ => h.2⟩
+    · rw [recAnd]
+      exact nok_mono (nok_floor hO hK _ fun hc => freeX_andOf hM fun x hx =>
+        hI.keep x (hps x hx).1 (noCall_andOf_mem (noCall_of_callFree hc) hx))
+        fun _ h => ⟨h.1, fun hb => h.2 (free_andOf hL hb)⟩
+    · rw [andChain]
+      exact nok_bind (nok_floor hO hK _ fun hc => freeX_andOf hM fun x hx =>
+          hI.keep x (hxs x hx) (noCall_andOf_mem (noCall_of_callFree hc) hx)) fun v hv =>
+        nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hv.1) fun _ _ =>
+          nok_pure ⟨hv.1, fun hb => hv.2 (free_andOf hL hb)⟩
+    · rw [recOr]
+      exact nok_mono (nok_floor hO hK _ fun hc => freeX_orOf hM fun x hx =>
+        hI.keep x (hps x hx).1 (noCall_orOf_mem (noCall_of_callFree hc) hx))
+        fun _ h => ⟨h.1, fun hb => h.2 (free_orOf hL hb)⟩
+    · rw [orChain]
+      exact nok_bind (nok_floor hO hK _ fun hc => freeX_orOf hM fun x hx =>
+          hI.keep x (hxs x hx) (noCall_orOf_mem (noCall_of_callFree hc) hx)) fun v hv =>
+        nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hv.1) fun _ _ =>
+          nok_pure ⟨hv.1, fun hb => hv.2 (free_orOf hL hb)⟩
+  | n + 1 => by
+    have hM := hK.marks
+    have hL := hK.leafy
+    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := gen_kitIn n
+    refine ⟨fun N p fs e pol he pre hpre => ?_, fun N p fs ms b pol hms pre hpre => ?_,
+      fun N p fs ps pol hlen hps pre hpre => ?_, fun N r p fs xs pol hr hxs pre hpre => ?_,
+      fun N p fs ps pol hlen hps pre hpre => ?_, fun N r p fs xs pol hr hxs pre hpre => ?_⟩ <;> subst hpre
+    · unfold rec
+      by_cases hs : o.special e = true
+      · simp only [hs, ↓reduceIte]; exact nok_bind (nok_outside e) fun _ _ => nok_pure ⟨hI.special e he hs, id⟩
+      have hs' : o.special e = false := by simpa using hs
+      simp only [hs, Bool.false_eq_true, ↓reduceIte]
+      cases hab : assumeOf e with
+      | some cb =>
+        obtain ⟨c, b⟩ := cb
+        have hbb : Free isB e → Free isB b := fun hbe => (free_assumeOf hab hbe).2
+        dsimp only
+        by_cases hm : mentions o.special 1000 c = true
+        · simp only [hm, ↓reduceIte]
+          exact nok_bind (nok_outside e) fun _ _ => nok_pure ⟨hI.mentionsSp e c b he hs' hab hm, id⟩
+        · have hm' : mentions o.special 1000 c = false := by simpa using hm
+          obtain ⟨hc, hb⟩ := hI.assume e c b he hs' hab hm'
+          simp only [hm, Bool.false_eq_true, ↓reduceIte]
+          split
+          · exact nok_bind (nok_fresh hO _ _) fun f _ =>
+              nok_bind (nok_hidden _ _) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
+              nok_bind (nok_noteFailure _) fun _ _ => nok_bind (nok_defn _ _) fun _ _ =>
+              nok_bind (nok_fresh hO _ _) fun h _ =>
+              nok_bind (nok_define _ _ _ _ _) fun _ _ =>
+              nok_bind (hrec _ h fs c _ hc pre rfl) fun c'' hc'' => nok_bind (nok_guarded _ _ _ fun _ => hc''.1) fun _ _ =>
+              nok_mono (hrec _ p fs b pol hb pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
+          · split
+            · exact nok_bind (hrec _ p fs c _ hc pre rfl) fun c' hc' =>
+                nok_bind (nok_failure hO hK p c' _ hc'.1) fun _ _ =>
+                  nok_mono (hrec _ p fs b pol hb pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
+            · exact nok_bind (nok_fresh hO _ _) fun f _ =>
+                nok_bind (nok_hidden _ _) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
+                nok_bind (nok_noteFailure _) fun _ _ => nok_bind (nok_defn _ _) fun _ _ =>
+                nok_bind (nok_fresh hO _ _) fun h _ => nok_bind (nok_fresh hO _ _) fun fl _ =>
+                nok_bind (nok_define _ _ _ _ _) fun _ _ =>
+                nok_bind (nok_define _ _ _ _ _) fun _ _ =>
+                nok_bind (hrec _ h fs c _ hc pre rfl) fun c'' hc'' => nok_bind (nok_guarded _ _ _ fun _ => hc''.1) fun _ _ =>
+                nok_bind (hrec _ fl fs c _ hc pre rfl) fun e' he' =>
+                nok_bind (nok_guarded _ _ _ fun _ => freeX_not hM he'.1) fun _ _ =>
+                nok_mono (hrec _ p fs b pol hb pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
+      | none =>
+      dsimp only
+      cases hl : letOf e with
+      | some mb =>
+        obtain ⟨marks, b⟩ := mb
+        exact nok_mono (hlets _ p fs marks b pol (hI.lets e marks b he hs' hab hl) pre rfl)
+          fun _ h => ⟨h.1, fun hbe => h.2 (fun m hm _ _ hv => free_letVarOf hv ((free_letOf hl hbe).1 m hm))
+            (free_letOf hl hbe).2⟩
+      | none =>
+      dsimp only
+      have hP : Plain o e := ⟨hs', hab, hl⟩
+      have hq := hO.noQuotEq e
+      have hqa := hO.noQuotArg e
+      have hcl := hO.noClass e
+      have hk := hO.noInv e
+      cases e
+      case «forall» x T b' =>
+        exact nok_recForall hO hK (fun p' a pol' ha => hrec _ p' fs a pol' (hI.ofX a ha) pre rfl) (hI.quant _ _ _ he hP)
+      all_goals try dsimp only
+      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      all_goals first
+        | exact nok_recOp hO hK (fun a ha => hrec _ p fs a none
+            (hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) ha) pre rfl)
+            (fun _ _ _ h => by cases h) (fun b hb => by simp [bodiesOf] at hb)
+        | skip
+      case not x =>
+        exact nok_bind (hrec _ p fs x _ (hI.arg _ x he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+          (by simp [argsOf])) pre rfl) fun x' hx' =>
+          nok_pure ⟨freeX_not hM hx'.1, fun hbe => free_not hL (hx'.2 (hbe.arg (by simp [argsOf])))⟩
+      case imp l r =>
+        have hl : In pre.2 l := hI.arg _ l he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) (by simp [argsOf])
+        have hr : In pre.2 r := hI.arg _ r he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) (by simp [argsOf])
+        split
+        · exact nok_mono (hor _ p fs _ pol (.inl (by simp)) (hI.imp l r he hP) pre rfl) fun _ h =>
+            ⟨h.1, fun hbe => h.2 (freeX_pair (free_not hL (hbe.arg (by simp [argsOf]))) (hbe.arg (by simp [argsOf])))⟩
+        · exact nok_bind (hrec _ p fs l none hl pre rfl) fun l' hl' => nok_bind (hrec _ p fs r none hr pre rfl) fun r' hr' =>
+            nok_pure ⟨freeX_impliesC hM hK.neg 1000 hl'.1 hr'.1, fun hbe =>
+              free_impliesC hL 1000 (hl'.2 (hbe.arg (by simp [argsOf]))) (hr'.2 (hbe.arg (by simp [argsOf])))⟩
+      case and x y =>
+        obtain ⟨h1, h2⟩ := hI.andParts x y he hP
+        exact nok_mono (hand _ p fs _ pol h1 h2 pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (free_andParts hbe)⟩
+      case or x y =>
+        obtain ⟨h1, h2⟩ := hI.orParts x y he hP
+        exact nok_mono (hor _ p fs _ pol h1 h2 pre rfl) fun _ h => ⟨h.1, fun hbe => h.2 (free_orParts hbe)⟩
+      case ite c t el =>
+        have hna : ∀ x y, SmtTerm.ite c t el ≠ .and x y := fun _ _ h => by cases h
+        have hno : ∀ x y, SmtTerm.ite c t el ≠ .or x y := fun _ _ h => by cases h
+        have hc : In pre.2 c := hI.arg _ c he hP hna hno (by simp [argsOf])
+        have ht : In pre.2 t := hI.arg _ t he hP hna hno (by simp [argsOf])
+        have hel : In pre.2 el := hI.arg _ el he hP hna hno (by simp [argsOf])
+        split
+        · next hsim => exact nok_pure ⟨hI.keep _ he (noCall_of_free (free_of_isSimple hsim)), id⟩
+        · refine nok_bind (nok_fresh hO _ _) fun b1 hb1 => nok_bind (nok_fresh hO _ _) fun b2 _ =>
+            nok_bind (nok_freshK hO hK _ _) fun r hr => ?_
+          refine nok_bind (hrec _ p fs c none hc pre rfl) fun c' hc' => ?_
+          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
+          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
+          refine nok_bind nok_get fun _ h0 => ?_
+          refine nok_bind (nok_own (hrec _ b1 _ t pol ht pre rfl)) fun t' ht' => ?_
+          refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr.1 ht'.1) fun _ _ => ?_
+          refine nok_bind nok_get fun _ h1 => ?_
+          refine nok_bind (nok_own (hrec _ b2 _ el pol hel pre rfl)) fun el' hel' => ?_
+          refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr.1 hel'.1) fun _ _ => ?_
+          refine nok_bind (nok_mergeCalls hO hK (fun q a ha pre => nok_mono (hrec _ q [] a none (hI.ofX a ha) pre rfl)
+            fun _ h => h.1) hb1.2 h0.le h1.le) fun _ _ => ?_
+          exact nok_bind (nok_meaning _ _) fun _ _ => nok_pure ⟨hr.1, fun _ => hr.2.1⟩
+    · cases ms with
+      | nil => rw [recLets]; exact nok_mono (hrec _ p fs b pol (hI.lNil b hms) pre rfl) fun _ h => ⟨h.1, fun _ => h.2⟩
+      | cons m ms =>
+        rw [recLets]
+        split
+        · next hv =>
+          exact nok_mono (hlets _ p fs ms b pol (hI.lSkip m ms b hms hv) pre rfl)
+            fun _ h => ⟨h.1, fun hvs => h.2 fun m' h' => hvs m' (by simp [h'])⟩
+        · next x v hv =>
+          obtain ⟨hvf, hvB⟩ := hI.lVal m ms b x v hms hv
+          intro s hs
+          have h1 := hrec _ p fs v none hvf pre rfl s hs
+          have hB : (∃ s' T, (rec o n p fs v none s).1 = .UConst s' T) → hK.Bd (rec o n p fs v none s).1 :=
+            fun ⟨s', T, hu⟩ => hvB.elim (fun h => hK.bdB _ ⟨s', T, hu⟩ (h1.1.2 h)) (fun h => hu ▸ h _ p fs s s' T hu)
+          have h2 := nok_letBound hO hK (p := p) h1.1.1 hB _ h1.2
+          have hst := hI.lStep m ms b x v n p fs s hms hv hs.2 h2.1.1 h2.1.2.1
+          have h3 := hlets _ p fs ms _ pol hst
+            (pre.1, (letBound o p (rec o n p fs v none s).1 (rec o n p fs v none s).2).2.next) rfl _ ⟨h2.2.1, le_refl _⟩
+          exact ⟨⟨h3.1.1, fun hvs hbb => h3.1.2 (fun m' h' => hvs m' (by simp [h']))
+              (free_replaceT hL (h2.1.2.2 (h1.1.2 (hvs m (by simp) x v hv))) 1000 hbb)⟩,
+            h3.2.1, le_trans h2.2.2 h3.2.2⟩
+    · rw [recAnd]
+      have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, In pre.2 x := by
+        intro x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        rcases simpleGroups_cases hg with ⟨q, rfl⟩ | hsim
+        · exact (hps q (mem_simpleGroups hg (by simp))).2
+        · exact hI.ofX _ (freeX_andC hM fun y hy => hI.keep y (hps y (mem_simpleGroups hg hy)).1
+            (by obtain ⟨f, hf⟩ := hsim y hy; exact noCall_of_free (free_of_isSimple hf)))
+      have hgb : (∀ x ∈ ps, Free isB x) → ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Free isB x := by
+        intro hb x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact free_andC hL fun y hy => hb y (mem_simpleGroups hg hy)
+      split
+      · next x hx =>
+        refine nok_pure ⟨?_, fun hb => hgb hb x (by rw [hx]; simp)⟩
+        rcases hlen with hlen | hfx
+        · obtain ⟨g, hg, rfl, hsim⟩ := simpleGroups_single andC hx hlen
+          exact freeX_andC hM fun y hy => hI.keep y (hps y (mem_simpleGroups hg hy)).1
+            (by obtain ⟨f, hf⟩ := hsim y hy; exact noCall_of_free (free_of_isSimple hf))
+        · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp (show x ∈ _ by rw [hx]; simp)
+          exact freeX_andC hM fun y hy => hfx y (mem_simpleGroups hg hy)
+      · exact nok_bind (nok_freshK hO hK _ _) fun r hr =>
+          nok_bind (hachain _ r p fs _ pol hr.1 hg pre rfl) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
+            nok_pure ⟨hr.1, fun _ => hr.2.1⟩
+    · cases xs with
+      | nil =>
+        rw [andChain]
+        exact nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr (freeX_bool hM true)) fun _ _ =>
+          nok_pure ⟨freeX_bool hM true, fun _ => free_bool hL true⟩
+      | cons x xs =>
+        cases xs with
+        | nil =>
+          rw [andChain]
+          exact nok_bind (hrec _ p fs x pol (hxs x (by simp)) pre rfl) fun x' hx' =>
+            nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hx'.1) fun _ _ =>
+              nok_pure ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
+        | cons y ys =>
+          rw [andChain]
+          rotate_left
+          · simp
+          refine nok_bind (hrec _ p fs x _ (hxs x (by simp)) pre rfl) fun x' hx' => ?_
+          refine nok_bind (nok_freshK hO hK _ _) fun b hb => ?_
+          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
+          refine nok_bind (nok_guarded _ _ _ fun _ =>
+            freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) (freeX_negate hM hK.neg 1000 hr)) fun _ _ => ?_
+          exact nok_bind (hachain _ r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre rfl) fun rest hrest =>
+            nok_pure ⟨freeX_and hM hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
+              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+    · rw [recOr]
+      have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, In pre.2 x := by
+        intro x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        rcases simpleGroups_cases hg with ⟨q, rfl⟩ | hsim
+        · exact (hps q (mem_simpleGroups hg (by simp))).2
+        · exact hI.ofX _ (freeX_orC hM fun y hy => hI.keep y (hps y (mem_simpleGroups hg hy)).1
+            (by obtain ⟨f, hf⟩ := hsim y hy; exact noCall_of_free (free_of_isSimple hf)))
+      have hgb : (∀ x ∈ ps, Free isB x) → ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Free isB x := by
+        intro hb x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact free_orC hL fun y hy => hb y (mem_simpleGroups hg hy)
+      split
+      · next x hx =>
+        refine nok_pure ⟨?_, fun hb => hgb hb x (by rw [hx]; simp)⟩
+        rcases hlen with hlen | hfx
+        · obtain ⟨g, hg, rfl, hsim⟩ := simpleGroups_single orC hx hlen
+          exact freeX_orC hM fun y hy => hI.keep y (hps y (mem_simpleGroups hg hy)).1
+            (by obtain ⟨f, hf⟩ := hsim y hy; exact noCall_of_free (free_of_isSimple hf))
+        · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp (show x ∈ _ by rw [hx]; simp)
+          exact freeX_orC hM fun y hy => hfx y (mem_simpleGroups hg hy)
+      · exact nok_bind (nok_freshK hO hK _ _) fun r hr =>
+          nok_bind (hochain _ r p fs _ pol hr.1 hg pre rfl) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
+            nok_pure ⟨hr.1, fun _ => hr.2.1⟩
+    · cases xs with
+      | nil =>
+        rw [orChain]
+        exact nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr (freeX_bool hM false)) fun _ _ =>
+          nok_pure ⟨freeX_bool hM false, fun _ => free_bool hL false⟩
+      | cons x xs =>
+        cases xs with
+        | nil =>
+          rw [orChain]
+          exact nok_bind (hrec _ p fs x pol (hxs x (by simp)) pre rfl) fun x' hx' =>
+            nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hx'.1) fun _ _ =>
+              nok_pure ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
+        | cons y ys =>
+          rw [orChain]
+          rotate_left
+          · simp
+          refine nok_bind (hrec _ p fs x _ (hxs x (by simp)) pre rfl) fun x' hx' => ?_
+          refine nok_bind (nok_freshK hO hK _ _) fun b hb => ?_
+          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
+          refine nok_bind (nok_guarded _ _ _ fun _ =>
+            freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) hr) fun _ _ => ?_
+          exact nok_bind (hochain _ r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre rfl) fun rest hrest =>
+            nok_pure ⟨freeX_or hM hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
+              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+
+end
+
+/-- `gen_kitIn` on inputs of the property (`Free X`), where the values of the marks of a term of the property
+have `isB` or give constants of `Bd` (`hLB`). -/
+theorem gen_kit {o : Ops} (hO : Hyp o) {X isB : SmtTerm → Prop} (hK : Kit o X isB)
+    (hLB : ∀ m x v, Free X m → letVarOf m = some (x, v) → Free isB v ∨ ConstsBd o hK.Bd v) : ∀ n : Nat,
     (∀ p fs e pol, Free X e → ∀ pre,
       NOk X pre (rec o n p fs e pol) (fun r => Free X r ∧ (Free isB e → Free isB r))) ∧
     (∀ p fs ms b pol, (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free X v ∧ (Free isB v ∨ ConstsBd o hK.Bd v)) →
@@ -1074,220 +1489,45 @@ theorem gen_kit : ∀ n : Nat,
     (∀ p fs ps pol, (∀ x ∈ ps, Free X x) → ∀ pre,
       NOk X pre (recOr o n p fs ps pol) (fun r => Free X r ∧ ((∀ x ∈ ps, Free isB x) → Free isB r))) ∧
     (∀ r p fs xs pol, Free X r → (∀ x ∈ xs, Free X x) → ∀ pre,
-      NOk X pre (orChain o n r p fs xs pol) (fun r' => Free X r' ∧ ((∀ x ∈ xs, Free isB x) → Free isB r')))
-  | 0 => by
-    have hM := hK.marks
-    have hL := hK.leafy
-    refine ⟨fun p fs e pol he pre => ?_, fun p fs ms b pol _ hb pre => ?_, fun p fs ps pol hps pre => ?_,
-      fun r p fs xs pol hr hxs pre => ?_, fun p fs ps pol hps pre => ?_, fun r p fs xs pol hr hxs pre => ?_⟩
-    · rw [rec]; exact nok_floor hO hK _ he
-    · rw [recLets]; exact nok_mono (nok_floor hO hK _ hb) fun _ h => ⟨h.1, fun _ => h.2⟩
-    · rw [recAnd]; exact nok_mono (nok_floor hO hK _ (freeX_andOf hM hps)) fun _ h => ⟨h.1, fun hb => h.2 (free_andOf hL hb)⟩
-    · rw [andChain]
-      exact nok_bind (nok_floor hO hK _ (freeX_andOf hM hxs)) fun v hv =>
-        nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hv.1) fun _ _ =>
-          nok_pure ⟨hv.1, fun hb => hv.2 (free_andOf hL hb)⟩
-    · rw [recOr]; exact nok_mono (nok_floor hO hK _ (freeX_orOf hM hps)) fun _ h => ⟨h.1, fun hb => h.2 (free_orOf hL hb)⟩
-    · rw [orChain]
-      exact nok_bind (nok_floor hO hK _ (freeX_orOf hM hxs)) fun v hv =>
-        nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hv.1) fun _ _ =>
-          nok_pure ⟨hv.1, fun hb => hv.2 (free_orOf hL hb)⟩
-  | n + 1 => by
-    have hM := hK.marks
-    have hL := hK.leafy
-    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := gen_kit n
-    refine ⟨fun p fs e pol he pre => ?_, fun p fs ms b pol hms hb pre => ?_, fun p fs ps pol hps pre => ?_,
-      fun r p fs xs pol hr hxs pre => ?_, fun p fs ps pol hps pre => ?_, fun r p fs xs pol hr hxs pre => ?_⟩
-    · unfold rec
-      by_cases hs : o.special e = true
-      · simp only [hs, ↓reduceIte]; exact nok_bind (nok_outside e) fun _ _ => nok_pure ⟨he, id⟩
-      simp only [hs, Bool.false_eq_true, ↓reduceIte]
-      cases hab : assumeOf e with
-      | some cb =>
-        obtain ⟨c, b⟩ := cb
-        obtain ⟨hc, hb⟩ := free_assumeOf hab he
-        have hbb : Free isB e → Free isB b := fun hbe => (free_assumeOf hab hbe).2
-        dsimp only
-        by_cases hm : mentions o.special 1000 c = true
-        · simp only [hm, ↓reduceIte]; exact nok_bind (nok_outside e) fun _ _ => nok_pure ⟨he, id⟩
-        · simp only [hm, Bool.false_eq_true, ↓reduceIte]
-          split
-          · exact nok_bind (nok_fresh hO _ _) fun f _ =>
-              nok_bind (nok_hidden _ _) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
-              nok_bind (nok_noteFailure _) fun _ _ => nok_bind (nok_defn _ _) fun _ _ =>
-              nok_bind (nok_fresh hO _ _) fun h _ =>
-              nok_bind (nok_define _ _ _ _ _) fun _ _ =>
-              nok_bind (hrec h fs c _ hc pre) fun c'' hc'' => nok_bind (nok_guarded _ _ _ fun _ => hc''.1) fun _ _ =>
-              nok_mono (hrec p fs b pol hb pre) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
-          · split
-            · exact nok_bind (hrec p fs c _ hc pre) fun c' hc' =>
-                nok_bind (nok_failure hO hK p c' _ hc'.1) fun _ _ =>
-                  nok_mono (hrec p fs b pol hb pre) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
-            · exact nok_bind (nok_fresh hO _ _) fun f _ =>
-                nok_bind (nok_hidden _ _) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
-                nok_bind (nok_noteFailure _) fun _ _ => nok_bind (nok_defn _ _) fun _ _ =>
-                nok_bind (nok_fresh hO _ _) fun h _ => nok_bind (nok_fresh hO _ _) fun fl _ =>
-                nok_bind (nok_define _ _ _ _ _) fun _ _ =>
-                nok_bind (nok_define _ _ _ _ _) fun _ _ =>
-                nok_bind (hrec h fs c _ hc pre) fun c'' hc'' => nok_bind (nok_guarded _ _ _ fun _ => hc''.1) fun _ _ =>
-                nok_bind (hrec fl fs c _ hc pre) fun e' he' =>
-                nok_bind (nok_guarded _ _ _ fun _ => freeX_not hM he'.1) fun _ _ =>
-                nok_mono (hrec p fs b pol hb pre) fun _ h => ⟨h.1, fun hbe => h.2 (hbb hbe)⟩
-      | none =>
-      dsimp only
-      cases hl : letOf e with
-      | some mb =>
-        obtain ⟨marks, b⟩ := mb
-        obtain ⟨hms, hb⟩ := free_letOf hl he
-        exact nok_mono (hlets p fs marks b pol (fun m hm x v hv =>
-          ⟨free_letVarOf hv (hms m hm), hK.letB m x v (hms m hm) hv⟩) hb pre)
-          fun _ h => ⟨h.1, fun hbe => h.2 (fun m hm _ _ hv => free_letVarOf hv ((free_letOf hl hbe).1 m hm))
-            (free_letOf hl hbe).2⟩
-      | none =>
-      dsimp only
-      have hq := hO.noQuotEq e
-      have hqa := hO.noQuotArg e
-      have hcl := hO.noClass e
-      have hk := hO.noInv e
-      cases e
-      case «forall» x T b' =>
-        exact nok_recForall hO hK (fun p' a pol' ha => hrec p' fs a pol' ha pre) he
-      all_goals try dsimp only
-      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-      all_goals first
-        | exact nok_recOp hO hK (fun a ha => hrec p fs a none (he.arg ha) pre) (fun _ _ _ h => by cases h) he
-        | skip
-      case not x =>
-        exact nok_bind (hrec p fs x _ (he.arg (by simp [argsOf])) pre) fun x' hx' =>
-          nok_pure ⟨freeX_not hM hx'.1, fun hbe => free_not hL (hx'.2 (hbe.arg (by simp [argsOf])))⟩
-      case imp l r =>
-        have hl : Free X l := he.arg (by simp [argsOf])
-        have hr : Free X r := he.arg (by simp [argsOf])
-        split
-        · exact nok_mono (hor p fs _ pol (freeX_pair (freeX_not hM hl) hr) pre) fun _ h =>
-            ⟨h.1, fun hbe => h.2 (freeX_pair (free_not hL (hbe.arg (by simp [argsOf]))) (hbe.arg (by simp [argsOf])))⟩
-        · exact nok_bind (hrec p fs l none hl pre) fun l' hl' => nok_bind (hrec p fs r none hr pre) fun r' hr' =>
-            nok_pure ⟨freeX_impliesC hM hK.neg 1000 hl'.1 hr'.1, fun hbe =>
-              free_impliesC hL 1000 (hl'.2 (hbe.arg (by simp [argsOf]))) (hr'.2 (hbe.arg (by simp [argsOf])))⟩
-      case and x y =>
-        exact nok_mono (hand p fs _ pol (free_andParts he) pre) fun _ h => ⟨h.1, fun hbe => h.2 (free_andParts hbe)⟩
-      case or x y =>
-        exact nok_mono (hor p fs _ pol (free_orParts he) pre) fun _ h => ⟨h.1, fun hbe => h.2 (free_orParts hbe)⟩
-      case ite c t el =>
-        have hc : Free X c := he.arg (by simp [argsOf])
-        have ht : Free X t := he.arg (by simp [argsOf])
-        have hel : Free X el := he.arg (by simp [argsOf])
-        split
-        · exact nok_pure ⟨he, id⟩
-        · refine nok_bind (nok_fresh hO _ _) fun b1 hb1 => nok_bind (nok_fresh hO _ _) fun b2 _ =>
-            nok_bind (nok_freshK hO hK _ _) fun r hr => ?_
-          refine nok_bind (hrec p fs c none hc pre) fun c' hc' => ?_
-          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
-          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
-          refine nok_bind nok_get fun _ h0 => ?_
-          refine nok_bind (nok_own (hrec b1 _ t pol ht pre)) fun t' ht' => ?_
-          refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr.1 ht'.1) fun _ _ => ?_
-          refine nok_bind nok_get fun _ h1 => ?_
-          refine nok_bind (nok_own (hrec b2 _ el pol hel pre)) fun el' hel' => ?_
-          refine nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr.1 hel'.1) fun _ _ => ?_
-          refine nok_bind (nok_mergeCalls hO hK (fun q a ha pre => nok_mono (hrec q [] a none ha pre) fun _ h => h.1)
-            hb1.2 h0.le h1.le) fun _ _ => ?_
-          exact nok_bind (nok_meaning _ _) fun _ _ => nok_pure ⟨hr.1, fun _ => hr.2.1⟩
-    · cases ms with
-      | nil => rw [recLets]; exact nok_mono (hrec p fs b pol hb pre) fun _ h => ⟨h.1, fun _ => h.2⟩
-      | cons m ms =>
-        rw [recLets]
-        split
-        · exact nok_mono (hlets p fs ms b pol (fun m' h => hms m' (by simp [h])) hb pre)
-            fun _ h => ⟨h.1, fun hvs => h.2 fun m' h' => hvs m' (by simp [h'])⟩
-        · next x v hv =>
-          obtain ⟨hvf, hvB⟩ := hms m (by simp) x v hv
-          refine nok_bind (nok_run (hrec p fs v none hvf pre)) fun re ⟨hre, st, hst⟩ => ?_
-          have hB : (∃ s T, re = .UConst s T) → hK.Bd re := fun ⟨s, T, hu⟩ =>
-            hvB.elim (fun h => hK.bdB re ⟨s, T, hu⟩ (hre.2 h)) (fun h => hu ▸ h _ p fs st s T (hst.trans hu))
-          refine nok_bind (nok_letBound hO hK hre.1 hB) fun bound hbound => ?_
-          exact nok_mono (hlets p fs ms _ pol (fun m' h => hms m' (by simp [h]))
-            (hK.replace _ _ (hK.markA m x v hv) hbound.1 hbound.2.1 _ hb) pre)
-            fun _ h => ⟨h.1, fun hvs hbb => h.2 (fun m' h' => hvs m' (by simp [h']))
-              (free_replaceT hL (hbound.2.2 (hre.2 (hvs m (by simp) x v hv))) 1000 hbb)⟩
-    · rw [recAnd]
-      have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Free X x := by
-        intro x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact freeX_andC hM fun y hy => hps y (mem_simpleGroups hg hy)
-      have hgb : (∀ x ∈ ps, Free isB x) → ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Free isB x := by
-        intro hb x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact free_andC hL fun y hy => hb y (mem_simpleGroups hg hy)
-      split
-      · next x hx => exact nok_pure ⟨hg x (by rw [hx]; simp), fun hb => hgb hb x (by rw [hx]; simp)⟩
-      · exact nok_bind (nok_freshK hO hK _ _) fun r hr =>
-          nok_bind (hachain r p fs _ pol hr.1 hg pre) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
-            nok_pure ⟨hr.1, fun _ => hr.2.1⟩
-    · cases xs with
-      | nil =>
-        rw [andChain]
-        exact nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr (freeX_bool hM true)) fun _ _ =>
-          nok_pure ⟨freeX_bool hM true, fun _ => free_bool hL true⟩
-      | cons x xs =>
-        cases xs with
-        | nil =>
-          rw [andChain]
-          exact nok_bind (hrec p fs x pol (hxs x (by simp)) pre) fun x' hx' =>
-            nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hx'.1) fun _ _ =>
-              nok_pure ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
-        | cons y ys =>
-          rw [andChain]
-          rotate_left
-          · simp
-          refine nok_bind (hrec p fs x _ (hxs x (by simp)) pre) fun x' hx' => ?_
-          refine nok_bind (nok_freshK hO hK _ _) fun b hb => ?_
-          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
-          refine nok_bind (nok_guarded _ _ _ fun _ =>
-            freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) (freeX_negate hM hK.neg 1000 hr)) fun _ _ => ?_
-          exact nok_bind (hachain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre) fun rest hrest =>
-            nok_pure ⟨freeX_and hM hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
-    · rw [recOr]
-      have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Free X x := by
-        intro x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact freeX_orC hM fun y hy => hps y (mem_simpleGroups hg hy)
-      have hgb : (∀ x ∈ ps, Free isB x) → ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Free isB x := by
-        intro hb x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact free_orC hL fun y hy => hb y (mem_simpleGroups hg hy)
-      split
-      · next x hx => exact nok_pure ⟨hg x (by rw [hx]; simp), fun hb => hgb hb x (by rw [hx]; simp)⟩
-      · exact nok_bind (nok_freshK hO hK _ _) fun r hr =>
-          nok_bind (hochain r p fs _ pol hr.1 hg pre) fun _ _ => nok_bind (nok_meaning _ _) fun _ _ =>
-            nok_pure ⟨hr.1, fun _ => hr.2.1⟩
-    · cases xs with
-      | nil =>
-        rw [orChain]
-        exact nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr (freeX_bool hM false)) fun _ _ =>
-          nok_pure ⟨freeX_bool hM false, fun _ => free_bool hL false⟩
-      | cons x xs =>
-        cases xs with
-        | nil =>
-          rw [orChain]
-          exact nok_bind (hrec p fs x pol (hxs x (by simp)) pre) fun x' hx' =>
-            nok_bind (nok_guarded _ _ _ fun _ => freeX_eq hM hr hx'.1) fun _ _ =>
-              nok_pure ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
-        | cons y ys =>
-          rw [orChain]
-          rotate_left
-          · simp
-          refine nok_bind (hrec p fs x _ (hxs x (by simp)) pre) fun x' hx' => ?_
-          refine nok_bind (nok_freshK hO hK _ _) fun b hb => ?_
-          refine nok_bind (nok_define _ _ _ _ _) fun _ _ => ?_
-          refine nok_bind (nok_guarded _ _ _ fun _ =>
-            freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) hr) fun _ _ => ?_
-          exact nok_bind (hochain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre) fun rest hrest =>
-            nok_pure ⟨freeX_or hM hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+      NOk X pre (orChain o n r p fs xs pol) (fun r' => Free X r' ∧ ((∀ x ∈ xs, Free isB x) → Free isB r'))) := by
+  intro n
+  have hM := hK.marks
+  have one : ∀ {q : SmtTerm}, Free X q → ∀ y ∈ [q], Free X y := fun h y hy => by
+    simp only [List.mem_singleton] at hy; subst hy; exact h
+  have hI : InKit hK (fun _ => Free X) (fun _ ms b =>
+      (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free X v ∧ (Free isB v ∨ ConstsBd o hK.Bd v)) ∧ Free X b) :=
+    { ofX := fun _ h => h
+      keep := fun _ h _ => h
+      special := fun _ h _ => h
+      mentionsSp := fun _ _ _ h _ _ _ => h
+      assume := fun _ _ _ he _ hab _ => free_assumeOf hab he
+      lets := fun _ ms b he _ _ hl => ⟨fun m hm x v hv => ⟨free_letVarOf hv ((free_letOf hl he).1 m hm),
+        hLB m x v ((free_letOf hl he).1 m hm) hv⟩, (free_letOf hl he).2⟩
+      arg := fun _ _ he _ _ _ ha => he.arg ha
+      andParts := fun _ _ he _ => ⟨.inr (free_andParts he), fun q hq =>
+        ⟨free_andParts he q hq, freeX_andC hM (one (free_andParts he q hq))⟩⟩
+      orParts := fun _ _ he _ => ⟨.inr (free_orParts he), fun q hq =>
+        ⟨free_orParts he q hq, freeX_orC hM (one (free_orParts he q hq))⟩⟩
+      imp := fun _ _ he _ q hq => by
+        have hq' := freeX_pair (freeX_not hM (he.arg (by simp [argsOf]))) (he.arg (by simp [argsOf])) q hq
+        exact ⟨hq', freeX_orC hM (one hq')⟩
+      quant := fun _ _ _ he _ => he
+      lNil := fun _ h => h.2
+      lSkip := fun _ _ _ h _ => ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
+      lVal := fun m _ _ x v h hv => h.1 m (by simp) x v hv
+      lStep := fun m _ _ x v _ _ _ _ h hv _ hU hB => ⟨fun m' hm' => h.1 m' (by simp [hm']),
+        hK.replace _ _ (hK.markA m x v hv) hU hB _ h.2⟩
+      lFloor := fun _ _ h _ => h.2 }
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kitIn hO hK hI n
+  exact ⟨fun p fs e pol he pre => h1 _ p fs e pol he pre rfl,
+    fun p fs ms b pol hms hb pre => h2 _ p fs ms b pol ⟨hms, hb⟩ pre rfl,
+    fun p fs ps pol hps pre => h3 _ p fs ps pol (.inr hps)
+      (fun x hx => ⟨hps x hx, freeX_andC hM (one (hps x hx))⟩) pre rfl,
+    fun r p fs xs pol hr hxs pre => h4 _ r p fs xs pol hr hxs pre rfl,
+    fun p fs ps pol hps pre => h5 _ p fs ps pol (.inr hps)
+      (fun x hx => ⟨hps x hx, freeX_orC hM (one (hps x hx))⟩) pre rfl,
+    fun r p fs xs pol hr hxs pre => h6 _ r p fs xs pol hr hxs pre rfl⟩
 
-end
 
 /-! ## From any state -/
 
@@ -1300,7 +1540,7 @@ def AddsK (X : SmtTerm → Prop) {α : Type} (m : G α) (Q : α → Prop) : Prop
 theorem adds_of_nok {X : SmtTerm → Prop} {α : Type} {m : G α} {Q : α → Prop} (h : ∀ pre, NOk X pre m Q) :
     AddsK X m Q := by
   intro s
-  obtain ⟨hq, new, h1, h2⟩ := h s.clauses.guarded s ⟨[], by simp, Printed.nil⟩
+  obtain ⟨hq, ⟨new, h1, h2⟩, -⟩ := h (s.clauses.guarded, s.next) s ⟨⟨[], by simp, Printed.nil⟩, le_refl _⟩
   refine ⟨hq, ⟨new, h1.symm⟩, ?_⟩
   rw [h1, List.drop_left]
   exact h2
@@ -1329,7 +1569,6 @@ def kit_noLets {o : Ops} (hG : GuardKeeps o) : Kit o LetMark (fun _ => False) wh
   freshB _ _ _ := free_bot _
   Bd _ := True
   bdB _ _ _ := trivial
-  letB _ _ _ _ _ := .inl (free_bot _)
   A _ := True
   markA _ _ _ _ := trivial
   fnA _ _ := trivial
@@ -1348,7 +1587,7 @@ theorem gen_noLets {o : Ops} (hO : Hyp o) (hG : GuardKeeps o) (n : Nat) :
     (∀ r p fs xs pol, NoLets r → (∀ x ∈ xs, NoLets x) → ∀ pre, NOk LetMark pre (andChain o n r p fs xs pol) NoLets) ∧
     (∀ p fs ps pol, (∀ x ∈ ps, NoLets x) → ∀ pre, NOk LetMark pre (recOr o n p fs ps pol) NoLets) ∧
     (∀ r p fs xs pol, NoLets r → (∀ x ∈ xs, NoLets x) → ∀ pre, NOk LetMark pre (orChain o n r p fs xs pol) NoLets) := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_noLets hG) n
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_noLets hG) (fun _ _ _ _ _ => .inl (free_bot _)) n
   exact ⟨fun p fs e pol he pre => nok_mono (h1 p fs e pol he pre) fun _ h => h.1,
     fun p fs ms b pol hms hb pre => nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨hms m hm x v hv, .inl (free_bot _)⟩) hb pre)
       fun _ h => h.1,
@@ -1434,14 +1673,6 @@ termination_by t => sizeOf t
 decreasing_by
   · exact Inox.Fresh.argsOf_lt ‹_›
   · exact sizeOf_body ‹_›
-
-/-- A tame term has no let form. -/
-theorem TameAt.letsCallFree {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : LetsCallFree o e := by
-  induction h with
-  | mk _ _ hl _ _ _ _ _ _ hbd _ ih =>
-    refine Free.mk (fun ⟨hs, _⟩ => ?_) ih (fun b hb =>
-      letsCallFree_of_noCall (noCall_of_free (free_weakenP (fun _ h => .inl h) (hbd b hb))))
-    rw [hl] at hs; cases hs
 
 theorem letsCallFree_bool (b : Bool) : LetsCallFree o (.Boolean b) := freeX_bool iteMarks_letCall b
 theorem letsCallFree_uconst (s : native_String) (T : SmtType) : LetsCallFree o (.UConst s T) :=
@@ -1575,7 +1806,6 @@ def kit_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCall
   freshB := bare_fresh hO
   Bd := Bare o
   bdB _ _ h := h
-  letB m x v hm hv := .inl (Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩))
   A := NotAE
   markA m x v hv := by
     unfold letVarOf at hv
@@ -1609,7 +1839,8 @@ theorem gen_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : Fn
     (∀ r p fs xs pol, Free (BadLet o) r → (∀ x ∈ xs, Free (BadLet o) x) → ∀ pre,
       NOk (BadLet o) pre (orChain o n r p fs xs pol)
         (fun r' => Free (BadLet o) r' ∧ ((∀ x ∈ xs, Bare o x) → Bare o r'))) := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_letsCallFree hO hG hF) n
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_letsCallFree hO hG hF)
+    (fun m x v hm hv => .inl (Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩))) n
   exact ⟨h1, fun p fs ms b pol hms hb pre =>
     nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨(hms m hm x v hv).1, .inl (hms m hm x v hv).2⟩) hb pre)
       fun _ h => ⟨h.1, h.2 fun m hm x v hv => (hms m hm x v hv).2⟩, h3, h4, h5, h6⟩
@@ -1627,13 +1858,8 @@ theorem Printed.letsCallFree {o : Ops} {gs : List (SmtTerm × SmtTerm × Tag)} (
     ∀ q ∈ gs, hiddenTag q.2.2 = false → LetsCallFree o q.2.1 ∧ LetsOk o q.2.1 :=
   fun q hq hh => badLet_iff.mp (h q hq hh)
 
-/-- The sources that `spec_rec` accepts: a tame term, or one without calls whose let values are `Bare`. -/
-theorem badLet_of_tame {o : Ops} {st : Bool} {e : SmtTerm} (h : TameS o st e) : Free (BadLet o) e :=
-  badLet_iff.mpr ⟨TameAt.letsCallFree h, TameAt.letsOk h⟩
-
 theorem badLet_of_noCall {o : Ops} {e : SmtTerm} (h : NoCall o e) (hl : LetsOk o e) : Free (BadLet o) e :=
   badLet_iff.mpr ⟨letsCallFree_of_noCall h, hl⟩
-
 /-- The function at the bottom of a chain of applications is in the chain. -/
 theorem free_spine_head {P : SmtTerm → Prop} : ∀ (t : SmtTerm), Free P t → Free P (spine t).1
   | .Apply f y, h => by simp only [spine]; exact free_spine_head f (Free.args h f (by simp [argsOf]))
@@ -1669,8 +1895,8 @@ theorem badLet_of_bare {o : Ops} (hO : Hyp o) {e : SmtTerm} (h : Bare o e) : Fre
 theorem rec_bare {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCallsShaped o) (n : Nat) (p : SmtTerm)
     (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) (st : St) (he : Bare o e) :
     Bare o (rec o n p fs e pol st).1 :=
-  ((gen_letsCallFree hO hG hF n).1 p fs e pol (badLet_of_bare hO he) st.clauses.guarded st
-    ⟨[], by simp, Printed.nil⟩).1.2 he
+  ((gen_letsCallFree hO hG hF n).1 p fs e pol (badLet_of_bare hO he) (st.clauses.guarded, st.next) st
+    ⟨⟨[], by simp, Printed.nil⟩, le_refl _⟩).1.2 he
 
 /-- `rec_bare` of the lets: `Bare` marks and a `Bare` body give a `Bare` result. -/
 theorem recLets_bare {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCallsShaped o) (n : Nat) (p : SmtTerm)
@@ -1679,7 +1905,8 @@ theorem recLets_bare {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCall
   ((gen_letsCallFree hO hG hF n).2.1 p fs ms b pol
     (fun m hm x v hv => have hv' := letVarOf_closed (P := Bare o) (fun h ha => Free.args h _ ha) hv (hms m hm)
       ⟨badLet_of_bare hO hv', hv'⟩)
-    (badLet_of_bare hO hb) st.clauses.guarded st ⟨[], by simp, Printed.nil⟩).1.2 hb
+    (badLet_of_bare hO hb) (st.clauses.guarded, st.next) st ⟨⟨[], by simp, Printed.nil⟩, le_refl _⟩).1.2 hb
+
 
 
 /-! ## Lets whose values may have calls
@@ -1757,7 +1984,6 @@ def kit_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk o V)
   freshB := bare_fresh hO
   Bd := Bare o
   bdB _ _ h := h
-  letB m x v hm hv := .inr (hV.consts v (Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩)))
   A := NotAE
   markA m x v hv := by
     unfold letVarOf at hv
@@ -1794,7 +2020,8 @@ theorem gen_callLets {o : Ops} {V : SmtTerm → Prop} (hO : Hyp o) (hV : ValsOk 
     (∀ r p fs xs pol, Free (CallLet o V) r → (∀ x ∈ xs, Free (CallLet o V) x) → ∀ pre,
       NOk (CallLet o V) pre (orChain o n r p fs xs pol)
         (fun r' => Free (CallLet o V) r' ∧ ((∀ x ∈ xs, Bare o x) → Bare o r'))) := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_callLets hO hV hG hF) n
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := gen_kit hO (kit_callLets hO hV hG hF)
+    (fun m x v hm hv => .inr (hV.consts v (Classical.byContradiction fun hn => Free.not hm (.inr ⟨x, v, hv, hn⟩)))) n
   exact ⟨h1, fun p fs ms b pol hms hb pre =>
     nok_mono (h2 p fs ms b pol (fun m hm x v hv => ⟨(hms m hm x v hv).1, .inr (hV.consts v (hms m hm x v hv).2)⟩)
       hb pre) fun _ h => h.1, h3, h4, h5, h6⟩
@@ -1812,5 +2039,183 @@ theorem Printed.callLets {o : Ops} {V : SmtTerm → Prop} {gs : List (SmtTerm ×
     (h : Printed (CallLet o V) gs) :
     ∀ q ∈ gs, hiddenTag q.2.2 = false → LetsCallFree o q.2.1 ∧ LetsV V q.2.1 :=
   fun q hq hh => callLet_iff.mp (h q hq hh)
+
+
+/-! ## Tame sources
+
+A tame source (`TameS`) may have lets whose values have calls, so it need not be `LetsCallFree` itself: `rec`
+walks those lets (`recLets`). What it keeps whole has no calls (the simple terms, the terms without calls at the
+floor, quantifiers) or no lets (the conditions of assumptions), so what it makes, and the printed clauses that
+it adds, are `LetsCallFree` and `LetsOk`. The fresh symbols of a source are below the bound of the run
+(`FreshBelow`): the symbol that a let binds is then new to its body (`letBound_rec_fresh`), so the body with the
+mark replaced stays tame (`LetsTame.tameF_rt`, with `ReplHyp`). -/
+
+section
+variable {o : Ops} {st : Bool}
+
+/-- The variables of a tame let that `recLets` has still to bind, and its body. -/
+def TameLets (o : Ops) (st : Bool) (N : Nat) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
+  (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → TameS o st v ∧ NoShadow x b ∧ mayConst v = false ∧
+    FreshBelow o N v) ∧ TameS o st b ∧ FreshBelow o N b
+
+/-- The variables of a let that `recLets` has still to bind, and its body, of `BadLet`-free terms. -/
+def FreeLets (o : Ops) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
+  (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free (BadLet o) v ∧ (Bare o v ∨ ConstsBd o (Bare o) v)) ∧
+    Free (BadLet o) b
+
+theorem tame_assume {e c b : SmtTerm} (ht : TameS o st e) (hab : assumeOf e = some (c, b)) :
+    TameS o st c ∧ TameS o st b := by
+  unfold assumeOf at hab
+  split at hab
+  · next c' b' el =>
+    cases hab
+    have hx := ht.arg (a := .xor c (.Boolean false)) (by simp [argsOf]) (by simp [visited, argsOf])
+    exact ⟨hx.arg (by simp [argsOf]) (by simp [visited, argsOf]), ht.arg (by simp [argsOf]) (by simp [visited, argsOf])⟩
+  · cases hab
+
+theorem tameLets_of_letOf {N : Nat} {e b : SmtTerm} {ms : List SmtTerm} (ht : TameS o st e)
+    (hl : letOf e = some (ms, b)) (hfr : FreshBelow o N e) : TameLets o st N ms b := by
+  obtain ⟨c, el, rfl, rfl⟩ := letOf_spec hl
+  have hc : TameAt o st (decide (c ∈ visited (.xor c (.Boolean true)))) c :=
+    (TameAt.arg ht (a := .xor c (.Boolean true)) (by simp [argsOf])).arg (by simp [argsOf])
+  refine ⟨fun m hm x v hv => ?_, ht.arg (by simp [argsOf]) (by simp [visited, argsOf]), hfr.arg (by simp [argsOf])⟩
+  obtain ⟨f', hf'⟩ := tame_letMarks hc hm
+  have hsub := LetsPaths.letOf_sub hl hm
+  obtain ⟨y, w, rfl⟩ := letVarOf_spec hv
+  exact ⟨by simpa [visited, argsOf] using hf'.arg (a := v) (by simp [argsOf]), ht.noShadow hl _ hm x v hv,
+    ht.letValue hl _ hm x v hv, (hfr.sub hsub).arg (by simp [argsOf])⟩
+
+theorem orC_not (l : SmtTerm) : orC [.not l] = .not l := by
+  simp [orC, simpler, List.eraseDups_cons]
+
+end
+
+section
+variable {o : Ops} {st : Bool} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCallsShaped o)
+  (hR : LetsTame.ReplHyp o)
+include hO hG hF hR
+
+omit hG hF hR in
+/-- The constants that `rec` makes of a value that can't be a constant (`mayConst`) are fresh, so `Bare`. -/
+theorem constsBd_of_mayConst {v : SmtTerm} (hmc : mayConst v = false) : ConstsBd o (Bare o) v := by
+  intro n p fs s w T h
+  obtain ⟨j, pfx, U, -, -, h3⟩ := (rec_constOut hO.freshSort hO.freshInj
+    (reselect_of_noQuotArg hO.noQuotArg) n).1 p fs v none s hmc w T h
+  rw [← h3]; exact bare_fresh hO j pfx U
+
+set_option maxHeartbeats 1000000 in
+/-- The inputs of `rec`: terms whose let forms have no calls and whose let values are `Bare`, or tame ones. -/
+theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun N e => Free (BadLet o) e ∨ (TameS o st e ∧ FreshBelow o N e))
+    (fun N ms b => FreeLets o ms b ∨ TameLets o st N ms b) where
+  ofX _ h := .inl h
+  keep e h hn := h.elim id fun ht => badLet_of_noCall hn (TameS.letsOk hO ht.1 hn)
+  special e h hs := h.elim id fun ht => by rw [TameS.special ht.1] at hs; cases hs
+  mentionsSp e c b h _ hab hm := h.elim id fun ht => by rw [(TameS.assume ht.1 hab).2.1] at hm; cases hm
+  assume e c b h _ hab _ := h.elim (fun hf => ⟨.inl (free_assumeOf hab hf).1, .inl (free_assumeOf hab hf).2⟩)
+    fun ht => by
+      obtain ⟨ht1, hfe⟩ := ht
+      obtain ⟨hc1, hb1⟩ := tame_assume ht1 hab
+      unfold assumeOf at hab
+      split at hab
+      · cases hab
+        exact ⟨.inr ⟨hc1, (hfe.arg (a := .xor c (.Boolean false)) (by simp [argsOf])).arg (by simp [argsOf])⟩,
+          .inr ⟨hb1, hfe.arg (by simp [argsOf])⟩⟩
+      · cases hab
+  lets e ms b h _ _ hl := h.elim
+    (fun he => .inl ⟨fun m hm x v hv => ⟨free_letVarOf hv ((free_letOf hl he).1 m hm),
+      .inl (Classical.byContradiction fun hn => Free.not ((free_letOf hl he).1 m hm) (.inr ⟨x, v, hv, hn⟩))⟩,
+      (free_letOf hl he).2⟩)
+    fun ht => .inr (tameLets_of_letOf ht.1 hl ht.2)
+  arg e a h _ hna hno ha := h.elim (fun hf => .inl (hf.arg ha)) fun ht => .inr ⟨ht.1.arg ha (by
+    rw [visited_eq (by cases e <;> simp_all [isAndB]) (by cases e <;> simp_all [isOrB])]; exact ha), ht.2.arg ha⟩
+  andParts x y h _ := h.elim
+    (fun he => ⟨.inr (free_andParts he), fun q hq => ⟨.inl (free_andParts he q hq),
+      .inl (freeX_andC iteMarks_badLet fun z hz => (by simp at hz; rw [hz]; exact free_andParts he q hq))⟩⟩)
+    fun ht => by
+      have hq' : ∀ q ∈ andParts (.and x y), TameS o st q ∧ FreshBelow o _ q := fun q hq =>
+        ⟨tame_andParts ht.1 hq, ht.2.sub (LetsPaths.andParts_sub hq)⟩
+      exact ⟨.inl (TameS.and ht.1).1, fun q hq => ⟨.inr (hq' q hq), by rw [(TameS.and ht.1).2 q hq]; exact .inr (hq' q hq)⟩⟩
+  orParts x y h _ := h.elim
+    (fun he => ⟨.inr (free_orParts he), fun q hq => ⟨.inl (free_orParts he q hq),
+      .inl (freeX_orC iteMarks_badLet fun z hz => (by simp at hz; rw [hz]; exact free_orParts he q hq))⟩⟩)
+    fun ht => by
+      have hq' : ∀ q ∈ orParts (.or x y), TameS o st q ∧ FreshBelow o _ q := fun q hq =>
+        ⟨tame_orParts ht.1 hq, ht.2.sub (LetsPaths.orParts_sub hq)⟩
+      exact ⟨.inl (TameS.or ht.1).1, fun q hq => ⟨.inr (hq' q hq), by rw [(TameS.or ht.1).2 q hq]; exact .inr (hq' q hq)⟩⟩
+  imp l r h _ q hq := h.elim
+    (fun he => by
+      have hq' := freeX_pair (freeX_not iteMarks_badLet (he.arg (by simp [argsOf]))) (he.arg (by simp [argsOf])) q hq
+      exact ⟨.inl hq', .inl (freeX_orC iteMarks_badLet fun z hz => by simp at hz; subst hz; exact hq')⟩)
+    fun ht => by
+      have hl : TameS o st l := ht.1.arg (by simp [argsOf]) (by simp [visited, argsOf])
+      have hr : TameS o st r := ht.1.arg (by simp [argsOf]) (by simp [visited, argsOf])
+      have hn : TameS o st (.not l) := tame_not hO hl fun h1 h2 => by
+        obtain ⟨y, hy⟩ := TameAt.heads ht.1 l (by simp [argsOf]) h1 h2; cases hy
+      have hfl : FreshBelow o _ (.not l) := (ht.2.arg (by simp [argsOf])).not
+      have hfr : FreshBelow o _ r := ht.2.arg (by simp [argsOf])
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+      rcases hq with rfl | rfl
+      · exact ⟨.inr ⟨hn, hfl⟩, by rw [orC_not]; exact .inr ⟨hn, hfl⟩⟩
+      · exact ⟨.inr ⟨hr, hfr⟩, by rw [TameS.imp ht.1]; exact .inr ⟨hr, hfr⟩⟩
+  quant x T b h _ := h.elim id fun ht => by
+    cases ht.1 with
+    | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 =>
+      have hb := hq b (by simp [bodiesOf])
+      have hnc : NoCall o b := noCall_of_free (free_weakenP (fun _ h => .inl h) hb)
+      have hlo : LetsOk o b := free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) hb
+      refine ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h), fun a ha => (by simp [argsOf] at ha),
+        fun b' hb' => ?_⟩
+      simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'
+      exact badLet_of_noCall hnc hlo
+  lNil b h := h.elim (fun h => .inl h.2) fun h => .inr h.2
+  lSkip m ms b h _ := h.elim (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩)
+    fun h => .inr ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
+  lVal m ms b x v h hv := h.elim (fun h => ⟨.inl (h.1 m (by simp) x v hv).1, (h.1 m (by simp) x v hv).2⟩)
+    fun h => by
+      obtain ⟨hv', -, hmc, hfv⟩ := h.1 m (by simp) x v hv
+      exact ⟨.inr ⟨hv', hfv⟩, .inr (constsBd_of_mayConst hO hmc)⟩
+  lStep m ms b x v n p fs st h hv hN hU hB := h.elim
+    (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']),
+      (kit_letsCallFree hO hG hF).replace _ _ ((kit_letsCallFree hO hG hF).markA m x v hv) hU hB _ h.2⟩)
+    fun h => by
+      obtain ⟨-, hns, hmc, -⟩ := h.1 m (by simp) x v hv
+      obtain ⟨k, pfx, T, hk, hk', he⟩ := letBound_rec_fresh hO (p := p) (fs := fs) (n := n) hN hmc
+      obtain ⟨w, U, hw⟩ := hO.freshLeaf k pfx T
+      have hmi : ∃ c x y, m = .ite c x y := LetsTame.ite_of_letVarOf (by simp [hv])
+      have hmv : (letVarOf m).isSome = true := by simp [hv]
+      have hU' : ∃ s T, (SmtTerm.UConst w U) = .UConst s T := ⟨w, U, rfl⟩
+      have hbare : Bare o (.UConst w U) := hw ▸ bare_fresh hO k pfx T
+      rw [he, hw]
+      refine .inr ⟨fun m' hm' x' v' hv' => ?_, ?_, ?_⟩
+      · obtain ⟨a1, a2, a3, a4⟩ := h.1 m' (by simp [hm']) x' v' hv'
+        exact ⟨a1, LetsTame.noShadow_rt hmi hU' a2 1000, a3, a4.mono (by omega)⟩
+      · exact LetsTame.tameF_rt hO hR hmv hbare h.2.1 (h.2.2.new hk hw) 1000
+      · exact FreshBelow.rt (h.2.2.mono (Nat.le_of_lt (Nat.lt_of_le_of_lt hk hk'))) hk' hO.freshName hw
+  lFloor ms b h hc := h.elim (fun h => h.2)
+    fun h => badLet_of_noCall (noCall_of_callFree hc) (TameS.letsOk hO h.2.1 (noCall_of_callFree hc))
+
+/-- **The let forms that the generator makes from a tame source have no calls**: on a tame source (or one whose let
+forms have no calls and whose let values are `Bare`), what `rec` makes is `LetsCallFree` and `LetsOk`, and so are
+the bodies of the printed clauses that it adds after those of `pre`. -/
+theorem rec_tame_letsCallFree (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool)
+    (pre : Pre) (he : Free (BadLet o) e ∨ (TameS o st e ∧ FreshBelow o pre.2 e)) :
+    NOk (BadLet o) pre (rec o n p fs e pol) (fun r => LetsCallFree o r ∧ LetsOk o r) :=
+  nok_mono ((gen_kitIn hO (kit_letsCallFree hO hG hF) (inKit_tame hO hG hF hR) n).1 _ p fs e pol he pre rfl)
+    fun _ h => badLet_iff.mp h.1
+
+/-- `rec_tame_letsCallFree` from a state whose next fresh symbol is above those of the source: the result, and
+the printed clauses that the run adds after those of the state (`Printed.letsCallFree`), are `LetsCallFree` and
+`LetsOk`. -/
+theorem rec_adds_tame (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool)
+    (he : TameS o st e) (s : St) (hfr : FreshBelow o s.next e) :
+    (LetsCallFree o (rec o n p fs e pol s).1 ∧ LetsOk o (rec o n p fs e pol s).1) ∧
+      s.clauses.guarded <+: (rec o n p fs e pol s).2.clauses.guarded ∧
+      Printed (BadLet o) ((rec o n p fs e pol s).2.clauses.guarded.drop s.clauses.guarded.length) := by
+  obtain ⟨hq, ⟨new, h1, h2⟩, -⟩ := rec_tame_letsCallFree hO hG hF hR n p fs e pol (s.clauses.guarded, s.next)
+    (.inr ⟨he, hfr⟩) s ⟨⟨[], by simp, Printed.nil⟩, le_refl _⟩
+  refine ⟨hq, ⟨new, h1.symm⟩, ?_⟩
+  rw [h1, List.drop_left]
+  exact h2
+end
 
 end Inox.Rules.Coverage.Gen

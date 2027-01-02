@@ -167,7 +167,8 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
       clashK K = true ∨
         ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (ts : List Eo.Term) (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ArgRunHyp o ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
+          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧
+          ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
           PrintedAs w (genBody o start call e₀ failing next).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
             ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
@@ -185,13 +186,13 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
   refine enablesSemBQ_of_sites sc _ J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
   · exact .inl h
-  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, ts, sts, j, e, lhs, hO, hR, he, hpr, hd, hsite, hm, hw, hwc, hsc,
+  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, ts, sts, j, e, lhs, hO, hR, hRp, hfr, he, hpr, hd, hsite, hm, hw, hwc, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO hR.choose_spec.1 hR.choose_spec.2 (he.imp id TameAt.relax) next _ hsite) with hA | hM
+  rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id TameAt.relax) next hfr _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
   refine .inr (.inr ⟨o, w, start, e₀, g, fi, _, j, e, lhs, hO, hw, hwc, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
-    ?_, bodyRows_blk hO hR.choose_spec.1 hR.choose_spec.2 he next, hkept, hcalls, hA⟩)
+    ?_, bodyRows_blk hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp he next hfr, hkept, hcalls, hA⟩)
   intro b' g' c' t' hr
   exact defs_of_printed hpr hd b' g' c' t' (by rw [genBody_paths]; exact hr)
 

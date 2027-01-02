@@ -23,19 +23,28 @@ section
 variable {o : Ops} (hO : CallHyp o)
 include hO
 
+/-- The sources of the runs of `rec` whose results and clauses have lets free of calls: terms with lets free of
+calls, and tame terms whose fresh symbols are below the next one. -/
+def LFSrc (o : Ops) (N : Nat) (e : SmtTerm) : Prop := LF o e ∨ (TameS o false e ∧ FreshBelow o N e)
+
 /-- Lets free of calls, with `Bare` values, are kept by the generator: they are a property of the merged
 arguments. -/
-theorem CallHyp.argPred_lf : ArgPred o (LF o) where
+theorem CallHyp.argPred_lf (hRp : LetsTame.ReplHyp o) : ArgPred o (LF o) (LFSrc o) where
   arg _ _ h ha := LF.arg h ha
   repl a t n pfx T ha h := hO.lf_replaceT ha (hO.freshLeaf n pfx T) (bare_fresh hO.toHyp n pfx T) h
   shaped t h := hO.fnShaped t h
   eq _ _ ha hb := lf_eq ha hb
   fresh n pfx T := lf_of_uconst (hO.freshLeaf n pfx T)
   adds n p fs e pol s he := by
-    obtain ⟨h1, -, h3⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n p fs e pol
-      (badLet_iff.mp he).1 (badLet_iff.mp he).2 s
-    exact ⟨fun x hx hh => h3 x hx hh, badLet_iff.mpr h1⟩
-  tame _ h := badLet_of_tame h
+    rcases he with he | ⟨ht, hfr⟩
+    · obtain ⟨h1, -, h3⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n p fs e pol
+        (badLet_iff.mp he).1 (badLet_iff.mp he).2 s
+      exact ⟨fun x hx hh => h3 x hx hh, badLet_iff.mpr h1⟩
+    · obtain ⟨h1, -, h3⟩ := rec_adds_tame hO.toHyp hO.guardLets hO.fnShaped hRp n p fs e pol ht s hfr
+      exact ⟨fun x hx hh => h3 x hx hh, badLet_iff.mpr h1⟩
+  src _ _ h := .inl h
+  srcMono _ _ _ hN h := h.imp id fun h => ⟨h.1, h.2.mono hN⟩
+  tame _ _ h hfr := .inr ⟨h, hfr⟩
   free _ h hl := badLet_of_noCall h hl
 
 /-- The generator's constant results from `Bare` terms are headless: they are `Bare` (`rec_bare`). -/
@@ -46,25 +55,27 @@ theorem CallHyp.constHeadless : ConstHeadless o := by
   exact Classical.not_not.mp h.not
 
 /-- The rerun of the merged arguments with lets free of calls, at every fuel. -/
-theorem CallHyp.argRun_lf (n : Nat) : ArgRun o (LF o) (fun q a => Gen.rec o n q [] a none) :=
-  hO.argRun hO.constHeadless n
+theorem CallHyp.argRun_lf (n : Nat) : ArgRun o (LF o) (fun q a => Gen.rec o n q [] a none) := by
+  intro q b1 ta ea s hb hta hea
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hO.argRun hO.constHeadless n q b1 ta ea s hb hta hea
+  exact ⟨h1, h2, h3, h4, h5, h6, ((guards_levels o n).1 q [] (ifC b1 ta ea) none s).1⟩
 
 /-- `ArgRunHyp`, with lets free of calls as the property of the merged arguments. -/
-theorem CallHyp.argRunHyp : ArgRunHyp o := ⟨LF o, hO.argPred_lf, hO.argRun_lf⟩
+theorem CallHyp.argRunHyp (hRp : LetsTame.ReplHyp o) : ArgRunHyp o := ⟨LF o, LFSrc o, hO.argPred_lf hRp, hO.argRun_lf⟩
 
 /-- **Each call the generator's clauses print is at a merged site**, for a source without calls whose let
 values are `Bare`, or a tame one. -/
-theorem CallHyp.bodySites_msite {start e₀ : SmtTerm}
-    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ TameS o false e₀) (next : Nat) :
+theorem CallHyp.bodySites_msite (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
+    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ TameS o false e₀) (next : Nat) (hfr : FreshBelow o next e₀) :
     ∀ q ∈ bodySites o start ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
-  Sites.bodySites_msite hO.toHyp hO.argPred_lf hO.argRun_lf he next
+  Sites.bodySites_msite hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr
 
 /-- The blockers that the paths of a body define are fresh. -/
-theorem CallHyp.bodyRows_blk {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀)
-    (next : Nat) : ∀ q ∈ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
-  Sites.bodyRows_blk hO.toHyp hO.argPred_lf hO.argRun_lf he next
+theorem CallHyp.bodyRows_blk (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm}
+    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) (next : Nat) (hfr : FreshBelow o next e₀) : ∀ q ∈ ((Gen.rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
+  Sites.bodyRows_blk hO.toHyp (hO.argPred_lf hRp) hO.argRun_lf hRp he next hfr
 
 end
 

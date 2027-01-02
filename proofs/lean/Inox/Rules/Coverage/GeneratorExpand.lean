@@ -201,6 +201,12 @@ structure PrintedExp (w v : SmtTerm → SmtTerm) (c : Clauses) (sts : List Exten
   paths : ∀ x ∈ c.paths, ∃ B R, Extend.Step.define B R ∈ sts ∧ __eo_to_smt B = w x.1 ∧
     __eo_to_smt R = v (andC [x.2.1, x.2.2.1])
   exp : ∀ x ∈ c.paths, v x.1 = v (andC [x.2.1, x.2.2.1])
+  /-- the meanings of the symbols (`G.meaning`: merged blockers, merged arguments and calls, the results of
+  conditionals, …) are printed by `define` steps, the meaning expanded (the checker reads them from the
+  template's meanings, not from the guarded clauses, which are facts) -/
+  means : ∀ x ∈ c.meanings, ∃ B R, Extend.Step.define B R ∈ sts ∧ __eo_to_smt B = w x.1 ∧ __eo_to_smt R = v x.2
+  /-- `v` expands each symbol that has a meaning to it -/
+  mexp : ∀ x ∈ c.meanings, v x.1 = v x.2
 
 /-- The definitions of the rows, among the steps before a target, are those that the check reads (`doneDefs`). -/
 theorem defs_of_printedExp {w v : SmtTerm → SmtTerm} {c : Clauses} {sts done : List Extend.Step}
@@ -208,6 +214,16 @@ theorem defs_of_printedExp {w v : SmtTerm → SmtTerm} {c : Clauses} {sts done :
     ∀ b g cond t, (b, g, cond, t) ∈ c.paths → (w b, v (andC [g, cond])) ∈ doneDefs done := by
   intro b g cond t hx
   obtain ⟨B, R, hs, hB, hR⟩ := h.paths _ hx
+  refine List.mem_filterMap.mpr ⟨_, hd _ hs, ?_⟩
+  simp [hB, hR]
+
+/-- The definitions of the meanings, among the steps before a target, are those that the check reads
+(`doneDefs`). -/
+theorem means_of_printedExp {w v : SmtTerm → SmtTerm} {c : Clauses} {sts done : List Extend.Step}
+    (h : PrintedExp w v c sts) (hd : ∀ st ∈ sts, st ∈ done) :
+    ∀ x m, (x, m) ∈ c.meanings → (w x, v m) ∈ doneDefs done := by
+  intro x m hx
+  obtain ⟨B, R, hs, hB, hR⟩ := h.means _ hx
   refine List.mem_filterMap.mpr ⟨_, hd _ hs, ?_⟩
   simp [hB, hR]
 
@@ -221,7 +237,8 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
       clashK K = true ∨
         ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ArgRunHyp o ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
+          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧
+          ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
           PrintedExp w v (genBody o start call e₀ failing next).1 sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
             ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
@@ -239,9 +256,9 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
   refine enablesSemBQ_of_sites_exp sc _ J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
   · exact .inl h
-  obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, hR, he, hpr, hd, hsite, hm, hv, hvs, hsc,
+  obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, hR, hRp, hfr, he, hpr, hd, hsite, hm, hv, hvs, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO hR.choose_spec.1 hR.choose_spec.2 (he.imp id TameAt.relax) next _ hsite) with hA | hM
+  rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id TameAt.relax) next hfr _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
   refine .inr (.inr ⟨o, w, v, start, e₀, g, fi, _, j, e, lhs, hO, hv, hvs, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
