@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 07:04 (Zurich).
+Last update: January 2, 2027, 08:51 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-fifth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-sixth is being collected on `twenty-sixth-batch` |
+| Next | What `main` still lacks, see below | `twenty-sixth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-seventh is being collected on `twenty-seventh-batch` |
 
 ## Status
 
@@ -93,6 +93,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `3a8b6a428` (twenty-third batch) | Passes, 10,323 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers are accepted again | 42 of 42, and the 7 extra ones |
 | `63d5dca16` (twenty-fourth batch) | Passes, 10,345 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 | `20040ca7c` (twenty-fifth batch) | Passes, 10,357 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509, the same ones: `Formulas-1` went over the limit of a minute in the measurement, and is accepted in 58 seconds next to the checker of the twenty-fourth, which takes 60. CI's check on terms gives 504 in time, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
+| `38c095f71` (twenty-sixth batch) | Passes, 10,364 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. All 144 inputs with nested quantifiers | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -209,6 +210,20 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 08:51.** The twenty-sixth batch is built and measured (`38c095f71`): see [Checks](#checks). Nothing is lost. The twenty-seventh batch has, in the generator's model, quotient equalities
+  without the exclusion that the theorem had (`quotient-equality-generator`) and calls in terms of declared types (`model-truth-quotients`), and refined variables whose
+  predicates mention other variables, next to quotients (`refinements-next-to-quotients`). The premise `KeptConds` is repaired on `kept-conds`, which its thread joins with these.
+- **January 2, 2027, 07:29.** Joined the twenty-sixth batch: what the checker reads now names the template of each instance and the values of its symbols (`template-instances`), so that
+  the theorem on the generator can look at each template once; lambdas that apply captured functions to what they read from quotients
+  (`nested-quantifier-instances`); and in the generator's model, sites of calls that templates take from declarations, and the kept conditions, which can't hold for most bodies
+  with calls, are no premise of `CallHyp.enablesSemBP_of_checkOn` itself any more: the lemmas under `MergedSitesOk` still need a placeholder for them (`SiteAIsSite`), until the
+  origins of conditions are repaired (`merge-site-accept`). The one build of the batch has started.
+- **January 2, 2027, 07:21.** Joined the twenty-sixth batch: sites of calls that a template takes from declarations, such as the refinement of a result type (`MSite.decl`, `model-truth-quotients`). What
+  the generator's model still leaves out, in the order of work: the repair of `KeptConds`; quotient equalities in the proofs on reach, lets and reruns; calls in the
+  refinements of results typed by truth (`truthPlain`), which also need a rule of the checker; calls in the bodies of quantifiers, which the model excludes
+  everywhere (`TameAt`), and which nobody works on until the repair of `KeptConds` is in, as both change the same proofs.
+- **January 2, 2027, 07:07.** Joined the twenty-sixth batch: the definitions of negated instances are read again where a failure is strict (`bst-certificate-25`). Its thread ran the 144 inputs
+  with nested quantifiers, all accepted, and has 6 of 504 facts of `BST-0` left, 12 before.
 - **January 2, 2027, 07:04.** Joined the twenty-sixth batch: the first part of quotient equalities in the generator's model, for any quotient sort (`quotient-equality-generator`; the proofs on
   reach, lets and reruns still leave them out through `Hyp.noQuotEq`), and sites below replaced lets (`site-repl`). Not built together yet.
 - **January 2, 2027, 07:04.** The twenty-fifth batch is built and measured (`20040ca7c`): see [Checks](#checks). Nothing is lost. The twenty-sixth batch starts, with assumed quantifiers

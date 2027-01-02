@@ -1455,10 +1455,9 @@ structure Hyp (o : Ops) : Prop where
   specialOr : ∀ x y, o.special (.or x y) = false
   specialBool : ∀ b, o.special (.Boolean b) = false
   noQuotEq : ∀ t, o.quotEq t = false
-  /-- a term typed by truth is a call -/
-  truthCall : ∀ t, (o.truthOf t).isSome = true → o.call t = true
-  /-- whether a call is typed by truth depends only on the chain of applications of its function -/
-  truthHead : ∀ f a g b, spine f = spine g → (o.truthOf (.Apply f a)).isSome = (o.truthOf (.Apply g b)).isSome
+  /-- a term typed by truth is an application (a call, or the call of a quotient's equivalence, which isn't
+  unfolded) -/
+  truthApp : ∀ t, (o.truthOf t).isSome = true → ∃ f a, t = .Apply f a
   /-- the refinements of a call typed by truth have no calls and no lets: the calls of a declaration, which the
   source doesn't have, are a gap -/
   truthPlain : ∀ t h f, o.truthOf t = some (h, f) →
@@ -1494,10 +1493,10 @@ theorem Hyp.freshInj {o : Ops} (hO : Hyp o) : ∀ n m p q T T', o.fresh n p T = 
     obtain ⟨s, U, hs⟩ := hO.freshLeaf n p T
     exact hO.freshName n m p q T T' s U U hs (h ▸ hs)
 
-theorem Hyp.truth_of_call {o : Ops} (hO : Hyp o) {t : SmtTerm} (h : o.call t = false) : o.truthOf t = none := by
+theorem Hyp.truth_of_app {o : Ops} (hO : Hyp o) {t : SmtTerm} (h : ∀ f a, t ≠ .Apply f a) : o.truthOf t = none := by
   cases ht : o.truthOf t
   · rfl
-  · have := hO.truthCall t (by rw [ht]; rfl); rw [h] at this; cases this
+  · obtain ⟨f, a, rfl⟩ := hO.truthApp _ (by rw [ht]; rfl); exact (h f a rfl).elim
 
 theorem callIn_of_andParts {o : Ops} {s q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ andParts e → CallIn o q s → CallIn o e s := by
   intro e hq h
@@ -1810,14 +1809,53 @@ def SiteA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g fi : SmtTerm) :
   ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧ o.call s = true ∧
     o.call s' = true ∧ ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ fi = withArgsOf s' as
 
-/-- Each call of `t` is one at a site of `SiteA` under `g`. -/
+/-- **The terms that a template takes from a declaration** rather than from the body, at the term `x` that the
+generator made, each with the value `b` of `x` under which the clause that holds it reaches it (none for both):
+the refinements of the result type of a call typed by truth (`recTruth`: `holds` where the call is true, `fails`
+where it is false, or `holds` at no polarity), and the call of the equivalence of a quotient at two
+representatives, for a quotient equality. -/
+def DeclOf (o : Ops) (x u : SmtTerm) (b : Option Bool) : Prop :=
+  (∃ h f, o.truthOf x = some (h, f) ∧ ((u = h ∧ b = some true) ∨ (u = f ∧ b = some false) ∨ (u = h ∧ b = none))) ∨
+    (o.quotEq x = true ∧ b = none ∧ ∃ r1 r2, u = o.eqvCall x r1 r2)
+
+/-- `x` is what the generator made of a term at a place of `e₀` that evaluation reaches under the literals of the
+path of `g` (as `SiteA`, for any term). -/
+def PlaceA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g x : SmtTerm) : Prop :=
+  ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧
+    ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ x = withArgsOf s' as
+
+/-- A site of `SiteA`, or a term in a term that the template takes from a declaration at what the generator made
+`x` (`DeclOf`), with the arguments that the generator made, where `x` is at such a site under `g` (`decl`) or at a
+place of `e₀` that the path of `g` reaches (`declAt`), as `MSite.decl`. -/
+inductive SiteD (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) : SmtTerm → SmtTerm → Prop
+  | site {g fi : SmtTerm} : SiteA o start e₀ P g fi → SiteD o start e₀ P g fi
+  | decl {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      SiteD o start e₀ P g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → SiteD o start e₀ P g fi
+  | declAt {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      PlaceA o start e₀ P g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → SiteD o start e₀ P g fi
+
+/-- Each call of `t` is one at a site of `SiteD` under `g`. -/
 def CallsA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g t : SmtTerm) : Prop :=
-  ∀ fi, CallIn o t fi → SiteA o start e₀ P g fi
+  ∀ fi, CallIn o t fi → SiteD o start e₀ P g fi
 
 theorem SiteA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g fi : SmtTerm}
     (h : SiteA o start e₀ P g fi) : SiteA o start e₀ P' g fi := by
   obtain ⟨L, L', s, s', k, hL, hr, hw, hs, hc, has⟩ := h
   exact ⟨L, L', s, s', k, hL.mono hP, hr, hw, hs, hc, has⟩
+
+theorem PlaceA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g x : SmtTerm}
+    (h : PlaceA o start e₀ P g x) : PlaceA o start e₀ P' g x := by
+  obtain ⟨L, L', s, s', k, hL, hr, hw, hs, has⟩ := h
+  exact ⟨L, L', s, s', k, hL.mono hP, hr, hw, hs, has⟩
+
+theorem SiteD.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g fi : SmtTerm}
+    (h : SiteD o start e₀ P g fi) : SiteD o start e₀ P' g fi := by
+  induction h with
+  | site h => exact .site (h.mono hP)
+  | decl _ hd hw has ih => exact .decl ih hd hw has
+  | declAt hx hd hw has => exact .declAt (hx.mono hP) hd hw has
 
 theorem CallsA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g t : SmtTerm}
     (h : CallsA o start e₀ P g t) : CallsA o start e₀ P' g t := fun fi hfi => (h fi hfi).mono hP
@@ -1888,6 +1926,20 @@ inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
       (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g →
       (∀ b ∈ bl, ¬ Excl o c g b → MSite o start e₀ c b (f b)) → (∀ b ∈ bl, ¬ Excl o c g b → Picks o c b fi (f b)) →
       MSite o start e₀ c g fi
+  /-- a call at a site under `g` is at a merged site under each guard `b` that goes through `g`, which implies `g`:
+  the clauses that `rec` adds when it runs again on what it made of a term are under blockers below its path -/
+  | desc {g b fi : SmtTerm} : Through c g b → SiteA o start e₀ c.paths g fi → MSite o start e₀ c b fi
+  /-- a term in a term `u` that the template takes from a declaration at what the generator made `x` (`DeclOf`),
+  with the arguments that the generator made, where `x` is at a merged site under `g` (a call, or such a term
+  itself; `declAt`: at a place of `e₀` that the path of `g` reaches). It is reached under the literals of the path of `g`, then `(x, b)`
+  where `b` is a value, then the literals `L` within `u`. -/
+  | decl {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      MSite o start e₀ c g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → MSite o start e₀ c g fi
+  /-- `decl`, at a term `x` at a place of `e₀` that the path of `g` reaches -/
+  | declAt {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      PlaceA o start e₀ c.paths g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → MSite o start e₀ c g fi
 
 /-- Each call of `t` is at a merged site under `g`. -/
 def CallsM (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (g t : SmtTerm) : Prop :=
@@ -1952,12 +2004,24 @@ theorem MSite.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub 
   | merge f hd ht _ hp ih =>
     exact .merge f (hc.defs _ hd) (ht.mono hc) (fun b hb hx => ih b hb fun h => hx (h.mono hc)) fun b hb hx =>
       (hp b hb fun h => hx (h.mono hc)).mono hc
+  | desc ht h => exact .desc (ht.mono hc) (h.mono hc.paths)
+  | decl _ hd hw has ih => exact .decl ih hd hw has
+  | declAt hx hd hw has =>
+    obtain ⟨L, L', s, s', k, hL, hr, hw', hs, has'⟩ := hx
+    exact .declAt ⟨L, L', s, s', k, hL.mono hc.paths, hr, hw', hs, has'⟩ hd hw has
 
 theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g t : SmtTerm}
     (h : CallsM o start e₀ c g t) : CallsM o start e₀ c' g t := fun fi hfi => (h fi hfi).mono hc
 
+theorem SiteD.mSite {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g fi : SmtTerm}
+    (h : SiteD o start e₀ c.paths g fi) : MSite o start e₀ c g fi := by
+  induction h with
+  | site h => exact .site h
+  | decl _ hd hw has ih => exact .decl ih hd hw has
+  | declAt hx hd hw has => exact .declAt hx hd hw has
+
 theorem CallsA.callsM {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g t : SmtTerm}
-    (h : CallsA o start e₀ c.paths g t) : CallsM o start e₀ c g t := fun fi hfi => .site (h fi hfi)
+    (h : CallsA o start e₀ c.paths g t) : CallsM o start e₀ c g t := fun fi hfi => (h fi hfi).mSite
 
 /-! #### Replaced and merged calls -/
 
@@ -4385,6 +4449,32 @@ theorem spec_guardedOf {pre : List PathRow → Prop} (hpre : Mono pre) (g : SmtT
 theorem noCall_imp {x y : SmtTerm} (hx : NoCall o x) (hy : NoCall o y) : NoCall o (.imp x y) := fun s hs =>
   (hO.callIn_imp hs).elim (hx s) (hy s)
 
+/-- **The case of a term typed by truth has no calls** where the operation has none: the clauses that it adds are
+of the term and of what `rq` makes of its refinements, which have none. -/
+theorem spec_recTruth_free {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {Q : SmtTerm → Prop}
+    (hop : Spec o start e₀ N (recOp o r p fs e) (fun _ => True) (fun _ x => NoCall o x ∧ Q x))
+    (hq : ∀ u pol', NoCall o u → LetsOk o u → Spec o start e₀ N (rq u pol') (fun _ => True) (fun _ t => NoCall o t)) :
+    Spec o start e₀ N (recTruth o r rq p fs e pol) (fun _ => True) (fun _ x => NoCall o x ∧ Q x) := by
+  unfold recTruth
+  refine spec_bindT hop fun c hc => ?_
+  split
+  · exact spec_pureT hc
+  · next h fl ht =>
+    have hpl := hO.truthPlain _ _ _ ht
+    have hq' : ∀ u, Free (fun s => o.call s = true ∨ (letVarOf s).isSome) u → ∀ pol',
+        Spec o start e₀ N (rq u pol') (fun _ => True) (fun _ t => NoCall o t) :=
+      fun u hu pol' => hq u pol' (noCall_of_free (hu.weaken fun _ hx => .inl hx))
+        (hu.weaken fun _ ⟨_, _, hx, _⟩ => .inr (by simp [hx]))
+    split
+    · exact spec_bindT (hq' h hpl.1 _) fun t ht =>
+        spec_bindT (spec_guardedT _ (noCall_imp hO hc.1 ht)) fun _ _ => spec_pureT hc
+    · exact spec_bindT (hq' fl hpl.2 _) fun t ht =>
+        spec_bindT (spec_guardedT _ (noCall_imp hO (noCall_not hO hc.1) ht)) fun _ _ => spec_pureT hc
+    · exact spec_bindT (hq' h hpl.1 _) fun t ht =>
+        spec_bindT (spec_guardedT _ (noCall_imp hO hc.1 ht)) fun _ _ =>
+          spec_bindT (spec_guardedT _ (noCall_imp hO (noCall_not hO hc.1) (noCall_not hO ht))) fun _ _ => spec_pureT hc
+
 theorem noCall_forall {x : native_String} {T : SmtType} {b : SmtTerm} (hb : NoCall o b) :
     NoCall o (.forall x T b) := by
   intro s hs
@@ -4654,7 +4744,17 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
       all_goals try dsimp only
       all_goals try simp only [hq]
       all_goals try dsimp only
-      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_call (by cases hc : o.call _; rfl; exact (he _ (.here hc)).elim))]
+      case Apply f a =>
+        try dsimp only
+        try simp only [hq]
+        have hop := spec_recOp_free (start := start) (e₀ := e₀) (N := N) hO (r := fun a => rec o n p fs a none) (p := p)
+          (fs := fs) (fun a ha => hrec p fs a none (he.arg ha) (hle.arg ha))
+          (fun a ha st => ⟨n, p, fs, none, st, .inl fun s hs => he s (.arg ha hs), rfl⟩) hsf he
+        rcases recTail_truth hO (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs (.Apply f a) pol
+          with h | h <;> rw [h]
+        · exact hop
+        · exact spec_recTruth_free hO hop fun u pol' hu hlu => spec_post (hrec p fs u pol' hu hlu) fun _ _ h => h.1
+      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_app fun _ _ h => by cases h)]
       all_goals first
         | exact spec_recOp_free hO (fun a ha => hrec p fs a none (he.arg ha) (hle.arg ha))
             (fun a ha st => ⟨n, p, fs, none, st, .inl fun s hs => he s (.arg ha hs), rfl⟩) hsf he
@@ -5550,7 +5650,7 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
     | here hc =>
       replace hc := call_withArgsOf_out hO hs (hp.2.1.imp fun _ _ => Out.run) hc
       obtain ⟨k, L₀, s₀, hr, hk, hs₀, hc₀⟩ := hself hc
-      exact ⟨L₀, L, s₀, e, k, hp.1, hr, hk, hs₀, hc₀, hc, as, hp.2.1, rfl⟩
+      exact .site ⟨L₀, L, s₀, e, k, hp.1, hr, hk, hs₀, hc₀, hc, as, hp.2.1, rfl⟩
     | arg ha hs => rw [argsOf_withArgsOf e as hl] at ha; exact hp.2.2 _ ha _ hs
     | body hb' hs => exact absurd hs (hb _ (bodies_withArgsOf hl hb') _)
   · split
@@ -7099,28 +7199,10 @@ theorem call_rt {o : Ops} (hO : Hyp o) (hbd : ∃ s T, bd = .UConst s T) (hbh : 
       · exact hO.not_call fun g c hw => by
           obtain ⟨g', c', h'⟩ := withArgsOf_apply hw; exact hA ⟨g', c', h'⟩
 
-/-- **The replacement makes no call typed by truth** where `bd` is not the function of a call. -/
-theorem truth_rt {o : Ops} (hO : Hyp o) (hbd : ∃ s T, bd = .UConst s T) (hbh : Headless o bd) :
-    ∀ (k : Nat) (u : SmtTerm), (o.truthOf u).isSome = false → (o.truthOf (replaceT m bd k u)).isSome = false
-  | 0, _, h => h
-  | k + 1, u, h => by
-    have hbl : argsOf bd = [] := by obtain ⟨s, T, rfl⟩ := hbd; rfl
-    rw [replaceT_succ]
-    split
-    · obtain ⟨s, T, rfl⟩ := hbd; rw [hO.truth_of_call (hO.not_call fun _ _ h => by cases h)]; rfl
-    · by_cases hA : ∃ g c, u = .Apply g c
-      · obtain ⟨g, c, rfl⟩ := hA
-        simp only [argsOf, List.map_cons, List.map_nil, withArgsOf, List.getD_cons_zero, List.getD_cons_succ]
-        rcases spine_replaceT hbl k g with h' | h' | h'
-        · rw [hO.truthHead _ _ g c h']; exact h
-        · rw [hO.truth_of_call (hbh _ _ h')]; rfl
-        · rw [hO.truth_of_call (headless_of_ne hO h' _ _ rfl)]; rfl
-      · rw [hO.truth_of_call (hO.not_call fun g c hw => by
-          obtain ⟨g', c', h'⟩ := withArgsOf_apply hw; exact hA ⟨g', c', h'⟩)]; rfl
-
 include hbd in
 /-- A replaced condition is polarized only where the condition is. -/
-theorem polarized_rt {o : Ops} (hO : Hyp o) (hbh : Headless o bd) {j : Nat} {c : SmtTerm}
+theorem polarized_rt {o : Ops} (hO : Hyp o)
+    (htr : ∀ n t, (o.truthOf t).isSome = false → (o.truthOf (replaceT m bd n t)).isSome = false) {j : Nat} {c : SmtTerm}
     (h : polarized o (replaceT m bd j c) = true) : polarized o c = true := by
   refine mentions_rt_true hbd (q := fun t => isForall t || o.quotEq t || (o.truthOf t).isSome) (fun i u hu => ?_) ?_ 1000 j c h
   · simp only [Bool.or_eq_true, hO.noQuotEq, Bool.false_eq_true, or_false] at hu ⊢
@@ -7128,10 +7210,10 @@ theorem polarized_rt {o : Ops} (hO : Hyp o) (hbh : Headless o bd) {j : Nat} {c :
     · exact .inl (rt_forall hbd hu)
     · right
       cases ht : (o.truthOf u).isSome
-      · rw [truth_rt hO hbd hbh i u ht] at hu; cases hu
+      · rw [htr i u ht] at hu; cases hu
       · rfl
   · obtain ⟨s, T, rfl⟩ := hbd
-    have ht : o.truthOf (.UConst s T) = none := hO.truth_of_call (hO.not_call fun _ _ h => by cases h)
+    have ht : o.truthOf (.UConst s T) = none := hO.truth_of_app fun _ _ h => by cases h
     simp [isForall, hO.noQuotEq, ht]
 
 theorem sum_map_le {l : List SmtTerm} {f g : SmtTerm → Nat} (h : ∀ a ∈ l, f a ≤ g a) :
@@ -7164,6 +7246,9 @@ by a constant to keep the terms that aren't. -/
 structure ReplHyp (o : Ops) : Prop where
   specialRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
     (∃ s U, bd = .UConst s U) → o.special t = false → o.special (replaceT m bd n t) = false
+  /-- nor does it make a call typed by truth -/
+  truthRepl : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true →
+    (∃ s U, bd = .UConst s U) → (o.truthOf t).isSome = false → (o.truthOf (replaceT m bd n t)).isSome = false
 
 theorem ite_of_letVarOf {m : SmtTerm} (h : (letVarOf m).isSome = true) : ∃ c x y, m = .ite c x y := by
   obtain ⟨⟨x, v⟩, hx⟩ := Option.isSome_iff_exists.mp h
@@ -7755,7 +7840,7 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
         simp only [Bool.or_eq_true, Bool.and_eq_true] at hpol ⊢
         rcases hpol with h | ⟨h, hp⟩
         · exact .inl h
-        · exact .inr ⟨h, polarized_rt hbd hO hbh hp⟩
+        · exact .inr ⟨h, polarized_rt hbd hO (fun n t => hR.truthRepl m bd n t hmv hbd) hp⟩
       exact free_of_noCall (noCall_replaceT hO hbl hbh hbc i (noCall_of_free (hfree this)))
     · rw [rt_free i c (hmk.weaken fun u hu => by subst hu; exact hmv)]; exact hmk
   · -- the marks of let variables
@@ -8408,7 +8493,7 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
       all_goals try dsimp only
       all_goals try simp only [hq]
       all_goals try dsimp only
-      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_call (hO.not_call fun _ _ h => by cases h))]
+      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_app fun _ _ h => by cases h)]
       all_goals first
         | exact spec_recOp_calls hO (hargs rfl) (fun a ha st => ⟨n, p, fs, none, st, .inr (by have := hsub a ha; omega), rfl⟩) ht.special hself
             (fun b hb => by simp [bodiesOf] at hb)
@@ -8724,7 +8809,7 @@ theorem bodySites_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat �
   · rw [List.mem_filter] at hx
     exact hinv.1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
   · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
-  · exact .site (hres fi (callIn_of_invocations hfi))
+  · exact (hres fi (callIn_of_invocations hfi)).mSite
 
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
 theorem bodyRows_blk {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)

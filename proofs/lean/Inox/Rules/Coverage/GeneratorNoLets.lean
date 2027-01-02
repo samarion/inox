@@ -1368,7 +1368,7 @@ theorem gen_kitIn : ∀ n : Nat,
       all_goals try dsimp only
       all_goals try simp only [hq]
       all_goals try dsimp only
-      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_call (hO.not_call fun _ _ h => by cases h))]
+      all_goals try rw [recTail_op hO _ _ _ _ _ _ (hO.truth_of_app fun _ _ h => by cases h)]
       all_goals first
         | exact nok_recOp hO hK (fun a ha => hrec _ p fs a none
             (hI.arg _ a he hP (fun _ _ h => by cases h) (fun _ _ h => by cases h) ha) pre rfl)

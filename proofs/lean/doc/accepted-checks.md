@@ -42,3 +42,35 @@ One refusal of `genericB` also has its reason in the semantics. The type binding
 uninterpreted sort. With `g : () → U`, where `U` is an uninterpreted sort, and `def mk() = (x: Int) => { val y = g(); (z: Int) => y }`, the closure of
 the outer lambda with `U` bound to `Int` is admitted, but what it returns isn't: it captures a value of the sort `U`, where the type of `y` resolves to `Int`. So evaluation leaves the admitted values,
 and the check can't ask less (`opsClosed`) unless the semantics lets a closure only bind type parameters that no uninterpreted sort is named as.
+
+## Calls in terms that a template takes from a declaration
+
+Inox's generator takes some terms from declarations rather than from the body it encodes. One is the refinement of a callee's
+result type, for a call typed by truth (`typing-by-truth`: `call => holds`, `!call => fails`, or at no polarity
+`call => typing`, `!call => !typing`). The other is the equivalence of a quotient sort, at the representatives of an equality.
+The model's site kind for their calls is `MSite.decl`. Its anchor is a call at a site under `g`, or what `rec` made of a term at a
+place that the path of `g` reaches, in the source or in a declaration term of another anchor, so nested ones come for free. The
+call is listed with its declaration term `u` in `Ops.declOf x`, together with the value `b` of `x` under which the clause holding
+`u` reaches it. It sits within `u` under the literals `L`, and it is reached under the literals of the path of `g`, then `(x, b)`
+where `b` is some value, then `L`.
+
+The checker already reaches these calls, through `reachedBy0`'s base disjunct. The clause that holds `u` is a clause of the
+template's instance, such as `(=> start!0 (=> (big!0 c!0) (> (sq!0 c!0) 10)))`, so it is a base clause, and `reaches K c true`
+walks it through the implication into `u`. Two inputs check this, both accepted by the checker of twenty-fifth-batch 20040ca7c
+(`generator-reach/decl-inputs/` in the project files). In `refcall`, the result refinement of `big` calls `sq` at an argument
+that the query never evaluates. In `refnested`, the refinement of `bigNext` is a call `big (x+1)` typed by truth, whose own
+refinement calls `sq (x+1)`. Of the six certificates with typing-by-truth clauses, five hold no call in those clauses other
+than the typed call. Their refinements are quantifiers, which become `true` or `inst!k`. The model leaves these out for the
+same reason that it leaves out calls in the bodies of source quantifiers (`TameAt`). In matchers-of-callees, the base
+disjunct reaches `content!0 l!0`.
+
+No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
+planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
+below in case a refinement ever stops appearing among the clauses.
+Soundness: the refinement is not run by `feval`. `has_type` on `RefinementType x u prop` asks the oracle
+`holds P (env_bind env x v) prop`. The right side of `holds` in `Oracle.rhsWith` (Semantics.lean, `Question.holds`) is
+`∃ fuel v, eval_with O qa P true fuel env prop = Ok v ∧ value_holds_with O qa P v`. So with `O.Sound`, on a well-founded question
+(`Oracle.Sound.det`, `Answered.holds_up`), a true `holds` gives a run of the prop with `x` bound to the call's value, and that run
+goes through the calls on its path. The premise is that the call's result is known to have its declared type (from the program's
+typing or the typing of calls), so that `holds` is asked at all. The argument works for either value of a Boolean result, and it
+works the same way for the call of a quotient's equivalence.
