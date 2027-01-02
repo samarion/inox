@@ -84,7 +84,16 @@ the names of the declaration (`PartsOf`, `MadeOf`), which are no fresh names. `i
 `inoxOps_good2_truth` ([`GeneratorInoxTruth.lean`](../Inox/Rules/Coverage/GeneratorInoxTruth.lean)) prove them of `inoxOps`
 where the templates mention no fresh name (`RefsNamed`) and the context's symbols and blockers are fresh, and
 `Example.good2_truth` checks them on a refinement with a quantifier, a call and a literal. Bound variables are `.Var`, so
-neither the substitution nor the renaming changes a constant. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
+neither the substitution nor the renaming changes a constant. The substitution goes under binders, though, so it could
+capture a free variable of an argument, and the renaming could rename a binder to a free variable's name: Inox's unique
+identifiers rule both out, the model's names don't. `noCaptureB` (no free variable of an argument is bound where its
+parameter occurs) and `avoidB` (no binder is renamed to a free variable of its sort in its scope) check it, and
+`instance_keeps_freeVars` proves that where both pass, the free variables of the arguments stay free in the instance. For
+`inoxOps` the check of a call is `truthNoCaptureB`, and `inoxOps_truth_keeps_freeVars` gives the same of its
+refinements; arguments without free variables pass the substitution's half (`noCaptureB_argSubst_closed`).
+**Open:** the driver doesn't run `truthNoCaptureB` yet (it builds `inoxOps` without refinements), and no theorem derives it
+from the model's premises, so until one of them is done, that nothing is captured is an assumption about Inox's
+identifiers. `ReplHyp.truthRepl` is now a theorem for `inoxOps`: the
 constants that `letBound` binds head no call (`Headless`), so none names a refined function.
 
 No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
