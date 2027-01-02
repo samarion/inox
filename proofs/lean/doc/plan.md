@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 2, 2027, 09:11 (Zurich).
+Last update: January 2, 2027, 09:28 (Zurich).
 
 ## The goal
 
@@ -210,6 +210,8 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 09:28.** The repair of `KeptConds` is in the twenty-seventh batch (`kept-conds`, `merge-site-accept`), and the build continues with it. `CallHyp.enablesSemBP_of_checkOn` needs no
+  premise on kept conditions; `MergedSitesOk` does still, through `siteAIsSite_of_kept`, and its lemmas are to be restated for the sites up to lets (`SiteA`) next.
 - **January 2, 2027, 09:11.** Joined the twenty-seventh batch: lambdas in the bodies of functions that capture a bag (`functions-on-bags`); variables of data that hold both function values
   and quotients (`nested-quantifier-instances`); and the first step for functions that return records with bags: the encoded type gets an invariant that its bags have
   no absent keys (`Inox/TidyInv.lean`, `records-drop-at-constructors`), one level deep for now. The one build of the batch has started; the repair of `KeptConds`
