@@ -98,6 +98,11 @@ structure CSig where
   /-- The equalities of the sorts of `ctors`, such as those of quotients: the sort and the function
 that compares its values, the same in the input and after the encoder (`Inox.Encoded.Sig.eqs`). -/
   eqs : List (Id × Id) := []
+  /-- The sorts that have an invariant only in the encoded program, where the input's has none: the encoder keeps their
+  fields of bags free of keys of multiplicity 0 (`Inox.Encoded.Sig.encInvs`). The sort and its invariant. -/
+  encInvs : List (Id × Id) := []
+  /-- The constructors of these sorts, with the positions of their fields of bags (`Inox.Encoded.Sig.encChecks`). -/
+  encChecks : List (Id × List Bool) := []
 
 /-- The entry of `f` at the elements `is`. -/
 def entryAt {β : Type} (l : List (Id × List Nat × β)) (f : Id) (is : List Nat) : Option β :=
@@ -165,6 +170,26 @@ def CSig.sig (S : CSig) : Sig where
   refine Te Γ k x p p' := ∃ L, (L, Γ, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
   oneWay Te _ k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
   eqs s := S.eqs.lookup s
+  encInvs s := match S.invs.lookup s with
+    | some g => some g
+    | none => S.encInvs.lookup s
+  encChecks c := (S.encChecks.lookup c).getD []
+
+/-- Whether the sort `s` has the same invariant in both programs: one of the input's, or none only in the encoded
+program. -/
+def CSig.encInvEq (S : CSig) (s : Id) : Bool := (S.invs.lookup s).isSome || (S.encInvs.lookup s).isNone
+
+theorem CSig.encInvEq_sound {S : CSig} {s : Id} (h : S.encInvEq s = true) : S.sig.encInvs s = S.sig.invs s := by
+  simp only [CSig.encInvEq, Bool.or_eq_true, Option.isSome_iff_ne_none, Option.isNone_iff_eq_none] at h
+  show (match S.invs.lookup s with | some g => some g | none => S.encInvs.lookup s) = S.invs.lookup s
+  cases hi : S.invs.lookup s with
+  | some g => rfl
+  | none => simpa [hi] using h
+
+/-- Without sorts that have an invariant only in the encoded program, the encoded program has the invariants of
+the input. -/
+theorem CSig.encInvs_nil {S : CSig} (h : S.encInvs = []) (s : Id) : S.sig.encInvs s = S.sig.invs s :=
+  CSig.encInvEq_sound (by simp [CSig.encInvEq, h])
 
 /-- The types of the keys of maps of the signature are those of `KTy`. -/
 theorem CSig.keysK (S : CSig) : KeysK S.sig S.arity S.sig.foElem := fun _ _ _ => Iff.rfl
@@ -1608,6 +1633,91 @@ theorem dropTys_sound {N : Names} {Te : Types} {i : Nat} {A : Ty} (h : encAt N T
   rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
   simp [erase_all, hT.2.1 _ _ hTe]
 
+/-- An argument of the kind `k` of a constructor whose bag the encoder may give to `drop`, the function that drops the
+keys of multiplicity 0 (`Inox.Encoded.dropComps`): `drop[A](e)`, of a kind of bags of elements `i`, at a type `A` of
+`dropTys` that is the encoding of a type of these elements, is `e` at `some A`; any other is kept (`none`). -/
+def undropOne (N : Names) (S : CSig) (Te : Types) (d : Id) (k : Kind) (e : Expr) : Expr × Option Ty :=
+  match k, e with
+  | .bag i, .UninterpretedCall d' [A] [e0] =>
+    if d' == d && S.dropTys.any (tyEq A) && encAt N Te i A then (e0, some A) else (e, none)
+  | _, _ => (e, none)
+
+/-- `undropOne` of each of the arguments of a constructor, whose fields have the kinds `ks`. -/
+def undrop (N : Names) (S : CSig) (Te : Types) (d : Id) : List Kind → List Expr → List Expr × List (Option Ty)
+  | [], es => (es, [])
+  | _ :: ks, [] => ([], none :: (undrop N S Te d ks []).2)
+  | k :: ks, e :: es =>
+    ((undropOne N S Te d k e).1 :: (undrop N S Te d ks es).1, (undropOne N S Te d k e).2 :: (undrop N S Te d ks es).2)
+
+/-- An argument `e0` given to `drop` at `some A`, or kept. -/
+def redrop (d : Id) : Expr × Option Ty → Expr
+  | (e0, some A) => .UninterpretedCall d [A] [e0]
+  | (e0, none) => e0
+
+theorem dropComps_cons {d : Id} {e0 : Expr} {es : List Expr} {T : Option Ty} {Ts : List (Option Ty)} :
+    dropComps d (e0 :: es) (T :: Ts) = redrop d (e0, T) :: dropComps d es Ts := by
+  cases T <;> rfl
+
+theorem undropOne_spec {N : Names} {S : CSig} {Te : Types} {d : Id} {k : Kind} {e : Expr} :
+    redrop d (undropOne N S Te d k e) = e ∧ RebuildComp S.sig N (TeOf Te) k (undropOne N S Te d k e).2 := by
+  unfold undropOne
+  split
+  · next i d' A e1 =>
+    split
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      exact ⟨by rw [hc.1.1]; rfl, i, rfl, by simpa [CSig.sig] using hc.1.2, dropTys_sound hc.2⟩
+    · exact ⟨rfl, trivial⟩
+  · exact ⟨rfl, trivial⟩
+
+/-- The arguments that `undrop` gives back to `drop` are those it took. -/
+theorem undrop_comps {N : Names} {S : CSig} {Te : Types} {d : Id} :
+    ∀ (ks : List Kind) (es : List Expr), dropComps d (undrop N S Te d ks es).1 (undrop N S Te d ks es).2 = es
+  | [], es => by simp [undrop, dropComps]
+  | _ :: ks, [] => by simp [undrop, dropComps]
+  | k :: ks, e :: es => by
+    simp only [undrop, dropComps_cons]
+    rw [undropOne_spec.1, undrop_comps ks es]
+
+/-- The types that `undrop` gives the arguments are those of the fields, as the encoder rebuilds them. -/
+theorem undrop_pairs {N : Names} {S : CSig} {Te : Types} {d : Id} :
+    ∀ (ks : List Kind) (es : List Expr), Inox.Bags.Pairs (RebuildComp S.sig N (TeOf Te)) ks (undrop N S Te d ks es).2
+  | [], _ => .nil
+  | _ :: ks, [] => .cons trivial (undrop_pairs ks [])
+  | _ :: ks, _ :: es => .cons undropOne_spec.2 (undrop_pairs ks es)
+
+theorem encodes_undrop {N : Names} {S : CSig} {Te : Types} {Te' : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind}
+    {e : Expr} {c : Id} {tps' : List Ty} {d : Id} {ks : List Kind} {es' : List Expr} {k : Kind} {u : Bool}
+    (h : Encodes N S.sig Te' cl Γ e (.ADT c tps' (dropComps d (undrop N S Te d ks es').1 (undrop N S Te d ks es').2)) k u) :
+    Encodes N S.sig Te' cl Γ e (.ADT c tps' es') k u := by
+  rwa [undrop_comps] at h
+
+/-- Whether each position that `cs` marks has a type in `Ts`: an argument given to `drop`. -/
+def checksOk : List Bool → List (Option Ty) → Bool
+  | [], _ => true
+  | b :: bs, T :: Ts => (!b || T.isSome) && checksOk bs Ts
+  | b :: bs, [] => !b && checksOk bs []
+
+theorem checksOk_sound : ∀ {cs : List Bool} {Ts : List (Option Ty)}, checksOk cs Ts = true →
+    ∀ j : Nat, cs[j]? = some true → ∃ A : Ty, Ts[j]? = some (some A)
+  | [], _, _, _, hj => by simp at hj
+  | b :: bs, T :: Ts, h, j, hj => by
+    simp only [checksOk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    cases j with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
+      subst hj
+      obtain ⟨A, rfl⟩ := Option.isSome_iff_exists.1 (h.1.resolve_left (by simp))
+      exact ⟨A, rfl⟩
+    | succ j => simpa using checksOk_sound h.2 j (by simpa using hj)
+  | b :: bs, [], h, j, hj => by
+    simp only [checksOk, Bool.and_eq_true, Bool.not_eq_true'] at h
+    cases j with
+    | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at hj; subst hj; simp at h
+    | succ j =>
+      obtain ⟨A, hA⟩ := checksOk_sound h.2 j (by simpa using hj)
+      simp at hA
+
 /-- The width of the bit vectors of a kind. -/
 def bvWidth : Kind → Int
   | .prim (.bv _ w) => w
@@ -1754,14 +1864,28 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .ADT c tps es, .ADT c' tps' es', .adt s, u =>
     c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.ctors.lookup c with
       | some (s2, fs) =>
-        s == s2 && invCheck S Te cl u s tps (.adt s) &&
-          encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
+        s == s2 && (invCheck S Te cl u s tps (.adt s) && S.encInvEq s &&
+          encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u ||
+          -- a constructor of a sort without an invariant in the input, some of whose bags the encoder drops
+          !u && (S.invs.lookup s).isNone && (match S.drop with
+            | some (_, d) =>
+              checksOk ((S.encChecks.lookup c).getD []) (undrop N S Te d (fs.map Prod.snd) es').2 &&
+                encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple (undrop N S Te d (fs.map Prod.snd) es').1)
+                  (.tuple (fs.map Prod.snd)) false
+            | none => false))
       | none => false)
   | cl, Γ, .ADT c tps es, .ADT c' tps' es', .app s ks, u =>
     c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.pctors.lookup c with
       | some (s2, fs) =>
-        s == s2 && invCheck S Te cl u s tps (.app s ks) && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es')
-          (.tuple ((substFields ks fs).map Prod.snd)) u
+        s == s2 && (invCheck S Te cl u s tps (.app s ks) && S.encInvEq s && encodesCheck N S Te g cl Γ (.Tuple es)
+          (.Tuple es') (.tuple ((substFields ks fs).map Prod.snd)) u ||
+          !u && (S.invs.lookup s).isNone && (match S.drop with
+            | some (_, d) =>
+              checksOk ((S.encChecks.lookup c).getD []) (undrop N S Te d ((substFields ks fs).map Prod.snd) es').2 &&
+                encodesCheck N S Te g cl Γ (.Tuple es)
+                  (.Tuple (undrop N S Te d ((substFields ks fs).map Prod.snd) es').1)
+                  (.tuple ((substFields ks fs).map Prod.snd)) false
+            | none => false))
       | none => false)
   | cl, Γ, .ADTSelector e sel, .ADTSelector e' sel', k, u =>
     sel == sel' && (match g Γ e with
@@ -2140,23 +2264,41 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
       · next k' hn => cases kindEq_eq hk; exact .tupleSelect _ (ih ks ht) hn
       · cases hk
     · cases h
-  · next ih =>
+  · next ih ihd =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h⟩ := h
     split at h
     · next s2 fs hl =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨rfl, hi⟩, ha⟩ := h
-      exact .adt _ _ hl (tysEq_eq ht) hnb (invCheck_sound hi) rfl (ih fs ha)
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      rcases h with ⟨⟨hi, he⟩, ha⟩ | ⟨⟨hu, hI⟩, hd⟩
+      · exact .adt _ _ hl (tysEq_eq ht) hnb (invCheck_sound hi) (CSig.encInvEq_sound he) (ih fs ha)
+      · simp only [Bool.not_eq_true'] at hu
+        subst hu
+        split at hd
+        · next w d hS =>
+          simp only [Bool.and_eq_true] at hd
+          exact encodes_undrop (Te := Te) <| .adtDrop _ _ hl (tysEq_eq ht) hnb (Option.isNone_iff_eq_none.1 hI) (by simp [CSig.sig, hS])
+            (undrop_pairs _ _) (checksOk_sound hd.1) (ihd fs _ hd.2)
+        · cases hd
     · cases h
-  · next ih =>
+  · next ih ihd =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h⟩ := h
     split at h
     · next s2 fs hl =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨rfl, hi⟩, ha⟩ := h
-      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb (invCheck_sound hi) rfl
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      rcases h with ⟨⟨hi, he⟩, ha⟩ | ⟨⟨hu, hI⟩, hd⟩
+      · exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb (invCheck_sound hi) (CSig.encInvEq_sound he)
+      · simp only [Bool.not_eq_true'] at hu
+        subst hu
+        split at hd
+        · next w d hS =>
+          simp only [Bool.and_eq_true] at hd
+          exact encodes_undrop (Te := Te) <| .adtAppDrop _ _ hl (tysEq_eq ht) hnb (Option.isNone_iff_eq_none.1 hI) (by simp [CSig.sig, hS])
+            (undrop_pairs _ _) (checksOk_sound hd.1) (ihd fs _ hd.2)
+        · cases hd
     · cases h
   · next ih ih2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h

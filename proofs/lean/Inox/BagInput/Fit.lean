@@ -3248,7 +3248,7 @@ theorem UnintDecl.gen (h : UnintDecl C R0) : UnintDeclGen C R0 := fun f us ts u 
 /-- The definitions of the input `R0`, but its functions, are those of the signature of the coverage, with the
 kinds that `K_of C` gives their types, and so are the types of functions that quantifiers range over. -/
 def fitBase (C : Coverage) (R0 : InputRead) : Bool :=
-  (C.sig.totalFns && dropElemsCheck C) && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
+  (C.sig.totalFns && (dropElemsCheck C && C.sig.encInvs.isEmpty)) && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
     C.sig.ctors.all (fun e => genOf C e.2.1 || entryOk C R0.ctors R0.sorts false e) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) &&
     C.sig.invs.all (fun e => if genOf C e.1 then invGenIn R0 e else invIn C e) &&
@@ -3417,7 +3417,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
     { totalFns := by simpa [sigOf, CSig.sig] using htot
       flatFns := rfl
       ctor := ?_
-      encInv := fun _ => rfl
+      encInv := fun s => CSig.encInvs_nil (List.isEmpty_iff.1 hdr.2) s
       inv := ?_
       sel := ?_
       call := hcall
@@ -3434,7 +3434,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       dropTys := fun _ h => h
       lam := fun _ _ => trivial
       keyTy := fun _ h => keyTy_sigOf h
-      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn)
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr.1 h hn)
       quant := fun _ h => qParamOkOf_sound hel h }
   · -- constructors
     intro c s tps fts hcs hfs

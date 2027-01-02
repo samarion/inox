@@ -8,6 +8,7 @@ public import Inox.CountsEnc
 public import Inox.QuotsCheck
 public import Inox.BagInput.KeysCheck
 public import Inox.ErasedEval
+public import Inox.EncInvsOf
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -81,6 +82,84 @@ theorem pctors_of {S : CSig} {R : InputRead} (h : ctorsIn S R = true) :
   intro c s fs hc
   simp only [ctorsIn, Bool.and_eq_true] at h
   exact ctorIn_sound (List.all_eq_true.1 h.2 _ (mem_of_lookup hc))
+
+/-- `ctorsIn`, with the invariants of the encoded program (`Inox.Encoded.Sig.encInvs`), which some sorts have only
+there. -/
+def ctorsInEnc (S : CSig) (R : InputRead) : Bool :=
+  S.ctors.all (fun (c, s, fs) => ctorIn S.sig.encInvs S.sig.eqs R c s fs) &&
+    S.pctors.all fun (c, s, fs) => ctorIn S.sig.encInvs (fun _ => none) R c s fs
+
+theorem ctors_of_enc {S : CSig} {R : InputRead} (h : ctorsInEnc S R = true) :
+    ∀ c s fs, S.sig.ctors c = some (s, fs) → CtorIn S.sig.encInvs c s fs R.program S.sig.eqs := by
+  intro c s fs hc
+  simp only [ctorsInEnc, Bool.and_eq_true] at h
+  exact ctorIn_sound (List.all_eq_true.1 h.1 _ (mem_of_lookup hc))
+
+theorem pctors_of_enc {S : CSig} {R : InputRead} (h : ctorsInEnc S R = true) :
+    ∀ c s fs, S.sig.pctors c = some (s, fs) → CtorIn S.sig.encInvs c s fs R.program := by
+  intro c s fs hc
+  simp only [ctorsInEnc, Bool.and_eq_true] at h
+  exact ctorIn_sound (List.all_eq_true.1 h.2 _ (mem_of_lookup hc))
+
+/-- The function `pos` of the encoded program: the first of its functions whose body is `posBody` of it. -/
+def posOf (N : Inox.Bags.Names) (R : InputRead) : Option Id :=
+  R.funs.findSome? fun | .FunDef p _ _ _ _ _ => if posCheck N R.funs p then some p else none
+
+theorem posOf_sound {N : Inox.Bags.Names} {R : InputRead} {pos : Id} (h : posOf N R = some pos) :
+    posCheck N R.funs pos = true := by
+  obtain ⟨fd, -, hf⟩ := List.exists_of_findSome?_eq_some h
+  cases fd with
+  | FunDef p _ _ _ _ _ =>
+    simp only at hf
+    split at hf
+    · cases hf; assumption
+    · cases hf
+
+/-- The constructors of the sort `s` in the signature. -/
+def ctorsOfSort (S : CSig) (s : Id) : List Id :=
+  (S.ctors ++ S.pctors).filterMap fun (c, s', _) => if s' == s then some c else none
+
+/-- Each sort that has an invariant only in the encoded program has none in the input, and its invariant in the
+encoded program `R` is the checks of `pos` of the fields of bags that `encChecks` marks (`Inox.Encoded.encInvs_of`). -/
+def encInvsCheck (N : Inox.Bags.Names) (S : CSig) (R : InputRead) : Bool :=
+  S.encInvs.isEmpty || match posOf N R with
+  | some pos => S.encInvs.all fun (s, g) => (S.invs.lookup s).isNone &&
+      tidyInvCheck N R.funs R.ctors pos g (ctorsOfSort S s) (fun c => (S.encChecks.lookup c).getD [])
+  | none => false
+
+theorem encInvsCheck_sound {O : Oracle} (hO : O.Sound) {N : Inox.Bags.Names} {S : CSig} {R : InputRead}
+    (hN : N.Distinct) (hB : Inox.Bags.HasBags N R.program) {eq : Id} (hW : Inox.Bags.HasWrap N eq R.program)
+    (h : encInvsCheck N S R = true) : EncInvs O R.program N S.sig := by
+  have hE : ∀ s g, S.sig.encInvs s = some g → S.sig.invs s ≠ some g → S.invs.lookup s = none ∧
+      S.encInvs.lookup s = some g := by
+    intro s g h1 h2
+    have h1' : (match S.invs.lookup s with | some g => some g | none => S.encInvs.lookup s) = some g := h1
+    cases hi : S.invs.lookup s with
+    | some g' =>
+      rw [hi] at h1'
+      exact absurd (show S.invs.lookup s = some g by rw [hi]; exact h1') h2
+    | none => rw [hi] at h1'; exact ⟨rfl, h1'⟩
+  unfold encInvsCheck at h
+  simp only [Bool.or_eq_true, List.isEmpty_iff] at h
+  rcases h with h | h
+  · intro s g h1 h2
+    obtain ⟨-, h3⟩ := hE s g h1 h2
+    rw [h] at h3; cases h3
+  split at h
+  · next pos hp =>
+    refine encInvs_of hO hN hB hW (posCheck_sound (posOf_sound hp)) fun s g h1 h2 => ?_
+    obtain ⟨hn, hg⟩ := hE s g h1 h2
+    have hc := List.all_eq_true.1 h _ (mem_of_lookup hg)
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨cks, hf, hm⟩ := tidyInvCheck_sound (ss := R.sorts) (is := R.interps)
+      (q := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (ft := if R.total then .TotalFunctions else .PartialFunctions) hc.2
+    refine ⟨hn, cks, hf, fun c fs hcs => hm c ?_⟩
+    simp only [ctorsOfSort, List.mem_filterMap, List.mem_append, beq_iff_eq]
+    rcases hcs with hcs | hcs
+    · exact ⟨(c, s, fs), .inl (mem_of_lookup hcs), by simp⟩
+    · exact ⟨(c, s, fs), .inr (mem_of_lookup hcs), by simp⟩
+  · cases h
 
 /-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`),
 and the sorts with an equality (`CSig.eqs`) are of `foOf` (`quotFo_of`). -/
@@ -788,7 +867,7 @@ encoder's function of merges of maps where the signature has one (`mergeCheck`),
 values of each type and of its encoding alike (`countsCheckP`). The sorts with an equality are quotients by
 decided formulas (`Inox.Encoded.quotsCheck`). -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
-  quotsCheck C.sig R0.funs Re.funs && mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&
+  quotsCheck C.sig R0.funs Re.funs && mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && (ctorsInEnc C.sig Re && encInvsCheck C.names C.sig Re) &&
     sortsIn C.sig R0 && (sortsIn C.sig Re && Inox.Encoded.countsCheckP C.names R0.program Re.program) &&
     ((funsCheck C T0 R0 Re && erasedCheck C R0 Re) && (dropKeysCheck C T0 Re && keysCheck C R0))
 
