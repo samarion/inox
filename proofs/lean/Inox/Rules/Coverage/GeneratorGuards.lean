@@ -544,8 +544,10 @@ theorem keeps_levels (o : Ops) : ∀ n : Nat,
             keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_bind (keeps_typing _ _ _) fun _ _ =>
             keeps_pure trivial
         · exact keeps_recTail (A := (· = p)) (p := p) rfl (fun a => hrec p fs a none) (fun a q => hrec p fs a q)
-      case «forall» x T b => exact keeps_recForall (A := (· = p)) (p := p) rfl fun a pol' => hrec p fs a pol'
-      case not x => exact keeps_bind (hrec p fs x _) fun _ _ => keeps_pure trivial
+      case not x =>
+        split
+        · exact keeps_recForall (A := (· = p)) (p := p) rfl fun a pol' => hrec p fs a pol'
+        · exact keeps_bind (hrec p fs x _) fun _ _ => keeps_pure trivial
       case imp l r =>
         split
         · exact hor p fs _ pol

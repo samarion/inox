@@ -783,14 +783,9 @@ end
 section
 variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
 
-theorem callIn_forallVars : (q : SmtTerm) → ∀ {fi : SmtTerm}, CallIn o (forallVars q).2 fi → CallIn o q fi
-  | q, fi, h => by
-    cases q
-    case «forall» x T b =>
-      simp only [forallVars] at h
-      exact .body (by simp [bodiesOf]) (callIn_forallVars b h)
-    all_goals (simp only [forallVars] at h; exact h)
-termination_by q => sizeOf q
+theorem callIn_forallVars (q : SmtTerm) {fi : SmtTerm} (h : CallIn o (forallVars q).2 fi) : CallIn o q fi :=
+  forallVars_up (R := fun t => CallIn o t fi) (fun _ h => .arg (by simp [argsOf]) h)
+    (fun _ _ _ h => .body (by simp [bodiesOf]) h) h
 
 variable (hO : CallHyp o)
 include hO
@@ -1993,6 +1988,8 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
       Der o D p A' K' t := fun h hA hK => h.weaken hA hK
   split
   · rename_i x
+    split
+    · exact hO.ckg_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
     obtain ⟨hdx, hnx⟩ := hsub (a := x) (by simp [argsOf])
     exact ckg_bind (hL.1 D p A K fs x _ hdx hnx) fun x' _ => ckg_pure trivial fun u hu => hu ▸ hO.der_not (Der.of (.inr rfl))
   · rename_i l r
@@ -2032,9 +2029,8 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
       (fun a a' => ckg_bind (ckg_meaning _ _) fun _ _ => ckg_pure trivial fun u hu => by subst hu; exact hO.der_fresh _ _ _)
       s (hrs _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))))
       (hrs _ (List.mem_append_right _ (List.mem_singleton_self _))) hq ha hs
-  · exact hO.ckg_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
   · split
-    · rename_i a b _ _ _ _ _ _ heq
+    · rename_i a b _ _ _ _ _ heq
       obtain ⟨hda, hna⟩ := hsub (a := a) (by simp [argsOf])
       obtain ⟨hdb, hnb⟩ := hsub (a := b) (by simp [argsOf])
       have hlf : ∀ {x : SmtTerm} {pol' : Option Bool} {A' K' : SmtTerm → Prop}, LF o x →

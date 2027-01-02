@@ -270,8 +270,10 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
             (fun a s' hs' g' ha => sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next)
             (fun a q s' hs' g' ha => sub (hrec p fs a q s' hs' (free_unclosed_grows g' hp) ha) g'.next)
       case not x =>
-        exact okAt_bind (hrec p fs x _ s hs hp (he.arg (by simp [argsOf]))) fun s1 x' hs1 _ hx' =>
-          okAt_pure hs1 (free_not (hL s1) hx')
+        split
+        · exact okAt_recForall hG hs hp he fun p' a pol' s' hs' g' hp' ha => sub (hrec p' fs a pol' s' hs' hp' ha) g'.next
+        · exact okAt_bind (hrec p fs x _ s hs hp (he.arg (by simp [argsOf]))) fun s1 x' hs1 _ hx' =>
+            okAt_pure hs1 (free_not (hL s1) hx')
       case imp l r =>
         have hl : Known X s l := he.arg (by simp [argsOf])
         have hr : Known X s r := he.arg (by simp [argsOf])
@@ -287,8 +289,6 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
             fun s2 r' hs2 g2 hr' => okAt_pure hs2 (free_impliesC (hL s2) 1000 (hl'.grows g2) hr')
       case and => exact hand p fs _ pol s hs hp (free_andParts he)
       case or => exact hor p fs _ pol s hs hp (free_orParts he)
-      case «forall» x T b =>
-        exact okAt_recForall hG hs hp he fun p' a pol' s' hs' g' hp' ha => sub (hrec p' fs a pol' s' hs' hp' ha) g'.next
       case ite c t el =>
         have hc : Known X s c := he.arg (by simp [argsOf])
         have ht : Known X s t := he.arg (by simp [argsOf])
