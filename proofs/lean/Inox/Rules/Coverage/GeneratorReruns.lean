@@ -310,7 +310,7 @@ def Der (o : Ops) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop) (t : SmtTerm) 
 /-- Every run of `m` on the path `p` below `D.q`, from a state where the blockers that `A` says are below `p` and
 the terms that `K` says are known under `p`, keeps `CS`, gives a result that `Q` says, and knows under `p` the
 terms that `R` says of the result. -/
-def CK (o : Ops) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop) {α : Type} (m : G α) (Q : α → Prop)
+def CKg (o : Ops) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop) {α : Type} (m : G α) (Q : α → Prop)
     (R : α → SmtTerm → Prop) : Prop :=
   ∀ s, Thr s D.q p → (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
     CS o D p s (m s).2 ∧ Q (m s).1 ∧ ∀ t, R (m s).1 t → Kn o D (m s).2.clauses p t
@@ -369,14 +369,14 @@ theorem Der.weaken {t : SmtTerm} (h : Der o D p A K t) (hA : ∀ g, A g → A' g
     Der o D p A' K' t :=
   fun c ha hs => h c (fun g hg => ha g (hA g hg)) fun u hu => hs u (hK u hu)
 
-theorem ck_pure {α : Type} {Q : α → Prop} {R : α → SmtTerm → Prop} {a : α} (hQ : Q a)
-    (hR : ∀ t, R a t → Der o D p A K t) : CK o D p A K (pure a : G α) Q R :=
+theorem ckg_pure {α : Type} {Q : α → Prop} {R : α → SmtTerm → Prop} {a : α} (hQ : Q a)
+    (hR : ∀ t, R a t → Der o D p A K t) : CKg o D p A K (pure a : G α) Q R :=
   fun s _ ha hs => ⟨CS.refl s, hQ, fun t ht => hR t ht s.clauses ha hs⟩
 
-theorem ck_bind {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : α → SmtTerm → Prop} {Q' : β → Prop}
-    {R' : β → SmtTerm → Prop} (hm : CK o D p A K m Q R)
-    (hf : ∀ a, Q a → CK o D p A (fun t => K t ∨ R a t) (f a) Q' R') :
-    CK o D p A K (m >>= f) Q' R' := fun s hq ha hs => by
+theorem ckg_bind {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : α → SmtTerm → Prop} {Q' : β → Prop}
+    {R' : β → SmtTerm → Prop} (hm : CKg o D p A K m Q R)
+    (hf : ∀ a, Q a → CKg o D p A (fun t => K t ∨ R a t) (f a) Q' R') :
+    CKg o D p A K (m >>= f) Q' R' := fun s hq ha hs => by
   rw [run_bind]
   obtain ⟨h1, hQ, hr⟩ := hm s hq ha hs
   obtain ⟨h2, hQ', hr'⟩ := hf _ hQ (m s).2 (h1.thr hq) (fun g hg => h1.thr (ha g hg)) fun t ht => by
@@ -385,38 +385,38 @@ theorem ck_bind {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R
     · exact hr t ht
   exact ⟨h1.trans h2, hQ', hr'⟩
 
-theorem CK.mono {α : Type} {m : G α} {Q Q' : α → Prop} {R R' : α → SmtTerm → Prop} (hm : CK o D p A K m Q R)
-    (hQ : ∀ a, Q a → Q' a) (hR : ∀ a t, R' a t → R a t) : CK o D p A K m Q' R' := fun s hq ha hs => by
+theorem CKg.mono {α : Type} {m : G α} {Q Q' : α → Prop} {R R' : α → SmtTerm → Prop} (hm : CKg o D p A K m Q R)
+    (hQ : ∀ a, Q a → Q' a) (hR : ∀ a t, R' a t → R a t) : CKg o D p A K m Q' R' := fun s hq ha hs => by
   obtain ⟨h1, h2, h3⟩ := hm s hq ha hs
   exact ⟨h1, hQ _ h2, fun t ht => h3 t (hR _ t ht)⟩
 
-theorem CK.weakenK {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop} (hm : CK o D p A K m Q R)
-    (hA : ∀ g, A g → A' g) (hK : ∀ t, K t → Der o D p A' K' t) : CK o D p A' K' m Q R := fun s hq ha hs =>
+theorem CKg.weakenK {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop} (hm : CKg o D p A K m Q R)
+    (hA : ∀ g, A g → A' g) (hK : ∀ t, K t → Der o D p A' K' t) : CKg o D p A' K' m Q R := fun s hq ha hs =>
   hm s hq (fun g hg => ha g (hA g hg)) fun t ht =>
     hK t ht s.clauses (fun g hg => ha g hg) hs
 
-theorem ck_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.guarded) (hp : ∀ c, (f c).paths = c.paths)
+theorem ckg_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.guarded) (hp : ∀ c, (f c).paths = c.paths)
     (hd : ∀ c, c.defs <+: (f c).defs) (hm : ∀ c, c.meanings <+: (f c).meanings) :
-    CK o D p A K (G.modifyC f) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
+    CKg o D p A K (G.modifyC f) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
   rw [run_modifyC]
   exact ⟨cs_of_eq (Nat.le_refl _) (hg _) (hp _) (hd _) (hm _), trivial, fun _ h => h.elim⟩
 
-theorem ck_get : CK o D p A K (get : G St) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
+theorem ckg_get : CKg o D p A K (get : G St) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
   rw [run_get]; exact ⟨CS.refl s, trivial, fun _ h => h.elim⟩
 
-theorem ck_fresh (hO : CallHyp o) (pfx : String) (T : SmtType) :
-    CK o D p A K (G.fresh o pfx T) (fun v => ∃ k, v = o.fresh k pfx T) (fun v t => t = v) := fun s _ _ _ => by
+theorem ckg_fresh (hO : CallHyp o) (pfx : String) (T : SmtType) :
+    CKg o D p A K (G.fresh o pfx T) (fun v => ∃ k, v = o.fresh k pfx T) (fun v t => t = v) := fun s _ _ _ => by
   rw [run_fresh]
   exact ⟨cs_of_eq (by simp) rfl rfl (List.prefix_refl _) (List.prefix_refl _), ⟨_, rfl⟩, fun t ht => by
     subst ht; exact cl_of_noCall (hO.noCall_fresh _ _ _)⟩
 
-theorem ck_fresh_blk (hO : CallHyp o) :
-    CK o D p A K (G.fresh o "b" .Bool) (fun v => Blk o v) (fun v t => t = v) :=
-  (ck_fresh hO "b" .Bool).mono (fun _ ⟨k, h⟩ => ⟨k, h⟩) fun _ _ h => h
+theorem ckg_fresh_blk (hO : CallHyp o) :
+    CKg o D p A K (G.fresh o "b" .Bool) (fun v => Blk o v) (fun v t => t = v) :=
+  (ckg_fresh hO "b" .Bool).mono (fun _ ⟨k, h⟩ => ⟨k, h⟩) fun _ _ h => h
 
 /-- A printed clause under `b`, which is `p` or below it, of a term known under `p`. -/
-theorem ck_guarded {b e : SmtTerm} {t : Tag} (hb : b = p ∨ A b) (he : Der o D p A K e) :
-    CK o D p A K (G.guarded b e t) (fun _ => True) (fun _ _ => False) := fun s _ ha hs => by
+theorem ckg_guarded {b e : SmtTerm} {t : Tag} (hb : b = p ∨ A b) (he : Der o D p A K e) :
+    CKg o D p A K (G.guarded b e t) (fun _ => True) (fun _ _ => False) := fun s _ ha hs => by
   have hbt : Thr s p b := by rcases hb with rfl | hb; exact .here; exact ha b hb
   refine ⟨⟨⟨Nat.le_refl _, ⟨[(b, e, t)], rfl⟩, List.prefix_refl _, List.prefix_refl _⟩, List.prefix_refl _,
     fun x hx _ => ?_, fun q hq => (nmem_drop_len hq).elim⟩, trivial, fun _ h => h.elim⟩
@@ -428,8 +428,8 @@ theorem ck_guarded {b e : SmtTerm} {t : Tag} (hb : b = p ∨ A b) (he : Der o D 
     Kn.mono (c := s.clauses) (c' := { s.clauses with guarded := s.clauses.guarded ++ [(b, e, t)] }) ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩
       ((he s.clauses (fun g hg => ha g hg) hs).desc hbt)⟩
 
-theorem ck_guardedHidden {b e : SmtTerm} {t : Tag} (ht : hiddenTag t = true) :
-    CK o D p A K (G.guarded b e t) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
+theorem ckg_guardedHidden {b e : SmtTerm} {t : Tag} (ht : hiddenTag t = true) :
+    CKg o D p A K (G.guarded b e t) (fun _ => True) (fun _ _ => False) := fun s _ _ _ => by
   refine ⟨⟨⟨Nat.le_refl _, ⟨[(b, e, t)], rfl⟩, List.prefix_refl _, List.prefix_refl _⟩, List.prefix_refl _,
     fun x hx hh => ?_, fun q hq => (nmem_drop_len hq).elim⟩, trivial, fun _ h => h.elim⟩
   change x ∈ (s.clauses.guarded ++ [(b, e, t)]).drop s.clauses.guarded.length at hx
@@ -438,42 +438,42 @@ theorem ck_guardedHidden {b e : SmtTerm} {t : Tag} (ht : hiddenTag t = true) :
   subst hx
   rw [ht] at hh; cases hh
 
-theorem ck_defn (e : SmtTerm) (t : Tag) : CK o D p A K (G.defn e t) (fun _ => True) (fun _ _ => False) :=
-  ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => ⟨[(e, t)], rfl⟩) (fun _ => List.prefix_refl _)
+theorem ckg_defn (e : SmtTerm) (t : Tag) : CKg o D p A K (G.defn e t) (fun _ => True) (fun _ _ => False) :=
+  ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => ⟨[(e, t)], rfl⟩) (fun _ => List.prefix_refl _)
 
-theorem ck_meaning (l r : SmtTerm) : CK o D p A K (G.meaning l r) (fun _ => True) (fun _ _ => False) := by
+theorem ckg_meaning (l r : SmtTerm) : CKg o D p A K (G.meaning l r) (fun _ => True) (fun _ _ => False) := by
   unfold G.meaning; split
-  · exact ck_pure trivial fun _ h => h.elim
-  · exact ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => ⟨[(l, r)], rfl⟩)
+  · exact ckg_pure trivial fun _ h => h.elim
+  · exact ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => ⟨[(l, r)], rfl⟩)
 
-theorem ck_outside (e : SmtTerm) : CK o D p A K (G.outside e) (fun _ => True) (fun _ _ => False) :=
-  ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
+theorem ckg_outside (e : SmtTerm) : CKg o D p A K (G.outside e) (fun _ => True) (fun _ _ => False) :=
+  ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
 
-theorem ck_noteFailure (f : SmtTerm) : CK o D p A K (G.noteFailure f) (fun _ => True) (fun _ _ => False) :=
-  ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
+theorem ckg_noteFailure (f : SmtTerm) : CKg o D p A K (G.noteFailure f) (fun _ => True) (fun _ _ => False) :=
+  ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
 
-theorem ck_quant (q : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (f : SmtTerm) :
-    CK o D p A K (G.quant q pol inst f) (fun _ => True) (fun _ _ => False) :=
-  ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
+theorem ckg_quant (q : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (f : SmtTerm) :
+    CKg o D p A K (G.quant q pol inst f) (fun _ => True) (fun _ _ => False) :=
+  ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _) (fun _ => List.prefix_refl _)
 
-theorem ck_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) :
-    CK o D p A K (G.noteBuild cls v res) (fun _ => True) (fun _ _ => False) := by
+theorem ckg_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) :
+    CKg o D p A K (G.noteBuild cls v res) (fun _ => True) (fun _ _ => False) := by
   unfold G.noteBuild; split
   · exact fun s _ _ _ => ⟨cs_of_eq (Nat.le_refl _) rfl rfl (List.prefix_refl _) (List.prefix_refl _), trivial,
       fun _ h => h.elim⟩
-  · exact ck_pure trivial fun _ h => h.elim
+  · exact ckg_pure trivial fun _ h => h.elim
 
-theorem ck_own {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop} (hm : CK o D p A K m Q R) :
-    CK o D p A K (G.own m) Q R := fun s hq ha hs => by
+theorem ckg_own {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop} (hm : CKg o D p A K m Q R) :
+    CKg o D p A K (G.own m) Q R := fun s hq ha hs => by
   obtain ⟨⟨⟨h1, h2, h3, h4⟩, h5, h6, h7⟩, hQ, hR⟩ := hm { s with builds := [], reads := [] } hq ha hs
   exact ⟨⟨⟨h1, h2, h3, h4⟩, h5, h6, h7⟩, hQ, hR⟩
 
 /-- **A path defines a blocker below `p`**, on a guard below `p`, under a condition known under `p`; the run after
 it knows the blocker below `p`. -/
-theorem ck_define_bind {β : Type} {g id c : SmtTerm} {cs role : String} {k : G β} {Q : β → Prop}
+theorem ckg_define_bind {β : Type} {g id c : SmtTerm} {cs role : String} {k : G β} {Q : β → Prop}
     {R : β → SmtTerm → Prop} (hid : Blk o id) (hg : g = p ∨ A g) (hc : Der o D p A K c)
-    (hk : CK o D p (fun x => A x ∨ x = id) K k Q R) :
-    CK o D p A K (G.define g id c cs role >>= fun _ => k) Q R := by
+    (hk : CKg o D p (fun x => A x ∨ x = id) K k Q R) :
+    CKg o D p A K (G.define g id c cs role >>= fun _ => k) Q R := by
   unfold G.define
   rw [bind_assoc]
   intro s hq ha hs
@@ -495,20 +495,20 @@ theorem ck_define_bind {β : Type} {g id c : SmtTerm} {cs role : String} {k : G 
     exact ⟨hid, hgt.mono g1, (((hc s.clauses (fun x hx => ha x hx) hs).desc hgt).mono
       (g1.csub (List.prefix_refl _)))⟩
   have hthr : Thr s1 p id := .path hrow (c1.thr hgt)
-  have h2 := ck_bind (ck_meaning (D := D) (p := p) (A := fun x => A x ∨ x = id) (K := K) id (andC [g, c]))
+  have h2 := ckg_bind (ckg_meaning (D := D) (p := p) (A := fun x => A x ∨ x = id) (K := K) id (andC [g, c]))
     (fun _ _ => hk.weakenK (fun _ h => h) fun t ht => Der.of (Or.inl ht)) s1 (c1.thr hq)
     (fun x hx => by rcases hx with hx | rfl; exact c1.thr (ha x hx); exact hthr) fun t ht => c1.kn (hs t ht)
   exact ⟨c1.trans h2.1, h2.2⟩
 
-theorem ck_mapM {Kx : SmtTerm → Prop} {α β : Type} {f : α → G β} {Q : β → Prop} {R : β → SmtTerm → Prop} :
-    ∀ {l : List α}, (∀ a ∈ l, CK o D p A Kx (f a) Q R) →
-      CK o D p A Kx (l.mapM f) (fun bs => bs.length = l.length ∧ ∀ b ∈ bs, Q b) (fun bs t => ∃ b ∈ bs, R b t)
-  | [], _ => ck_pure ⟨rfl, by simp⟩ fun _ ⟨_, h, _⟩ => by simp at h
+theorem ckg_mapM {Kx : SmtTerm → Prop} {α β : Type} {f : α → G β} {Q : β → Prop} {R : β → SmtTerm → Prop} :
+    ∀ {l : List α}, (∀ a ∈ l, CKg o D p A Kx (f a) Q R) →
+      CKg o D p A Kx (l.mapM f) (fun bs => bs.length = l.length ∧ ∀ b ∈ bs, Q b) (fun bs t => ∃ b ∈ bs, R b t)
+  | [], _ => ckg_pure ⟨rfl, by simp⟩ fun _ ⟨_, h, _⟩ => by simp at h
   | a :: l, h => by
     rw [List.mapM_cons]
-    refine ck_bind (h a (by simp)) fun b hb => ?_
-    refine ck_bind ((ck_mapM (Kx := fun t => Kx t ∨ R b t) fun a' ha' => (h a' (List.mem_cons_of_mem _ ha')).weakenK
-      (fun _ h => h) fun t ht => Der.of (.inl ht))) fun bs hbs => ck_pure ⟨by simp [hbs.1], ?_⟩ ?_
+    refine ckg_bind (h a (by simp)) fun b hb => ?_
+    refine ckg_bind ((ckg_mapM (Kx := fun t => Kx t ∨ R b t) fun a' ha' => (h a' (List.mem_cons_of_mem _ ha')).weakenK
+      (fun _ h => h) fun t ht => Der.of (.inl ht))) fun bs hbs => ckg_pure ⟨by simp [hbs.1], ?_⟩ ?_
     · intro x hx
       simp only [List.mem_cons] at hx
       rcases hx with rfl | hx
@@ -521,11 +521,11 @@ theorem ck_mapM {Kx : SmtTerm → Prop} {α β : Type} {f : α → G β} {Q : β
       · exact Der.of (.inr ⟨x, hx, ht⟩)
 
 /-- A run on a blocker `b` below `p`: its clauses are below `p`, and it knows what it knows under `b`. -/
-theorem CK.child {b : SmtTerm} {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop}
-    {Ab Kb : SmtTerm → Prop} (hm : CK o D b Ab Kb m Q R) (hb : b = p ∨ A b)
+theorem CKg.child {b : SmtTerm} {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop}
+    {Ab Kb : SmtTerm → Prop} (hm : CKg o D b Ab Kb m Q R) (hb : b = p ∨ A b)
     (hA : ∀ s, Thr s D.q p → (∀ g, A g → Thr s p g) → Thr s p b → ∀ g, Ab g → Thr s b g)
     (hK : ∀ c : Clauses, (∀ g, A g → Desc c p g) → Desc c p b → (∀ u, K u → Kn o D c p u) → ∀ u, Kb u → Kn o D c b u) :
-    CK o D p A K m Q (fun a t => R a t ∧ False) := fun s hq ha hs => by
+    CKg o D p A K m Q (fun a t => R a t ∧ False) := fun s hq ha hs => by
   have hbt : Thr s p b := by rcases hb with rfl | hb; exact .here; exact ha b hb
   obtain ⟨h1, h2, _⟩ := hm s (hbt.trans hq) (hA s hq ha hbt) (hK s.clauses ha hbt hs)
   exact ⟨h1.lift hbt, h2, fun _ ht => ht.2.elim⟩
@@ -559,13 +559,13 @@ theorem CallHyp.der_fresh (n : Nat) (pfx : String) (T : SmtType) : Der o D p A K
   fun _ _ _ => hO.cl_fresh n pfx T
 
 /-- The floor keeps a known term, or names it by a fresh symbol. -/
-theorem CallHyp.ck_floor {e : SmtTerm} (T : SmtType) (he : Der o D p A K e) :
-    CK o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
+theorem CallHyp.ckg_floor {e : SmtTerm} (T : SmtType) (he : Der o D p A K e) :
+    CKg o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
   unfold G.floor
-  refine ck_bind (ck_outside e) fun _ _ => ?_
+  refine ckg_bind (ckg_outside e) fun _ _ => ?_
   split
-  · exact ck_pure trivial fun u hu => hu ▸ he.weaken (fun _ h => h) fun _ h => .inl h
-  · exact (ck_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
+  · exact ckg_pure trivial fun u hu => hu ▸ he.weaken (fun _ h => h) fun _ h => .inl h
+  · exact (ckg_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
 
 theorem CallHyp.der_notC {x : SmtTerm} (h : Der o D p A K x) : Der o D p A K (notC x) :=
   fun c ha hs => hO.cl_notC (h c ha hs)
@@ -593,17 +593,17 @@ theorem der_sub {t u : SmtTerm} (h : Der o D p A K t) (hs : SubT t u) : Der o D 
   fun c ha hk => hs.cl (h c ha hk)
 
 /-- A failure on `p` or a blocker below it, of a condition known under `p`. -/
-theorem CallHyp.ck_failure {g c : SmtTerm} (cs : String) (hg : g = p ∨ A g) (hc : Der o D p A K c) :
-    CK o D p A K (G.failure o g c cs) (fun _ => True) (fun _ _ => False) := by
+theorem CallHyp.ckg_failure {g c : SmtTerm} (cs : String) (hg : g = p ∨ A g) (hc : Der o D p A K c) :
+    CKg o D p A K (G.failure o g c cs) (fun _ => True) (fun _ _ => False) := by
   unfold G.failure
   split
-  · exact ck_guarded hg hc
-  · refine ck_bind (ck_fresh hO _ _) fun f hf => ?_
-    refine ck_bind (ck_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _)
+  · exact ckg_guarded hg hc
+  · refine ckg_bind (ckg_fresh hO _ _) fun f hf => ?_
+    refine ckg_bind (ckg_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => List.prefix_refl _)
       (fun _ => List.prefix_refl _)) fun _ _ => ?_
-    refine ck_bind (ck_guarded hg (hO.der_eq (Der.of (.inl (.inr rfl))) (hO.der_not (hc.weaken (fun _ h => h)
+    refine ckg_bind (ckg_guarded hg (hO.der_eq (Der.of (.inl (.inr rfl))) (hO.der_not (hc.weaken (fun _ h => h)
       fun _ h => .inl (.inl h))))) fun _ _ => ?_
-    exact ck_bind (ck_meaning _ _) fun _ _ => ck_defn _ _
+    exact ckg_bind (ckg_meaning _ _) fun _ _ => ckg_defn _ _
 
 end
 
@@ -619,15 +619,15 @@ theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
   | _, _, .cons _ hl, i + 1, _, _, ha, hb => by
     simp only [List.getElem?_cons_succ] at ha hb; exact forall₂_getElem? hl ha hb
 
-theorem ck_mapM₂ {Kx : SmtTerm → Prop} {α β : Type} {f : α → G β} {Q : α → β → Prop} {R : β → SmtTerm → Prop} :
-    ∀ {l : List α}, (∀ a ∈ l, CK o D p A Kx (f a) (Q a) R) →
-      CK o D p A Kx (l.mapM f) (fun bs => List.Forall₂ Q l bs) (fun bs t => ∃ b ∈ bs, R b t)
-  | [], _ => ck_pure .nil fun _ ⟨_, h, _⟩ => by simp at h
+theorem ckg_mapM₂ {Kx : SmtTerm → Prop} {α β : Type} {f : α → G β} {Q : α → β → Prop} {R : β → SmtTerm → Prop} :
+    ∀ {l : List α}, (∀ a ∈ l, CKg o D p A Kx (f a) (Q a) R) →
+      CKg o D p A Kx (l.mapM f) (fun bs => List.Forall₂ Q l bs) (fun bs t => ∃ b ∈ bs, R b t)
+  | [], _ => ckg_pure .nil fun _ ⟨_, h, _⟩ => by simp at h
   | a :: l, h => by
     rw [List.mapM_cons]
-    refine ck_bind (h a List.mem_cons_self) fun b hb => ?_
-    refine ck_bind ((ck_mapM₂ (Kx := fun t => Kx t ∨ R b t) fun a' ha' => (h a' (List.mem_cons_of_mem _ ha')).weakenK
-      (fun _ h => h) fun t ht => Der.of (Or.inl ht))) fun bs hbs => ck_pure (.cons hb hbs) ?_
+    refine ckg_bind (h a List.mem_cons_self) fun b hb => ?_
+    refine ckg_bind ((ckg_mapM₂ (Kx := fun t => Kx t ∨ R b t) fun a' ha' => (h a' (List.mem_cons_of_mem _ ha')).weakenK
+      (fun _ h => h) fun t ht => Der.of (Or.inl ht))) fun bs hbs => ckg_pure (.cons hb hbs) ?_
     rintro t ⟨x, hx, ht⟩
     simp only [List.mem_cons] at hx
     rcases hx with rfl | hx
@@ -639,12 +639,12 @@ include hO
 
 /-- **The operation of what `rec` makes of the arguments of a known term is known**: its calls are those of the
 arguments, and itself where the term is a call, which it picks to. -/
-theorem CallHyp.ck_mapArgs {r : SmtTerm → G SmtTerm} {e : SmtTerm} (hse : o.special e = false)
-    (hr : ∀ a ∈ argsOf e, CK o D p A K (r a) (Run o a) (fun x t => t = x)) (he : K e) :
-    CK o D p A K (mapArgsM r e) (fun res => ∃ as, res = withArgsOf e as ∧ List.Forall₂ (Run o) (argsOf e) as)
+theorem CallHyp.ckg_mapArgs {r : SmtTerm → G SmtTerm} {e : SmtTerm} (hse : o.special e = false)
+    (hr : ∀ a ∈ argsOf e, CKg o D p A K (r a) (Sites.Run o a) (fun x t => t = x)) (he : K e) :
+    CKg o D p A K (mapArgsM r e) (fun res => ∃ as, res = withArgsOf e as ∧ List.Forall₂ (Sites.Run o) (argsOf e) as)
       (fun res t => t = res) := by
   unfold mapArgsM
-  refine ck_bind (ck_mapM₂ hr) fun as has => ck_pure ⟨as, rfl, has⟩ ?_
+  refine ckg_bind (ckg_mapM₂ hr) fun as has => ckg_pure ⟨as, rfl, has⟩ ?_
   rintro t rfl c _ hs fi hfi
   have hl : as.length = (argsOf e).length := has.length_eq.symm
   cases hfi with
@@ -660,22 +660,22 @@ theorem CallHyp.ck_mapArgs {r : SmtTerm → G SmtTerm} {e : SmtTerm} (hse : o.sp
   | body hb h => exact hs e (.inl he) fi (.body (bodies_withArgsOf hl hb) h)
 
 /-- **The operation of a known term is known**, and so is the failure of its definedness. -/
-theorem CallHyp.ck_recOp {r : SmtTerm → G SmtTerm} {fs : List SmtTerm} {e : SmtTerm} (hse : o.special e = false)
-    (hr : ∀ a ∈ argsOf e, CK o D p A K (r a) (Run o a) (fun x t => t = x)) (he : K e) :
-    CK o D p A K (recOp o r p fs e) (fun _ => True) (fun res t => t = res) := by
+theorem CallHyp.ckg_recOp {r : SmtTerm → G SmtTerm} {fs : List SmtTerm} {e : SmtTerm} (hse : o.special e = false)
+    (hr : ∀ a ∈ argsOf e, CKg o D p A K (r a) (Sites.Run o a) (fun x t => t = x)) (he : K e) :
+    CKg o D p A K (recOp o r p fs e) (fun _ => True) (fun res t => t = res) := by
   unfold recOp
-  refine ck_bind (hO.ck_mapArgs hse hr he) fun res _ => ?_
+  refine ckg_bind (hO.ckg_mapArgs hse hr he) fun res _ => ?_
   have hres : Der o D p A (fun t => K t ∨ t = res) res := Der.of (.inr rfl)
   split
   · split
-    · exact ck_pure trivial fun _ h => h ▸ hres
+    · exact ckg_pure trivial fun _ h => h ▸ hres
     · split
       · next g' hg' =>
-        refine ck_bind (hO.ck_failure _ (.inl rfl) fun c ha hs fi hfi =>
-          hres c ha hs fi (hO.guardCalls _ _ hg' fi hfi)) fun _ _ => ck_pure trivial fun _ h => ?_
+        refine ckg_bind (hO.ckg_failure _ (.inl rfl) fun c ha hs fi hfi =>
+          hres c ha hs fi (hO.guardCalls _ _ hg' fi hfi)) fun _ _ => ckg_pure trivial fun _ h => ?_
         subst h; exact Der.of (.inl (.inr rfl))
-      · exact ck_pure trivial fun _ h => h ▸ hres
-  · exact ck_pure trivial fun _ h => h ▸ hres
+      · exact ckg_pure trivial fun _ h => h ▸ hres
+  · exact ckg_pure trivial fun _ h => h ▸ hres
 
 end
 
@@ -742,15 +742,15 @@ include hO
 
 /-- **The quantifier of a known term**: its conjuncts without variables are runs on parts of the body, and the
 others are fresh symbols whose clauses are hidden. -/
-theorem CallHyp.ck_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {e : SmtTerm} {pol : Option Bool}
-    (hr : ∀ a pol', Der o D p A K a → LF o a → CK o D p A K (r p a pol') (fun _ => True) (fun x t => t = x))
+theorem CallHyp.ckg_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {e : SmtTerm} {pol : Option Bool}
+    (hr : ∀ a pol', Der o D p A K a → LF o a → CKg o D p A K (r p a pol') (fun _ => True) (fun x t => t = x))
     (he : Der o D p A K e) (hne : LF o e) :
-    CK o D p A K (recForall o r p e pol) (fun _ => True) (fun x t => t = x) := by
+    CKg o D p A K (recForall o r p e pol) (fun _ => True) (fun x t => t = x) := by
   unfold recForall
   rw [hO.noLift e]
   dsimp only
   rw [List.mapM_nil]
-  refine ck_bind (ck_pure (Q := fun _ => True) (R := fun _ _ => False) trivial fun _ h => h.elim) fun _ _ => ?_
+  refine ckg_bind (ckg_pure (Q := fun _ => True) (R := fun _ _ => False) trivial fun _ h => h.elim) fun _ _ => ?_
   generalize hvb : forallVars e = vb
   obtain ⟨vs, b⟩ := vb
   have hb : ∀ fi, CallIn o b fi → CallIn o e fi := fun fi h => by
@@ -758,8 +758,8 @@ theorem CallHyp.ck_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtT
   have hnb : LF o b := by have := free_forallVars e hne; rw [hvb] at this; exact this
   dsimp only
   have hK : ∀ t, K t → Der o D p A (fun t => K t ∨ False) t := fun t ht => Der.of (.inl ht)
-  refine ck_bind (ck_mapM (Q := fun _ => True) (R := fun x t => t = x) fun x hx => ?_) fun res _ =>
-    ck_pure trivial fun t ht => ?_
+  refine ckg_bind (ckg_mapM (Q := fun _ => True) (R := fun x t => t = x) fun x hx => ?_) fun res _ =>
+    ckg_pure trivial fun t ht => ?_
   · obtain ⟨c, args⟩ := x
     have hc : ∀ fi, CallIn o c fi → CallIn o e fi :=
       forallConjuncts_closed (P := fun x => ∀ fi, CallIn o x fi → CallIn o e fi) (fun h ha fi hfi => h fi (.arg ha hfi))
@@ -772,14 +772,14 @@ theorem CallHyp.ck_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtT
     split
     · exact (hr c pol (fun c' ha hs fi hfi => he c' ha hs fi (hc fi hfi)) hnc).weakenK (fun _ h => h) hK
     · split
-      · exact ck_bind (ck_quant _ _ _ _) fun _ _ => ck_pure trivial fun t ht => ht ▸ hO.der_bool true
-      · exact ck_bind (ck_fresh hO _ _) fun i _ => ck_bind (ck_guardedHidden rfl) fun _ _ =>
-          ck_bind (ck_meaning _ _) fun _ _ => ck_bind (ck_quant _ _ _ _) fun _ _ =>
-          ck_pure trivial fun t ht => ht ▸ Der.of (.inl (.inl (.inl (.inr rfl))))
-      · exact ck_bind (ck_fresh hO _ _) fun i _ => ck_bind (ck_guardedHidden rfl) fun _ _ =>
-          ck_bind (ck_meaning _ _) fun _ _ => ck_bind (ck_fresh hO _ _) fun _ _ =>
-          ck_bind (ck_defn _ _) fun _ _ => ck_bind (ck_quant _ _ _ _) fun _ _ => ck_bind (ck_quant _ _ _ _) fun _ _ =>
-          ck_pure trivial fun t ht => ht ▸ Der.of (.inl (.inl (.inl (.inl (.inl (.inl (.inr rfl)))))))
+      · exact ckg_bind (ckg_quant _ _ _ _) fun _ _ => ckg_pure trivial fun t ht => ht ▸ hO.der_bool true
+      · exact ckg_bind (ckg_fresh hO _ _) fun i _ => ckg_bind (ckg_guardedHidden rfl) fun _ _ =>
+          ckg_bind (ckg_meaning _ _) fun _ _ => ckg_bind (ckg_quant _ _ _ _) fun _ _ =>
+          ckg_pure trivial fun t ht => ht ▸ Der.of (.inl (.inl (.inl (.inr rfl))))
+      · exact ckg_bind (ckg_fresh hO _ _) fun i _ => ckg_bind (ckg_guardedHidden rfl) fun _ _ =>
+          ckg_bind (ckg_meaning _ _) fun _ _ => ckg_bind (ckg_fresh hO _ _) fun _ _ =>
+          ckg_bind (ckg_defn _ _) fun _ _ => ckg_bind (ckg_quant _ _ _ _) fun _ _ => ckg_bind (ckg_quant _ _ _ _) fun _ _ =>
+          ckg_pure trivial fun t ht => ht ▸ Der.of (.inl (.inl (.inl (.inl (.inl (.inl (.inr rfl)))))))
   · subst ht
     exact hO.der_andC fun x hx => Der.of (.inr ⟨x, hx, rfl⟩)
 
@@ -1382,9 +1382,9 @@ include hO hA
 /-- **The branches of a conditional, then the merge of their calls, inside the run**: the branches run on their
 blockers `b1` and `b2`, the blockers of the paths on the condition and on its negation, which are below `p`; the
 clauses of each are on its side of the conditional on `b1`. -/
-theorem ck_iteTailK
+theorem ckg_iteTailK
     (hL : ∀ (p' : SmtTerm) (A' K' : SmtTerm → Prop) fs e pol, Der o D p' A' K' e → LF o e →
-      CK o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
+      CKg o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
     {A K : SmtTerm → Prop} {b1 b2 c' r t el : SmtTerm} {fs1 fs2 : List SmtTerm} {pol : Option Bool} {t1 t2 : Tag}
     (hb1 : Blk o b1) (hA1 : A b1) (hA2 : A b2) (hr : ∃ x T, r = .UConst x T)
     (hdt : ∀ c : Clauses, (∀ g, A g → Desc c p g) → (∀ u, K u → Kn o D c p u) → (b1, p, c', t1) ∈ c.paths →
@@ -1392,7 +1392,7 @@ theorem ck_iteTailK
     (hde : ∀ c : Clauses, (∀ g, A g → Desc c p g) → (∀ u, K u → Kn o D c p u) → (b1, p, c', t1) ∈ c.paths →
       (b2, p, notC c', t2) ∈ c.paths → Kn o D c b2 el) (hnt : LF o t) (hne : LF o el)
     {β : Type} {k : SmtTerm → SmtTerm → G β} {Q : β → Prop} {R : β → SmtTerm → Prop}
-    (hk : ∀ a a', CK o D p A K (k a a') Q R) :
+    (hk : ∀ a a', CKg o D p A K (k a a') Q R) :
     ∀ s, (b1, p, c', t1) ∈ s.clauses.paths → (b2, p, notC c', t2) ∈ s.clauses.paths → Thr s D.q p →
       (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
       CS o D p s ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2 ∧
@@ -1410,7 +1410,7 @@ theorem ck_iteTailK
   obtain ⟨hnA, -, hpA⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n b1 fs1 t pol (badLet_iff.mp hnt).1
     (badLet_iff.mp hnt).2 { s with builds := [], reads := [] }
   replace hnA : LF o _ := badLet_iff.mpr hnA
-  obtain ⟨c1, -, hk1⟩ := ck_own (hL b1 (fun _ => False) (· = t) fs1 t pol (Der.of rfl) hnt) s (hb1p.trans hq)
+  obtain ⟨c1, -, hk1⟩ := ckg_own (hL b1 (fun _ => False) (· = t) fs1 t pol (Der.of rfl) hnt) s (hb1p.trans hq)
     (fun _ h => h.elim) fun u hu => hu ▸ hdt s.clauses ha hs hr1 hr2
   have ho1 := own_clauses (rec o n b1 fs1 t pol) s
   rw [← ho1.2] at hnA; rw [← ho1.1] at hpA
@@ -1437,7 +1437,7 @@ theorem ck_iteTailK
   obtain ⟨hnC, -, hpC⟩ := rec_adds_letsCallFree hO.toHyp hO.guardLets hO.fnShaped n b2 fs2 el pol (badLet_iff.mp hne).1
     (badLet_iff.mp hne).2 { sB with builds := [], reads := [] }
   replace hnC : LF o _ := badLet_iff.mpr hnC
-  obtain ⟨c2, -, hk2⟩ := ck_own (hL b2 (fun _ => False) (· = el) fs2 el pol (Der.of rfl) hne) sB
+  obtain ⟨c2, -, hk2⟩ := ckg_own (hL b2 (fun _ => False) (· = el) fs2 el pol (Der.of rfl) hne) sB
     ((cpB.thr hb2p).trans (cpB.thr hq)) (fun _ h => h.elim) fun u hu => hu ▸
       hde sB.clauses (fun g hg => cpB.thr (ha g hg)) (fun u hu => cpB.kn (hs u hu)) (cpB.grow.paths.subset hr1)
         (cpB.grow.paths.subset hr2)
@@ -1524,29 +1524,29 @@ theorem ck_iteTailK
   exact ⟨cE.trans cF, hQ, hR⟩
 
 
-/-- `ck_iteTailK` on branches known under `p`. -/
-theorem ck_iteTail
+/-- `ckg_iteTailK` on branches known under `p`. -/
+theorem ckg_iteTail
     (hL : ∀ (p' : SmtTerm) (A' K' : SmtTerm → Prop) fs e pol, Der o D p' A' K' e → LF o e →
-      CK o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
+      CKg o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
     {A K : SmtTerm → Prop} {b1 b2 c' r t el : SmtTerm} {fs1 fs2 : List SmtTerm} {pol : Option Bool} {t1 t2 : Tag}
     (hb1 : Blk o b1) (hA1 : A b1) (hA2 : A b2) (hr : ∃ x T, r = .UConst x T)
     (hdt : Der o D p A K t) (hde : Der o D p A K el) (hnt : LF o t) (hne : LF o el)
     {β : Type} {k : SmtTerm → SmtTerm → G β} {Q : β → Prop} {R : β → SmtTerm → Prop}
-    (hk : ∀ a a', CK o D p A K (k a a') Q R) :
+    (hk : ∀ a a', CKg o D p A K (k a a') Q R) :
     ∀ s, (b1, p, c', t1) ∈ s.clauses.paths → (b2, p, notC c', t2) ∈ s.clauses.paths → Thr s D.q p →
       (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
       CS o D p s ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2 ∧
       Q ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).1 ∧
       ∀ u, R ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).1 u →
         Kn o D ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2.clauses p u :=
-  ck_iteTailK hO hA hL hb1 hA1 hA2 hr (fun c ha hs _ _ => (hdt c ha hs).desc (ha b1 hA1))
+  ckg_iteTailK hO hA hL hb1 hA1 hA2 hr (fun c ha hs _ _ => (hdt c ha hs).desc (ha b1 hA1))
     (fun c ha hs _ _ => (hde c ha hs).desc (ha b2 hA2)) hnt hne hk
 
 end
 
 /-! ## The run invariant of every case of the generator -/
 
-/-- `CK`, from the states that have the paths `rows`. -/
+/-- `CKg`, from the states that have the paths `rows`. -/
 def CKr (o : Ops) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop) (rows : List PathRow) {α : Type} (m : G α)
     (Q : α → Prop) (R : α → SmtTerm → Prop) : Prop :=
   ∀ s, (∀ y ∈ rows, y ∈ s.clauses.paths) → Thr s D.q p → (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
@@ -1556,10 +1556,10 @@ section
 variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
 
 theorem CKr.ck {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop} (h : CKr o D p A K [] m Q R) :
-    CK o D p A K m Q R := fun s hq ha hs => h s (fun _ h => by cases h) hq ha hs
+    CKg o D p A K m Q R := fun s hq ha hs => h s (fun _ h => by cases h) hq ha hs
 
 theorem ckr_bind {rows : List PathRow} {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : α → SmtTerm → Prop}
-    {Q' : β → Prop} {R' : β → SmtTerm → Prop} (hm : CK o D p A K m Q R)
+    {Q' : β → Prop} {R' : β → SmtTerm → Prop} (hm : CKg o D p A K m Q R)
     (hf : ∀ a, Q a → CKr o D p A (fun t => K t ∨ R a t) rows (f a) Q' R') :
     CKr o D p A K rows (m >>= f) Q' R' := fun s hrs hq ha hs => by
   rw [run_bind]
@@ -1598,7 +1598,7 @@ theorem ckr_define_bind {rows : List PathRow} {β : Type} {g id c : SmtTerm} {cs
     exact ⟨hid, hgt.mono g1, (((hc s.clauses (fun x hx => ha x hx) hs).desc hgt).mono
       (g1.csub (List.prefix_refl _)))⟩
   have hthr : Thr s1 p id := .path hrow (c1.thr hgt)
-  have hm := ck_meaning (o := o) (D := D) (p := p) (A := fun x => A x ∨ x = id) (K := K) id (andC [g, c])
+  have hm := ckg_meaning (o := o) (D := D) (p := p) (A := fun x => A x ∨ x = id) (K := K) id (andC [g, c])
   obtain ⟨h1, -, -⟩ := hm s1 (c1.thr hq) (fun x hx => by rcases hx with hx | rfl; exact c1.thr (ha x hx); exact hthr)
     fun t ht => c1.kn (hs t ht)
   rw [run_bind]
@@ -1611,9 +1611,9 @@ theorem ckr_define_bind {rows : List PathRow} {β : Type} {g id c : SmtTerm} {cs
   exact ⟨c1.trans (h1.trans h2.1), h2.2⟩
 
 /-- The result of `rec` is what it makes of its input. -/
-theorem CK.out {n : Nat} {p' : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {Q : SmtTerm → Prop}
-    {R : SmtTerm → SmtTerm → Prop} (h : CK o D p A K (rec o n p' fs e pol) Q R) :
-    CK o D p A K (rec o n p' fs e pol) (fun x => Q x ∧ Run o e x) R := fun s hq ha hs =>
+theorem CKg.out {n : Nat} {p' : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {Q : SmtTerm → Prop}
+    {R : SmtTerm → SmtTerm → Prop} (h : CKg o D p A K (rec o n p' fs e pol) Q R) :
+    CKg o D p A K (rec o n p' fs e pol) (fun x => Q x ∧ Sites.Run o e x) R := fun s hq ha hs =>
   let ⟨h1, h2, h3⟩ := h s hq ha hs; ⟨h1, ⟨h2, n, p', fs, pol, s, rfl⟩, h3⟩
 
 end
@@ -1623,15 +1623,15 @@ lets, whose calls what is known gives, keeps `CS` and knows its result (but the 
 conjunction, or disjunction, of terms known under their own blockers). -/
 def Lv (o : Ops) (n : Nat) : Prop :=
   (∀ (D : MA) p (A K : SmtTerm → Prop) fs e pol, Der o D p A K e → LF o e →
-    CK o D p A K (rec o n p fs e pol) (fun _ => True) (fun x u => u = x)) ∧
+    CKg o D p A K (rec o n p fs e pol) (fun _ => True) (fun x u => u = x)) ∧
   (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ LF o x) →
-    CK o D p A K (recAnd o n p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
+    CKg o D p A K (recAnd o n p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
   (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ LF o x) →
-    CK o D p A K (andChain o n r p fs xs pol) (fun _ => True) (fun _ _ => False)) ∧
+    CKg o D p A K (andChain o n r p fs xs pol) (fun _ => True) (fun _ _ => False)) ∧
   (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ LF o x) →
-    CK o D p A K (recOr o n p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
+    CKg o D p A K (recOr o n p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
   (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ LF o x) →
-    CK o D p A K (orChain o n r p fs xs pol) (fun _ => True) (fun _ _ => False))
+    CKg o D p A K (orChain o n r p fs xs pol) (fun _ => True) (fun _ _ => False))
 
 section
 variable {o : Ops} (hO : CallHyp o)
@@ -1640,17 +1640,17 @@ include hO
 theorem lv_zero : Lv o 0 := by
   refine ⟨fun D p A K fs e pol he _ => ?_, fun D p A K fs ps pol hps => ?_, fun D p A K r fs xs pol hr hxs => ?_,
     fun D p A K fs ps pol hps => ?_, fun D p A K r fs xs pol hr hxs => ?_⟩
-  · rw [rec]; exact hO.ck_floor _ he
-  · rw [recAnd]; exact hO.ck_floor _ (hO.der_andOf fun x hx => (hps x hx).1)
+  · rw [rec]; exact hO.ckg_floor _ he
+  · rw [recAnd]; exact hO.ckg_floor _ (hO.der_andOf fun x hx => (hps x hx).1)
   · rw [andChain]
     have hdr : ∀ {A' K' : SmtTerm → Prop}, Der o D p A' K' r := by obtain ⟨x, T, rfl⟩ := hr; exact hO.der_uconst x T
-    exact ck_bind (hO.ck_floor _ (hO.der_andOf fun x hx => (hxs x hx).1)) fun v _ =>
-      ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
-  · rw [recOr]; exact hO.ck_floor _ (hO.der_orOf fun x hx => (hps x hx).1)
+    exact ckg_bind (hO.ckg_floor _ (hO.der_andOf fun x hx => (hxs x hx).1)) fun v _ =>
+      ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ckg_pure trivial fun _ h => h.elim
+  · rw [recOr]; exact hO.ckg_floor _ (hO.der_orOf fun x hx => (hps x hx).1)
   · rw [orChain]
     have hdr : ∀ {A' K' : SmtTerm → Prop}, Der o D p A' K' r := by obtain ⟨x, T, rfl⟩ := hr; exact hO.der_uconst x T
-    exact ck_bind (hO.ck_floor _ (hO.der_orOf fun x hx => (hxs x hx).1)) fun v _ =>
-      ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    exact ckg_bind (hO.ckg_floor _ (hO.der_orOf fun x hx => (hxs x hx).1)) fun v _ =>
+      ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ckg_pure trivial fun _ h => h.elim
 
 end
 
@@ -1660,11 +1660,11 @@ include hO
 
 omit hO in
 /-- A chain on the path `p`, of terms known there. -/
-theorem ck_chainTail {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} {n : Nat} (hL : Lv o n) {r b : SmtTerm}
+theorem ckg_chainTail {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} {n : Nat} (hL : Lv o n) {r b : SmtTerm}
     {fs : List SmtTerm} {xs : List SmtTerm} {pol : Option Bool} (isAnd : Bool) (hr : ∃ x T, r = .UConst x T)
     (hb : b = p ∨ A b) (hxs : ∀ x ∈ xs, Der o D p A K x ∧ LF o x) :
-    CK o D p A K ((if isAnd then andChain else orChain) o n r b fs xs pol) (fun _ => True) (fun _ _ => False) := by
-  have hm : CK o D b (fun _ => False) (· ∈ xs) ((if isAnd then andChain else orChain) o n r b fs xs pol)
+    CKg o D p A K ((if isAnd then andChain else orChain) o n r b fs xs pol) (fun _ => True) (fun _ _ => False) := by
+  have hm : CKg o D b (fun _ => False) (· ∈ xs) ((if isAnd then andChain else orChain) o n r b fs xs pol)
       (fun _ => True) (fun _ _ => False) := by
     cases isAnd
     · exact hL.2.2.2.2 D b _ _ r fs xs pol hr fun x hx => ⟨Der.of hx, (hxs x hx).2⟩
@@ -1674,56 +1674,56 @@ theorem ck_chainTail {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} {n : Nat} (
 
 theorem lv_chains {n : Nat} (hL : Lv o n) :
     (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ LF o x) →
-      CK o D p A K (andChain o (n + 1) r p fs xs pol) (fun _ => True) (fun _ _ => False)) ∧
+      CKg o D p A K (andChain o (n + 1) r p fs xs pol) (fun _ => True) (fun _ _ => False)) ∧
     (∀ (D : MA) p (A K : SmtTerm → Prop) r fs xs pol, (∃ x T, r = .UConst x T) → (∀ x ∈ xs, Der o D p A K x ∧ LF o x) →
-      CK o D p A K (orChain o (n + 1) r p fs xs pol) (fun _ => True) (fun _ _ => False)) := by
+      CKg o D p A K (orChain o (n + 1) r p fs xs pol) (fun _ => True) (fun _ _ => False)) := by
   refine ⟨fun D p A K r fs xs pol hr hxs => ?_, fun D p A K r fs xs pol hr hxs => ?_⟩
   all_goals
     have hdr : ∀ {A' K' : SmtTerm → Prop}, Der o D p A' K' r := by obtain ⟨x, T, rfl⟩ := hr; exact hO.der_uconst x T
   · match xs, hxs with
     | [], _ =>
       rw [andChain]
-      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (hO.der_bool true))) fun _ _ => ck_pure trivial fun _ h => h.elim
+      exact ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq hdr (hO.der_bool true))) fun _ _ => ckg_pure trivial fun _ h => h.elim
     | [x], hxs =>
       rw [andChain]
-      refine ck_bind (hL.1 D p A K fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
-      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+      refine ckg_bind (hL.1 D p A K fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      exact ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ckg_pure trivial fun _ h => h.elim
     | x :: y :: ys, hxs =>
       rw [andChain]
-      refine ck_bind (hL.1 D p A K fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
-      refine ck_bind (ck_fresh_blk hO) fun b hb => ?_
-      refine ck_define_bind hb (.inl rfl) (Der.of (.inl (.inr rfl))) ?_
-      refine ck_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl))) (hO.der_notC hdr)))
+      refine ckg_bind (hL.1 D p A K fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      refine ckg_bind (ckg_fresh_blk hO) fun b hb => ?_
+      refine ckg_define_bind hb (.inl rfl) (Der.of (.inl (.inr rfl))) ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl))) (hO.der_notC hdr)))
         fun _ _ => ?_
-      refine ck_bind (ck_chainTail hL true hr (.inr (.inr rfl)) fun z hz => ⟨?_, (hxs z (by simp_all)).2⟩)
-        fun _ _ => ck_pure trivial fun _ h => h.elim
+      refine ckg_bind (ckg_chainTail hL true hr (.inr (.inr rfl)) fun z hz => ⟨?_, (hxs z (by simp_all)).2⟩)
+        fun _ _ => ckg_pure trivial fun _ h => h.elim
       exact ((hxs z (by simp_all)).1.weaken (fun _ h => .inl h) fun _ h => .inl (.inl (.inl h)))
       exact fun h => nomatch h
   · match xs, hxs with
     | [], _ =>
       rw [orChain]
-      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (hO.der_bool false))) fun _ _ => ck_pure trivial fun _ h => h.elim
+      exact ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq hdr (hO.der_bool false))) fun _ _ => ckg_pure trivial fun _ h => h.elim
     | [x], hxs =>
       rw [orChain]
-      refine ck_bind (hL.1 D p A K fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
-      exact ck_bind (ck_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+      refine ckg_bind (hL.1 D p A K fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      exact ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq hdr (Der.of (.inr rfl)))) fun _ _ => ckg_pure trivial fun _ h => h.elim
     | x :: y :: ys, hxs =>
       rw [orChain]
-      refine ck_bind (hL.1 D p A K fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
-      refine ck_bind (ck_fresh_blk hO) fun b hb => ?_
-      refine ck_define_bind hb (.inl rfl) (hO.der_notC (Der.of (.inl (.inr rfl)))) ?_
-      refine ck_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl))) hdr))
+      refine ckg_bind (hL.1 D p A K fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' _ => ?_
+      refine ckg_bind (ckg_fresh_blk hO) fun b hb => ?_
+      refine ckg_define_bind hb (.inl rfl) (hO.der_notC (Der.of (.inl (.inr rfl)))) ?_
+      refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl))) hdr))
         fun _ _ => ?_
-      refine ck_bind (ck_chainTail hL false hr (.inr (.inr rfl)) fun z hz => ⟨?_, (hxs z (by simp_all)).2⟩)
-        fun _ _ => ck_pure trivial fun _ h => h.elim
+      refine ckg_bind (ckg_chainTail hL false hr (.inr (.inr rfl)) fun z hz => ⟨?_, (hxs z (by simp_all)).2⟩)
+        fun _ _ => ckg_pure trivial fun _ h => h.elim
       exact ((hxs z (by simp_all)).1.weaken (fun _ h => .inl h) fun _ h => .inl (.inl (.inl h)))
       exact fun h => nomatch h
 
 theorem lv_groups {n : Nat} (hL : Lv o n) :
     (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ LF o x) →
-      CK o D p A K (recAnd o (n + 1) p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
+      CKg o D p A K (recAnd o (n + 1) p fs ps pol) (fun _ => True) (fun x u => u = x)) ∧
     (∀ (D : MA) p (A K : SmtTerm → Prop) fs ps pol, (∀ x ∈ ps, Der o D p A K x ∧ LF o x) →
-      CK o D p A K (recOr o (n + 1) p fs ps pol) (fun _ => True) (fun x u => u = x)) := by
+      CKg o D p A K (recOr o (n + 1) p fs ps pol) (fun _ => True) (fun x u => u = x)) := by
   refine ⟨fun D p A K fs ps pol hps => ?_, fun D p A K fs ps pol hps => ?_⟩
   · rw [recAnd]
     have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Der o D p A K x ∧ LF o x := by
@@ -1732,12 +1732,12 @@ theorem lv_groups {n : Nat} (hL : Lv o n) :
       exact ⟨hO.der_andC fun y hy => (hps y (mem_simpleGroups hg hy)).1,
         lf_andC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
     split
-    · next x hx => exact ck_pure trivial fun u hu => hu ▸ (hg x (by rw [hx]; simp)).1
-    · refine ck_bind (ck_fresh hO _ _) fun r ⟨k, hk⟩ => ?_
+    · next x hx => exact ckg_pure trivial fun u hu => hu ▸ (hg x (by rw [hx]; simp)).1
+    · refine ckg_bind (ckg_fresh hO _ _) fun r ⟨k, hk⟩ => ?_
       have hr : ∃ x T, r = .UConst x T := hk ▸ hO.freshLeaf k _ _
-      refine ck_bind ((ck_chainTail hL true hr (.inl rfl) fun x hx => ⟨(hg x hx).1.weaken (fun _ h => h)
+      refine ckg_bind ((ckg_chainTail hL true hr (.inl rfl) fun x hx => ⟨(hg x hx).1.weaken (fun _ h => h)
         fun _ h => .inl h, (hg x hx).2⟩)) fun _ _ => ?_
-      exact ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
+      exact ckg_bind (ckg_meaning _ _) fun _ _ => ckg_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
   · rw [recOr]
     have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Der o D p A K x ∧ LF o x := by
       intro x hx
@@ -1745,12 +1745,12 @@ theorem lv_groups {n : Nat} (hL : Lv o n) :
       exact ⟨hO.der_orC fun y hy => (hps y (mem_simpleGroups hg hy)).1,
         lf_orC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
     split
-    · next x hx => exact ck_pure trivial fun u hu => hu ▸ (hg x (by rw [hx]; simp)).1
-    · refine ck_bind (ck_fresh hO _ _) fun r ⟨k, hk⟩ => ?_
+    · next x hx => exact ckg_pure trivial fun u hu => hu ▸ (hg x (by rw [hx]; simp)).1
+    · refine ckg_bind (ckg_fresh hO _ _) fun r ⟨k, hk⟩ => ?_
       have hr : ∃ x T, r = .UConst x T := hk ▸ hO.freshLeaf k _ _
-      refine ck_bind ((ck_chainTail hL false hr (.inl rfl) fun x hx => ⟨(hg x hx).1.weaken (fun _ h => h)
+      refine ckg_bind ((ckg_chainTail hL false hr (.inl rfl) fun x hx => ⟨(hg x hx).1.weaken (fun _ h => h)
         fun _ h => .inl h, (hg x hx).2⟩)) fun _ _ => ?_
-      exact ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
+      exact ckg_bind (ckg_meaning _ _) fun _ _ => ckg_pure trivial fun u hu => hu ▸ Der.of (.inl (.inl (.inr rfl)))
 
 end
 
@@ -1758,17 +1758,17 @@ section
 variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
 
 /-- A clause under a child `b` of what a run under `b` makes, then a run under `p`. -/
-theorem CK.guardChild {b : SmtTerm} {Ab Kb : SmtTerm → Prop} {m : G SmtTerm} {F : SmtTerm → SmtTerm} {t : Tag}
+theorem CKg.guardChild {b : SmtTerm} {Ab Kb : SmtTerm → Prop} {m : G SmtTerm} {F : SmtTerm → SmtTerm} {t : Tag}
     {β : Type} {k : G β} {Q' : β → Prop} {R' : β → SmtTerm → Prop}
-    (hm : CK o D b Ab Kb m (fun _ => True) (fun x u => u = x))
+    (hm : CKg o D b Ab Kb m (fun _ => True) (fun x u => u = x))
     (hF : ∀ a, Der o D b Ab (fun u => Kb u ∨ u = a) (F a)) (hb : b = p ∨ A b)
     (hA : ∀ s, Thr s D.q p → (∀ g, A g → Thr s p g) → Thr s p b → ∀ g, Ab g → Thr s b g)
     (hK : ∀ c : Clauses, (∀ g, A g → Desc c p g) → Desc c p b → (∀ u, K u → Kn o D c p u) → ∀ u, Kb u → Kn o D c b u)
-    (hk : CK o D p A K k Q' R') :
-    CK o D p A K (m >>= fun a => G.guarded b (F a) t >>= fun _ => k) Q' R' := by
-  have h1 : CK o D b Ab Kb (m >>= fun a => G.guarded b (F a) t) (fun _ => True) (fun _ _ => False) :=
-    ck_bind hm fun a _ => ck_guarded (.inl rfl) (hF a)
-  have h2 := ck_bind (h1.child hb hA hK) fun _ _ => hk.weakenK (fun _ h => h) fun u hu => Der.of (.inl hu)
+    (hk : CKg o D p A K k Q' R') :
+    CKg o D p A K (m >>= fun a => G.guarded b (F a) t >>= fun _ => k) Q' R' := by
+  have h1 : CKg o D b Ab Kb (m >>= fun a => G.guarded b (F a) t) (fun _ => True) (fun _ _ => False) :=
+    ckg_bind hm fun a _ => ckg_guarded (.inl rfl) (hF a)
+  have h2 := ckg_bind (h1.child hb hA hK) fun _ _ => hk.weakenK (fun _ h => h) fun u hu => Der.of (.inl hu)
   simpa only [bind_assoc] using h2
 
 end
@@ -1785,13 +1785,13 @@ variable {o : Ops} (hO : CallHyp o)
 include hO
 
 /-- The floor makes a term without calls. -/
-theorem CallHyp.ck_floorN {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (e : SmtTerm) (T : SmtType) :
-    CK o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
+theorem CallHyp.ckg_floorN {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (e : SmtTerm) (T : SmtType) :
+    CKg o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
   unfold G.floor
-  refine ck_bind (ck_outside e) fun _ _ => ?_
+  refine ckg_bind (ckg_outside e) fun _ _ => ?_
   split
-  · rename_i h; exact ck_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_callFree h)
-  · exact (ck_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
+  · rename_i h; exact ckg_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_callFree h)
+  · exact (ckg_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
 
 
 end
@@ -1799,13 +1799,13 @@ end
 /-- **The run invariant of `recLets` at the fuel `n`**, on marks and a body without calls. -/
 def LvL (o : Ops) (n : Nat) : Prop :=
   ∀ (D : MA) p (A K : SmtTerm → Prop) fs ms b pol, (∀ m ∈ ms, NoCall o m ∧ LF o m) → NoCall o b → LF o b →
-    CK o D p A K (recLets o n p fs ms b pol) (fun _ => True) (fun x u => u = x)
+    CKg o D p A K (recLets o n p fs ms b pol) (fun _ => True) (fun x u => u = x)
 
 section
 variable {o : Ops} (hO : CallHyp o)
 include hO
 
-theorem lvL_zero : LvL o 0 := fun D p A K fs ms b pol _ _ _ => by rw [recLets]; exact hO.ck_floorN _ _
+theorem lvL_zero : LvL o 0 := fun D p A K fs ms b pol _ _ _ => by rw [recLets]; exact hO.ckg_floorN _ _
 
 theorem lvL_succ (hK : ConstHeadless o) {n : Nat} (hL : Lv o n) (hLL : LvL o n) : LvL o (n + 1) := by
   intro D p A K fs ms b pol hms hb hlb
@@ -1821,22 +1821,22 @@ theorem lvL_succ (hK : ConstHeadless o) {n : Nat} (hL : Lv o n) (hLL : LvL o n) 
     have hvf : NoCall o v := noCall_of_free (free_letVarOf hv (free_of_noCall hmm.1))
     have hlv : LF o v := free_letVarOf hv hmm.2
     have hbv : Bare o v := Classical.byContradiction fun hn => Free.not hmm.2 (.inr ⟨x, v, hv, hn⟩)
-    refine ck_bind ((hL.1 D p A K fs v none (fun _ _ _ => cl_of_noCall hvf) hlv).out) fun re ⟨_, hre⟩ => ?_
+    refine ckg_bind ((hL.1 D p A K fs v none (fun _ _ _ => cl_of_noCall hvf) hlv).out) fun re ⟨_, hre⟩ => ?_
     -- the bound: the constant `re`, or a fresh one
     have hbound : ∀ {A' K' : SmtTerm → Prop}, (∀ u, K u ∨ u = re → K' u) →
-        CK o D p A' K' (letBound o p re) (fun bd => (∃ s T, bd = .UConst s T) ∧ Headless o bd) (fun _ _ => False) := by
+        CKg o D p A' K' (letBound o p re) (fun bd => (∃ s T, bd = .UConst s T) ∧ Headless o bd) (fun _ _ => False) := by
       intro A' K' hK'
       unfold letBound
       split
       · rename_i s T _
         obtain ⟨n', p', fs', pol', st', h⟩ := hre
-        exact ck_pure ⟨⟨s, T, rfl⟩, hK n' p' fs' v pol' st' s T hbv h⟩ fun _ h => h.elim
-      · refine ck_bind (ck_fresh hO _ _) fun lt ⟨k, hk⟩ => ?_
+        exact ckg_pure ⟨⟨s, T, rfl⟩, hK n' p' fs' v pol' st' s T hbv h⟩ fun _ h => h.elim
+      · refine ckg_bind (ckg_fresh hO _ _) fun lt ⟨k, hk⟩ => ?_
         subst hk
-        refine ck_bind (ck_guarded (.inl rfl) (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inl (hK' _ (.inr rfl))))))
-          fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
-            ck_pure ⟨hO.freshLeaf k _ _, hO.freshHead k _ _⟩ fun _ h => h.elim
-    refine ck_bind (hbound fun u h => h) fun bd ⟨⟨s, T, hbd⟩, hhd⟩ => ?_
+        refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inl (hK' _ (.inr rfl))))))
+          fun _ _ => ckg_bind (ckg_meaning _ _) fun _ _ =>
+            ckg_pure ⟨hO.freshLeaf k _ _, hO.freshHead k _ _⟩ fun _ h => h.elim
+    refine ckg_bind (hbound fun u h => h) fun bd ⟨⟨s, T, hbd⟩, hhd⟩ => ?_
     subst hbd
     refine (hLL D p A _ fs ms _ pol hms' (noCall_replaceT hO.toHyp (by simp [argsOf]) hhd
       (hO.noCall_uconst s T) 1000 hb) ?_).weakenK (fun _ h => h) fun u hu => Der.of hu
@@ -1852,18 +1852,18 @@ include hO
 /-- **The run invariant of `rec` at the step.** -/
 theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop)
     (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) (he : Der o D p A K e) (hne : LF o e) :
-    CK o D p A K (rec o (n + 1) p fs e pol) (fun _ => True) (fun x u => u = x) := by
-  have hself : CK o D p A K (G.outside e >>= fun _ => pure e) (fun _ => True) (fun x u => u = x) :=
-    ck_bind (ck_outside e) fun _ _ => ck_pure trivial fun u hu => hu ▸ he.weaken (fun _ h => h) fun _ h => .inl h
+    CKg o D p A K (rec o (n + 1) p fs e pol) (fun _ => True) (fun x u => u = x) := by
+  have hself : CKg o D p A K (G.outside e >>= fun _ => pure e) (fun _ => True) (fun x u => u = x) :=
+    ckg_bind (ckg_outside e) fun _ _ => ckg_pure trivial fun u hu => hu ▸ he.weaken (fun _ h => h) fun _ h => .inl h
   -- a child run of `c` under the blocker `h` below `p`, whose result a clause under `h` gives
   have hchild : ∀ {A' K' : SmtTerm → Prop} {h c : SmtTerm} {F : SmtTerm → SmtTerm} {t : Tag} {β : Type} {k : G β}
       {Q' : β → Prop} {R' : β → SmtTerm → Prop} (pl : Option Bool), (∀ g, A g → A' g) → (∀ u, K u → K' u) → A' h →
       Der o D p A K c → LF o c → (∀ a, Der o D h (fun _ => False) (fun u => u = c ∨ u = a) (F a)) →
-      CK o D p A' K' k Q' R' →
-      CK o D p A' K' (rec o n h fs c pl >>= fun a => G.guarded h (F a) t >>= fun _ => k) Q' R' :=
+      CKg o D p A' K' k Q' R' →
+      CKg o D p A' K' (rec o n h fs c pl >>= fun a => G.guarded h (F a) t >>= fun _ => k) Q' R' :=
     by
       intro A' K' h c F t β k Q' R' pl hA' hK' hh hdc hnc hF hk
-      exact CK.guardChild (hL.1 D h (fun _ => False) (· = c) fs c pl (Der.of rfl) hnc) hF (.inr hh) (fun _ _ _ _ _ h => h.elim)
+      exact CKg.guardChild (hL.1 D h (fun _ => False) (· = c) fs c pl (Der.of rfl) hnc) hF (.inr hh) (fun _ _ _ _ _ h => h.elim)
         (fun c' ha hd hs u hu => hu ▸
           ((hdc c' (fun g hg => ha g (hA' g hg)) fun u hu => hs u (hK' u hu)).desc hd)) hk
   unfold rec
@@ -1879,32 +1879,32 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
     have hdc := der_sub he hsc
     have hdb := der_sub he hsb
     have hb : ∀ {A' K' : SmtTerm → Prop}, (∀ g, A g → A' g) → (∀ u, K u → K' u) →
-        CK o D p A' K' (rec o n p fs b pol) (fun _ => True) (fun x u => u = x) := fun hA' hK' =>
+        CKg o D p A' K' (rec o n p fs b pol) (fun _ => True) (fun x u => u = x) := fun hA' hK' =>
       hL.1 D p _ _ fs b pol (hdb.weaken hA' hK') hnb
     simp only
     split
     · exact hself
     split
-    · refine ck_bind (ck_fresh hO _ _) fun f ⟨kf, hf⟩ => ?_
+    · refine ckg_bind (ckg_fresh hO _ _) fun f ⟨kf, hf⟩ => ?_
       subst hf
-      refine ck_bind (ck_guardedHidden rfl) fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
-        ck_bind (ck_noteFailure _) fun _ _ => ck_bind (ck_defn _ _) fun _ _ => ?_
-      refine ck_bind (ck_fresh_blk hO) fun h hh => ?_
-      refine ck_define_bind hh (.inl rfl) (hO.der_not (hO.der_fresh _ _ _)) ?_
+      refine ckg_bind (ckg_guardedHidden rfl) fun _ _ => ckg_bind (ckg_meaning _ _) fun _ _ =>
+        ckg_bind (ckg_noteFailure _) fun _ _ => ckg_bind (ckg_defn _ _) fun _ _ => ?_
+      refine ckg_bind (ckg_fresh_blk hO) fun h hh => ?_
+      refine ckg_define_bind hh (.inl rfl) (hO.der_not (hO.der_fresh _ _ _)) ?_
       exact hchild _ (fun _ h => .inl h) (fun _ h => by simp only [h, true_or]) (.inr rfl) hdc hnc
         (fun a => Der.of (.inr rfl)) (hb (fun _ h => .inl h) fun _ h => by simp only [h, true_or])
     split
-    · refine ck_bind (hL.1 D p A K fs c _ hdc hnc) fun c' _ => ?_
-      exact ck_bind (hO.ck_failure _ (.inl rfl) (Der.of (.inr rfl))) fun _ _ =>
+    · refine ckg_bind (hL.1 D p A K fs c _ hdc hnc) fun c' _ => ?_
+      exact ckg_bind (hO.ckg_failure _ (.inl rfl) (Der.of (.inr rfl))) fun _ _ =>
         hb (fun _ h => h) fun _ h => .inl (.inl h)
-    · refine ck_bind (ck_fresh hO _ _) fun f ⟨kf, hf⟩ => ?_
+    · refine ckg_bind (ckg_fresh hO _ _) fun f ⟨kf, hf⟩ => ?_
       subst hf
-      refine ck_bind (ck_guardedHidden rfl) fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
-        ck_bind (ck_noteFailure _) fun _ _ => ck_bind (ck_defn _ _) fun _ _ => ?_
-      refine ck_bind (ck_fresh_blk hO) fun h hh => ?_
-      refine ck_bind (ck_fresh_blk hO) fun fl hfl => ?_
-      refine ck_define_bind hh (.inl rfl) (hO.der_not (hO.der_fresh _ _ _)) ?_
-      refine ck_define_bind hfl (.inl rfl) (hO.der_fresh _ _ _) ?_
+      refine ckg_bind (ckg_guardedHidden rfl) fun _ _ => ckg_bind (ckg_meaning _ _) fun _ _ =>
+        ckg_bind (ckg_noteFailure _) fun _ _ => ckg_bind (ckg_defn _ _) fun _ _ => ?_
+      refine ckg_bind (ckg_fresh_blk hO) fun h hh => ?_
+      refine ckg_bind (ckg_fresh_blk hO) fun fl hfl => ?_
+      refine ckg_define_bind hh (.inl rfl) (hO.der_not (hO.der_fresh _ _ _)) ?_
+      refine ckg_define_bind hfl (.inl rfl) (hO.der_fresh _ _ _) ?_
       exact hchild _ (fun _ h => .inl (.inl h)) (fun _ h => by simp only [h, true_or]) (.inl (.inr rfl)) hdc hnc
         (fun a => Der.of (.inr rfl)) (hchild _ (fun _ h => .inl (.inl h)) (fun _ h => by simp only [h, true_or]) (.inr rfl) hdc hnc
           (fun a => hO.der_not (Der.of (.inr rfl))) (hb (fun _ h => .inl (.inl h)) fun _ h => by simp only [h, true_or]))
@@ -1920,8 +1920,8 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
     exact hLL D p A K fs marks b pol (fun m hm => ⟨noCall_of_free (hmf m hm), hml m hm⟩) (noCall_of_free hbf) hbl
   | none =>
   simp only
-  have hop : CK o D p A K (recOp o (fun a => rec o n p fs a none) p fs e) (fun _ => True) (fun x u => u = x) :=
-    (hO.ck_recOp (K := fun t => K t ∨ t = e) hs (fun a ha =>
+  have hop : CKg o D p A K (recOp o (fun a => rec o n p fs a none) p fs e) (fun _ => True) (fun x u => u = x) :=
+    (hO.ckg_recOp (K := fun t => K t ∨ t = e) hs (fun a ha =>
       ((hL.1 D p A _ fs a none (der_sub (he.weaken (fun _ h => h) fun _ h => .inl h) (subT_arg ha))
         (hne.arg ha)).out).mono (fun _ h => h.2) fun _ _ h => h) (.inr rfl)).weakenK (fun _ h => h) fun t ht => by
       rcases ht with ht | rfl
@@ -1933,7 +1933,7 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
   split
   · rename_i x
     obtain ⟨hdx, hnx⟩ := hsub (a := x) (by simp [argsOf])
-    exact ck_bind (hL.1 D p A K fs x _ hdx hnx) fun x' _ => ck_pure trivial fun u hu => hu ▸ hO.der_not (Der.of (.inr rfl))
+    exact ckg_bind (hL.1 D p A K fs x _ hdx hnx) fun x' _ => ckg_pure trivial fun u hu => hu ▸ hO.der_not (Der.of (.inr rfl))
   · rename_i l r
     obtain ⟨hdl, hnl⟩ := hsub (a := l) (by simp [argsOf])
     obtain ⟨hdr, hnr⟩ := hsub (a := r) (by simp [argsOf])
@@ -1943,10 +1943,10 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
       rcases hx with rfl | rfl
       · exact ⟨hO.der_not hdl, lf_not hnl⟩
       · exact ⟨hdr, hnr⟩
-    · refine ck_bind (hL.1 D p A K fs l none hdl hnl) fun l' _ => ?_
-      refine ck_bind (hL.1 D p A (fun t => K t ∨ t = l') fs r none (wk hdr (fun _ h => h) fun _ h => .inl h) hnr)
+    · refine ckg_bind (hL.1 D p A K fs l none hdl hnl) fun l' _ => ?_
+      refine ckg_bind (hL.1 D p A (fun t => K t ∨ t = l') fs r none (wk hdr (fun _ h => h) fun _ h => .inl h) hnr)
         fun r' _ => ?_
-      exact ck_pure trivial fun u hu => hu ▸ hO.der_impliesC 1000 (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl))
+      exact ckg_pure trivial fun u hu => hu ▸ hO.der_impliesC 1000 (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl))
   · exact hL.2.1 D p A K fs _ pol fun x hx =>
       ⟨der_sub he (andParts_closed (argClosed_subT _) (.refl _) x hx), lf_andParts hne x hx⟩
   · exact hL.2.2.2.1 D p A K fs _ pol fun x hx =>
@@ -1956,22 +1956,22 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
     obtain ⟨hdt, hnt⟩ := hsub (a := t) (by simp [argsOf])
     obtain ⟨hde, hnel⟩ := hsub (a := el) (by simp [argsOf])
     split
-    · exact ck_pure trivial fun u hu => hu ▸ he
-    refine CKr.ck (ckr_bind (ck_fresh_blk hO) fun b1 hb1 => ckr_bind (ck_fresh_blk hO) fun b2 _ =>
-      ckr_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_)
+    · exact ckg_pure trivial fun u hu => hu ▸ he
+    refine CKr.ck (ckr_bind (ckg_fresh_blk hO) fun b1 hb1 => ckr_bind (ckg_fresh_blk hO) fun b2 _ =>
+      ckr_bind (ckg_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_)
     subst hr
     refine ckr_bind (hL.1 D p A _ fs c none (wk hdc (fun _ h => h) fun _ h => by simp only [h, true_or]) hnc)
       fun c' _ => ?_
     refine ckr_define_bind hb1 (.inl rfl) (Der.of (.inr rfl)) ?_
     refine ckr_define_bind (by exact ‹Blk o b2›) (.inl rfl) (hO.der_notC (Der.of (.inr rfl))) ?_
     intro s hrs hq ha hs
-    exact ck_iteTail (Q := fun _ => True) (R := fun x u => u = x) hO hAR (fun p' A' K' fs e pol => hL.1 D p' A' K' fs e pol) hb1 (.inl (.inr rfl)) (.inr rfl)
+    exact ckg_iteTail (Q := fun _ => True) (R := fun x u => u = x) hO hAR (fun p' A' K' fs e pol => hL.1 D p' A' K' fs e pol) hb1 (.inl (.inr rfl)) (.inr rfl)
       (hO.freshLeaf kr _ _) (wk hdt (fun _ h => .inl (.inl h)) fun _ h => by simp only [h, true_or])
       (wk hde (fun _ h => .inl (.inl h)) fun _ h => by simp only [h, true_or]) hnt hnel
-      (fun a a' => ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => by subst hu; exact hO.der_fresh _ _ _)
+      (fun a a' => ckg_bind (ckg_meaning _ _) fun _ _ => ckg_pure trivial fun u hu => by subst hu; exact hO.der_fresh _ _ _)
       s (hrs _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))))
       (hrs _ (List.mem_append_right _ (List.mem_singleton_self _))) hq ha hs
-  · exact hO.ck_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
+  · exact hO.ckg_recForall (fun a pol' hda hna => hL.1 D p A K fs a pol' hda hna) he hne
   · split
     · rename_i heq; rw [hO.noQuotEq] at heq; cases heq
     · rw [hO.noQuotArg]
@@ -2033,9 +2033,9 @@ variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
 /-- A run under a child `b` of `p`, whose known terms the paths `rows` give, then a run under `p`. -/
 theorem ckr_child_bind {rows : List PathRow} {b : SmtTerm} {Kb : SmtTerm → Prop} {α β : Type} {m : G α}
     {f : α → G β} {Q : α → Prop} {R : α → SmtTerm → Prop} {Q' : β → Prop} {R' : β → SmtTerm → Prop}
-    (hm : CK o D b (fun _ => False) Kb m Q R) (hb : A b)
+    (hm : CKg o D b (fun _ => False) Kb m Q R) (hb : A b)
     (hK : ∀ c : Clauses, (∀ y ∈ rows, y ∈ c.paths) → ∀ u, Kb u → Kn o D c b u)
-    (hf : ∀ a, CK o D p A K (f a) Q' R') : CKr o D p A K rows (m >>= f) Q' R' := fun s hrs hq ha hs => by
+    (hf : ∀ a, CKg o D p A K (f a) Q' R') : CKr o D p A K rows (m >>= f) Q' R' := fun s hrs hq ha hs => by
   rw [run_bind]
   obtain ⟨h1, -, -⟩ := hm s ((ha b hb).trans hq) (fun _ h => h.elim) (hK _ hrs)
   have c1 := h1.lift (ha b hb)
@@ -2043,7 +2043,7 @@ theorem ckr_child_bind {rows : List PathRow} {b : SmtTerm} {Kb : SmtTerm → Pro
   exact ⟨c1.trans h2, hQ, hR⟩
 
 theorem ckr_of_ck {rows : List PathRow} {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop}
-    (h : CK o D p A K m Q R) : CKr o D p A K rows m Q R := fun s _ hq ha hs => h s hq ha hs
+    (h : CKg o D p A K m Q R) : CKr o D p A K rows m Q R := fun s _ hq ha hs => h s hq ha hs
 
 end
 
@@ -2054,12 +2054,12 @@ include hO
 /-- **The merged conditional as a conjunction** `andC [ℓ, u]`: the literal `ℓ` has no calls, and the calls of `u`
 are known under the guards on the side `v` of the conditional on `b1`, which the paths whose condition is what
 `rec` makes of a conjunction of `ℓ` and more are on. -/
-theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
+theorem CallHyp.ckg_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
     {v : Bool} (hlc : NoCall o ℓ) (hln : LF o ℓ) (hlf : andFlat ℓ = [ℓ]) (hlT : ℓ ≠ .Boolean true)
     (hun : LF o u) (hku : ∀ c g, Side o c g D.b1 v → Kn o D c g u)
     (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, x, t) ∈ c.paths → Out o (andC gs) x → ℓ ∈ gs →
       Sites.Through c b g → Side o c g D.b1 v) :
-    CK o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (andC [ℓ, u]) none) (fun _ => True)
+    CKg o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (andC [ℓ, u]) none) (fun _ => True)
       (fun x y => y = x) := by
   have hZ : ∀ z ∈ ℓ :: andFlat u, LF o z ∧ ∀ c g, Side o c g D.b1 v → Kn o D c g z := by
     intro z hz
@@ -2084,7 +2084,7 @@ theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
   | cons y ys =>
   simp only
   cases n with
-  | zero => rw [Gen.rec]; exact hO.ck_floorN _ _
+  | zero => rw [Gen.rec]; exact hO.ckg_floorN _ _
   | succ m =>
   have hA : andOf (ℓ :: y :: ys) = .and ℓ ((y :: ys).foldr .and (.Boolean true)) := rfl
   rw [hA]
@@ -2094,7 +2094,7 @@ theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
   rw [show andParts (.and ℓ ((y :: ys).foldr .and (.Boolean true))) = ℓ :: y :: ys from by
     simp only [andParts, andParts_foldr]]
   cases m with
-  | zero => rw [recAnd]; exact hO.ck_floorN _ _
+  | zero => rw [recAnd]; exact hO.ckg_floorN _ _
   | succ m' =>
   rw [recAnd]
   have hfl' := simpleGroups_flatten o [] (ℓ :: y :: ys) conjunctsF
@@ -2116,15 +2116,15 @@ theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
     subst hfl'
     rcases (hsh _ List.mem_cons_self).2 with ⟨q, hq⟩ | hall
     · simp at hq
-    · exact ck_pure trivial fun t ht => ht ▸ hdn fun fi hfi => by
+    · exact ckg_pure trivial fun t ht => ht ▸ hdn fun fi hfi => by
         obtain ⟨e, he, hfe⟩ := hO.callIn_andC hfi
         obtain ⟨f, hf⟩ := hall e he
         exact hsimple hf fi hfe
   rename_i hne1
-  refine ck_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_
+  refine ckg_bind (ckg_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_
   subst hr
-  refine ck_bind (Q := fun _ => True) (R := fun _ _ => False) ?_ fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
-    ck_pure trivial fun t ht => by subst ht; exact hO.der_fresh _ _ _
+  refine ckg_bind (Q := fun _ => True) (R := fun _ _ => False) ?_ fun _ _ => ckg_bind (ckg_meaning _ _) fun _ _ =>
+    ckg_pure trivial fun t ht => by subst ht; exact hO.der_fresh _ _ _
   cases hsg : simpleGroups o [] (ℓ :: y :: ys) conjunctsF with
   | nil => rw [hsg] at hfl'; simp at hfl'
   | cons G0 Gs =>
@@ -2150,22 +2150,22 @@ theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
   cases m' with
   | zero =>
     rw [andChain]
-    exact ck_bind (hO.ck_floorN _ _) fun v _ => ck_bind (ck_guarded (.inl rfl)
-      (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    exact ckg_bind (hO.ckg_floorN _ _) fun v _ => ckg_bind (ckg_guarded (.inl rfl)
+      (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inr rfl)))) fun _ _ => ckg_pure trivial fun _ h => h.elim
   | succ j =>
   have hLj := hLs j (by omega)
   rw [andChain]
   · refine CKr.ck (ckr_bind ((hLj.1 D D.q _ _ [] (andC (g0 :: G0')) _ (hdn hc0)
-      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ck_fresh_blk hO) fun b hb => ?_)
+      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ckg_fresh_blk hO) fun b hb => ?_)
     have hout : Out o (andC (g0 :: G0')) x' := by
       obtain ⟨n', p', fs', pol', st', h⟩ := hrun
       exact ⟨n', p', fs', pol', st', .inl hc0, h⟩
     refine ckr_define_bind hb (.inl rfl) (Der.of (.inl (.inr rfl))) ?_
-    refine ckr_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl)))
+    refine ckr_bind (ckg_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl)))
       (hO.der_notC (hO.der_fresh _ _ _)))) fun _ _ => ?_
     refine ckr_child_bind (hLj.2.2.1 D b (fun _ => False) (· ∈ andC G1 :: Gs'.map andC) _ _ _ none
       (hO.freshLeaf kr _ _) fun z hz => ⟨Der.of hz, ?_⟩) (.inr rfl) (fun c hrs z hz => ?_)
-      fun _ => ck_pure trivial fun _ h => h.elim
+      fun _ => ckg_pure trivial fun _ h => h.elim
     · simp only [List.mem_cons, List.mem_map] at hz
       rcases hz with rfl | ⟨G, hG, rfl⟩
       · exact hnG G1 (by simp)
@@ -2185,12 +2185,12 @@ theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv 
 /-- **The merged conditional as a disjunction** `orC [ℓ, u]`: the literal `ℓ` has no calls, and the calls of `u`
 are known under the guards on the side `v` of the conditional on `b1`, which the paths whose condition is what
 `rec` makes of a disjunction of `ℓ` and more are on. -/
-theorem CallHyp.ck_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
+theorem CallHyp.ckg_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
     {v : Bool} (hlc : NoCall o ℓ) (hln : LF o ℓ) (hlf : orFlat ℓ = [ℓ]) (hlF : ℓ ≠ .Boolean false)
     (hun : LF o u) (hku : ∀ c g, Side o c g D.b1 v → Kn o D c g u)
     (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, notC x, t) ∈ c.paths → Out o (orC gs) x → ℓ ∈ gs →
       Sites.Through c b g → Side o c g D.b1 v) :
-    CK o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (orC [ℓ, u]) none) (fun _ => True)
+    CKg o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (orC [ℓ, u]) none) (fun _ => True)
       (fun x y => y = x) := by
   have hZ : ∀ z ∈ ℓ :: orFlat u, LF o z ∧ ∀ c g, Side o c g D.b1 v → Kn o D c g z := by
     intro z hz
@@ -2215,7 +2215,7 @@ theorem CallHyp.ck_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o
   | cons y ys =>
   simp only
   cases n with
-  | zero => rw [Gen.rec]; exact hO.ck_floorN _ _
+  | zero => rw [Gen.rec]; exact hO.ckg_floorN _ _
   | succ m =>
   have hA : orOf (ℓ :: y :: ys) = .or ℓ ((y :: ys).foldr .or (.Boolean false)) := rfl
   rw [hA]
@@ -2225,7 +2225,7 @@ theorem CallHyp.ck_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o
   rw [show orParts (.or ℓ ((y :: ys).foldr .or (.Boolean false))) = ℓ :: y :: ys from by
     simp only [orParts, orParts_foldr]]
   cases m with
-  | zero => rw [recOr]; exact hO.ck_floorN _ _
+  | zero => rw [recOr]; exact hO.ckg_floorN _ _
   | succ m' =>
   rw [recOr]
   have hfl' := simpleGroups_flatten o [] (ℓ :: y :: ys) negatedF
@@ -2247,15 +2247,15 @@ theorem CallHyp.ck_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o
     subst hfl'
     rcases (hsh _ List.mem_cons_self).2 with ⟨q, hq⟩ | hall
     · simp at hq
-    · exact ck_pure trivial fun t ht => ht ▸ hdn fun fi hfi => by
+    · exact ckg_pure trivial fun t ht => ht ▸ hdn fun fi hfi => by
         obtain ⟨e, he, hfe⟩ := hO.callIn_orC hfi
         obtain ⟨f, hf⟩ := hall e he
         exact hsimple hf fi hfe
   rename_i hne1
-  refine ck_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_
+  refine ckg_bind (ckg_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_
   subst hr
-  refine ck_bind (Q := fun _ => True) (R := fun _ _ => False) ?_ fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
-    ck_pure trivial fun t ht => by subst ht; exact hO.der_fresh _ _ _
+  refine ckg_bind (Q := fun _ => True) (R := fun _ _ => False) ?_ fun _ _ => ckg_bind (ckg_meaning _ _) fun _ _ =>
+    ckg_pure trivial fun t ht => by subst ht; exact hO.der_fresh _ _ _
   cases hsg : simpleGroups o [] (ℓ :: y :: ys) negatedF with
   | nil => rw [hsg] at hfl'; simp at hfl'
   | cons G0 Gs =>
@@ -2281,22 +2281,22 @@ theorem CallHyp.ck_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o
   cases m' with
   | zero =>
     rw [orChain]
-    exact ck_bind (hO.ck_floorN _ _) fun v _ => ck_bind (ck_guarded (.inl rfl)
-      (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+    exact ckg_bind (hO.ckg_floorN _ _) fun v _ => ckg_bind (ckg_guarded (.inl rfl)
+      (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inr rfl)))) fun _ _ => ckg_pure trivial fun _ h => h.elim
   | succ j =>
   have hLj := hLs j (by omega)
   rw [orChain]
   · refine CKr.ck (ckr_bind ((hLj.1 D D.q _ _ [] (orC (g0 :: G0')) _ (hdn hc0)
-      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ck_fresh_blk hO) fun b hb => ?_)
+      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ckg_fresh_blk hO) fun b hb => ?_)
     have hout : Out o (orC (g0 :: G0')) x' := by
       obtain ⟨n', p', fs', pol', st', h⟩ := hrun
       exact ⟨n', p', fs', pol', st', .inl hc0, h⟩
     refine ckr_define_bind hb (.inl rfl) (hO.der_notC (Der.of (.inl (.inr rfl)))) ?_
-    refine ckr_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl)))
+    refine ckr_bind (ckg_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl)))
       (hO.der_fresh _ _ _))) fun _ _ => ?_
     refine ckr_child_bind (hLj.2.2.2.2 D b (fun _ => False) (· ∈ orC G1 :: Gs'.map orC) _ _ _ none
       (hO.freshLeaf kr _ _) fun z hz => ⟨Der.of hz, ?_⟩) (.inr rfl) (fun c hrs z hz => ?_)
-      fun _ => ck_pure trivial fun _ h => h.elim
+      fun _ => ckg_pure trivial fun _ h => h.elim
     · simp only [List.mem_cons, List.mem_map] at hz
       rcases hz with rfl | ⟨G, hG, rfl⟩
       · exact hnG G1 (by simp)
@@ -2323,7 +2323,7 @@ include hO
 theorem CallHyp.argRunS_of {n : Nat} (hL : Lv o n) (hLs : ∀ m, m < n → Lv o m ∧ ArgRunS o m) :
     ArgRunS o n := by
   intro D s hb1 hnt hne
-  suffices h : CK o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (ifC D.b1 D.ta D.ea) none)
+  suffices h : CKg o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (ifC D.b1 D.ta D.ea) none)
       (fun _ => True) (fun x u => u = x) by
     obtain ⟨h1, -, h3⟩ := h s .here (fun _ h => h.elim) fun _ h => h.elim
     exact ⟨h1, h3 _ rfl⟩
@@ -2344,26 +2344,26 @@ theorem CallHyp.argRunS_of {n : Nat} (hL : Lv o n) (hLs : ∀ m, m < n → Lv o 
   · exact hL.1 D D.q _ _ [] _ none hdb hnb
   · exact hL.1 D D.q _ _ [] _ none (hO.der_notC hdb) (hO.lf_notC hnb)
   · -- `orC [b1, ea]`
-    exact hO.ck_orShape (fun m hm => (hLs m hm).1) hL hncb hnb (by rw [hb]; rfl) (by rw [hb]; exact nofun) hne
+    exact hO.ckg_orShape (fun m hm => (hLs m hm).1) hL hncb hnb (by rw [hb]; rfl) (by rw [hb]; exact nofun) hne
       (fun c g h fi hfi => .taken (fun _ => .refl) (.inr ⟨hfi, .inr h⟩))
       fun c b p x t g gs hr ho hm ht => .lit hr (.orG ho) (List.mem_flatMap.mpr ⟨_, hm, by simp [orLits]⟩) ht
   · -- `orC [notC b1, ta]`
-    exact hO.ck_orShape (fun m hm => (hLs m hm).1) hL hncn (hO.lf_notC hnb) (by rw [hnot]; rfl)
+    exact hO.ckg_orShape (fun m hm => (hLs m hm).1) hL hncn (hO.lf_notC hnb) (by rw [hnot]; rfl)
       (by rw [hnot]; exact nofun) hnt (fun c g h fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inr h⟩))
       fun c b p x t g gs hr ho hm ht => .lit hr (.orG ho) (List.mem_flatMap.mpr ⟨_, hm, by rw [hnot]; simp [orLits]⟩) ht
   · -- `andC [notC b1, ea]`
-    exact hO.ck_andShape (fun m hm => (hLs m hm).1) hL hncn (hO.lf_notC hnb) (by rw [hnot]; rfl)
+    exact hO.ckg_andShape (fun m hm => (hLs m hm).1) hL hncn (hO.lf_notC hnb) (by rw [hnot]; rfl)
       (by rw [hnot]; exact nofun) hne (fun c g h fi hfi => .taken (fun _ => .refl) (.inr ⟨hfi, .inr h⟩))
       fun c b p x t g gs hr ho hm ht => .litn (v := true) hr (.andG ho) (List.mem_map.mpr ⟨_, hm, rfl⟩) ht
   · -- `andC [b1, ta]`
-    exact hO.ck_andShape (fun m hm => (hLs m hm).1) hL hncb hnb (by rw [hb]; rfl) (by rw [hb]; exact nofun) hnt
+    exact hO.ckg_andShape (fun m hm => (hLs m hm).1) hL hncb hnb (by rw [hb]; rfl) (by rw [hb]; exact nofun) hnt
       (fun c g h fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inr h⟩))
       fun c b p x t g gs hr ho hm ht => .lit hr (.andG ho) (List.mem_map.mpr ⟨_, hm, rfl⟩) ht
   have hT : D.b1 ≠ .Boolean true := by rw [hb]; exact nofun
   have hF : D.b1 ≠ .Boolean false := by rw [hb]; exact nofun
   simp only [hT, hF, ↓reduceIte]
   cases n with
-  | zero => rw [Gen.rec]; exact hO.ck_floorN _ _
+  | zero => rw [Gen.rec]; exact hO.ckg_floorN _ _
   | succ m =>
   obtain ⟨hLm', hAm⟩ := hLs m (by omega)
   have ha0 : assumeOf (.ite D.b1 D.ta D.ea) = none := by rw [hb]; rfl
@@ -2372,9 +2372,9 @@ theorem CallHyp.argRunS_of {n : Nat} (hL : Lv o n) (hLs : ∀ m, m < n → Lv o 
   simp only [hO.specialIte, Bool.false_eq_true, ↓reduceIte, ha0, hl0]
   split
   · rename_i hsim
-    exact ck_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_free (free_of_isSimple hsim))
-  refine CKr.ck (ckr_bind (ck_fresh_blk hO) fun b1 hb1 => ckr_bind (ck_fresh_blk hO) fun b2 _ =>
-    ckr_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_)
+    exact ckg_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_free (free_of_isSimple hsim))
+  refine CKr.ck (ckr_bind (ckg_fresh_blk hO) fun b1 hb1 => ckr_bind (ckg_fresh_blk hO) fun b2 _ =>
+    ckr_bind (ckg_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_)
   subst hr
   refine ckr_bind ((hLm'.1 D D.q _ _ [] D.b1 none hdb hnb).out) fun c' ⟨_, hc'⟩ => ?_
   have hcb : c' = D.b1 := by
@@ -2384,11 +2384,11 @@ theorem CallHyp.argRunS_of {n : Nat} (hL : Lv o n) (hLs : ∀ m, m < n → Lv o 
   refine ckr_define_bind hb1 (.inl rfl) hdb ?_
   refine ckr_define_bind (by exact ‹Blk o b2›) (.inl rfl) (hO.der_notC hdb) ?_
   intro s hrs hq ha hs
-  exact ck_iteTailK (Q := fun _ => True) (R := fun x u => u = x) hO hAm
+  exact ckg_iteTailK (Q := fun _ => True) (R := fun x u => u = x) hO hAm
     (fun p' A' K' fs e pol => hLm'.1 D p' A' K' fs e pol) hb1 (.inl (.inr rfl)) (.inr rfl) (hO.freshLeaf kr _ _)
     (fun c _ _ hr1 _ fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inr (.pos (.cond hr1))⟩))
     (fun c _ _ _ hr2 fi hfi => .taken (fun _ => .refl) (.inr ⟨hfi, .inr (.negc hr2 .here)⟩)) hnt hne
-    (fun a a' => ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => by subst hu; exact hO.der_fresh _ _ _)
+    (fun a a' => ckg_bind (ckg_meaning _ _) fun _ _ => ckg_pure trivial fun u hu => by subst hu; exact hO.der_fresh _ _ _)
     s (hrs _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))))
     (hrs _ (List.mem_append_right _ (List.mem_singleton_self _))) hq ha hs
 
@@ -2414,7 +2414,7 @@ def ArgRunNL (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) : Prop :=
       Sites.Through s'.clauses q x.1 ∧ Reruns o s'.clauses q x.1 b1 ta ea x.2.1) ∧
     (∀ y ∈ s'.clauses.paths, y ∉ s.clauses.paths →
       Blk o y.1 ∧ Sites.Through s'.clauses q y.2.1 ∧ Reruns o s'.clauses q y.2.1 b1 ta ea y.2.2.1) ∧
-    Reruns o s'.clauses q q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Run o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
+    Reruns o s'.clauses q q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Sites.Run o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
 
 section
 variable {o : Ops} (hO : CallHyp o)

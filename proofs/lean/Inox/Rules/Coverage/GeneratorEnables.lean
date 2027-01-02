@@ -108,7 +108,8 @@ def MergedSitesOk (r : TermSteps) (Is : List PrintedInstance) : Prop :=
 the conditions and calls of the bodies of its instances are kept, and their merged sites accepted. -/
 theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp : PrintedThroughViews r Is)
     (hk : ∀ I ∈ Is, KeptConds I.o I.e₀ ∧ KeptCalls I.o I.e₀) (hm : MergedSitesOk r Is)
-    (hR : ∀ I ∈ Is, ArgRunHyp I.o) :
+    (hR : ∀ I ∈ Is, ArgRunHyp I.o)
+    (hRp : ∀ I ∈ Is, LetsTame.ReplHyp I.o) (hfr : ∀ I ∈ Is, FreshBelow I.o I.next I.e₀) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true := by
   intro pre c bs post he hc
@@ -118,7 +119,7 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
   · exact .inl h
   have ok := hp.1 I hI
   exact .inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
-    hR I hI, ok.tame, ok.printed, hsts, hs, hm pre c bs post he hc b hb q hq hqc I hI g fi hs, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
+    hR I hI, hRp I hI, hfr I hI, ok.tame, ok.printed, hsts, hs, hm pre c bs post he hc b hb q hq hqc I hI g fi hs, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
     (hk I hI).1, (hk I hI).2⟩
 
 end Sites
