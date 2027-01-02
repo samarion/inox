@@ -104,13 +104,21 @@ those of the templates of the quantifier, and where its lets are plain: no let f
 values of its lets are `Bare`. `rec` walks none of those conjuncts: it registers them as quantifiers and gives them
 hidden clauses, so the forall case of `spec_rec` (`spec_recForallQ`) adds no site to the function's template. The
 values of lets, whose constants `rec` gives back, have no such quantifier (`QFree`, part of the marks of `TameAt`).
-Left out: a quantifier whose lifted assumptions or conjuncts without variables have calls, which `rec` walks on the
-path of the quantifier (it needs `WithinA` to go into them). The calls in the quantifier's own templates are the
-next part of the plan in `generator-reach/quantifier-bodies.md` in the project files. It has two halves. In the
-function's template, a forall node of `TameAt` asks for its lifted assumptions and closed conjuncts what it asks
-of operands, and for each conjunct that keeps variables only what its own template needs, so that a body whose
-quantifiers have no calls is `Tame` with no other premise. In the quantifier's template (`genQuant`), the calls of
-each conjunct are at sites under the blocker of the instance, whose variables the instance substitutes.
+The calls of the quantifier's own templates (`genQuant`) are at sites of the template's body, under the blocker of
+the instance, where the domain and the literal of instances have no calls (`quantRows_msite`): every printed guarded
+row, the last `(=> dom p)` or `(= inst (=> dom p))` included, and every path row.
+
+**Known rejection: a call in a lifted assumption or in a conjunct without variables of a quantifier.** `recForall`
+walks these on the path `p` of the quantifier, so the template unrolls their calls under `p`. Evaluation doesn't
+enter a quantifier, though: `Forall` evaluates to a proposition value without evaluating its body
+([`FEval.lean`](../Inox/FEval.lean)), and `reachesW` enters no binder. No evaluation of the function's body goes
+through such a call, so it has no site in the sense of `MSite`, and the check of its `Enables` step fails
+(`reachedBy` doesn't see it). The smallest input is one assumption whose quantifier has a conjunct without
+variables that calls a recursive function, as in `require(forall((x: BigInt) => f(n) >= 0 && x == x))` with `f`
+recursive. None of the certificates of the corpus (177 of the current Inox and the 144 with nested quantifiers) has
+one, in a body, in a statement, or in the open conjuncts of their quantifiers. Reaching the call matters only with
+partial functions: where all functions are total (`TermHyp`), the call has a value anyway, so `Enables` could take
+it without a site, and that is the way to close this gap.
 
 ## The `Enables` steps of targets that mean their calls
 
