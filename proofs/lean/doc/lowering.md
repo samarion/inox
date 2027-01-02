@@ -424,8 +424,7 @@ arguments of datatypes that hold function values (`capArgOk`).
 
 A variable of a datatype with fields of function types may have values that hold function values
 (`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes or function values (`Link.heldFn`) as
-components, at any nesting (`HeldAt`, `Joined/HeldAt.lean`). Next to quotients, an input whose only function values are
-such components is refused: the link has to name the dispatcher of a variable or of a field (`Link.ψ`). Each function value in such a value is congruent and has a code at each
+components, at any nesting (`HeldAt`, `Joined/HeldAt.lean`). Each function value in such a value is congruent and has a code at each
 dispatcher of its type. Where the datatypes of these variables hold integers, Booleans, function values
 of first-order types and other such datatypes, a value of them represents itself (`repV_cls`, `Joined/HeldFns.lean`).
 They may also hold other scalars, sets and maps of scalars, tuples and values of quotients (`Link.heldMix`). The

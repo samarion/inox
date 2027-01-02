@@ -116,10 +116,10 @@ theorem tcv_clash {O : Oracle} {P : Program} {ts : List Ty} {u : Ty} {ps : List 
       cases t <;> rfl
 
 /-- A dispatcher of the link that no function value of the input is of: the input has no variables of
-functions that the link reads (`Link.ψ`), and the parameters of the lambdas that the query may name by codes
+functions or of values that hold some (`Link.ψ`, `InputRead.takesFns`), and the parameters of the lambdas that the query may name by codes
 clash with those of its type. Its graph then answers nothing. -/
 def Link.deadDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
-  L.ψ.isEmpty && match erase (L.dTy R g) with
+  L.ψ.isEmpty && !R.takesFns && match erase (L.dTy R g) with
     | .FunctionType ts _ => (R.codedLams.all fun q => lamsClash ts q.1) &&
         (R.codedDivs.isEmpty || lamsClash ts [.Param "" .IntegerType])
     | _ => false
@@ -128,15 +128,15 @@ def Link.deadDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
 dispatcher. -/
 theorem deadDisp_spec [ByResults] {O : Oracle} {R : InputRead} {L : Link} {F : Value → Prop}
     (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e)
-    (hFn : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false → ¬ F (.ClosureV ps b e))
+    (hFn : ∀ ps b e, L.ψ = [] → R.takesFns = false → R.codes (.Lambda ps b) = false → ¬ F (.ClosureV ps b e))
     {g : Id} (hd : L.deadDisp R g = true) {w : Value} (hc : CodeTy O R L g w) (hw : F w) : False := by
-  simp only [Link.deadDisp, Bool.and_eq_true, List.isEmpty_iff] at hd
-  obtain ⟨hψ, hd⟩ := hd
+  simp only [Link.deadDisp, Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hd
+  obtain ⟨⟨hψ, hnt⟩, hd⟩ := hd
   obtain ⟨ps, b, e, rfl⟩ := hFc w hw
   have hcd : R.codes (.Lambda ps b) = true := by
     cases h : R.codes (.Lambda ps b) with
     | true => rfl
-    | false => exact (hFn ps b e hψ h hw).elim
+    | false => exact (hFn ps b e hψ hnt h hw).elim
   obtain ⟨T, hT, ⟨-, htcv⟩, -⟩ := hc
   have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
   rw [hdT] at hd
@@ -173,9 +173,9 @@ theorem deadDisp_false [ByResults] {O : Oracle} {R : InputRead} {L : Link} {g : 
   | true =>
     rcases h with ⟨x, hx⟩ | ⟨ps, b, e, hc, hcd⟩
     · simp only [Link.deadDisp, Bool.and_eq_true, List.isEmpty_iff] at hd
-      rw [hd.1] at hx; cases hx
+      rw [hd.1.1] at hx; cases hx
     · exact (deadDisp_spec (F := (· = .ClosureV ps b e)) (fun v hv => ⟨ps, b, e, hv⟩)
-        (fun ps' b' e' _ hf hv => by cases hv; rw [hcd] at hf; cases hf) hd hc rfl).elim
+        (fun ps' b' e' _ _ hf hv => by cases hv; rw [hcd] at hf; cases hf) hd hc rfl).elim
 
 /-- The erased type of the arguments of the kind `i` of a dispatcher of the link: that of the function values
 of a dispatcher, or of the kind. -/
@@ -1980,7 +1980,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final F I)
     (hdec : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
       LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → PredDecided O R.program f tps x y)
-    (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false →
+    (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : ∀ ps b e, L.ψ = [] → R.takesFns = false → R.codes (.Lambda ps b) = false →
       ¬ F (.ClosureV ps b e))
     (hRI : InvsRead (linkSrc E O R F) O R.program)
     (hD : (∃ v, F v) → Decides O R.program) {N : Ty → Prop} (hN : FlatTys R.program N)
@@ -2173,7 +2173,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hAps : (L.sig R).Applies Gs := applies_classGraph hFc fun ps b e h hF => by
     simp only [Link.sig, hQL, Option.isNone_some, Bool.false_or, List.isEmpty_iff, Bool.and_eq_true,
       Bool.not_eq_true'] at h
-    exact hFn ps b e h.1 h.2 hF
+    exact hFn ps b e h.1.1 h.1.2 h.2 hF
   have : G.Unfolds := inferInstanceAs (baseGraph E O R r L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, ⟨q11, q11w⟩⟩, ⟨q12, q15⟩, qFF⟩, q13⟩ := hq

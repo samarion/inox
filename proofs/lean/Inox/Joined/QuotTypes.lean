@@ -494,8 +494,7 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
     | some s0 => inList W s0 θ && (simpleA θ && ((sort_equality P c).isNone || ctorSimple P c))
     | none => false) &&
   ((ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
-  dispatchTys R L W && ((!L.ψ.isEmpty || !R.takesFns) &&
-    (L.υ.all fun (f, _) => (R.uintSig (L.fn f) (L.unintTargs f)).isSome &&
+  dispatchTys R L W && ((L.υ.all fun (f, _) => (R.uintSig (L.fn f) (L.unintTargs f)).isSome &&
       !R.loose (interpTy R (L.fn f) (L.unintTargs f)) && (R.total || (L.θs.lookup f).isNone)) && (urefsQuotCheck R L && urefsDispCheck R L) &&
       capsClsB R L es)
 
@@ -820,7 +819,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   replace hTW := hTW.toTypingWF
   have hHQ := hasQuotients_of_check hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, ⟨⟨t9, tU⟩, tR, tRd⟩, tC⟩ := hty
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, ⟨tU, tR, tRd⟩, tC⟩ := hty
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
   obtain ⟨⟨t10, tH⟩, t8⟩ := t8
   have hLams := (hA hHQ).lams
@@ -968,10 +967,10 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     exact h.imp id fun h => ⟨hasTyFieldsB_ok h.1, h.2.1, eqCovB_ok h.2.2⟩
   have hFc0 : ∀ v, R.Answers O v → ∃ ps b e, v = .ClosureV ps b e := fun v h => h.2.2.1
-  have hFn0 : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false → ¬ R.Answers O (.ClosureV ps b e) :=
-    fun ps b e hψ hc hv => by
+  have hFn0 : ∀ ps b e, L.ψ = [] → R.takesFns = false → R.codes (.Lambda ps b) = false → ¬ R.Answers O (.ClosureV ps b e) :=
+    fun ps b e _ hnt hc hv => by
       rcases hv.1 with h | ⟨ps', b', e', he, h, -⟩
-      · simp [hψ, h] at t9
+      · rw [hnt] at h; cases h
       · cases he; rw [hc] at h; cases h
   have hTc : ∀ g, L.totalDisp R g = true → L.clsDisp R g = false := fun g htd => by
     simp only [Link.totalDisp, Bool.and_eq_true, Option.isSome_iff_exists] at htd
@@ -1318,8 +1317,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · next h => exact ⟨_, _, h⟩
       · cases h8
     have hdd : L.deadDisp R g = false := by
-      have h : L.ψ.isEmpty = false := by simpa [hnv] using t9
-      simp only [Link.deadDisp, h, Bool.false_and]
+      simp only [Link.deadDisp, hnv, Bool.not_true, Bool.and_false, Bool.false_and]
     have htcv : TCV O R.program (.FunctionType ts u) (.ClosureV ps b e) := he ▸ (codeTy_val hcd).1
     have c2 : CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) :=
       (hc.1 _ _ _ he (admitted_of_tcv hTF.noOpaque he htcv)).2.2
