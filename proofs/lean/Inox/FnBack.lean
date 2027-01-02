@@ -255,7 +255,7 @@ and results that are the same in the input where their encodings are, and where 
 ones at encodings of arguments that are the same in the input (`hcg`). -/
 theorem congr_back_of {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
-    (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (_hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hsq : SameAns O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hres : SameTy O Ps P N R E T0 S u k) (hrq : SameAns O Ps P N R E T0 S u k)
     {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')

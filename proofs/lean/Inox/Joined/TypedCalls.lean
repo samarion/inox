@@ -405,6 +405,7 @@ def dropIn (ts : List Expr) : Nat → Expr → Expr
     if onlyBool b' && ts.any (exprEq 1000 a) then b' else .Implies (dropIn ts n a) b'
   | n + 1, e => mapParts (dropIn ts n) e
 
+omit [FunTyping] in
 theorem dropIn_ok {ts : List Expr} (hts : ∀ a ∈ ts, feval_boolA A G O P n env a = .Ok true) :
     ∀ (k : Nat) (e : Expr) (v : Value),
       fevalA A G O P n env (dropIn ts k e) = .Ok v → fevalA A G O P n env e = .Ok v

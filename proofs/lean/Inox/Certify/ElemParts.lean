@@ -334,7 +334,7 @@ theorem goodTy_sound (hty : LogosTyping) (hD : dataCheck D = true) (hw : model_w
         exact ⟨v, a1, a2, (eval_eq_true_eq (hdefs p hp) fun r hr => trV_ne_regLanV D _ _ (a3.symm.trans hr)).trans a3⟩
 
 /-- A set whose value is that of a set of a type has the value that it states to be in it as one of its elements. -/
-theorem eval_mem (hD : DataOk D) {e a : SmtTerm} {B E : Ty} {xs : List Value}
+theorem eval_mem {e a : SmtTerm} {B E : Ty} {xs : List Value}
     (h1 : HasV D (.SetV B xs) (.SetType E)) (h3 : __smtx_model_eval M a = trV D (.SetV B xs))
     (h : __smtx_model_eval M (.set_member e a) = .Boolean true) : ∃ y ∈ xs, __smtx_model_eval M e = trV D y := by
   obtain ⟨_, _, e', hB, -, -⟩ := hasV_set h1
@@ -372,7 +372,7 @@ theorem memTys_good (hty : LogosTyping) (hD : dataCheck D = true) (hw : model_wf
   obtain ⟨hm, hg⟩ := List.forall_mem_cons.mp h
   obtain ⟨w, a1, a2, a3⟩ := g2 hg
   obtain ⟨B1, xs, rfl, -, -, hxs⟩ := hasV_set a1
-  obtain ⟨y, hy, he⟩ := eval_mem hD' a1 a3 hm
+  obtain ⟨y, hy, he⟩ := eval_mem a1 a3 hm
   exact ⟨y, hxs y hy, fun x d hx => a2 x d ((Inside.self.elem hy).trans hx), he⟩
 
 variable (G O P D) in
