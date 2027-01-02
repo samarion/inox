@@ -368,6 +368,11 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) (refs : Refs) (bnd : B
   eqvApp _ _ h := by cases h
   truthApp _ h := (truthOf_call h).1
   truthPlain := hplain
+  truthCalls t h f ht fi :=
+    have hn : ∀ u, Free (fun s => (inoxOps heads refs bnd).call s = true ∨ (letVarOf s).isSome) u →
+        ¬ CallIn (inoxOps heads refs bnd) u fi :=
+      fun _ hu => noCall_of_free (hu.weaken fun _ hx => .inl hx) fi
+    ⟨fun hc => (hn _ (hplain t h f ht).1 hc).elim, fun hc => (hn _ (hplain t h f ht).2 hc).elim⟩
   truthLets := hlets
   truthCall _ h := (truthOf_call h).2
   noQuotArg t := rfl

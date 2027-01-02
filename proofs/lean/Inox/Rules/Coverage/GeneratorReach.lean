@@ -1543,6 +1543,9 @@ structure Hyp (o : Ops) : Prop where
     Free (fun s => o.call s = true ∨ (letVarOf s).isSome) h ∧ Free (fun s => o.call s = true ∨ (letVarOf s).isSome) f
   /-- only calls are typed by truth (`typingByTruth` of a function invocation) -/
   truthCall : ∀ t, (o.truthOf t).isSome = true → o.call t = true
+  /-- the calls of the refinements of a call typed by truth are calls of the call: of the arguments that its
+  parameters are put at -/
+  truthCalls : ∀ t h f, o.truthOf t = some (h, f) → ∀ fi, (CallIn o h fi → CallIn o t fi) ∧ (CallIn o f fi → CallIn o t fi)
   /-- the refinements of a call typed by truth have no lets and no marks of lets -/
   truthLets : ∀ t h f, o.truthOf t = some (h, f) →
     Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
