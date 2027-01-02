@@ -658,10 +658,8 @@ def litOkB (o : Ops) (l : SmtTerm × Bool) : Bool :=
 def keptCondsB (o : Ops) (e₀ : SmtTerm) : Bool :=
   allSub (fun t => (condLits t).all (litOkB o)) e₀
 
-theorem keptConds_of_keptCondsB {o : Ops} {e₀ : SmtTerm} (h : keptCondsB o e₀ = true) : KeptConds o e₀ := by
-  intro U s hu l hl
-  obtain ⟨t, ht, hlt⟩ := condLits_of_withinU hu l hl
-  have hok := List.all_eq_true.mp (allSub_sound h t ht) l hlt
+theorem keptLit_of_litOkB {o : Ops} {l : SmtTerm × Bool} (hok : litOkB o l = true) :
+    KeptLit o (negClear 1000) l := by
   unfold litOkB at hok
   simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at hok
   obtain ⟨⟨⟨hk, hu'⟩, ha⟩, ho⟩ := hok
@@ -675,18 +673,145 @@ theorem keptConds_of_keptCondsB {o : Ops} {e₀ : SmtTerm} (h : keptCondsB o e�
       obtain ⟨⟨h1, h2⟩, h3⟩ := hf x hx
       exact ⟨⟨h1, h2⟩, fun z hz => h3 z hz⟩
 
-/-- **The check of `PrintedThroughViews`** on the instances `Fs`, of the calls that their bodies keep, and of the
-depth of their conditions. -/
+theorem keptConds_of_keptCondsB {o : Ops} {e₀ : SmtTerm} (h : keptCondsB o e₀ = true) : KeptConds o e₀ := by
+  intro U s hu l hl
+  obtain ⟨t, ht, hlt⟩ := condLits_of_withinU hu l hl
+  exact keptLit_of_litOkB (List.all_eq_true.mp (allSub_sound h t ht) l hlt)
+
+/-- The literals that a place in the operand `a` of `t` is under, that `t` gives (`WithinU`): the condition of an
+`ite` without a mark, the way of the branch `a` is, and the left operand of a conjunction, a disjunction or an
+implication, where `a` is the right one. -/
+def litsTo (t a : SmtTerm) : List (SmtTerm × Bool) :=
+  match t with
+  | .ite c x y =>
+    if (markOf (.ite c x y)).isNone then (if a == x then [(c, true)] else []) ++ (if a == y then [(c, false)] else [])
+    else []
+  | .and x y => if a == y then [(x, true)] else []
+  | .or x y => if a == y then [(x, false)] else []
+  | .imp x y => if a == y then [(x, true)] else []
+  | _ => []
+
+/-- Whether the ways to the calls of `t` are kept (`KeptWay`), where those to `t` are if `ok`: at each call, the
+literals of the way to it (`litOkB`) and the call itself (its arguments kept, no marks). Only the literals on the
+way to a call are read: a condition below which there is no call can be anything. -/
+def waysB (o : Ops) (ok : Bool) (t : SmtTerm) : Bool :=
+  (!o.call t || (ok && (argsOf t).all (keepOpB o) && unmarkedB t)) &&
+    (argsOf t).attach.all fun a => waysB o (ok && (litsTo t a.1).all (litOkB o)) a.1
+termination_by sizeOf t
+decreasing_by exact argsOf_lt a.2
+
+theorem waysB_arg {o : Ops} {ok : Bool} {t a : SmtTerm} (h : waysB o ok t = true) (ha : a ∈ argsOf t) :
+    waysB o (ok && (litsTo t a).all (litOkB o)) a = true := by
+  unfold waysB at h
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
+  exact h.2 a ha
+
+theorem ok_of_and {a b : Bool} (h : (a && b) = true) : a = true := (Bool.and_eq_true _ _ ▸ h).1
+
+theorem waysB_sound {o : Ops} {U : List (SmtTerm × Bool)} {top : Bool} {t s : SmtTerm} (h : WithinU U top t s) :
+    ∀ {ok}, waysB o ok t = true → o.call s = true →
+      ok = true ∧ (∀ l ∈ U, litOkB o l = true) ∧ (argsOf s).all (keepOpB o) = true ∧ unmarkedB s = true := by
+  induction h with
+  | here =>
+    intro ok hw hc
+    unfold waysB at hw
+    simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hw
+    exact ⟨hw.1.1.1, by simp, hw.1.1.2, hw.1.2⟩
+  | fn _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | arg _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | mark hm _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (markOf_mem_argsOf hm)) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | iteCond _ _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | iteThen hm _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    simp only [Bool.and_eq_true, List.all_eq_true] at h1
+    refine ⟨h1.1, fun l hl => ?_, h3⟩
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact h1.2 _ (by simp [litsTo, hm])
+    · exact h2 l hl
+  | iteElse hm _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    simp only [Bool.and_eq_true, List.all_eq_true] at h1
+    refine ⟨h1.1, fun l hl => ?_, h3⟩
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact h1.2 _ (by simp [litsTo, hm])
+    · exact h2 l hl
+  | andL _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | andR _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    simp only [Bool.and_eq_true, List.all_eq_true] at h1
+    refine ⟨h1.1, fun l hl => ?_, h3⟩
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact h1.2 _ (by simp [litsTo])
+    · exact h2 l hl
+  | orL _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | orR _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    simp only [Bool.and_eq_true, List.all_eq_true] at h1
+    refine ⟨h1.1, fun l hl => ?_, h3⟩
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact h1.2 _ (by simp [litsTo])
+    · exact h2 l hl
+  | impL _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+  | impR _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (by simp [argsOf])) hc
+    simp only [Bool.and_eq_true, List.all_eq_true] at h1
+    refine ⟨h1.1, fun l hl => ?_, h3⟩
+    rcases List.mem_cons.mp hl with rfl | hl
+    · exact h1.2 _ (by simp [litsTo])
+    · exact h2 l hl
+  | op ha _ ih =>
+    intro ok hw hc
+    obtain ⟨h1, h2, h3⟩ := ih (waysB_arg hw (entered_sub_argsOf ha)) hc
+    exact ⟨ok_of_and h1, h2, h3⟩
+
+/-- Whether the ways to the calls of `e₀` are kept (`KeptWays`). -/
+def keptWaysB (o : Ops) (e₀ : SmtTerm) : Bool := waysB o true e₀
+
+theorem keptWays_of_keptWaysB {o : Ops} {e₀ : SmtTerm} (h : keptWaysB o e₀ = true) : KeptWays o e₀ := by
+  intro L s hw hc
+  obtain ⟨U₀, -, hwu₀⟩ := Within.used hw
+  obtain ⟨-, -, hk, hu⟩ := waysB_sound hwu₀ h hc
+  simp only [List.all_eq_true] at hk
+  refine ⟨fun U hwu l hl => keptLit_of_litOkB ((waysB_sound hwu h hc).2.1 l hl),
+    fun a ha fs => keep_of_keepOpB fs (hk a ha), unmarked_of_unmarkedB hu⟩
+
+/-- **The check of `PrintedThroughViews`** on the instances `Fs`, and of the depth of their conditions. -/
 def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
     Bool :=
-  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (keptCallsB o ·.e₀) && Fs.all (deepB ·.e₀)
+  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (deepB ·.e₀)
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
     (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨hok, hen⟩, -⟩, -⟩ := h
+  obtain ⟨⟨hok, hen⟩, -⟩ := h
   refine ⟨fun I hI => ?_, fun pre c bs post hfr hc b hb q hq hqc => ?_⟩
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact ok_of_okB hO hhd (hok F hF)
@@ -710,8 +835,8 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 
-/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions of
-the bodies of its instances are kept (the check reads that their calls are, `keptCallsB`). -/
+/-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the merged sites of
+its instances are accepted (`MergedSitesOk`). -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
@@ -728,7 +853,7 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact freshBelow_of_okB hnm (h.1.1.1 F hF)) fun I hI _ => by
+    exact freshBelow_of_okB hnm (h.1.1 F hF)) fun I hI _ => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     unfold printedCheckOn at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h

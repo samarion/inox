@@ -107,17 +107,17 @@ theorem Repl.eq_of_unmarked {o : Ops} {x y : SmtTerm} (h : Repl o x y) (hx : Unm
     exact rt_unmarked (markOf_of_letVarOf hm) _ hx
 
 /-- **A site of `SiteA` is a site of `Site`** in a source without calls in the conditions of its assumptions,
-where the calls and the literals of the paths to them have no marks (`KeptCalls`, `KeptConds`, which the check's
-consumers of sites ask): the generator's call and literals are then those of the source. -/
+where the calls and the literals of the ways to them have no marks (`KeptWays`, which the check's consumers of
+sites ask): the generator's call and literals are then those of the source. -/
 theorem SiteA.site_of_kept {o : Ops} {start e₀ : SmtTerm} {P : List PathRow} {g fi : SmtTerm} (hA : AsmFree o e₀)
-    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀) (h : SiteA o start e₀ P g fi) : Site o start e₀ P g fi := by
+    (hkept : KeptWays o e₀) (h : SiteA o start e₀ P g fi) : Site o start e₀ P g fi := by
   obtain ⟨L, L', s, s', hL, hr, hw, hs, hc, -, as, has, hfi⟩ := h.site hA
   obtain ⟨U, hU, hwu⟩ := Within.used hw
-  have hs' : s' = s := hs.eq_of_unmarked (hcalls L s hw hc).2
+  have hs' : s' = s := hs.eq_of_unmarked (hkept L s hw hc).2.2
   rw [hs'] at has hfi
   have hUL' : ∀ l ∈ U, l ∈ L' := fun l hl => by
     obtain ⟨l', hl', hrl, hb⟩ := hr l (hU l hl)
-    have := hrl.eq_of_unmarked (hkept U s hwu l hl).2.1
+    have := hrl.eq_of_unmarked ((hkept L s hw hc).1 U hwu l hl).2.1
     obtain ⟨x, b⟩ := l
     obtain ⟨x', b'⟩ := l'
     simp only at this hb
@@ -146,7 +146,7 @@ its plain form, and so, where the arguments of `s'` are kept and `s'` has no mar
 has it. So a call whose arguments are let variables, with calls in their values, is at such a site: the
 generator replaces the marks of the variables by the symbols that it binds them to. -/
 theorem SiteA.view_of_kept {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : List PathRow} {g fi : SmtTerm}
-    (hA : AsmFree o e₀) (hkept : KeptConds o e₀) {σ : List (native_String × SmtType × SmtTerm)}
+    (hA : AsmFree o e₀) (hkept : KeptWays o e₀) {σ : List (native_String × SmtType × SmtTerm)}
     (hv : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd →
       substSmt σ bd = substSmt σ (plainOf m))
     (h : SiteA o start e₀ P g fi) :
@@ -157,7 +157,7 @@ theorem SiteA.view_of_kept {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : Li
   obtain ⟨U, hU, hwu⟩ := Within.used hw
   have hUL' : ∀ l ∈ U, l ∈ L' := fun l hl => by
     obtain ⟨l', hl', hrl, hb⟩ := hr l (hU l hl)
-    have := hrl.eq_of_unmarked (hkept U s hwu l hl).2.1
+    have := hrl.eq_of_unmarked ((hkept L s hw hc).1 U hwu l hl).2.1
     obtain ⟨x, b⟩ := l
     obtain ⟨x', b'⟩ := l'
     simp only at this hb

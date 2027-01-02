@@ -106,12 +106,12 @@ theorem site_w_eq {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTerm}
     (hcl : clashK (p.withNorm (p.under (w g))) = false)
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
     (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
-    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀)
+    (hkept : KeptWays o e₀)
     (hwv : ∀ L s, Within L true e₀ s → w (plainOf s) = v (plainOf s))
     {σ : List (native_String × SmtType × SmtTerm)} (hσ : ∀ x, SubIn e₀ x → substSmt σ (plainOf x) = v (plainOf x))
     (hs : Site o start e₀ P g fi) : w fi = substSmt σ fi := by
   obtain ⟨_, s, _, _, hc, ⟨L', hwi⟩, hfi⟩ := site_red_exp hO p hv hvs hsc hcl hrow hexp hkept hs
-  obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
+  obtain ⟨-, hk, hu⟩ := hkept L' s hwi hc
   rw [hfi hk hu, hwv L' s hwi, hσ s (within_subIn hwi)]
 
 end
