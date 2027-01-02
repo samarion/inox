@@ -10017,21 +10017,30 @@ theorem bodyRows_blk_budget {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : N
     (he.imp id fun h => ⟨h.1.relax, hn, fun L' s hs hw => .inl ⟨_, L', s, fun l hl => ⟨l, by simpa using hl, .refl, rfl⟩, hw, .refl, hs⟩, ⟨.inl hfr, hfit⟩, (fun h => by cases h), .inl h.2⟩)
   exact (hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq, Nat.le_refl _⟩ .start).1.2.2.1
 
-/-- Where the refinements have no calls (`Hyp.truthPlain`), at any fuel from the model's. -/
+/-- **The fuel is enough for the run of `e₀`**: some budget pays for the refinements of its calls (`Budget`), the
+calls of `e₀` fit a part `K` of it, and the fuel exceeds `3 * termSize e₀ + K`. -/
+def FuelOk (o : Ops) (e₀ : SmtTerm) (n : Nat) : Prop :=
+  ∃ β K, Budget o e₀ β ∧ Fits o β K e₀ ∧ 3 * termSize e₀ + K < n
+
+/-- Where the refinements have no calls (`Hyp.truthPlain`), any fuel from the model's is enough. -/
+theorem fuelOk_plain {o : Ops} (hO : Hyp o) {e₀ : SmtTerm} {n : Nat} (hn : genFuel e₀ ≤ n) : FuelOk o e₀ n :=
+  ⟨fun _ => 0, 0, budget_zero hO.truthPlain, Fits.zero _, Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn⟩
+
+/-- At any fuel that is enough (`FuelOk`). -/
 theorem bodySites_msite_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
     (hRp : LetsTame.ReplHyp o) {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (TameS o false e₀ ∧ Deep e₀))
-    (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : genFuel e₀ ≤ n) :
+    (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : FuelOk o e₀ n) :
     ∀ q ∈ bodySites o start ((rec o n start [] e₀ none).run { next }).1
         ((rec o n start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((rec o n start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
-  bodySites_msite_budget hO hA hR hRp he next hfr (budget_zero hO.truthPlain) 0
-    (Fits.zero _) n (Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn)
+  let ⟨_, K, hB, hfit, hn⟩ := hn
+  bodySites_msite_budget hO hA hR hRp he next hfr hB K hfit n hn
 
 theorem bodyRows_blk_at {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
-    {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : genFuel e₀ ≤ n) :
+    {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) (n : Nat) (hn : FuelOk o e₀ n) :
     ∀ q ∈ ((rec o n start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
-  bodyRows_blk_budget hO hA hR hRp he next hfr (budget_zero hO.truthPlain) 0
-    (Fits.zero _) n (Nat.lt_of_lt_of_le (by unfold genFuel; omega) hn)
+  let ⟨_, K, hB, hfit, hn⟩ := hn
+  bodyRows_blk_budget hO hA hR hRp he next hfr hB K hfit n hn
 
 /-- At the model's fuel. -/
 theorem bodySites_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none))
@@ -10040,13 +10049,13 @@ theorem bodySites_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat �
     ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
       MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses q.1 q.2 :=
-  bodySites_msite_at hO hA hR hRp he next hfr _ (Nat.le_refl _)
+  bodySites_msite_at hO hA hR hRp he next hfr _ (fuelOk_plain hO (Nat.le_refl _))
 
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
 theorem bodyRows_blk {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
     {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) (next : Nat) (hfr : FreshBelow o next e₀) :
     ∀ q ∈ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths, Blk o q.1 :=
-  bodyRows_blk_at hO hA hR hRp he next hfr _ (Nat.le_refl _)
+  bodyRows_blk_at hO hA hR hRp he next hfr _ (fuelOk_plain hO (Nat.le_refl _))
 
 end Sites
 

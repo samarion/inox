@@ -48,7 +48,7 @@ structure PrintedInstance where
   sts : List Extend.Step
   e : Equation
   lhs : SmtTerm
-  /-- the fuel of the run: any from `genFuel e₀` on -/
+  /-- the fuel of the run: any that is enough (`Sites.FuelOk`) -/
   fuel : Nat := genFuel e₀
 
 /-- The generator's run on the body of the instance. -/
@@ -104,8 +104,8 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   means : I.MeansOk r
   /-- the two views agree on the subterms of the body, which mentions no symbol of the template -/
   wv : ∀ x, SubIn I.e₀ x → I.w (plainOf x) = I.v (plainOf x)
-  /-- the run's fuel is at least the model's -/
-  fuelOk : genFuel I.e₀ ≤ I.fuel
+  /-- the run's fuel is enough (`FuelOk`) -/
+  fuelOk : Sites.FuelOk I.o I.e₀ I.fuel
 
 /-- **The first definition of the symbol of a meaning, among steps of the certificate that contain the instance's,
 is the printed meaning.** -/

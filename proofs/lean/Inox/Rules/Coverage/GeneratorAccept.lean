@@ -182,7 +182,7 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
       clashK K = true ∨
         ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next fuel : Nat)
           (ts : List Eo.Term) (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧ genFuel e₀ ≤ fuel ∧
+          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧ Sites.FuelOk o e₀ fuel ∧
           ((NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) ∧
           PrintedAs w (genBody o start call e₀ failing next fuel).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o fuel start [] e₀ none).run { next }).1
