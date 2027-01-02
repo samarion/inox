@@ -266,6 +266,12 @@ theorem costS_congr {o : Ops} {C C' : SmtTerm → Nat → Nat} {σ σ' : List (n
 termination_by t => sizeOf t
 decreasing_by all_goals first | exact argsOf_lt ‹_› | exact bodiesOf_lt_oc ‹_›
 
+theorem free_or₂ {P Q : SmtTerm → Prop} {t : SmtTerm} (hp : Free P t) (hq : Free Q t) :
+    Free (fun s => P s ∨ Q s) t := by
+  induction hp with
+  | mk hn _ _ iha ihb =>
+    exact .mk (fun h => h.elim hn hq.not) (fun a ha => iha a ha (hq.args a ha)) (fun b hb => ihb b hb (hq.bodies b hb))
+
 theorem callIn_call {o : Ops} {t s : SmtTerm} (h : CallIn o t s) : o.call s = true := by
   induction h with
   | here hc => exact hc
@@ -487,8 +493,8 @@ structure TruthDecl (o : Ops) (D : Decls) : Prop where
     (∀ e ∈ σ, ∃ a ∈ argsOf x, SubIn a e.2.2) ∧
     HeadsFixed σ (D.tmpl (spine x).1).1 ∧ HeadsFixed σ (D.tmpl (spine x).1).2 ∧
     h = substSmt σ (D.tmpl (spine x).1).1 ∧ f = substSmt σ (D.tmpl (spine x).1).2
-  shape : ∀ x u, Sites.TruthU o x u → ¬ Free (fun s => o.call s = true) u →
-    Sites.TameS o false u ∧ Sites.DeepR u ∧ Sites.LetFree u
+  shape : ∀ x u, Sites.TruthU o x u → Sites.LetFree u ∧ (¬ Free (fun s => o.call s = true) u →
+    Sites.TameS o false u ∧ Sites.DeepR u)
 
 /-- What the generator makes of the arguments of the calls of a refinement, with marked values replaced by
 constants, costs no more than they do. -/
@@ -511,11 +517,12 @@ omit hC in
 theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost o (D.cost o))) (e₀ : SmtTerm) :
     Sites.Budget o e₀ (outCost o (D.cost o)) := by
   intro L x u _ hu
+  obtain ⟨hlf, hsh⟩ := hT.shape x u hu
   by_cases hf : Free (fun s => o.call s = true) u
-  · exact .inl hf
+  · exact .inl (free_or₂ hf (hlf.weaken fun _ h => .inl h))
   right
   obtain ⟨h, f, ht, hu'⟩ := hu
-  obtain ⟨hts, hdr, hlf⟩ := hT.shape x u ⟨_, _, ht, hu'⟩ hf
+  obtain ⟨hts, hdr⟩ := hsh hf
   obtain ⟨hc, σ, hk, hσ, hH1, hH2, rfl, rfl⟩ := hT.inst x h f ht
   refine ⟨outCost o (D.cost o) u, ?_, ?_, hts, hdr, hlf⟩
   · have h1 := termSize_le_outCost o (D.cost o) u
