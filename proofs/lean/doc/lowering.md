@@ -626,7 +626,11 @@ with functions of quotients, it has the same value with any members of the class
 values are congruent. The clause of the application is then with the members that the certificate has
 (`lamReadsX`, `Certify/LamReads.lean`, `quotLamReads_runs`, `Certify/LamReadsLink.lean`), so that a construction in
 the body is one of these. The same holds of the reads of captured values of quotients: the closure of other values that
-the query passes the same values for has the same code (`Recap`). A body that builds values of quotients, for which the
+the query passes the same values for has the same code (`Recap`). Such a body may also apply
+the function values that the lambda captures to what it reads (`heldA_graph`, `Joined/HeldApps.lean`), and the calls in
+what the clauses say that an application gives are calls of the query where the application has a value (`lamCands`,
+`Rules/LamReach.lean`), so a lambda may be applied to its own result. The link has no dispatchers of types that
+no function value of the input has (`Link.withoutRanks`), which the solver applies for its ranks of recursive functions. A body that builds values of quotients, for which the
 query has variables, has a clause with these constructions. Two lambdas that are the same up to the names of their
 variables are equal where the values that they capture are equal (`quotLamEqX`, `Certify/QuotLamPairs.lean`); equal
 values of a quotient can have different representations, and the function values agree with both. The simplified body of a
