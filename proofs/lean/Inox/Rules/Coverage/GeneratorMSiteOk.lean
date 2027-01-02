@@ -325,7 +325,8 @@ theorem PChain.snoc {o : Ops} {c : Clauses} {gs : List SmtTerm} {a b t g : SmtTe
 
 /-- **The leaves of a merged site**: where the check accepts the call without splitting on a merged blocker: a site
 of the paths up to lets, a site below a guard that goes through its own (`MSite.desc`), or a term taken from a
-declaration (`MSite.decl`, `MSite.declAt`, which a base clause of the instance holds). -/
+declaration (`MSite.decl`, `MSite.declAt`, which a base clause of the instance holds), or a call in a refinement of a
+call typed by truth (`MSite.truth`). -/
 inductive MLeaf (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → SmtTerm → Prop
   | site {g t : SmtTerm} : SiteA o start e₀ c.paths g t → MLeaf o start e₀ c g t
   | desc {g b t : SmtTerm} : Through c g b → SiteD o start e₀ c.paths g t → MLeaf o start e₀ c b t
@@ -335,6 +336,8 @@ inductive MLeaf (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
   | declAt {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
       PlaceA o start e₀ c.paths g x → DeclOf o x u b → WithinA L k true u s →
       (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → MLeaf o start e₀ c g fi
+  /-- a call in a refinement of a call typed by truth (`MSite.truth`) -/
+  | truth {g x u fi : SmtTerm} : MSite o start e₀ c g x → TruthU o x u → CallIn o u fi → MLeaf o start e₀ c g fi
 
 /-- The leaves of the merged site of the call `fi₀`: a leaf whose call `fi₀` picks, under the guards on the way. -/
 def LeafOf (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (fi₀ : SmtTerm) (gs : List SmtTerm) (g : SmtTerm) : Prop :=
@@ -375,6 +378,7 @@ theorem MSite.tree {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g fi : SmtTer
   | desc ht hs => exact fun gs fi₀ hc => ⟨0, .leaf ⟨_, .desc ht hs, hc⟩⟩
   | decl hx hd hw ha => exact fun gs fi₀ hc => ⟨0, .leaf ⟨_, .decl hx hd hw ha, hc⟩⟩
   | declAt hx hd hw ha => exact fun gs fi₀ hc => ⟨0, .leaf ⟨_, .declAt hx hd hw ha, hc⟩⟩
+  | truth hx hu hi => exact fun gs fi₀ hc => ⟨0, .leaf ⟨_, .truth hx hu hi, hc⟩⟩
 
 /-- **The check of merged calls accepts the call at a merged site**, as deep as the merged definitions
 (`p.mergeDefs.size + 1`, `hT`: the merged blockers above the site nest no deeper than there are definitions), where
