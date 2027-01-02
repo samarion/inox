@@ -95,7 +95,7 @@ theorem collSame_of_vk {O : Oracle} (hO : O.Sound) {K : CMap} {C : Codes} {CT : 
 
 
 /-- A lookup of a key that no key of the entries has the normal form of finds the default. -/
-theorem mget_none {xs : List MapEntry} {d a : Value}
+theorem mget_noCls {xs : List MapEntry} {d a : Value}
     (h : ∀ e ∈ xs, canonD (entryKey e) ≠ canonD a) : mget xs d a = d := by
   have : keyCls (canonD a) xs = [] := List.filter_eq_nil_iff.mpr fun e he => by simpa using h e he
   simp [mget, this, clsVal]
@@ -135,18 +135,18 @@ theorem map_get_mget {O : Oracle} (hO : O.Sound) {k : ValK} (hk : k ≠ .other) 
       simp [mget, keyCls, clsVal, entryKey, hne]
 
 /-- A lookup of a key not of the kind of the keys of the entries finds the default. -/
-theorem mget_off {k : ValK} (hk : k ≠ .other) {xs : List MapEntry} {d a : Value}
+theorem mget_offKind {k : ValK} (hk : k ≠ .other) {xs : List MapEntry} {d a : Value}
     (hxs : ∀ a' b, MapEntry.MapEntry a' b ∈ xs → k.has a') (ha : ¬ k.has a) : mget xs d a = d :=
-  mget_none fun e he => by
+  mget_noCls fun e he => by
     obtain ⟨a', b⟩ := e
     have h' := hxs a' b he
     intro hc
     exact ha (canonD_prim_inj (isPrim_of_has hk h') hc.symm ▸ h')
 
 /-- A lookup of a key that is no key of the entries finds the default. -/
-theorem mget_nokey {xs : List MapEntry} {d a : Value} (hp : IsPrim a = true)
+theorem mget_noKey {xs : List MapEntry} {d a : Value} (hp : IsPrim a = true)
     (ha : a ∉ entryKeys xs) : mget xs d a = d :=
-  mget_none fun e he => by
+  mget_noCls fun e he => by
     obtain ⟨a', b⟩ := e
     intro hc
     exact ha (canonD_prim_inj hp hc ▸ mem_entryKeys he)
@@ -161,7 +161,7 @@ theorem mget_has {v : ValK} {xs : List MapEntry} {d : Value} (hd : v.has d)
 /-- **Maps related by their lookups (`LookRel`) have the same lookups of the keys of a kind**, where their
 keys are of it, their values of another, and the relations of keys and of values are identities on the
 values of these kinds. -/
-theorem lookRel_mget {e v : ValK} (he : e ≠ .other) (hv : v ≠ .other)
+theorem lookRel_mgetK {e v : ValK} (he : e ≠ .other) (hv : v ≠ .other)
     {Rk Rw : Value → Value → Prop} (hRk : ∀ a a', Rk a a' → e.has a → a' = a)
     (hRw : ∀ b b', Rw b b' → v.has b → b' = b)
     {xs xs' : List MapEntry} {d d' : Value}
@@ -179,7 +179,7 @@ theorem lookRel_mget {e v : ValK} (he : e ≠ .other) (hv : v ≠ .other)
     · have hc : canonD (mget xs d x) = canonD d := by
         by_contra hc; exact hA ⟨hk, hc⟩
       exact canonD_prim_inj (isPrim_of_has hv hd) hc
-    · exact mget_nokey hpx hk
+    · exact mget_noKey hpx hk
   rw [hdx]
   by_cases hB : x ∈ entryKeys xs'
   · obtain ⟨a, -, r, r'⟩ := h3 x hB
@@ -188,9 +188,9 @@ theorem lookRel_mget {e v : ValK} (he : e ≠ .other) (hv : v ≠ .other)
       subst this
       rw [hdx] at r'
       exact hRw _ _ r' hd
-    · rw [mget_off he (fun a b hm => (hxs a b hm).1) ha] at r'
+    · rw [mget_offKind he (fun a b hm => (hxs a b hm).1) ha] at r'
       exact hRw _ _ r' hd
-  · rw [mget_nokey hpx hB]
+  · rw [mget_noKey hpx hB]
     exact hRw _ _ h1 hd
 
 /-! ## Sets and maps lowered at any kind -/
@@ -336,10 +336,10 @@ theorem vk_tupSel {K : CMap} {C : Codes} {CT : DCodes} :
     exact vk_tupSel ix hk1 r hu hw
 
 /-- The kinds of collections that the guards read at any kind of their fields: sets of values of
-`keptK`, and maps of keys of `lookK` to values of `keptK`. -/
+`keptK`, and maps of keys of `lookKeyK` to values of `keptK`. -/
 def CollK.kept : CollK → Bool
   | .set e => keptK e
-  | .map e v => lookK e && keptK v
+  | .map e v => lookKeyK e && keptK v
 
 theorem collKOfM_kept : ∀ {T : Ty} {k : CollK}, collKOfM T = some k → k.kept = true
   | .MapType A B, k, h => by
@@ -396,7 +396,7 @@ theorem collSame_vk {O : Oracle} (hO : O.Sound) {K : CMap} {C : Codes} {CT : DCo
     rwa [vk_eq_kind hs r (hxs x hm)] at hy
   | map e v =>
     simp only [CollK.kept, Bool.and_eq_true] at hc
-    have hs := keptK_of_lookK hc.1
+    have hs := keptK_of_lookKeyK hc.1
     have he := keptK_ne hs
     have hv' := keptK_ne hc.2
     refine ⟨hu, fun x hx P fuel => ?_⟩
@@ -412,7 +412,7 @@ theorem collSame_vk {O : Oracle} (hO : O.Sound) {K : CMap} {C : Codes} {CT : DCo
       obtain ⟨a', b', he', ha, -⟩ := hxs' _ hm; cases he'; exact ha
     simp only [mapValParts, Option.map_some, Option.some.injEq]
     rw [map_get_mget hO he hx P fuel (fun a b hm => (hk1 a b hm).1), map_get_mget hO he hx P fuel hk2,
-      lookRel_mget he hv'
+      lookRel_mgetK he hv'
         (fun a a' r ha => vk_eq_kind hs (vk_rep.mpr ⟨a, .leaf (isLeaf_prim (isPrim_of_has he ha)), r⟩) ha)
         (fun b b' r hb => vk_eq_kind hc.2 (vk_rep.mpr ⟨b, .leaf (isLeaf_prim (isPrim_of_has hv' hb)), r⟩) hb)
         hk1 hd hl hx]

@@ -215,18 +215,18 @@ def fieldColl (p : Id) : List Param → List Param → Id → List Int → Optio
 
 /-- The kinds of the keys of the maps whose lookups the guards read: kinds that the lowering keeps, whose
 maps are never tables, so that they are related by their lookups (`LookRel`). -/
-def lookK : ValK → Bool
+def lookKeyK : ValK → Bool
   | .int | .real | .str => true
   | _ => false
 
-theorem keptK_of_lookK {k : ValK} (h : lookK k = true) : keptK k = true := by
-  cases k <;> simp_all [lookK, keptK]
+theorem keptK_of_lookKeyK {k : ValK} (h : lookKeyK k = true) : keptK k = true := by
+  cases k <;> simp_all [lookKeyK, keptK]
 
 /-- The kind of the sets and maps of a type that the guards of the typing functions whose fields are
-matched by their kinds read (`fieldCollK`): the sets of `collKOf`, and the maps of keys of `lookK` to
+matched by their kinds read (`fieldCollK`): the sets of `collKOf`, and the maps of keys of `lookKeyK` to
 values of `keptK`. -/
 def collKOfM : Ty → Option CollK
-  | .MapType A B => if lookK (valKOf A) && keptK (valKOf B) then some (.map (valKOf A) (valKOf B)) else none
+  | .MapType A B => if lookKeyK (valKOf A) && keptK (valKOf B) then some (.map (valKOf A) (valKOf B)) else none
   | T => collKOf T
 
 /-- The selection of the set or map at the positions `ix` of nested tuples of the field `g` of the
