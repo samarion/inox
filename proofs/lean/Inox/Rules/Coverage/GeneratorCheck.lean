@@ -214,6 +214,26 @@ def printedB (w v : SmtTerm → SmtTerm) (c : Clauses) (sts : List Extend.Step) 
       | .define B R => decide (__eo_to_smt B = w x.1) && decide (__eo_to_smt R = v x.2)
       | _ => false
 
+/-- The check of `PrintedInstance.MeansOk` on the meanings `ms`. -/
+def meansB (r : TermSteps) (w v : SmtTerm → SmtTerm) (ms : List (SmtTerm × SmtTerm)) : Bool :=
+  ms.all fun x =>
+    (doneDefs r.fresh).all (fun d => !decide (d.1 = w x.1) || decide (d.2 = v x.2)) &&
+    valueSortB (v x.2) && plainHead (v x.2) &&
+    match w x.1 with
+    | .UConst s _ => decide (Unreserved s)
+    | _ => false
+
+theorem meansOk_of_meansB {r : TermSteps} {I : PrintedInstance}
+    (h : meansB r I.w I.v I.run.2.clauses.meanings = true) : I.MeansOk r := by
+  unfold meansB at h
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    decide_eq_true_eq] at h
+  refine ⟨fun x hx d hd h1 => ((h x hx).1.1.1 d hd).resolve_left (not_not.mpr h1), fun x hx => (h x hx).1.1.2,
+    fun x hx => (h x hx).1.2, fun x hx => ?_⟩
+  have h2 := (h x hx).2
+  revert h2
+  cases I.w x.1 <;> simp
+
 theorem printedExp_of_printedB {w v : SmtTerm → SmtTerm} {c : Clauses} {sts : List Extend.Step}
     (h : printedB w v c sts = true) : PrintedExp w v c sts := by
   unfold printedB at h
@@ -432,6 +452,7 @@ def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String �
   decide (F.ei < (pathsOf r).eqs.length) &&
   tameB o hd F.e₀ && namesFreeB nm F.e₀ &&
   printedB I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1 I.sts &&
+  meansB r I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1.meanings &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
   decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀))
@@ -443,15 +464,16 @@ theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm 
   unfold okB at h
   simp only [Bool.and_eq_true] at h
   intro j pfx T s U hf hm
-  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.2 hm
+  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.1.2 hm
   rw [hnm j pfx T s U hf] at this; cases this
 
 theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t)
     {nm : native_String → Bool} {F : Found} (h : okB r o hd nm F = true) : (F.inst r o).Ok r := by
   unfold okB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hvs⟩, hs⟩, hterm⟩ := h
-  refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩ := h
+  refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
+    meansOk_of_meansB hmb⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs
@@ -475,7 +497,7 @@ def siteB (r : TermSteps) (o : Ops) (Fs : List Found) (cyc : List SmtTerm) (pre 
       (candsOf (startCands r) cyc pre).any fun j =>
         decide (j.1 = I.w I.start) && decide (smtHead I.lhs = smtHead j.2) && paramsB I.e.params (smtArgs j.2) &&
         allSub (fun x => decide (substSmt (I.σ j) (plainOf x) = I.v (plainOf x))) I.e₀ &&
-        decide (q.2 = substSmt (I.σ j) s.2)
+        (decide (q.2 = substSmt (I.σ j) s.2) || decide (q.2 = I.w s.2))
 
 /-- The check of the `Enables` steps of the targets that mean their calls. -/
 def enablesB (r : TermSteps) (o : Ops) (Fs : List Found) : Bool :=
@@ -517,7 +539,7 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     rcases h2 with h2 | ⟨F, hF, hk, s, hs, hbs, j, hj, ⟨⟨⟨⟨hj1, hh⟩, hpb⟩, hσ⟩, hq2⟩⟩
     · exact .inl h2
     refine .inr ⟨F.inst r o, List.mem_map_of_mem hF, s.1, s.2, hs, fun st hst => ?_, hbs, j, hj, hj1, hh, hpb,
-      fun x hx => of_decide_eq_true (allSub_sound hσ x hx), .inl hq2⟩
+      fun x hx => of_decide_eq_true (allSub_sound hσ x hx), hq2⟩
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 

@@ -60,6 +60,16 @@ abbrev PrintedInstance.sites (I : PrintedInstance) : List (SmtTerm × SmtTerm) :
 abbrev PrintedInstance.σ (I : PrintedInstance) (j : SmtTerm × SmtTerm) : List (native_String × SmtType × SmtTerm) :=
   bindParams I.e.params (smtArgs j.2)
 
+/-- **The meanings of the template are the certificate's only definitions of their symbols**: each `define` step of
+the certificate of the symbol `w x` of a meaning `(x, m)` has `v m` for its right side, a term of a value sort with
+a plain head, and `w x` is a constant with an unreserved name. These are checked on each certificate
+(`meansB`): they are what the check of merged calls reads of the definitions (`MergeDefs.dl`, `bindsOf`). -/
+structure PrintedInstance.MeansOk (r : TermSteps) (I : PrintedInstance) : Prop where
+  only : ∀ x ∈ I.run.2.clauses.meanings, ∀ d ∈ doneDefs r.fresh, d.1 = I.w x.1 → d.2 = I.v x.2
+  sort : ∀ x ∈ I.run.2.clauses.meanings, valueSortB (I.v x.2) = true
+  head : ∀ x ∈ I.run.2.clauses.meanings, plainHead (I.v x.2) = true
+  name : ∀ x ∈ I.run.2.clauses.meanings, ∃ s T, I.w x.1 = .UConst s T ∧ Unreserved s
+
 /-- **The instance is printed from its template through its views**: the generator's hypotheses, the rows of
 the template printed through `w` and `v` (`PrintedExp`), `v` a homomorphism that keeps the start, a constant, and
 the equation of the body among those of the certificate. -/
@@ -72,6 +82,29 @@ structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   start : ∃ s T, I.w I.start = .UConst s T
   eq : I.e ∈ (pathsOf r).eqs
   term : __eo_to_smt I.e.term = .eq I.lhs (plainOf I.e₀)
+  means : I.MeansOk r
+
+/-- **The first definition of the symbol of a meaning, among steps of the certificate that contain the instance's,
+is the printed meaning.** -/
+theorem PrintedInstance.Ok.dl_head {r : TermSteps} {I : PrintedInstance} (h : I.Ok r) {pre : List Extend.Step}
+    (hpre : ∀ st ∈ pre, st ∈ r.fresh) (hsts : ∀ st ∈ I.sts, st ∈ pre) (cyc : List SmtTerm) {x : SmtTerm × SmtTerm}
+    (hx : x ∈ I.run.2.clauses.meanings) :
+    ((pathsSemP (pathsOf r) cyc pre).mergeDefs.dl (I.w x.1)).head? = some (I.v x.2) := by
+  have hmem : (I.w x.1, I.v x.2) ∈ doneDefs pre := means_of_printedExp h.printed hsts x.1 x.2 hx
+  have hall : ∀ d ∈ doneDefs pre, d.1 = I.w x.1 → d.2 = I.v x.2 := by
+    intro d hd h1
+    refine h.means.only x hx d ?_ h1
+    obtain ⟨st, hst, hd⟩ := List.mem_filterMap.mp hd
+    exact List.mem_filterMap.mpr ⟨st, hpre _ hst, hd⟩
+  show (((doneDefs pre).filter fun d => decide (d.1 = I.w x.1)).map (·.2)).head? = some (I.v x.2)
+  have hin : (I.w x.1, I.v x.2) ∈ (doneDefs pre).filter fun d => decide (d.1 = I.w x.1) :=
+    List.mem_filter.mpr ⟨hmem, by simp⟩
+  have hall' : ∀ d ∈ (doneDefs pre).filter (fun d => decide (d.1 = I.w x.1)), d.2 = I.v x.2 := fun d hd =>
+    hall d (List.mem_filter.mp hd).1 (of_decide_eq_true (List.mem_filter.mp hd).2)
+  generalize (doneDefs pre).filter (fun d => decide (d.1 = I.w x.1)) = L at hin hall'
+  cases L with
+  | nil => cases hin
+  | cons d L => simp [hall' d (List.mem_cons_self)]
 
 /-- **The certificate is printed from the generator's templates through one view for each instance**: each
 instance is (`PrintedInstance.Ok`), and for each `Enables` step of a target that means its calls, each

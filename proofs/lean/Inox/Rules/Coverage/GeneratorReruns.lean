@@ -33,8 +33,6 @@ open SmtEval Smtm Inox.Fresh Sites
 special. -/
 structure CallHyp (o : Ops) : Prop extends Hyp o where
   specialIte : ∀ c x y, o.special (.ite c x y) = false
-  specialOr : ∀ x y, o.special (.or x y) = false
-  specialAnd : ∀ x y, o.special (.and x y) = false
   guardLets : GuardKeepsLets o
   fnShaped : FnCallsShaped o
 
