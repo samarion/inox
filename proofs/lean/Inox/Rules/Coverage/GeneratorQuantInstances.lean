@@ -336,18 +336,79 @@ theorem QuantInstance.sites_msite {Q : QuantInstance} (hO : Hyp Q.o) {A : SmtTer
 
 /-! ## The `Enables` steps, with the quantifiers' instances -/
 
-/-- **The merged sites of a quantifier's instance are accepted**: `MergedSiteOk` for a site of the instance that the
-blocker and the call print, with no activating call. -/
-def QuantMergedSiteOk (r : TermSteps) (Q : QuantInstance) : Prop :=
+/-- **A template printed through views**, of a function's body or of a quantifier's instance: what the acceptance of
+its merged sites reads. `act r pre q fi` says how the call `q` of a candidate is that of the site's call `fi`: for a
+body, through the arguments of a call that the steps `pre` activate (`PrintedInstance.template`); for a quantifier's
+instance, whose start is the blocker of its matcher or counterexample, through the naming view
+(`QuantInstance.template`). -/
+structure PrintedTemplate where
+  o : Ops
+  w : SmtTerm → SmtTerm
+  v : SmtTerm → SmtTerm
+  start : SmtTerm
+  e₀ : SmtTerm
+  clauses : Clauses
+  sites : List (SmtTerm × SmtTerm)
+  sts : List Extend.Step
+  act : TermSteps → List Extend.Step → SmtTerm → SmtTerm → Prop
+
+/-- The template of a function's instance, activated by a call of the steps before the target at the arguments of
+which the body's conditions are those of the expanding view. -/
+def PrintedInstance.template (I : PrintedInstance) : PrintedTemplate where
+  o := I.o
+  w := I.w
+  v := I.v
+  start := I.start
+  e₀ := I.e₀
+  clauses := I.run.2.clauses
+  sites := I.sites
+  sts := I.sts
+  act r pre q fi := ∃ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start ∧
+    smtHead I.lhs = smtHead j.2 ∧ paramsB I.e.params (smtArgs j.2) = true ∧
+    (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
+    (q = substSmt (I.σ j) fi ∨ q = I.w fi)
+
+/-- The template of a quantifier's instance: no call activates it, and the candidate is the site's call through the
+naming view. -/
+def QuantInstance.template (Q : QuantInstance) : PrintedTemplate where
+  o := Q.o
+  w := Q.w
+  v := Q.v
+  start := Q.start
+  e₀ := Q.e₀
+  clauses := Q.clauses
+  sites := Q.sites
+  sts := Q.sts
+  act _ _ q fi := q = Q.w fi
+
+/-- **The merged sites of a printed template are accepted**: for each `Enables` step of a target that means its
+calls, each blocker `b`, each candidate call `q` and each site of the template that the blocker and the call print
+(through `act`), at the merged site (`MSite`), `reachedBy` finds `q` under any literals that extend those of `b`
+without a clash, or the check of merged calls accepts `q` under the literals of `b` (`MergedAt`). It is
+`MergedSiteOk` for the functions' instances (`mergedSiteOk_iff`) and `QuantMergedSiteOk` for the quantifiers'. -/
+def MergedSiteT (r : TermSteps) (T : PrintedTemplate) : Prop :=
   ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
-    ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ g fi, (g, fi) ∈ Q.sites →
-      (∀ st ∈ Q.sts, st ∈ pre) → __eo_to_smt b = Q.w g → q.2 = Q.w fi →
+    ∀ b ∈ bs, ∀ q ∈ startCands r, q.1 = __eo_to_smt c → ∀ g fi, (g, fi) ∈ T.sites →
+      (∀ st ∈ T.sts, st ∈ pre) → __eo_to_smt b = T.w g → T.act r pre q.2 fi →
       let p := pathsSemP (pathsOf r) (semTargets r) pre
-      MSite Q.o Q.start Q.e₀ Q.clauses g fi →
+      MSite T.o T.start T.e₀ T.clauses g fi →
         (∀ K', (∀ l ∈ p.withNorm (p.under (__eo_to_smt b)), l ∈ K') → clashK K' = false →
           reachedBy p.eqs p.base p.alls ((candsOf (startCands r) (semTargets r) pre) ++
             (candsOf (startCands r) (semTargets r) pre).map fun j => (j.1, p.normCall j.2)) K' q.2 = true) ∨
         MergedAt (condSrcOf r) p (candsOf (startCands r) (semTargets r) pre) (p.withNorm (p.under (__eo_to_smt b))) q.2
+
+/-- `MergedSiteOk` is `MergedSiteT` of the function's template. -/
+theorem mergedSiteOk_iff {r : TermSteps} {I : PrintedInstance} : MergedSiteOk r I ↔ MergedSiteT r I.template := by
+  constructor
+  · intro h pre c bs post he hc b hb q hq hqc g fi hs hsts hbg ha _ hms
+    obtain ⟨j, hj, hj1, hh, hpb, hσ, hq2⟩ := ha
+    exact h pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 hms
+  · intro h pre c bs post he hc b hb q hq hqc g fi hs hsts hbg j hj hj1 hh hpb hσ hq2 _ hms
+    exact h pre c bs post he hc b hb q hq hqc g fi hs hsts hbg ⟨j, hj, hj1, hh, hpb, hσ, hq2⟩ hms
+
+/-- **The merged sites of a quantifier's instance are accepted**: `MergedSiteT` of its template, with no
+activating call. -/
+abbrev QuantMergedSiteOk (r : TermSteps) (Q : QuantInstance) : Prop := MergedSiteT r Q.template
 
 /-- What the generator's theorems ask of a quantifier's instance beyond `QuantInstance.Ok`: the hypotheses of the
 runs of merged arguments and of the replacements of lets, the fresh numbers above those of the body, enough fuel,
