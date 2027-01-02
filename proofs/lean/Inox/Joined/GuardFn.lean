@@ -53,20 +53,22 @@ variable [FunTyping] [FunCodes]
 lowered to by those of their fields (`kind_onto`). -/
 theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
+    {fe : FunctionEquality} {C : Codes} {CT : DCodes} {Cd : Vals}
     (hrp : C.Plain) (hdat : ∀ v, Cd.data v)
     (hcoll : CollOfHas O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT Cd (L.sig R).clSorts)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
-    (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
+    (hW : ∀ v' a c s' E', (L.sig R).wraps a = some (c, s') →
+      O.has_type (programWithR (dataOf r) Rf eqs extra fe) E' v' (.ADTType s' []) = true →
+      ∃ i, v' = .ADTV c [] [.IntV i])
     (n : Nat) :
     DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE
       (L.sig R).eqSorts (L.ontoKf R r) L.μ n :=
   kind_onto (E := (L.sig R).eqSorts) hO hTW hrp hdat (kindsF_link hkf) (dataTyF_link hrm) hfn hK
     (ElCtors.fo (link_elKinds L R)) foA_spec
     (fun _ _ _ h => ⟨(ontoKf_spec h).2.2.2, (ontoKf_spec h).2.2.1⟩) (fun a c s h1 h2 E w hw => by
-      obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
+      obtain ⟨i, rfl⟩ := hW w a c s E (by simp only [Link.sig, h1, h2]) hw
       exact ⟨i, [], rfl⟩) ⟨_, fun s Us _ hd => ontoKf_cl hd, hcoll⟩ n
 
 /-- `DataRight` of the datatypes of `kf`, for those of `rightKf` (`kind_right`). -/
@@ -84,7 +86,7 @@ theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
       (L.rightKf R r) L.μ n :=
   have hEl := link_elKinds L R
   kind_right (E := (L.sig R).eqSorts) (Q := L.kfP R) hO hTW hrp (kindsF_link hkf)
-    (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hcoll hK hrm hfn hkf hU) hfn hK hEl.fo foA_spec
+    (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hcoll hK hrm hfn hkf hU.wrap) hfn hK hEl.fo foA_spec
     (fun _ _ hd _ => (kfOk_spec hkf hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
     (fun _ _ _ _ hks hs => kfP_keys hkf hks hs)
     (fun _ _ _ h => (rightKf_spec h).2.2) n

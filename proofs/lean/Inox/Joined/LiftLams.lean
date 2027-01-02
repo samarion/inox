@@ -77,16 +77,40 @@ def defsIn (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) :
     | some d => d :: defsIn tups ds n d.2
     | none => []
 
+/-- The definitions of `r` of the constants of the term `u`, as `defsIn` gives them, where only these are translated. -/
+def liftDefs (tups : List native_String) (ds : List (native_String × Term × Term)) (u : SmtTerm) :
+    List (SmtTerm × SmtTerm) := go 1000 u
+where
+  go : Nat → SmtTerm → List (SmtTerm × SmtTerm)
+  | 0, _ => []
+  | n + 1, u => (fvE (Inox.Bridge.backG tups {} [] u)).eraseDups.flatMap fun z =>
+    match ds.lookup (nm z) with
+    | some (k, rhs) =>
+      let rhs := __eo_to_smt rhs
+      (__eo_to_smt k, rhs) :: go n rhs
+    | none => []
+
+/-- The constants that the steps of `r` define, with their names and definitions. -/
+def namedDefs (r : TermSteps) : List (native_String × Term × Term) :=
+  r.fresh.filterMap fun
+    | .define k rhs => (asConst (__eo_to_smt k)).map fun c => (c.1, k, rhs)
+    | _ => none
+
 /-- The arguments of an application of a constant to any terms. -/
 def liftArgs : Term → Option (List Term)
   | .Apply f a => (liftArgs f).map (· ++ [a])
   | .UConst _ _ => some []
   | _ => none
 
+/-- Whether `t` applies the constant `f` to `n` terms. -/
+def appliesB (f : native_String) : Nat → Term → Bool
+  | n + 1, .Apply g _ => appliesB f n g
+  | 0, c@(.UConst _ _) => headOf (__eo_to_smt c) == some f
+  | _, _ => false
+
 /-- The calls of `f` with `n` arguments in `t`. -/
 def liftCallsIn (f : native_String) (n : Nat) : Term → List Term
-  | t@(.Apply g a) => (if headOf (__eo_to_smt t) == some f && (liftArgs t).any (·.length == n) then [t] else []) ++
-      liftCallsIn f n g ++ liftCallsIn f n a
+  | t@(.Apply g a) => (if appliesB f n t then [t] else []) ++ liftCallsIn f n g ++ liftCallsIn f n a
   | _ => []
 
 /-- The constants of what the lambda `c` captures and the equation of its applications that reads
@@ -134,9 +158,7 @@ the function lifts, and otherwise in the place of the terms of the captures in t
 lambda, which may have them also where the body doesn't read the captures. The bodies read the
 variables of the query as variables (`lamEqs`): one may name another lambda. -/
 def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
-  let ds := r.fresh.filterMap fun
-    | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
-    | _ => none
+  let ds := namedDefs r
   let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
   let vars := (varsOf r.tuples (fnVars r.tuples r.fns) S r.query).map Prod.fst
   -- the equations for any values of what the lambdas capture, at the values that they capture
@@ -163,7 +185,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
         term := replaceAll (ts.zip ks) e.term
         source := e.source.map (replaceAll (ts.zip ks))
         locals := ids ++ vars }
-      defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
+      defs := (us.flatMap fun u => liftDefs tups ds (__eo_to_smt u)).dedup
       places := ((placeConds r c).map fun ts =>
         ts.map fun t => __eo_to_smt (replaceAll (us.zip ks) t)).filter (!·.isEmpty) }
     let l := lift e us
@@ -195,7 +217,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
           term := replaceAll (d.args.zip ks) e.term
           source := e.source.map (replaceAll (d.args.zip ks))
           locals := ids ++ vars }
-        defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
+        defs := (us.flatMap fun u => liftDefs tups ds (__eo_to_smt u)).dedup
         places := [] }))
 
 /-- A function that lifts a lambda of the input, with the lets around the lambda, its parameters and

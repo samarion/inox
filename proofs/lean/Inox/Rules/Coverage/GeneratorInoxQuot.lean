@@ -21,12 +21,13 @@ its equivalence, and whether the equivalence quantifies (`quantifyingEquivalence
 - a call typed by truth (`truthOf`) whether or not its function is unfolded: the equivalence of a quotient is typed
   by truth where its result type is refined, but it has no definition among `heads`.
 
-`inoxOpsQ_hyp` proves what of `Sites.Hyp` holds in general. Four fields don't hold for real quotients, and are its
+`inoxOpsQ_hyp` proves what of `Sites.Hyp` holds in general. Five fields don't hold in general for real quotients, and are its
 premises:
 
 - `noQuotArg` and `noClass`: the source reads representatives and builds values of quotient sorts. These are the
   cases of `rec` that the reach proofs leave out (a gap).
 - `truthCall`: an equivalence that is typed by truth is no call that the generator unfolds.
+- `truthLets`: the refinements have no lets.
 - `truthPlain`: the refinement of an equivalence calls functions (`∀ x. treeGet x b1 = treeGet x b2` in MergeSort2).
 
 And `inoxOpsQ_replHyp` needs that replacing the mark of a let by its symbol keeps the sorts of equations.
@@ -173,27 +174,33 @@ end InoxQuot
 
 open InoxQuot in
 /-- **What `Sites.Hyp` needs of Inox's operations with quotient sorts.** Where the selectors of representatives and the
-functions of equivalences are terms without operands that are no calls that the generator unfolds (`hsel`, `heqv`), and
-each quotient sort has a term (`hwit`), every field holds but three, which are premises:
+functions of equivalences are terms without operands that are no calls that the generator unfolds (`hsel`, `heqv`),
+every field holds but five, which are premises:
 
 - `hnoArg`, `hnoCls`: the source reads no representative and builds no value of a quotient sort. These are the cases of
   `rec` that the reach proofs leave out;
 - `hplain`: the refinements of the calls typed by truth have no calls and no lets. It fails where a refinement calls a
-  function, as an equivalence that compares the values of a function does (`∀ x. treeGet x b1 = treeGet x b2`).
-
-`truthCall` holds: what is typed by truth is a call or an equivalence of a quotient sort. -/
+  function, as an equivalence that compares the values of a function does (`∀ x. treeGet x b1 = treeGet x b2`);
+- `hlets`: those refinements have no lets;
+- `hcall`: what is typed by truth is a call. It fails for the equivalence of a quotient sort, which Inox types by truth
+  but has no definition to unfold. Weakening `Hyp.truthCall` to allow it breaks `spec_recTruth_free` and the case of
+  a term typed by truth in the reach proofs, which use that such a term is a call. -/
 theorem inoxOpsQ_hyp (heads : List (native_String × Nat)) (refs : Refs) (quots : Quots)
     (hsel : ∀ q ∈ quots, argsOf q.sel = [] ∧ bodiesOf q.sel = [] ∧
       ∀ x, (inoxOps heads refs).call (.Apply q.sel x) = false)
     (heqv : ∀ q ∈ quots, argsOf q.eqv = [] ∧ bodiesOf q.eqv = [] ∧ ∀ x y,
       (inoxOps heads refs).call (.Apply q.eqv x) = false ∧ (inoxOps heads refs).call (.Apply (.Apply q.eqv x) y) = false)
-    (hwit : ∀ q ∈ quots, ∃ a, __smtx_typeof a = q.sort)
     (hnoArg : ∀ t, quotArgOf quots t = none) (hnoCls : ∀ t, classOfQ quots t = none)
     (hplain : ∀ t h f, (inoxOpsQ heads refs quots).truthOf t = some (h, f) →
       Free (fun s => (inoxOps heads refs).call s = true ∨ (letVarOf s).isSome) h ∧
-      Free (fun s => (inoxOps heads refs).call s = true ∨ (letVarOf s).isSome) f) :
+      Free (fun s => (inoxOps heads refs).call s = true ∨ (letVarOf s).isSome) f)
+    (hlets : ∀ t h f, (inoxOpsQ heads refs quots).truthOf t = some (h, f) →
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) h ∧
+      Free (fun s => (letVarOf s).isSome = true ∨ (letOf s).isSome = true) f)
+    (hcall : ∀ t, ((inoxOpsQ heads refs quots).truthOf t).isSome = true → (inoxOps heads refs).call t = true) :
     Hyp (inoxOpsQ heads refs quots) :=
-  have h := inoxOps_hyp heads (fun _ => none) (fun _ _ _ hn => by
+  have h := inoxOps_hyp heads (fun _ => none) (fun _ x => x) (fun _ _ _ hn => by
+    simp only [inoxOps] at hn; split at hn <;> (try split at hn) <;> (try split at hn) <;> simp_all) (fun _ _ _ hn => by
     simp only [inoxOps] at hn; split at hn <;> (try split at hn) <;> (try split at hn) <;> simp_all)
   { callApp := h.callApp
     callHead := h.callHead
@@ -231,26 +238,8 @@ theorem inoxOpsQ_hyp (heads : List (native_String × Nat)) (refs : Refs) (quots 
       · exact refsAt_app ht
       · cases ht
     truthPlain := hplain
-    truthCall := fun t ht => by
-      simp only [inoxOpsQ] at ht
-      split at ht
-      · rename_i hc
-        rcases Bool.or_eq_true _ _ ▸ hc with hc | hc
-        · exact .inl hc
-        · right
-          match t, hc with
-          | .Apply (.Apply f r1) r2, hc =>
-            simp only [eqvAppB, List.any_eq_true] at hc
-            obtain ⟨q, hq, hf⟩ := hc
-            obtain ⟨a, ha⟩ := hwit q hq
-            refine ⟨.eq a a, r1, r2, ?_, ?_⟩
-            · show (quotOf quots (__smtx_typeof a)).isSome = true
-              rw [ha]
-              cases h' : quotOf quots q.sort <;> simp_all
-            · show _ = SmtTerm.Apply (.Apply (((quotOf quots (__smtx_typeof a)).map (·.eqv)).getD _) r1) r2
-              rw [ha]
-              cases h' : quotOf quots q.sort <;> simp_all
-      · cases ht
+    truthCall := hcall
+    truthLets := hlets
     noQuotArg := hnoArg
     noClass := hnoCls
     noInv := h.noInv
@@ -266,11 +255,10 @@ theorem inoxOpsQ_replHyp (heads : List (native_String × Nat)) (refs : Refs) (qu
     (hq : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true → (∃ s U, bd = .UConst s U) →
       (eqQuot quots t).isSome = false → (eqQuot quots (replaceT m bd n t)).isSome = false)
     (htr : ∀ (m bd : SmtTerm) (n : Nat) (t : SmtTerm), (letVarOf m).isSome = true → (∃ s U, bd = .UConst s U) →
-      ((inoxOpsQ heads refs quots).truthOf t).isSome = false →
+      Headless (inoxOpsQ heads refs quots) bd → ((inoxOpsQ heads refs quots).truthOf t).isSome = false →
       ((inoxOpsQ heads refs quots).truthOf (replaceT m bd n t)).isSome = false) :
     ReplHyp (inoxOpsQ heads refs quots) :=
-  have h := inoxOps_replHyp heads (fun _ => none) fun m bd n t _ _ _ => by
-    simp only [inoxOps]; split <;> (try split) <;> (try split) <;> simp
+  have h := inoxOps_replHyp heads (fun _ => none) (fun _ x => x)
   { specialRepl := h.specialRepl
     quotRepl := hq
     truthRepl := htr }

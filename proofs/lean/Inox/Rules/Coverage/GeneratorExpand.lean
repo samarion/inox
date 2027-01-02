@@ -279,7 +279,7 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
       clashK K = true ∨ MergedAt sc (pathsSemP p0 cyc done) J K q.2 ∨
         ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next fuel : Nat)
           (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧ genFuel e₀ ≤ fuel ∧
+          Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧ Sites.FuelOk o e₀ fuel ∧
           ((NoCall o e₀ ∧ LetsOk o e₀) ∨ (Tame o e₀ ∧ Deep e₀)) ∧
           PrintedExp w v (genBody o start call e₀ failing next fuel).1 sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o fuel start [] e₀ none).run { next }).1

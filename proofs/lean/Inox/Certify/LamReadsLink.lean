@@ -281,7 +281,7 @@ theorem argRel_of (hO : O.Sound) (hTW : O.TypingWF R.program) (hS : Inox.Quotien
       ⟨by rw [Inox.Lowered.shapeT_kindTy h1]; exact Inox.Quotient.hasS_of_boolRep (H.hyps.bools h3 hv),
         Inox.Quotient.pos_of_hasE hTW hO hS (hasE_of_has H.typedKinds H.typedTys (fun _ h => h) h1 h2 hv) h6
           (stored_of_has (fun _ h => h) h1 h2 hv)⟩
-    refine (Inox.Quotient.argRel_data (Inox.Joined.dataT_kindTy k) (Inox.Quotient.adtCmp_of_cmpT h6)).2
+    refine (Inox.Quotient.argRel_data (Inox.Joined.fnFree_kindTy k) (Inox.Quotient.adtCmp_of_cmpT h6)).2
       ⟨good x hx, good y hy, ?_⟩
     rcases h with rfl | ⟨-, h⟩
     · exact Inox.Quotient.veq_refl hO H.hyps.laws.bool (H.hyps.bools h3 hx)

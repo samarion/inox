@@ -267,7 +267,7 @@ structure Found where
 instance : Inhabited Equation := ⟨{ term := default, args := [], params := [] }⟩
 
 /-- The instance that `F` describes, with the generator's operations `o`. -/
-def Found.inst (r : TermSteps) (o : Ops) (F : Found) : PrintedInstance where
+def Found.inst (r : TermSteps) (o : Ops) (fu : SmtTerm → Nat) (F : Found) : PrintedInstance where
   o := o
   w := substSmt F.σw
   v := substSmt F.σv
@@ -279,6 +279,7 @@ def Found.inst (r : TermSteps) (o : Ops) (F : Found) : PrintedInstance where
   sts := r.fresh.take F.k
   e := (pathsOf r).eqs.getD F.ei default
   lhs := F.lhs
+  fuel := fu F.e₀
 
 set_option linter.internalConstructors false in
 /-- No constant of `t` has a name that `nm` tells (where `mentionsName` looks). -/
@@ -446,13 +447,14 @@ theorem namesFree_of_namesFreeB {nm : native_String → Bool} {s : native_String
       | (rcases hm with hm | hm | hm <;> exact namesFree_of_namesFreeB _ (by simp_all) hm)
 termination_by t => sizeOf t
 
-/-- The check of `PrintedInstance.Ok` but for `Hyp`. -/
-def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (F : Found) : Bool :=
-  let I := F.inst r o
+/-- The check of `PrintedInstance.Ok` but for `Hyp` and the fuel, at the fuel `fu e₀`. -/
+def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (fu : SmtTerm → Nat) (F : Found) :
+    Bool :=
+  let I := F.inst r o fu
   decide (F.ei < (pathsOf r).eqs.length) &&
   tameB o hd F.e₀ && namesFreeB nm F.e₀ &&
-  printedB I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1 I.sts &&
-  meansB r I.w I.v (mergedMeanings (genBody o F.start F.call F.e₀ F.failing F.next).1) &&
+  printedB I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next (fu F.e₀)).1 I.sts &&
+  meansB r I.w I.v (mergedMeanings (genBody o F.start F.call F.e₀ F.failing F.next (fu F.e₀)).1) &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
   decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀)) &&
@@ -460,7 +462,7 @@ def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String �
 
 /-- Where `nm` tells every fresh name, the check gives that the body mentions none. -/
 theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm : native_String → Bool}
-    (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {F : Found} (h : okB r o hd nm F = true) :
+    (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {fu : SmtTerm → Nat} {F : Found} (h : okB r o hd nm fu F = true) :
     FreshBelow o F.next F.e₀ := by
   unfold okB at h
   simp only [Bool.and_eq_true] at h
@@ -469,13 +471,14 @@ theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm 
   rw [hnm j pfx T s U hf] at this; cases this
 
 theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t)
-    {nm : native_String → Bool} {F : Found} (h : okB r o hd nm F = true) : (F.inst r o).Ok r := by
+    {nm : native_String → Bool} {fu : SmtTerm → Nat} {F : Found} (h : okB r o hd nm fu F = true)
+    (hfu : FuelOk o F.e₀ (fu F.e₀)) : (F.inst r o fu).Ok r := by
   unfold okB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hterm⟩, hwv⟩ := h
   refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm,
     meansOk_of_meansB (by rw [← mergedMeanings_genBody]; exact hmb),
-    fun x hx => of_decide_eq_true (allSub_sound hwv x hx), Nat.le_refl _⟩
+    fun x hx => of_decide_eq_true (allSub_sound hwv x hx), hfu⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
     exact key _ hs
@@ -487,12 +490,12 @@ theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
 the literals under `b` clash, or `b` is the image of the blocker of a site of an instance printed before the step,
 whose activation is that of a call `j` that the steps before activate, the view being the substitution of the
 arguments of `j` on the body, and `q` the site's call with them. -/
-def siteB (r : TermSteps) (o : Ops) (Fs : List Found) (cyc : List SmtTerm) (pre : List Extend.Step) (i : Nat)
+def siteB (r : TermSteps) (o : Ops) (fu : SmtTerm → Nat) (Fs : List Found) (cyc : List SmtTerm) (pre : List Extend.Step) (i : Nat)
     (b : Eo.Term) (q : SmtTerm × SmtTerm) : Bool :=
   let p := pathsSemP (pathsOf r) cyc pre
   clashK (p.withNorm (p.under (__eo_to_smt b))) ||
   Fs.any fun F =>
-    let I := F.inst r o
+    let I := F.inst r o fu
     decide (F.k ≤ i) &&
     I.sites.any fun s =>
       decide (__eo_to_smt b = I.w s.1) &&
@@ -502,13 +505,13 @@ def siteB (r : TermSteps) (o : Ops) (Fs : List Found) (cyc : List SmtTerm) (pre 
         (decide (q.2 = substSmt (I.σ j) s.2) || decide (q.2 = I.w s.2))
 
 /-- The check of the `Enables` steps of the targets that mean their calls. -/
-def enablesB (r : TermSteps) (o : Ops) (Fs : List Found) : Bool :=
+def enablesB (r : TermSteps) (o : Ops) (fu : SmtTerm → Nat) (Fs : List Found) : Bool :=
   let cyc := semTargets r
   (List.range r.fresh.length).all fun i =>
     match r.fresh[i]? with
     | some (.enables c bs) =>
       !isCyc cyc c || bs.all fun b => (startCands r).all fun q =>
-        !decide (q.1 = __eo_to_smt c) || siteB r o Fs cyc (r.fresh.take i) i b q
+        !decide (q.1 = __eo_to_smt c) || siteB r o fu Fs cyc (r.fresh.take i) i b q
     | _ => true
 
 /-! ## The calls that the generator keeps -/
@@ -802,19 +805,20 @@ theorem keptWays_of_keptWaysB {o : Ops} {e₀ : SmtTerm} (h : keptWaysB o e₀ =
     fun a ha fs => keep_of_keepOpB fs (hk a ha), unmarked_of_unmarkedB hu⟩
 
 /-- **The check of `PrintedThroughViews`** on the instances `Fs`, and of the depth of their conditions. -/
-def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
-    Bool :=
-  Fs.all (okB r o hd nm) && enablesB r o Fs && Fs.all (deepB ·.e₀)
+def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (fu : SmtTerm → Nat)
+    (Fs : List Found) : Bool :=
+  Fs.all (okB r o hd nm fu) && enablesB r o fu Fs && Fs.all (deepB ·.e₀)
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
+    {fu : SmtTerm → Nat} (h : printedCheckOn r o hd nm fu Fs = true) (hfu : ∀ F ∈ Fs, FuelOk o F.e₀ (fu F.e₀)) :
+    PrintedThroughViews r (Fs.map (Found.inst r o fu)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hok, hen⟩, -⟩ := h
   refine ⟨fun I hI => ?_, fun pre c bs post hfr hc b hb q hq hqc => ?_⟩
   · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact ok_of_okB hO hhd (hok F hF)
+    exact ok_of_okB hO hhd (hok F hF) (hfu F hF)
   · have hi : pre.length < r.fresh.length := by rw [hfr]; simp
     have hget : r.fresh[pre.length]? = some (.enables c bs) := by rw [hfr]; simp
     have hpre : r.fresh.take pre.length = pre := by rw [hfr]; simp
@@ -830,7 +834,7 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h2
     rcases h2 with h2 | ⟨F, hF, hk, s, hs, hbs, j, hj, ⟨⟨⟨⟨hj1, hh⟩, hpb⟩, hσ⟩, hq2⟩⟩
     · exact .inl h2
-    refine .inr ⟨F.inst r o, List.mem_map_of_mem hF, s.1, s.2, hs, fun st hst => ?_, hbs, j, hj, hj1, hh, hpb,
+    refine .inr ⟨F.inst r o fu, List.mem_map_of_mem hF, s.1, s.2, hs, fun st hst => ?_, hbs, j, hj, hj1, hh, hpb,
       fun x hx => of_decide_eq_true (allSub_sound hσ x hx), hq2⟩
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
@@ -840,12 +844,12 @@ its instances are accepted (`MergedSitesOk`). -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true)
-    (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hR : ArgRunHyp o)
+    {fu : SmtTerm → Nat} (h : printedCheckOn r o hd nm fu Fs = true) (hfu : ∀ F ∈ Fs, FuelOk o F.e₀ (fu F.e₀))
+    (hm : MergedSitesOk r (Fs.map (Found.inst r o fu))) (hR : ArgRunHyp o)
     (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
-  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) hm (fun I hI => by
+  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h hfu) hm (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hR) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
@@ -864,11 +868,11 @@ branches (`CallHyp.argRunHyp`). -/
 theorem CallHyp.enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : CallHyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
     (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
-    (h : printedCheckOn r o hd nm Fs = true)
-    (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hRp : LetsTame.ReplHyp o) :
+    {fu : SmtTerm → Nat} (h : printedCheckOn r o hd nm fu Fs = true) (hfu : ∀ F ∈ Fs, FuelOk o F.e₀ (fu F.e₀))
+    (hm : MergedSitesOk r (Fs.map (Found.inst r o fu))) (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
-  Sites.enablesSemBP_of_checkOn hO.toHyp hhd hnm h hm (hO.argRunHyp hRp) hRp
+  Sites.enablesSemBP_of_checkOn hO.toHyp hhd hnm h hfu hm (hO.argRunHyp hRp) hRp
 
 /-! ## The search for the instances
 
@@ -990,12 +994,13 @@ the symbols that may be the functions of calls, and the equations `ls` with ever
 read through `__eo_to_smt`). -/
 def printedCheck (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (ls : List SmtTerm := []) :
     Bool :=
-  printedCheckOn r o hd nm (findAll r o ls)
+  printedCheckOn r o hd nm genFuel (findAll r o ls)
 
+/-- At the model's fuel, where the refinements have no calls (`Hyp.truthPlain`). -/
 theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} {ls : List SmtTerm} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} (h : printedCheck r o hd nm ls = true) :
-    PrintedThroughViews r ((findAll r o ls).map (Found.inst r o)) :=
-  printedThroughViews_of_checkOn hO hhd h
+    PrintedThroughViews r ((findAll r o ls).map (Found.inst r o genFuel)) :=
+  printedThroughViews_of_checkOn hO hhd h fun _ _ => fuelOk_plain hO (Nat.le_refl _)
 
 end Sites
 

@@ -9,6 +9,7 @@ public import Inox.LocalTyping
 public import Inox.Joined.Witnesses
 public import Inox.Joined.LiftLams
 public import Inox.Joined.Typings
+public import Inox.Joined.TypingsKind
 public import Inox.Joined.DataKinds
 public import Inox.Joined.AlphaTypes
 public import Inox.Joined.RefinedVars
@@ -6243,14 +6244,12 @@ def guardedLams (R : InputRead) (r : TermSteps) : List (Id × List Param × Expr
   (Rf.zip Qc).flatMap fun (q, q') => (pairs 1000 q (dropPremises 100 q')).lams
 
 /-- The expression of the input that the term `u` of the query may have the value of (`unlink`), where the constants that
-`r` defines and that the link relates to no variable stand for their definitions, `n` deep. -/
-def termExpr (R : InputRead) (r : TermSteps) (L : Link) (n : Nat) (u : Smtm.SmtTerm) : Expr :=
-  let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
-  let ds := r.fresh.filterMap fun
-    | .define k rhs => (asConst (__eo_to_smt k)).map fun c => (idOf c.1, Inox.Bridge.backG tups {} [] (__eo_to_smt rhs))
-    | _ => none
+`ds` defines and that the link relates to no variable stand for their definitions, `n` deep. -/
+def termExpr (R : InputRead) (L : Link) (tups : List SmtEval.native_String)
+    (ds : List (SmtEval.native_String × Eo.Term × Eo.Term)) (n : Nat) (u : Smtm.SmtTerm) : Expr :=
   let e := n.fold (init := Inox.Bridge.backG tups {} [] u) fun _ _ e =>
-    match (fvE e).eraseDups.filterMap fun z => if (L.pre z).isSome then none else (ds.lookup z).map (z, ·) with
+    match (fvE e).eraseDups.filterMap fun z => if (L.pre z).isSome then none else
+        (ds.lookup (nm z)).map fun d => (z, Inox.Bridge.backG tups {} [] (__eo_to_smt d.2)) with
     | [] => e
     | σ => (substExE σ e).getD e
   unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf (fun _ => none) (fun _ => false) 1000 e
@@ -6259,14 +6258,17 @@ def termExpr (R : InputRead) (r : TermSteps) (L : Link) (n : Nat) (u : Smtm.SmtT
 constants as the calls of the functions that lift them: with these constants, and with the expressions of the values
 (`termExpr`) in the places of the variables that they capture. -/
 def liftedAt (R : InputRead) (r : TermSteps) (L : Link) (lifted : List Lifted) : List (Id × List Param × Expr) :=
-  if lifted.isEmpty then [] else r.fresh.filterMap fun
+  if lifted.isEmpty then [] else
+  let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
+  let defs := namedDefs r
+  r.fresh.filterMap fun
     | .define k rhs => do
       let (y, _) ← asConst (__eo_to_smt k)
       let us ← callArgs rhs
       let f ← headOf (__eo_to_smt rhs)
       let (_, ds, ps, b, xs) ← lifted.find? fun l => nm l.1 == f
       if us.length != xs.length then failure
-      let b ← substExE ((xs.zip us).map fun ((x, _), u) => (x, termExpr R r L 20 (__eo_to_smt u))) (letsE ds b)
+      let b ← substExE ((xs.zip us).map fun ((x, _), u) => (x, termExpr R L tups defs 20 (__eo_to_smt u))) (letsE ds b)
       some (idOf y, ps, b)
     | _ => none
 
@@ -7391,19 +7393,6 @@ theorem wa_not_unint {R : InputRead} {r : TermSteps} {L : Link}
   intro p hp he
   obtain ⟨-, -, -, -, -, -, -, hυ, -⟩ := waCheck_spec (hwa p hp)
   exact hυ _ hm he.symm
-/-- The typing functions of the link are those of their instances (`typFnOk`), or next to quotients those that
-`Inox.Certify.typFnsQuotCheck` accepts, defined by equations of the certificate, and the typing symbols and the free functions answered by
-uninterpreted functions of the link are those that `tysCheck`, `gfCheck` and `ukCheck` accept. -/
-def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  let M := keptPairs R L (linkProgram R r L) L.sortPairs
-  (L.quots.isSome || L.typSyms.isEmpty && typFnOk R L (linkProgram R r L) M L.typFns) &&
-    ((L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
-        L.invSorts.all (invSortOk R L (linkProgram R r L) M)) &&
-      (L.tysAll.all (tysCheck R r L) &&
-        (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L) &&
-          (decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L) &&
-            (decide (L.uk.map (·.2.2)).Nodup && L.uk.all (ukCheck R r L))))))
-
 /-- The code of the lambda `ps ↦ b` that the link names. -/
 def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=
   let is (ps' : List Param) (b' : Expr) :=
@@ -7956,6 +7945,54 @@ def Link.freeElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (
       L.sortTyped R r T && ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
         (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)) T
   then (L.fnK R T).map fun k => (lowTy L.τs L.μ T, k) else none
+
+/-- The typing functions of `Link.typFnsK` are those whose fields match by their kinds (`typFnEntryK`, with the
+types that need no guard of `Link.freeElem`), defined by equations of the certificate, of distinct datatypes of
+Logos, none of which is one of the pairs of sorts, of the typing functions of `typFns` or of the sorts with
+invariants that guard their quantifiers (`invSorts`). -/
+def typFnsKOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let Q := linkProgram R r L
+  let M := keptPairs R L Q L.sortPairs
+  L.typFnsK.all (typFnEntryK R L Q (L.freeElem R r) (L.typFns ++ L.typFnsK)) &&
+    decide ((L.typFnsK.map (·.2.2)).Nodup) &&
+    L.typFnsK.all fun (_, g, s') => r.equations.any (fun e => (sigOf e).name == g) &&
+      !M.any (·.2.2 == s') && !L.typFns.any (·.2.2 == s') && !L.invSorts.any (·.2.2 == s')
+
+/-- The link with the typing functions of `Link.typFnsK`: those of the certificate (`typingFunNames`) at the
+datatypes of the quantifiers of the input that `typFnOk` doesn't accept and whose fields match by their kinds
+(`typFnEntryK`), one for each datatype of Logos. Their sorts are not those whose invariants refine their
+fields (`Link.iv`), nor those whose quantifiers the invariants guard (`Link.invSorts`). -/
+def Link.withTypFnsK (L : Link) (R : InputRead) (r : TermSteps) (ns : List String) : Link :=
+  let Q := linkProgram R r L
+  let M := keptPairs R L Q L.sortPairs
+  let A0 := ((typingSigs r ns).flatMap fun (g, s') =>
+      (typCands R (L.bodyQuants R)).map fun T => (T, g, s')).filter fun e =>
+    !L.typFns.any (·.2.1 == e.2.1) && !M.any (·.2.2 == e.2.2) && !L.typFns.any (·.2.2 == e.2.2)
+  let free := L.freeElem R r
+  let K := (List.range 8).foldl
+    (fun A _ => A0.filter fun e => typFnEntryK R L Q free (L.typFns ++ e :: A) e) []
+  let K := K.foldl (fun acc e => if acc.any (·.2.2 == e.2.2) then acc else acc ++ [e]) []
+  let typed (s : Id) := K.any (fun t => match t.1 with
+    | .ADTType s' _ => s' == s
+    | _ => false)
+  let iv := L.iv.filter fun s => !typed s
+  let invSorts := L.invSorts.filter fun t => !K.any (·.2.2 == t.2.2)
+  { L with typFnsK := K, iv := iv, invSorts := invSorts }
+
+/-- The typing functions of the link are those of their instances (`typFnOk`), or next to quotients those that
+`Inox.Certify.typFnsQuotCheck` accepts, defined by equations of the certificate, and the typing symbols and the free functions answered by
+uninterpreted functions of the link are those that `tysCheck`, `gfCheck` and `ukCheck` accept. Away from quotients,
+the typing functions of `typFnsK` are those of `typFnsKOk`. -/
+def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
+  (L.quots.isSome && L.typFnsK.isEmpty ||
+      L.typSyms.isEmpty && typFnOk R L (linkProgram R r L) M L.typFns && typFnsKOk R r L) &&
+    ((L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
+        L.invSorts.all (invSortOk R L (linkProgram R r L) M)) &&
+      (L.tysAll.all (tysCheck R r L) &&
+        (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L) &&
+          (decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L) &&
+            (decide (L.uk.map (·.2.2)).Nodup && L.uk.all (ukCheck R r L))))))
 
 /-- The datatypes of `kf`, at type arguments, that are lowered along the types of their fields to datatypes
 of the query without refined fields, as are those inside of them: the program of the query types all that
@@ -11131,7 +11168,9 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
   let W := X.withLemmas R r
   let W := if !W.lem.isEmpty && linkCheck R r W then W else X
   let T := W.withTruthPreds R r
-  if !T.tp.isEmpty && linkCheck R r T then T else W
+  let T := if !T.tp.isEmpty && linkCheck R r T then T else W
+  let K := T.withTypFnsK R r (typingFunNames checked)
+  if !K.typFnsK.isEmpty && linkCheck R r K then K else T
 
 /-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over
 datatypes at refined type arguments, or variables and functions are of such types (`hasRich`), the

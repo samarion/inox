@@ -132,6 +132,55 @@ theorem Free.weaken (h : Free isB t) (hC : ∀ u, isC u → isB u) : Free isC t 
   induction h with
   | mk hn _ _ iha ihb => exact .mk (fun h => hn (hC _ h)) iha ihb
 
+/-- `u` is a subterm of `t` that the generator reads: through the arguments (`argsOf`) and the bodies of
+existentials (`bodiesOf`), as `Free` does. -/
+inductive SubF (u : SmtTerm) : SmtTerm → Prop
+  | refl : SubF u u
+  | arg {t a : SmtTerm} : a ∈ argsOf t → SubF u a → SubF u t
+  | body {t b : SmtTerm} : b ∈ bodiesOf t → SubF u b → SubF u t
+
+theorem SubF.trans {u v t : SmtTerm} (h : SubF u v) (h' : SubF v t) : SubF u t := by
+  induction h' with
+  | refl => exact h
+  | arg ha _ ih => exact .arg ha ih
+  | body hb _ ih => exact .body hb ih
+
+theorem bodiesOf_lt {t b : SmtTerm} (h : b ∈ bodiesOf t) : sizeOf b < sizeOf t := by
+  cases t <;> simp only [bodiesOf, List.mem_cons, List.not_mem_nil, or_false] at h
+  subst h; simp; omega
+
+/-- **A term mentions none of what `isB` says** exactly where none of the subterms that the generator reads is one. -/
+theorem Free.subF (h : Free isB t) {u : SmtTerm} (hu : SubF u t) : ¬ isB u := by
+  induction hu with
+  | refl => exact h.not
+  | arg ha _ ih => exact ih (h.args _ ha)
+  | body hb _ ih => exact ih (h.bodies _ hb)
+
+theorem free_of_subF : ∀ {t : SmtTerm}, (∀ u, SubF u t → ¬ isB u) → Free isB t
+  | t, h => .mk (h t .refl) (fun a ha => free_of_subF fun u hu => h u (.arg ha hu))
+      (fun b hb => free_of_subF fun u hu => h u (.body hb hu))
+termination_by t => sizeOf t
+decreasing_by
+  · exact Inox.Fresh.argsOf_lt ha
+  · exact bodiesOf_lt hb
+
+/-- **`h` is made of the parts of `t` and of constants named by `D`**: each constant that `h` reaches (`SubF`) is
+one that `t` reaches, or one of the names of `D`, such as those of the declaration of a function, whose refinement
+`h` is at the call `t`. -/
+def PartsOf (D : native_String → Prop) (t h : SmtTerm) : Prop :=
+  ∀ d T, SubF (.UConst d T) h → D d ∨ SubF (.UConst d T) t
+
+/-- A term made of the parts of `t` and of constants that `isB`, which holds only of constants, doesn't say,
+mentions none of what `isB` says where `t` mentions none. -/
+theorem PartsOf.free {D : native_String → Prop} {t h : SmtTerm} (hp : PartsOf D t h)
+    (hL : ∀ u, isB u → ∃ d T, u = .UConst d T) (hD : ∀ d T, D d → ¬ isB (.UConst d T)) (ht : Free isB t) :
+    Free isB h :=
+  free_of_subF fun u hu hb => by
+    obtain ⟨d, T, rfl⟩ := hL u hb
+    rcases hp d T hu with hd | hs
+    · exact hD d T hd hb
+    · exact ht.subF hs hb
+
 /-- A term with arguments is no quantifier. -/
 theorem bodiesOf_of_args {t : SmtTerm} (h : argsOf t ≠ []) : bodiesOf t = [] := by
   cases t <;> simp_all [argsOf, bodiesOf]
@@ -619,8 +668,11 @@ structure Good (o : Ops) (isB isC : SmtTerm → Prop) : Prop where
   eqvFree : ∀ e r1 r2, Free isC e → Free isC r1 → Free isC r2 → Free isC (o.eqvCall e r1 r2)
   /-- the assumptions lifted out of a quantifier, and what is left of it, are parts of it -/
   liftFree : ∀ e, Free isC e → (∀ a ∈ (o.liftAsm e).1, Free isC a) ∧ Free isC (o.liftAsm e).2
-  /-- what the refinement of a call typed by truth says mentions only what the call does -/
-  truthFree : ∀ t h f, o.truthOf t = some (h, f) → Free isC t → Free isC h ∧ Free isC f
+  /-- what the refinement of a call typed by truth says is made of the parts of the call and of the constants of its
+  declaration (`D`: the function's templates bring their own called functions, literals and binders), which are none
+  that the terms may not mention -/
+  truthFree : ∀ t h f, o.truthOf t = some (h, f) → ∃ D : native_String → Prop,
+    (∀ d T, D d → ¬ isC (.UConst d T)) ∧ PartsOf D t h ∧ PartsOf D t f
 
 theorem ok_fresh_b {o : Ops} (hG : Good o isB isC) : Ok isB isC (G.fresh o "b" .Bool) isB :=
   ok_mono (ok_fresh o "b" .Bool) fun _ ⟨n, h⟩ => h ▸ hG.freshB n
@@ -718,7 +770,10 @@ theorem ok_recTruth {o : Ops} (hG : Good o isB isC) {r : SmtTerm → G SmtTerm}
   split
   · exact ok_pure hc
   · next h fl ht =>
-    obtain ⟨hh, hf⟩ := hG.truthFree _ _ _ ht hc
+    obtain ⟨D, hD, hph, hpf⟩ := hG.truthFree _ _ _ ht
+    have hLC : ∀ u, isC u → ∃ d T, u = .UConst d T := fun u h => hG.leaf u (hG.sub u h)
+    have hh := hph.free hLC hD hc
+    have hf := hpf.free hLC hD hc
     split
     · exact ok_bind (hq _ _ hh) fun t htt =>
         ok_bind (ok_guarded _ _ _ fun _ => free_imp hL hc htt) fun _ _ => ok_pure hc
@@ -839,6 +894,27 @@ theorem free_forallConjuncts {o : Ops} {vs : List (native_String × SmtType)} {b
   unfold forallConjuncts at hx
   obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
   exact free_guardedConjs hB (by simp) (free_andParts hb) c hc
+
+/-- What `absQ` prints of a term has only what the term has, where the assumptions that a quantifier lifts out
+of it do. -/
+theorem free_absQ {o : Ops} (hl : ∀ e, Free isC e → Free isC (o.liftAsm e).2) :
+    ∀ (pos : Bool) (c : SmtTerm), Free isC c → Free isC (absQ o pos c)
+  | pos, c, h => by
+    cases c
+    case not x =>
+      unfold absQ; split
+      · refine free_andC hB fun y hy => ?_
+        obtain ⟨⟨c, args⟩, hx, rfl⟩ := List.mem_map.mp hy
+        dsimp only; split
+        · exact free_forallConjuncts hB (free_forallVars _ (hl _ h)) _ hx
+        · exact free_bool hB true
+      · exact free_not hB (free_absQ hl _ x (h.args _ (by simp [argsOf])))
+    case and x y =>
+      exact free_and hB (free_absQ hl _ x (h.args _ (by simp [argsOf]))) (free_absQ hl _ y (h.args _ (by simp [argsOf])))
+    case or x y =>
+      exact free_or hB (free_absQ hl _ x (h.args _ (by simp [argsOf]))) (free_absQ hl _ y (h.args _ (by simp [argsOf])))
+    all_goals exact h
+termination_by _ c => sizeOf c
 
 theorem ok_recForall {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm}
     {p e : SmtTerm} {pol : Option Bool} (hp : isB p)

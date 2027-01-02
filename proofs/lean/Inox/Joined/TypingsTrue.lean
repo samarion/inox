@@ -415,7 +415,7 @@ theorem vk_eq_kind {K : CMap} {C : Codes} {CT : DCodes} {e : ValK} (hs : keptK e
 its own. -/
 theorem collSame_of_vk {O : Oracle} (hO : O.Sound) {K : CMap} {C : Codes} {CT : DCodes} {e : ValK}
     (hs : keptK e = true) {u w : Value} (hu : (CollK.set e).has u)
-    (hv : VK K C .any u w CT) : CollSame O (.set e) u w := by
+    (hv : VK K C .any u w CT) : (CollK.set e).shape w ∧ CollSame O (.set e) u w := by
   have he := keptK_ne hs
   have hpm : ∃ e' B ys, w = .SetV B ys ∧ Pm (fun x x' => VK K C e' x x' CT) (set_elems u) ys := by
     cases vk_any.mp hv with
@@ -435,7 +435,8 @@ theorem collSame_of_vk {O : Oracle} (hO : O.Sound) {K : CMap} {C : Codes} {CT : 
   have hys : ∀ y ∈ ys, y ∈ xs := fun y hy => by
     obtain ⟨x, hx, r⟩ := hpm.2 y hy
     rw [vk_eq_kind hs r (hxs x hx)]; exact hx
-  refine collSame_set hO he ⟨_, xs, rfl, hxs⟩ ⟨B, ys, rfl, fun y hy => hxs y (hys y hy)⟩ fun x _ => ?_
+  refine ⟨⟨B, ys, rfl⟩, collSame_set hO he ⟨_, xs, rfl, hxs⟩ ⟨B, ys, rfl, fun y hy => hxs y (hys y hy)⟩
+    fun x _ => ?_⟩
   simp only [set_elems]
   refine ⟨fun hm => ?_, hys x⟩
   obtain ⟨y, hy, r⟩ := hpm.1 x hm
@@ -552,7 +553,7 @@ theorem field_coll_of_pair {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.T
     {E1 : Env} (hp : fieldPair F M D T' = true)
     (hT : tupComp T' ix = some T'') (hk : collKOf T'' = some k) (hu : O.has_type Ps E1 u U0 = true)
     (hb : baseTy (O.resolve (env_types E1) U0) = baseTy D)
-    (hv : VK K C (fieldKindOfTy nm D) u w CT) : ix = [] ∧ CollSame O k u w := by
+    (hv : VK K C (fieldKindOfTy nm D) u w CT) : ix = [] ∧ k.shape w ∧ CollSame O k u w := by
   cases ix with
   | cons i ix =>
     cases T' <;> simp only [tupComp, reduceCtorEq] at hT
@@ -643,7 +644,8 @@ theorem guards_true (hO : O.Sound) (hTW : O.TypingWF Ps) (hTQ : O.TypingWF Q) {c
     obtain ⟨hvu, hvs⟩ := hv
     simp only [fieldKindOf] at hvu
     have hrec := fun (hal : ∀ ix T'', tupComp T' ix = some T'' → valKOf T'' ≠ .other → u = w)
-        (halc : ∀ ix T'' k, tupComp T' ix = some T'' → collKOf T'' = some k → ix = [] ∧ CollSame O k u w) cs'
+        (halc : ∀ ix T'' k, tupComp T' ix = some T'' → collKOf T'' = some k →
+          ix = [] ∧ k.shape w ∧ CollSame O k u w) cs'
         (h' : guardsOk (progFuns Ps) A M p iv (Inox.Simplified.substParams σ fs) fs' cs' = true) =>
       guards_true hO hTW hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) us ws cs' _ _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' ht hu
@@ -677,8 +679,8 @@ theorem guards_true (hO : O.Sound) (hTW : O.TypingWF Ps) (hTQ : O.TypingWF Q) {c
               obtain ⟨k', hk, he⟩ := Option.map_eq_some_iff.mp he
               simp only [Prod.mk.injEq] at he
               obtain ⟨rfl, rfl⟩ := he
-              obtain ⟨rfl, hsame⟩ := halc ix T'' k' hT hk
-              exact ⟨w, ⟨hsame.2.1, hsel⟩, u, u, by simp only [select_field, dite_true], rfl, hsame⟩
+              obtain ⟨rfl, hsh, hsame⟩ := halc ix T'' k' hT hk
+              exact ⟨w, ⟨hsh, hsel⟩, u, u, by simp only [select_field, dite_true], rfl, hsame⟩
             · cases he
           · next hfg =>
             obtain ⟨w', h1, u1, u2, h2, h3, h4⟩ := hcs g ix e k he
@@ -1112,7 +1114,8 @@ theorem guards_trueV (hO : O.Sound) (hTW : O.TypingWF Ps) {c' : Id} {tps : List 
     simp only [fieldKindOf] at hvu
     have hrec := fun (hnt : ∀ i ix T'', tupComp T' (i :: ix) ≠ some T'')
         (hal : valKOf T' ≠ .other → u = w ∧ (valKOf T').has w)
-        (halc : ∀ ix T'' k, tupComp T' ix = some T'' → collKOf T'' = some k → ix = [] ∧ CollSame O k u w) cs'
+        (halc : ∀ ix T'' k, tupComp T' ix = some T'' → collKOf T'' = some k →
+          ix = [] ∧ k.shape w ∧ CollSame O k u w) cs'
         (h' : guardsOk (progFuns Ps) A M p iv (Inox.Simplified.substParams σ fs) fs' cs' = true) =>
       guards_trueV hO hTW fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) us ws cs' _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' hsf' hu
@@ -1150,8 +1153,8 @@ theorem guards_trueV (hO : O.Sound) (hTW : O.TypingWF Ps) {c' : Id} {tps : List 
               obtain ⟨k', hk, he⟩ := Option.map_eq_some_iff.mp he
               simp only [Prod.mk.injEq] at he
               obtain ⟨rfl, rfl⟩ := he
-              obtain ⟨rfl, hsame⟩ := halc ix T'' k' hT hk
-              exact ⟨w, ⟨hsame.2.1, hsel⟩, u, u, by simp only [select_field, dite_true], rfl, hsame⟩
+              obtain ⟨rfl, hsh, hsame⟩ := halc ix T'' k' hT hk
+              exact ⟨w, ⟨hsh, hsel⟩, u, u, by simp only [select_field, dite_true], rfl, hsame⟩
             · cases he
           · next hfg =>
             obtain ⟨w', h1, u1, u2, h2, h3, h4⟩ := hcs g ix e k he

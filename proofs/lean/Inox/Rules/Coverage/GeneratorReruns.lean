@@ -723,9 +723,9 @@ theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Optio
   split
   · exact ckg_pure trivial fun u hu => hu ▸ Der.of (.inr rfl)
   · next h fl ht =>
-    have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ ∃ f, CallIn o s f := fun _ h =>
-      h.elim (fun h => .inr h.2) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
-    obtain ⟨hlh, hlf⟩ := free_of_truth hO.toHyp hX ht
+    have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true := fun _ h =>
+      h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
+    obtain ⟨hlh, hlf⟩ := free_of_truth_lets hO.toHyp hX ht
     obtain ⟨hnh, hnf⟩ := free_of_truth hO.toHyp (X := fun s => o.call s = true) (fun _ h => .inr ⟨_, .here h⟩) ht
     replace hnh := noCall_of_free hnh
     replace hnf := noCall_of_free hnf

@@ -411,9 +411,10 @@ function values take and return compared values only (`CongruentAt`). `certify_s
 an input has no solution with such function values (`InputRead.CongruentValues`), which are all of them for an
 input without quotients or without variables of functions. The arguments and results of the dispatchers are
 scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`dispatchTys`,
-`Joined/QuotTypes.lean`). The arguments may also be of datatypes that hold function values and values of quotients
-(`Link.holdSorts`, `Joined/HoldArgs.lean`). A dispatcher of scalars and of function values may give function values,
-also of functions that take values of quotients (`resCodeOk`).
+`Joined/QuotTypes.lean`). The arguments and results may also be of datatypes and tuples that hold function
+values and values of quotients, at any nesting (`Link.holdSorts`, `holdKB`, `Joined/HoldArgs.lean`). A
+dispatcher of scalars and of function values may give function values, also of functions that take values of
+quotients (`resCodeOk`).
 
 A variable of a datatype with fields of function types may have values that hold function values
 (`InputRead.holdsFns`, `Link.heldVar`), and so may one of a type of tuples with such datatypes as components, at any
