@@ -1809,14 +1809,53 @@ def SiteA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g fi : SmtTerm) :
   ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧ o.call s = true ∧
     o.call s' = true ∧ ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ fi = withArgsOf s' as
 
-/-- Each call of `t` is one at a site of `SiteA` under `g`. -/
+/-- **The terms that a template takes from a declaration** rather than from the body, at the term `x` that the
+generator made, each with the value `b` of `x` under which the clause that holds it reaches it (none for both):
+the refinements of the result type of a call typed by truth (`recTruth`: `holds` where the call is true, `fails`
+where it is false, or `holds` at no polarity), and the call of the equivalence of a quotient at two
+representatives, for a quotient equality. -/
+def DeclOf (o : Ops) (x u : SmtTerm) (b : Option Bool) : Prop :=
+  (∃ h f, o.truthOf x = some (h, f) ∧ ((u = h ∧ b = some true) ∨ (u = f ∧ b = some false) ∨ (u = h ∧ b = none))) ∨
+    (o.quotEq x = true ∧ b = none ∧ ∃ r1 r2, u = o.eqvCall x r1 r2)
+
+/-- `x` is what the generator made of a term at a place of `e₀` that evaluation reaches under the literals of the
+path of `g` (as `SiteA`, for any term). -/
+def PlaceA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g x : SmtTerm) : Prop :=
+  ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧
+    ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ x = withArgsOf s' as
+
+/-- A site of `SiteA`, or a term in a term that the template takes from a declaration at what the generator made
+`x` (`DeclOf`), with the arguments that the generator made, where `x` is at such a site under `g` (`decl`) or at a
+place of `e₀` that the path of `g` reaches (`declAt`), as `MSite.decl`. -/
+inductive SiteD (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) : SmtTerm → SmtTerm → Prop
+  | site {g fi : SmtTerm} : SiteA o start e₀ P g fi → SiteD o start e₀ P g fi
+  | decl {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      SiteD o start e₀ P g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → SiteD o start e₀ P g fi
+  | declAt {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
+      PlaceA o start e₀ P g x → DeclOf o x u b → WithinA L k true u s →
+      (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → SiteD o start e₀ P g fi
+
+/-- Each call of `t` is one at a site of `SiteD` under `g`. -/
 def CallsA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g t : SmtTerm) : Prop :=
-  ∀ fi, CallIn o t fi → SiteA o start e₀ P g fi
+  ∀ fi, CallIn o t fi → SiteD o start e₀ P g fi
 
 theorem SiteA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g fi : SmtTerm}
     (h : SiteA o start e₀ P g fi) : SiteA o start e₀ P' g fi := by
   obtain ⟨L, L', s, s', k, hL, hr, hw, hs, hc, has⟩ := h
   exact ⟨L, L', s, s', k, hL.mono hP, hr, hw, hs, hc, has⟩
+
+theorem PlaceA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g x : SmtTerm}
+    (h : PlaceA o start e₀ P g x) : PlaceA o start e₀ P' g x := by
+  obtain ⟨L, L', s, s', k, hL, hr, hw, hs, has⟩ := h
+  exact ⟨L, L', s, s', k, hL.mono hP, hr, hw, hs, has⟩
+
+theorem SiteD.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g fi : SmtTerm}
+    (h : SiteD o start e₀ P g fi) : SiteD o start e₀ P' g fi := by
+  induction h with
+  | site h => exact .site (h.mono hP)
+  | decl _ hd hw has ih => exact .decl ih hd hw has
+  | declAt hx hd hw has => exact .declAt (hx.mono hP) hd hw has
 
 theorem CallsA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g t : SmtTerm}
     (h : CallsA o start e₀ P g t) : CallsA o start e₀ P' g t := fun fi hfi => (h fi hfi).mono hP
@@ -1876,21 +1915,6 @@ inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → 
 /-- The guards `g` and `b` take the two branches of one conditional. -/
 def Excl (o : Ops) (c : Clauses) (g b : SmtTerm) : Prop :=
   ∃ b1, (Side o c g b1 true ∧ Side o c b b1 false) ∨ (Side o c g b1 false ∧ Side o c b b1 true)
-
-/-- **The terms that a template takes from a declaration** rather than from the body, at the term `x` that the
-generator made, each with the value `b` of `x` under which the clause that holds it reaches it (none for both):
-the refinements of the result type of a call typed by truth (`recTruth`: `holds` where the call is true, `fails`
-where it is false, or `holds` at no polarity), and the call of the equivalence of a quotient at two
-representatives, for a quotient equality. -/
-def DeclOf (o : Ops) (x u : SmtTerm) (b : Option Bool) : Prop :=
-  (∃ h f, o.truthOf x = some (h, f) ∧ ((u = h ∧ b = some true) ∨ (u = f ∧ b = some false) ∨ (u = h ∧ b = none))) ∨
-    (o.quotEq x = true ∧ b = none ∧ ∃ r1 r2, u = o.eqvCall x r1 r2)
-
-/-- `x` is what the generator made of a term at a place of `e₀` that evaluation reaches under the literals of the
-path of `g` (as `SiteA`, for any term). -/
-def PlaceA (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g x : SmtTerm) : Prop :=
-  ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧
-    ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ x = withArgsOf s' as
 
 /-- A merged site: a site, a call that gives one under the same guard once the merged symbols are in place
 (`Picks`), or a call whose guard goes through a merged blocker `bm`, which gives one under each blocker of `bm`
@@ -1989,8 +2013,15 @@ theorem MSite.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub 
 theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g t : SmtTerm}
     (h : CallsM o start e₀ c g t) : CallsM o start e₀ c' g t := fun fi hfi => (h fi hfi).mono hc
 
+theorem SiteD.mSite {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g fi : SmtTerm}
+    (h : SiteD o start e₀ c.paths g fi) : MSite o start e₀ c g fi := by
+  induction h with
+  | site h => exact .site h
+  | decl _ hd hw has ih => exact .decl ih hd hw has
+  | declAt hx hd hw has => exact .declAt hx hd hw has
+
 theorem CallsA.callsM {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g t : SmtTerm}
-    (h : CallsA o start e₀ c.paths g t) : CallsM o start e₀ c g t := fun fi hfi => .site (h fi hfi)
+    (h : CallsA o start e₀ c.paths g t) : CallsM o start e₀ c g t := fun fi hfi => (h fi hfi).mSite
 
 /-! #### Replaced and merged calls -/
 
@@ -5619,7 +5650,7 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
     | here hc =>
       replace hc := call_withArgsOf_out hO hs (hp.2.1.imp fun _ _ => Out.run) hc
       obtain ⟨k, L₀, s₀, hr, hk, hs₀, hc₀⟩ := hself hc
-      exact ⟨L₀, L, s₀, e, k, hp.1, hr, hk, hs₀, hc₀, hc, as, hp.2.1, rfl⟩
+      exact .site ⟨L₀, L, s₀, e, k, hp.1, hr, hk, hs₀, hc₀, hc, as, hp.2.1, rfl⟩
     | arg ha hs => rw [argsOf_withArgsOf e as hl] at ha; exact hp.2.2 _ ha _ hs
     | body hb' hs => exact absurd hs (hb _ (bodies_withArgsOf hl hb') _)
   · split
@@ -8778,7 +8809,7 @@ theorem bodySites_msite {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat �
   · rw [List.mem_filter] at hx
     exact hinv.1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
   · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
-  · exact .site (hres fi (callIn_of_invocations hfi))
+  · exact (hres fi (callIn_of_invocations hfi)).mSite
 
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
 theorem bodyRows_blk {o : Ops} (hO : Hyp o) {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : ArgPred o A S) (hR : ∀ n, ArgRun o A (fun q a => rec o n q [] a none)) (hRp : LetsTame.ReplHyp o)
