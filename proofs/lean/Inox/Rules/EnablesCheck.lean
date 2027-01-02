@@ -560,6 +560,41 @@ def reachedMerged (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → S
     | (.or x y, true) => mergeCases s p md nm J K c (.or x y)
     | _ => false
 
+/-- The operands of the disjunction `t`, nested disjunctions flattened and `false` left out: the cases that
+`mergeCases` looks at. -/
+def orLeaves : SmtTerm → List SmtTerm
+  | .or x y => orLeaves x ++ orLeaves y
+  | .Boolean false => []
+  | t => [t]
+
+/-- `mergeCases` accepts exactly where the leaf accepts in each case of the disjunction, under the literals and
+those of the case (`Paths.under`, and their `nm`). -/
+theorem mergeCases_eq_all (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) (t : SmtTerm) :
+    mergeCases s p md nm J K c t = (orLeaves t).all fun u =>
+      mergeLeaf s p md J (K ++ p.under u ++ (p.under u).map fun k => (nm k.1, k.2)) c := by
+  fun_induction mergeCases s p md nm J K c t with
+  | case1 x y ihx ihy => rw [orLeaves, List.all_append, ihx, ihy]
+  | case2 => rfl
+  | case3 t hor hf K' =>
+    rw [orLeaves.eq_3 t hor hf]
+    simp [K']
+
+/-- **The check of merged calls accepts** the call `c` where the literals `K` make a disjunction true and the leaf
+accepts in each of its cases. -/
+theorem reachedMerged_of_leaves (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) {K : List (SmtTerm × Bool)} (c : SmtTerm) {x y : SmtTerm}
+    (hK : (.or x y, true) ∈ K)
+    (h : ∀ u ∈ orLeaves (.or x y),
+      mergeLeaf s p md J (K ++ p.under u ++ (p.under u).map fun k => (nm k.1, k.2)) c = true) :
+    reachedMerged s p md nm J K c = true := by
+  unfold reachedMerged
+  rw [Bool.or_eq_true]
+  refine .inr (List.any_eq_true.mpr ⟨_, hK, ?_⟩)
+  show mergeCases s p md nm J K c (.or x y) = true
+  rw [mergeCases_eq_all, List.all_eq_true]
+  exact h
+
 /-- `t` is a conditional. -/
 def isIteB : SmtTerm → Bool
   | .ite _ _ _ => true
@@ -577,6 +612,24 @@ def mergeRel (md : MergeDefs) (t : SmtTerm) : Bool :=
     md.gd.any fun d => match d.2.1 with
       | .UConst s T => mentions s T t
       | _ => false
+
+/-- `l` is a disjunction that holds: the literal of the definition of a merged blocker. -/
+def orLit (l : SmtTerm × Bool) : Bool :=
+  match l with
+  | (.or _ _, true) => true
+  | _ => false
+
+/-- The check of merged calls is tried for `c` under `K`: an argument of `c` may be a merged one (`mergeRel`), or
+`K` has a disjunction to split (`orLit`), which a merged call with no merged argument needs. -/
+def mergeGate (md : MergeDefs) (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  (smtArgs c).any (mergeRel md) || K.any orLit
+
+/-- The gate of the check of merged calls lets it run where the literals make a disjunction true. -/
+theorem mergeGate_of_or (md : MergeDefs) {K : List (SmtTerm × Bool)} (c : SmtTerm) {x y : SmtTerm}
+    (hK : (.or x y, true) ∈ K) : mergeGate md K c = true := by
+  unfold mergeGate
+  rw [Bool.or_eq_true]
+  exact .inr (List.any_eq_true.mpr ⟨_, hK, rfl⟩)
 
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
@@ -596,7 +649,7 @@ def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
         (!(negLits K).isEmpty && reachedNeg s p p.norm J K c (p.normCall c)) ||
         reachedGG s p p.gdefs p.norm J K σ.get kr.get c ||
         reachedInCases s p p.norm J c 12 K ||
-        ((smtArgs c).any (mergeRel p.mergeDefs) && reachedMerged s p p.mergeDefs p.norm J K c)
+        (mergeGate p.mergeDefs K c && reachedMerged s p p.mergeDefs p.norm J K c)
 
 /-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
 with them in place. -/
@@ -617,7 +670,7 @@ def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
         (!(negLits K).isEmpty && reachedNeg s p nm J K c.1 c.2) ||
         reachedGG s p p.gdefs nm J K σ.get kr.get c.1 ||
         reachedInCases s p nm J c.1 12 K ||
-        ((smtArgs c.1).any (mergeRel p.mergeDefs) && reachedMerged s p p.mergeDefs nm J K c.1)
+        (mergeGate p.mergeDefs K c.1 && reachedMerged s p p.mergeDefs nm J K c.1)
 
 theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
     (bs : List Term) :
@@ -977,7 +1030,7 @@ def enablesSemHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) �
         (!(negLits K).isEmpty && reachedNegHeld cr p nm held K c.1 c.2) ||
         reachedGGHeld cr p gd nm held K σ.get kr.get c.1 ||
         reachedInHeld cr p under nm held c.1 12 K ||
-        ((smtArgs c.1).any (mergeRel md) && reachedMergedHeld cr p md under nm held K c.1)
+        (mergeGate md K c.1 && reachedMergedHeld cr p md under nm held K c.1)
 
 theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}

@@ -313,7 +313,18 @@ they make true (`reachedInCases`, where the merged call has no merged argument),
 def MergedAt (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
     Prop :=
   (reachedInCases s p p.norm J c 12 K ||
-    ((smtArgs c).any (mergeRel p.mergeDefs) && reachedMerged s p p.mergeDefs p.norm J K c)) = true
+    (mergeGate p.mergeDefs K c && reachedMerged s p p.mergeDefs p.norm J K c)) = true
+
+/-- `MergedAt` where the literals make a disjunction true, the definition of the merged blocker, and the leaf of
+the check of merged calls accepts in each of its cases (`mergeLeaf`, under the literals of the case). -/
+theorem mergedAt_of_leaves (s : CondSrc) (p : Paths) (J : List (SmtTerm × SmtTerm)) {K : List (SmtTerm × Bool)}
+    (c : SmtTerm) {x y : SmtTerm} (hK : (.or x y, true) ∈ K)
+    (h : ∀ u ∈ orLeaves (.or x y),
+      mergeLeaf s p p.mergeDefs J (K ++ p.under u ++ (p.under u).map fun k => (p.norm k.1, k.2)) c = true) :
+    MergedAt s p J K c := by
+  unfold MergedAt
+  rw [mergeGate_of_or _ c hK, reachedMerged_of_leaves s p _ _ J c hK h]
+  simp
 
 /-- **The check of an `Enables` step accepts** where, under each blocker, for each call that the target guards,
 the literals clash (`clashK`, the path can't be taken) `reachedBy` finds the call, or the check of
