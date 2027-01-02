@@ -112,6 +112,99 @@ theorem coneOk_spec {gs : List (SmtTerm × SmtTerm × Tag)} {ps : List (SmtTerm 
     have := List.all_eq_true.1 this x (List.mem_filter.2 ⟨hx, by simp [hdx]⟩)
     simpa using List.all_eq_true.1 this p hp
 
+/-! ## The meanings of the merged calls that the checker defines -/
+
+/-- The meanings that the checker defines of the merge of calls are meanings of the clauses. -/
+theorem mem_meanings_of_mergedMeanings {c : Clauses} {x : SmtTerm × SmtTerm} (h : x ∈ mergedMeanings c) :
+    x ∈ c.meanings := by
+  dsimp only [mergedMeanings] at h
+  split at h
+  · cases h
+  · exact (List.mem_filter.1 h).1
+
+/-- **The meanings that the checker defines are closed under what they read**: the meaning of a symbol that
+one of them mentions is one of them too. So a chain of meanings from a merged symbol stays among them. -/
+theorem mergedMeanings_closed {c : Clauses} {l m : SmtTerm} (h : (l, m) ∈ mergedMeanings c)
+    {d : native_String} (hm : mentionsName d m = true) {T : SmtType} {m' : SmtTerm}
+    (h' : (.UConst d T, m') ∈ c.meanings) : (.UConst d T, m') ∈ mergedMeanings c := by
+  dsimp only [mergedMeanings] at h ⊢
+  split at h
+  · cases h
+  rename_i C hC
+  obtain ⟨hl, hlC⟩ := List.mem_filter.1 h
+  refine List.mem_filter.2 ⟨h', ?_⟩
+  obtain ⟨d0, hd0⟩ : ∃ d0, constName l = some d0 := by
+    revert hlC; cases constName l <;> simp
+  rw [hd0] at hlC
+  have hd0C : d0 ∈ C := by simpa using hlC
+  have hcl := (cone_spec hC).2.2.2 (by simp) d0 hd0C m
+    (List.mem_map.2 ⟨(l, m), List.mem_filter.2 ⟨hl, by simp [hd0]⟩, rfl⟩) d
+    (List.mem_filterMap.2 ⟨_, h', rfl⟩) hm
+  simpa [constName] using hcl
+
+/-- `mergedMeanings_closed`, for a left side named `d`. -/
+theorem mergedMeanings_closed' {c : Clauses} {l m : SmtTerm} (h : (l, m) ∈ mergedMeanings c)
+    {d : native_String} (hm : mentionsName d m = true) {d' m' : SmtTerm} (hd : constName d' = some d)
+    (h' : (d', m') ∈ c.meanings) : (d', m') ∈ mergedMeanings c := by
+  cases d' <;> simp only [constName, reduceCtorEq, Option.some.injEq] at hd
+  subst hd
+  exact mergedMeanings_closed h hm h'
+
+/-- `cone` has fuel enough where it exceeds the front, and the symbols of `U` it may still add, each with
+as many symbols of `U` as it may read. -/
+theorem cone_isSome {U : List native_String} {reads : native_String → List SmtTerm} :
+    ∀ {n : Nat} {fr seen : List native_String}, (∀ x ∈ fr, x ∈ U) →
+      fr.length + U.length * (U.filter fun x => !seen.contains x).length < n →
+      (cone U reads n fr seen).isSome
+  | 0, _, _, _, h => absurd h (Nat.not_lt_zero _)
+  | n + 1, [], seen, _, _ => by simp [cone]
+  | n + 1, d :: fr, seen, hU, h => by
+    simp only [cone]
+    split
+    · exact cone_isSome (fun x hx => hU x (by simp [hx])) (by simp only [List.length_cons] at h; omega)
+    · rename_i hs
+      refine cone_isSome (fun x hx => ?_) ?_
+      · simp only [List.mem_append, List.mem_filter] at hx
+        rcases hx with hx | hx
+        · exact hU x (by simp [hx])
+        · exact hx.1
+      · have hlt : (U.filter fun x => !(d :: seen).contains x).length <
+            (U.filter fun x => !seen.contains x).length := by
+          have he : (U.filter fun x => !(d :: seen).contains x) =
+              (U.filter fun x => !seen.contains x).filter fun x => !(x == d) := by
+            rw [List.filter_filter]; congr 1; funext x
+            simp only [List.contains_cons, Bool.not_or]
+          rw [he]
+          exact List.length_filter_lt_length_iff_exists.2
+            ⟨d, List.mem_filter.2 ⟨hU d (by simp), by simpa using hs⟩, by simp⟩
+        have hf : (U.filter fun e => (reads d).any (addNames {} · |>.contains e)).length ≤ U.length :=
+          List.length_filter_le _ _
+        simp only [List.length_append, List.length_cons] at h ⊢
+        have := Nat.mul_le_mul_left U.length (Nat.succ_le_of_lt hlt)
+        rw [Nat.mul_succ] at this
+        omega
+
+/-- The meaning of a merged symbol is one that the checker defines. -/
+theorem mem_mergedMeanings {c : Clauses} {d : native_String} {T : SmtType} {m : SmtTerm}
+    (h : (.UConst d T, m) ∈ c.meanings) (hd : d ∈ mergedSymbols c) : (.UConst d T, m) ∈ mergedMeanings c := by
+  have hU : (c.meanings.filterMap (constName ·.1)).length ≤ c.meanings.length := List.length_filterMap_le _ _
+  have hF : ((c.meanings.filterMap (constName ·.1)).filter fun x => !([] : List native_String).contains x).length
+      ≤ c.meanings.length := (List.length_filter_le _ _).trans hU
+  have hS := cone_isSome (reads := fun d => (c.meanings.filter (constName ·.1 == some d)).map (·.2))
+    (n := c.meanings.length * (c.meanings.length + 1) + 1) (seen := [])
+    (fr := (c.meanings.filterMap (constName ·.1)).filter (mergedSymbols c).contains)
+    (fun x hx => (List.mem_filter.1 hx).1) (by
+      have h1 := List.length_filter_le ((mergedSymbols c).contains) (c.meanings.filterMap (constName ·.1))
+      have h2 := Nat.mul_le_mul hU hF
+      rw [Nat.mul_succ]; omega)
+  dsimp only [mergedMeanings]
+  split
+  · rename_i hn; rw [hn] at hS; cases hS
+  rename_i C hC
+  refine List.mem_filter.2 ⟨h, ?_⟩
+  have := (cone_spec hC).1 d (List.mem_filter.2 ⟨List.mem_filterMap.2 ⟨_, h, rfl⟩, by simpa using hd⟩)
+  simpa [constName] using this
+
 /-! ## Replacing a call by a fresh symbol -/
 
 theorem withArgsOf_withArgsOf (t : SmtTerm) (as bs : List SmtTerm) :
