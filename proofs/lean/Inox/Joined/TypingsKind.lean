@@ -102,11 +102,17 @@ def guardsOkK (A : List (Ty × Id × Id)) (free : Ty → Option (Ty × LK)) (fk 
       | none, _ => freeAt free U T' (fk (.Param f U)) && guardsOkK A free fk nm p iv fs fs' cs
   | _, _, _ => false
 
+/-- A type of Logos that is neither a set nor a tuple, whose values an invariant reads as a whole. -/
+def plainTyK : Ty → Bool
+  | .SetType _ | .TupleType _ => false
+  | _ => true
+
 /-- The fields `fs'` of Logos, where those whose fields `fs` of the input aren't of a primitive kind
-(`fk`) are of the unit type, which an invariant doesn't read (`fieldSel`). -/
+(`fk`), and the sets and tuples, are of the unit type, which an invariant doesn't read (`fieldSel`,
+`fieldColl`). -/
 def maskFs (fk : Param → LK) : List Param → List Param → List Param
   | .Param f U :: fs, .Param f' T' :: fs' =>
-    .Param f' (if primKB (fk (.Param f U)) then T' else .UnitType) :: maskFs fk fs fs'
+    .Param f' (if primKB (fk (.Param f U)) && plainTyK T' then T' else .UnitType) :: maskFs fk fs fs'
   | _, fs' => fs'
 
 /-- A field that the invariant reads from the masked fields is one of a primitive kind, read as from the
@@ -120,9 +126,9 @@ theorem fieldSel_mask {fk : Param → LK} {p g : Id} {ix : List Int} {e : Expr} 
     by_cases hfg : f = g
     · subst hfg
       simp only [ite_true] at h ⊢
-      by_cases hk : primKB (fk (.Param f U)) = true
+      by_cases hk : (primKB (fk (.Param f U)) && plainTyK T') = true
       · simp only [hk, ite_true] at h
-        exact ⟨h, U, List.Mem.head _, hk⟩
+        exact ⟨h, U, List.Mem.head _, ((Bool.and_eq_true _ _).mp hk).1⟩
       · simp only [hk] at h
         cases ix with
         | nil => simp [tupComp, valKOf] at h
@@ -132,6 +138,26 @@ theorem fieldSel_mask {fk : Param → LK} {p g : Id} {ix : List Int} {e : Expr} 
       exact ⟨h1, U', List.mem_cons_of_mem _ hm, hk⟩
   | [], _, h => by simp [fieldSel] at h
   | .Param _ _ :: _, [], h => by simp [maskFs, fieldSel] at h
+
+/-- The invariant reads no set from the masked fields. -/
+theorem fieldColl_mask {fk : Param → LK} {p g : Id} {ix : List Int} :
+    ∀ {fs fs' : List Param}, fieldColl p fs (maskFs fk fs fs') g ix = none
+  | .Param f U :: fs, .Param f' T' :: fs' => by
+    unfold maskFs fieldColl
+    by_cases hfg : f = g
+    · simp only [hfg, ite_true]
+      by_cases hk : (primKB (fk (.Param g U)) && plainTyK T') = true
+      · simp only [hk, ite_true]
+        have hp := ((Bool.and_eq_true _ _).mp hk).2
+        cases ix with
+        | nil => cases T' <;> simp_all [tupComp, collKOf, plainTyK]
+        | cons => cases T' <;> simp_all [tupComp, plainTyK]
+      · simp only [hk]
+        cases ix <;> simp [tupComp, collKOf]
+    · simp only [hfg, ite_false]
+      exact fieldColl_mask
+  | [], _ => by simp [fieldColl]
+  | .Param _ _ :: _, [] => by simp [maskFs, fieldColl]
 
 /-- The body `e` of a typing function of `p` checks, for each constructor `c` of `cs` of the input, whether
 `p` is of the constructor that `κ` matches with `c` at the instance `i`, and then the guards of its fields
@@ -397,9 +423,9 @@ theorem fieldSel_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
     by_cases hfg : f = g
     · subst hfg
       simp only [ite_true] at h
-      by_cases hk : primKB (fk (.Param f U)) = true
+      by_cases hk : (primKB (fk (.Param f U)) && plainTyK T') = true
       · simp only [hk, ite_true] at h
-        have hwu := hv.1 hk
+        have hwu := hv.1 ((Bool.and_eq_true _ _).mp hk).1
         subst hwu
         split at h
         · next T'' hT =>
@@ -477,7 +503,8 @@ theorem invTail_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound
         call_with O qa R.program true fuel f args tenv [.ADTV c Ts us] = .Ok (.BoolV b) := by
   have h' : invTail R.funs inv p c (Inox.Simplified.substParams [] fs) (maskFs fk fs fs') es = true := by
     rwa [Inox.Simplified.substParams_nil]
-  refine invTail_valOf hO (fun g ix e k hs => ?_) hlc h'
+  refine invTail_valOf hO (fun g ix e k hs => ?_)
+    (fun g ix e k hs => by rw [Inox.Simplified.substParams_nil, fieldColl_mask] at hs; cases hs) hlc h'
   rw [Inox.Simplified.substParams_nil] at hs
   exact fieldSel_valK (As := As) (G := G) hO hTQ fs fs' [] [] ws us E (by simpa using hp)
     (by simpa using hc) rfl (by simpa using hn) ht he hs
