@@ -426,6 +426,84 @@ theorem numbered_genBody {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {st
   numbered_of_printed V hV hlo (hF.syms (genBody_syms hG hX hs hc he failing)) hF.mentioned
     (genBody_ranked hG hX hs hc he failing) calls hP
 
+/-- The symbols that the instance of a quantifier makes are of the numbers from the one it starts at to the one it ends
+at (`genQuant`). -/
+theorem genQuant_syms {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm}
+    {inst : Option SmtTerm} (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
+    ∀ d, X.made d = true → (d ∈ (genQuant o start e dom inst failing X.k0).1.closed ∨
+      ∃ p ∈ (genQuant o start e dom inst failing X.k0).1.steps X.made, p.1 = d) →
+      ∃ n, X.idx d = some n ∧ X.k0 ≤ n ∧ n < (genQuant o start e dom inst failing X.k0).2 := by
+  obtain ⟨hs1, g1, hp⟩ := (ok_levels hG (genFuel e)).1 start [] e none { next := X.k0 } (inv2_start X hX) hs he
+  let s1 := (rec o (genFuel e) start [] e none { next := X.k0 }).2
+  let p1 := (rec o (genFuel e) start [] e none { next := X.k0 }).1
+  let body := SmtTerm.imp dom (if failing then orOf [p1, o.fresh s1.next "fails" .Bool] else p1)
+  have hb : CallsKnown X s1 body := by
+    refine .imp (hdk.grows g1) ?_
+    obtain ⟨d, hd, -⟩ := hG.fresh s1.next "fails" .Bool
+    cases failing
+    · exact .of_known hp
+    · simp only [↓reduceIte, orOf]; rw [hd]
+      exact .or (.of_known hp) (.or .uconst .bool)
+  have key : ∀ res tag, ¬ EqForm X res → CallsKnown X s1 res →
+      let c' : Clauses := { s1.clauses with
+        guarded := s1.clauses.guarded ++ [(start, res, tag)],
+        defs := if failing then s1.clauses.defs else
+          s1.clauses.defs ++ s1.clauses.failures.map fun f => (.not f, ("root", "no-failure")) }
+      ∀ d, X.made d = true → (d ∈ c'.closed ∨ ∃ p ∈ c'.steps X.made, p.1 = d) →
+        ∃ n, X.idx d = some n ∧ X.k0 ≤ n ∧ n < s1.next + 1 := by
+    intro res tag hneq hck c' d hd hcl
+    have h2 := (okAt_guarded (k := 0) hG hs1 tag (free_unclosed_grows g1 hs) (.inr (.inr hneq))
+      (fun _ => hck) (.of_not hneq)).1
+    rw [guarded_run] at h2
+    have hidx : ∃ n, X.idx d = some n ∧ X.k0 ≤ n := by
+      unfold Ctx.made at hd
+      split at hd
+      · next n hn => simp only [Bool.and_eq_true, decide_eq_true_eq] at hd; exact ⟨n, hn, hd.1.1.1⟩
+      · cases hd
+    obtain ⟨n, hn, hk⟩ := hidx
+    refine ⟨n, hn, hk, Nat.lt_succ_of_lt ?_⟩
+    rcases hcl with hcl | ⟨p, hp', rfl⟩
+    · exact h2.below d hcl n hn (Ctx.free_of_made hd) (Ctx.fail_of_made hd)
+    · have hsteps : c'.steps X.made =
+          Clauses.steps X.made { s1.clauses with guarded := s1.clauses.guarded ++ [(start, res, tag)] } := by
+        cases failing
+        · simp only [c', Bool.false_eq_true, ↓reduceIte, Clauses.steps, defSteps_nots]; rfl
+        · simp only [c', ↓reduceIte]
+      rw [hsteps] at hp'
+      exact h2.step_idx (st := p) hp' hn
+  unfold genQuant
+  cases inst with
+  | none =>
+    exact key body ("forall", "body") not_eqForm_imp hb
+  | some i =>
+    refine key (.eq i body) ("forall", "instance") (fun ⟨c, T, rhs, h, hm⟩ => ?_)
+      (.op (fun _ _ h => by cases h) fun a ha => by
+        simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+        rcases ha with rfl | rfl
+        · exact (hik _ rfl).grows g1
+        · exact hb)
+    cases h
+    rw [hi _ c T rfl rfl] at hm; cases hm
+
+/-- **The printed steps of an instance of a quantifier are emitted between its numbers**, where the view keeps them
+and its failure literals are numbered by the same counter (`FailNumbers`). -/
+theorem numbered_genQuant {o : Ops} {X : Ctx} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm}
+    {inst : Option SmtTerm} (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool)
+    (V : View fun d => X.made d || X.fail d) {num : native_String → Option Nat} (hV : V.Numbers num X.idx X.k0)
+    (hF : FailNumbers X (genQuant o start e dom inst failing X.k0).1 (genQuant o start e dom inst failing X.k0).2)
+    (calls : Term → Bool)
+    {G : List Step} (hP : ∀ st ∈ G, PrintedStep V (genQuant o start e dom inst failing X.k0).1 st)
+    (hlo : X.k0 ≤ (genQuant o start e dom inst failing X.k0).2) :
+    Numbered num calls X.k0 (genQuant o start e dom inst failing X.k0).2 G :=
+  numbered_of_printed V hV hlo (hF.syms (genQuant_syms hG hX hs he hi hdk hik failing)) hF.mentioned
+    (genQuant_ranked hG hX hs he hi hdk hik failing).1 calls hP
+
 /-- **A step of its own is emitted at the number of its symbol**: a step of no instance of the model (the `Enables` steps of
 targets that start no call, `Typed`, `Dispatched`, the counterexamples) is a group `(n, n + 1, [st])` where its symbol has the
 number `n` and it mentions, where it isn't cut, no symbol of a higher number. -/

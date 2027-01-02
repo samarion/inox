@@ -29,14 +29,13 @@ open SmtEval Smtm Inox.Fresh Sites
 
 /-! ## What the program must be -/
 
-/-- What the proof needs of the program: `Hyp`, and conditionals, conjunctions and disjunctions that aren't
-special. -/
+/-- What the proof needs of the program: `Hyp`, conditionals that aren't special, guards that keep lets free of
+calls, and merged calls that are no conjunctions or equations. Calls typed by truth may have refinements with calls
+(`ckg_recTruth`). -/
 structure CallHyp (o : Ops) : Prop extends Hyp o where
   specialIte : ∀ c x y, o.special (.ite c x y) = false
   guardLets : GuardKeepsLets o
   fnShaped : FnCallsShaped o
-  /-- the refinements of the calls typed by truth have no calls and no lets -/
-  truthPlain : TruthPlain o
 
 /-! ## The calls of a term -/
 
