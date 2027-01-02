@@ -601,22 +601,39 @@ def findOne (r : TermSteps) (o : Ops) (ls : List SmtTerm) (ei : Nat) (e : Equati
   let mcall := SmtTerm.UConst (native_string_lit "m.call") (__smtx_typeof lhs)
   let cl := (genBody o mstart mcall e₀ true 0).1
   -- the variables: the parameters, and the symbols of the template that are not the body's own
-  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++
-    cl.paths.flatMap fun (b, g, c, _) => constNames b ++ constNames g ++ constNames c
-  let pv (s : native_String) : Bool := params.contains s || (made.contains s && !fixed.contains s)
-  let σ0 ← matchT pv [(native_string_lit "m.start", .Bool, st)] lhs call
+  -- the symbols that the template defines: the blockers of its rows and the symbols of its meanings
+  let own := cl.paths.flatMap (fun (b, _, _, _) => constNames b) ++ cl.meanings.flatMap fun m => constNames m.1
+  let made := [native_string_lit "m.start", native_string_lit "m.call"] ++ own ++
+    cl.paths.flatMap fun (_, g, c, _) => constNames g ++ constNames c
+  -- a symbol that the template defines is a variable only where it is defined (`h`): elsewhere it is in place of
+  -- its definition, once that is matched
+  let pvAt (h : native_String) (s : native_String) : Bool :=
+    params.contains s || (made.contains s && !fixed.contains s && (!own.contains s || s == h))
+  let σ0 ← matchT (pvAt (native_string_lit "m.start")) [(native_string_lit "m.start", .Bool, st)] lhs call
   let defs : List (Nat × SmtTerm × SmtTerm) := r.fresh.zipIdx.filterMap fun (s, i) => match s with
     | .define c rhs => some (i, __eo_to_smt c, __eo_to_smt rhs)
     | _ => none
-  -- the rows, each blocker bound to the certificate's constant (`w`) and to its expanded row (`v`)
-  let (σw, σx, k) ← cl.paths.foldlM (init := (σ0, ([] : Binding), 0)) fun (σw, σx, k) x => do
-    let (b, g, c, _) := x
-    let row := substSmt (σx ++ σw) (andC [g, c])
+  -- the rows and the meanings, each symbol bound to the certificate's constant (`w`) and to its expanded
+  -- definition (`v`), each once the symbols that its definition mentions are
+  let items : List (SmtTerm × SmtTerm) :=
+    cl.paths.map (fun (b, g, c, _) => (b, andC [g, c])) ++ cl.meanings
+  let step (acc : Binding × Binding × Nat) (x : SmtTerm × SmtTerm) : Option (Binding × Binding × Nat) := do
+    let (σw, σx, k) := acc
+    let .UConst s T := x.1 | none
+    let row := substSmt (σx ++ σw) x.2
     defs.findSome? fun (i, B, R) => do
-      let σw' ← matchT pv σw b B
-      let σw'' ← matchT pv σw' row R
-      let .UConst s T := b | none
+      let σw' ← matchT (pvAt s) σw x.1 B
+      let σw'' ← matchT (pvAt s) σw' row R
       some (σw'', (s, T, R) :: σx, max k (i + 1))
+  let rec pass : Nat → Binding × Binding × Nat → List (SmtTerm × SmtTerm) → Option (Binding × Binding × Nat)
+    | _, acc, [] => some acc
+    | 0, _, _ => none
+    | n + 1, acc, xs =>
+      let (acc', rest) := xs.foldl (fun (acc, rest) x => match step acc x with
+        | some acc' => (acc', rest)
+        | none => (acc, rest ++ [x])) (acc, [])
+      if rest.length == xs.length then none else pass n acc' rest
+  let (σw, σx, k) ← pass (items.length + 1) (σ0, [], 0) items
   some { ei, e₀, lhs, start := mstart, call := mcall, σw, σv := σx ++ σw, failing := true, next := 0, k }
 
 /-- The instances of the certificate that the search finds, with the bodies of the equations `ls` with every let

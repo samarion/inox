@@ -128,6 +128,30 @@ theorem dec_of_under_exp (p : Paths) {g : SmtTerm} (hF : NoFalse (p.withNorm (p.
 
 end
 
+/-- **A site, under literals that extend those that the check makes of its blocker**, with the rows expanded:
+where the literals `K'` contain those of `under (w g)` and don't clash, `red` under them gives the conditions of
+the way to the call their values. -/
+theorem site_red_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTerm} (hv : Homo v)
+    {start e₀ g fi : SmtTerm} {P : List PathRow} (hvs : v start = w start) (hsc : ∃ s T, w start = .UConst s T)
+    {K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ p.withNorm (p.under (w g)), l ∈ K') (hcl : clashK K' = false)
+    (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
+    (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
+    (hkept : KeptConds o e₀) (hs : Site o start e₀ P g fi) :
+    ∃ L s, (∀ x b, (x, b) ∈ L → red K' (v (plainOf x)) = .Boolean b) ∧
+      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
+      ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
+  have hF : NoFalse (p.withNorm (p.under (w g))) := fun hm => noFalse_of_clashK hcl (hK _ hm)
+  obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
+  obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
+  obtain ⟨U, hU, hwu⟩ := Within.used hwi
+  have hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
+      LinkedIn (p.withNorm (p.under (w g))) v U c extra := fun _ _ c _ extra _ ho =>
+    linkedIn_of_kept hF hv (hkept U _ hwu).1 (hkept U _ hwu).2.1 (hkept U _ hwu).2.2 c extra ho
+  refine ⟨U, _, fun x b hx => red_of_dec_clash hcl
+    ((dec_of_under_exp p hF hv hvs hsc hrow hexp hlink hL (x, b) (hU _ hx) hx).mono hK), hwu.within.reach hf, hc,
+    ⟨L, hwi⟩, fun hk hu => ?_⟩
+  rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
+
 /-- **A site, under the literals that the check makes of its blocker**, with the rows expanded: `site_red_kept`
 through the two views. -/
 theorem site_red_exp {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTerm} (hv : Homo v)
@@ -138,18 +162,36 @@ theorem site_red_exp {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTe
     (hkept : KeptConds o e₀) (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x b, (x, b) ∈ L → red (p.withNorm (p.under (w g))) (v (plainOf x)) = .Boolean b) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
-      ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
-  have hF := noFalse_of_clashK hcl
-  obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
-  obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
-  obtain ⟨U, hU, hwu⟩ := Within.used hwi
-  have hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
-      LinkedIn (p.withNorm (p.under (w g))) v U c extra := fun _ _ c _ extra _ ho =>
-    linkedIn_of_kept hF hv (hkept U _ hwu).1 (hkept U _ hwu).2.1 (hkept U _ hwu).2.2 c extra ho
-  refine ⟨U, _, fun x b hx => red_of_dec_clash hcl
-    (dec_of_under_exp p hF hv hvs hsc hrow hexp hlink hL (x, b) (hU _ hx) hx), hwu.within.reach hf, hc,
-    ⟨L, hwi⟩, fun hk hu => ?_⟩
-  rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
+      ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
+  site_red_ext hO p hv hvs hsc (fun _ h => h) hcl hrow hexp hkept hs
+
+/-- **A site is reached under literals that extend those that the check makes of its blocker** (`site_red_ext`):
+where they don't clash, `reachedBy` finds the call `cq` that the site gives at the arguments of the call `j` of
+`J` that guards its template, with any more pairs of activation literals and calls. -/
+theorem reachedBy_of_site_ext {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTerm} (hv : Homo v)
+    {start e₀ g fi : SmtTerm} {P : List PathRow} (hvs : v start = w start) (hsc : ∃ s T, w start = .UConst s T)
+    {K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ p.withNorm (p.under (w g)), l ∈ K') (hcl : clashK K' = false)
+    {J : List (SmtTerm × SmtTerm)} {j : SmtTerm × SmtTerm} (hj : j ∈ J) (hj1 : j.1 = w start)
+    {e : Equation} (he : e ∈ p.eqs) {lhs : SmtTerm} (het : __eo_to_smt e.term = .eq lhs (plainOf e₀))
+    (hh : smtHead lhs = smtHead j.2) (hpb : paramsB e.params (smtArgs j.2) = true)
+    (hσ : ∀ x, SubIn e₀ x → substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x))
+    {cq : SmtTerm} (hq2 : cq = substSmt (bindParams e.params (smtArgs j.2)) fi)
+    (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs)
+    (hexp : ∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c]))
+    (hkept : KeptConds o e₀) (hcalls : KeptCalls o e₀) (hs : Site o start e₀ P g fi) :
+    reachedBy p.eqs p.base p.alls J K' cq = true := by
+  have hF : NoFalse (p.withNorm (p.under (w g))) := fun hm => noFalse_of_clashK hcl (hK _ hm)
+  have hk : known K' j.1 = some true := by
+    obtain ⟨L, s, hL, _⟩ := hs
+    rw [hj1]
+    exact known_of_mem_clash hcl (hK _ (start_mem_under p hF hv hvs hsc hrow hexp hL))
+  obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_ext hO p hv hvs hsc hK hcl hrow hexp hkept hs
+  obtain ⟨hk', hu⟩ := hcalls L' s hwi hc
+  obtain ⟨L'', hL'', hr''⟩ := hr.sub
+  refine reachedBy_of_body _ _ _ hj hk ?_
+  rw [hq2, hfi hk' hu]
+  exact reachesBody_of_reach he het hh hpb
+    (fun x y hx => by rw [hσ x (hL'' _ hx).2]; exact hred x y (hL'' _ hx).1) hr''
 
 /-- **The Enables check accepts the calls that the generator's sites give, with the rows expanded**:
 `enablesSemBQ_of_sites` where the check's definition of the blocker of each row is the row seen through the
