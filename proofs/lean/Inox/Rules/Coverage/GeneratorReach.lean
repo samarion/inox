@@ -5377,6 +5377,70 @@ theorem FreshBelow.ofArgs {o : Ops} {N : Nat} {t : SmtTerm} (h : ∀ a ∈ argsO
 theorem FreshBelow.not {o : Ops} {N : Nat} {l : SmtTerm} (h : FreshBelow o N l) : FreshBelow o N (.not l) :=
   FreshBelow.ofArgs (fun a ha => by simp [argsOf] at ha; exact ha ▸ h) (by simp [argsOf])
 
+/-! ### The budget of the refinements that the generator walks
+
+`rec` walks the refinement of a call typed by truth (`recTruth`) at the fuel that it has at the call, less one.
+`Fits o β K t`: each call that `rec` can make at a call of `t`, with its let variables replaced in any way
+(`Rc`) and of any arguments that it makes of theirs, has a budget `β` of at most `K`. With `3 * termSize t + K`
+below the fuel, the fuel left at a call is more than its budget, which pays for the walk of its refinement. -/
+
+/-- `y` is `x` with terms replaced, in turn (`replaceT`). -/
+inductive Rc : SmtTerm → SmtTerm → Prop
+  | refl {x : SmtTerm} : Rc x x
+  | step {x y m bd : SmtTerm} {k : Nat} : Rc x y → Rc x (Gen.replaceT m bd k y)
+
+theorem Rc.trans {x y z : SmtTerm} (h : Rc x y) (h' : Rc y z) : Rc x z := by
+  induction h' with
+  | refl => exact h
+  | step _ ih => exact .step ih
+
+theorem Rc.head {x y : SmtTerm} {m bd : SmtTerm} {k : Nat} (h : Rc (Gen.replaceT m bd k x) y) : Rc x y :=
+  (Rc.step (k := k) (m := m) (bd := bd) .refl).trans h
+
+def Fits (o : Ops) (β : SmtTerm → Nat) (K : Nat) (t : SmtTerm) : Prop :=
+  ∀ s, CallIn o t s → ∀ s', Rc s s' → ∀ as, List.Forall₂ (Sites.Out o) (argsOf s') as → β (withArgsOf s' as) ≤ K
+
+theorem Fits.mono {o : Ops} {β : SmtTerm → Nat} {K K' : Nat} {t : SmtTerm} (h : Fits o β K t) (hK : K ≤ K') :
+    Fits o β K' t := fun s hs s' hr as ha => Nat.le_trans (h s hs s' hr as ha) hK
+
+/-- `Fits` holds of a term whose calls are calls of one it holds of. -/
+theorem Fits.calls {o : Ops} {β : SmtTerm → Nat} {K : Nat} {t u : SmtTerm} (h : Fits o β K t)
+    (hc : ∀ s, CallIn o u s → CallIn o t s) : Fits o β K u := fun s hs => h s (hc s hs)
+
+theorem Fits.arg {o : Ops} {β : SmtTerm → Nat} {K : Nat} {t a : SmtTerm} (h : Fits o β K t) (ha : a ∈ argsOf t) :
+    Fits o β K a := h.calls fun _ hs => .arg ha hs
+
+theorem Fits.sub {o : Ops} {β : SmtTerm → Nat} {K : Nat} {t u : SmtTerm} (h : Fits o β K t) (hs : SubIn t u) :
+    Fits o β K u := by
+  induction hs with
+  | refl => exact h
+  | arg ha _ ih => exact ih (h.arg ha)
+
+theorem Fits.zero {o : Ops} {K : Nat} (t : SmtTerm) : Fits o (fun _ => 0) K t := fun _ _ _ _ _ _ => Nat.zero_le _
+
+theorem Fits.not {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {x : SmtTerm} (h : Fits o β K x) :
+    Fits o β K (.not x) := h.calls fun _ hs => hO.callIn_not hs
+
+theorem Fits.andC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {es : List SmtTerm}
+    (h : ∀ q ∈ es, Fits o β K q) : Fits o β K (andC es) := fun s hs =>
+  let ⟨e, he, hs'⟩ := hO.callIn_andC hs; h e he s hs'
+
+theorem Fits.orC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {es : List SmtTerm}
+    (h : ∀ q ∈ es, Fits o β K q) : Fits o β K (orC es) := fun s hs =>
+  let ⟨e, he, hs'⟩ := hO.callIn_orC hs; h e he s hs'
+
+/-- Replacing a term by a constant that heads no call keeps `Fits`: the calls of the result are those of the term,
+replaced. -/
+theorem Fits.rtC {o : Ops} {β : SmtTerm → Nat} {K : Nat} (hO : Hyp o) {m t : SmtTerm} {w : native_String}
+    {U : SmtType} (hb : Headless o (.UConst w U)) (h : Fits o β K t) (k : Nat) :
+    Fits o β K (Gen.replaceT m (.UConst w U) k t) := fun s hs s' hr as ha => by
+  have hc : o.call (.UConst w U) = false := by
+    cases hc : o.call (.UConst w U)
+    · rfl
+    · obtain ⟨_, _, h, _⟩ := hO.callApp _ hc; cases h
+  obtain ⟨fi₀, k', h0, rfl⟩ := callIn_replaceT hO (by simp [argsOf]) (by simp [bodiesOf]) hb hc k hs
+  exact h fi₀ h0 s' (Rc.head hr) as ha
+
 /-! ### What `andC` and `orC` make of an operand that they keep (`AndKept`, `OrKept`)
 
 `andC [q]` of a conjunction `q` that is the conjunction of its operands, none `true`, is the conjunction of the
