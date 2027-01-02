@@ -134,16 +134,16 @@ theorem guardQ_true {G : Graph} {O : Oracle} {P : Program} {env : Env} {K : List
     exact guardQ_true hK gs hg.2 (by simpa using h')
 
 /-- Expressions whose values are Booleans wherever they have one. -/
-def boolShaped : Expr → Bool
+def refBool : Expr → Bool
   | .Equals _ _ | .Not _ | .And _ | .Or _ | .IsConstructor _ _ | .BooleanLiteral _ => true
   | _ => false
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
 
-theorem fevalA_boolValued {e : Expr} (he : boolShaped e = true) {w : Value} (h : fevalA A G O P n env e = .Ok w) :
+theorem fevalA_refBool {e : Expr} (he : refBool e = true) {w : Value} (h : fevalA A G O P n env e = .Ok w) :
     ∃ b, w = .BoolV b := by
-  unfold boolShaped at he
+  unfold refBool at he
   split at he
   · rw [fevalA] at h
     repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h))
@@ -398,7 +398,7 @@ theorem guardIn_holds (hO : O.Sound) (hTW : O.TypingWF P) {S : LSig} [S.Selects 
     (hv : O.has_type P E0 v T = true) {a ai : Expr} {gs : List (Expr × Id × Expr × Id)} {z : Id} {B : Ty}
     {p : Expr} (hr : partRoot a = some y) (hp : inPartOf vr κ cs S.quotf D a = some (ai, gs))
     (hU : inTyAt cs ss κ ok pk D T a = some (.RefinementType z B p)) (hpu : pureIn [z] p = true)
-    (hok : truthOk S p = true) (hb : boolShaped p = true) :
+    (hok : truthOk S p = true) (hb : refBool p = true) :
     ∃ m, ftruth Gs O P m (.Env [] bs) (guardIn gs (.Let z ai p)) = .Ok true := by
   obtain ⟨m, hm⟩ := guardIn_true hO hTW hpk hvr hx hE0 hv a hr hp hU (.Let z ai p) fun u E hu hE htu => by
     have hwf := hTW.toAnswered.wf (q := .has_type P E u (.RefinementType z B p)) htu
@@ -420,7 +420,7 @@ theorem guardIn_holds (hO : O.Sound) (hTW : O.TypingWF P) {S : LSig} [S.Selects 
         simp only [env_bind, env_types] at hE ⊢
         exact hE
     obtain ⟨m, hm⟩ := hR.value _ p hok fuel w hw'
-    obtain ⟨b, rfl⟩ := fevalA_boolValued hb hm
+    obtain ⟨b, rfl⟩ := fevalA_refBool hb hm
     simp only [value_holds] at hvh
     subst hvh
     exact ⟨m, by rw [fevalA, hu m]; exact hm⟩

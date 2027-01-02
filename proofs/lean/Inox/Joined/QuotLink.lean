@@ -422,7 +422,7 @@ def refHold (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
       | some (x, Tx) =>
         match inPartOf (fun y => (refVar R L y).map Prod.fst) L.κ R.ctors (L.sig R).quotf (dataOf r) a with
         | some (ai, gs) => match inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a with
-          | some (.RefinementType z _ p) => pureIn [z] p && truthOk (L.sig R) p && boolValued p &&
+          | some (.RefinementType z _ p) => pureIn [z] p && truthOk (L.sig R) p && refBool p &&
               (gs.all fun g => K.any fun q => Inox.Lowered.exprEq 1000 q.1 g.2.2.1 && q.2 == g.2.2.2) &&
               holdsQ R r L M (L.ctx R) (guardIn gs (.Let z ai p)) (guardQ gs c)
           | _ => false
