@@ -481,12 +481,13 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
   refine ⟨erasedSorts_bare hO, erasedSorts_trees (erasedSorts_bare hO) hB.bags hB.sort hB.wrap hB.onlyTrees hB.onlyWrap,
     by simp [orTrees], fun s args args' k hs => ?_, fun s args args' k hs g hg => ?_, fun s args args' k tps _ hl =>
       hR s _ tps (by rw [length_erase_all, hl]), fun s args args' k tps hs hd k' x p p' hx => ?_,
-      fun s args args' k tps g _ _ hg hn => Option.noConfusion (hg.symm.trans hn)⟩
+      fun s args args' k tps g _ _ hg hn => absurd (hg.symm.trans hn) (Option.some_ne_none g)⟩
   · obtain ⟨tps, h, -⟩ := parts hs
     exact ⟨tps, { h with
       ctorS := fun c ps hc => by
         obtain ⟨ps', ks, h1, h2, h3⟩ := h.ctorS c ps hc
-        exact ⟨ps', ks, h1, h2, h3.mono fun ⟨B, h1, h2, h3, h4⟩ => ⟨B, h1, h2, h3, h4.move (sigOf_extends hfa)⟩⟩ }⟩
+        exact ⟨ps', ks, h1, h2, h3.mono fun ⟨B, h1, h2, h3, h4⟩ => ⟨B, h1, h2, h3, h4.move (sigOf_extends hfa)⟩⟩
+      drops := fun hE => absurd rfl hE }⟩
   · obtain ⟨tps, -, hi, -⟩ := parts hs
     replace hg : C.sig.invs.lookup s = some g := hg
     rcases hi with hi | hi
