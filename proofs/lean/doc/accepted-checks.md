@@ -91,3 +91,18 @@ proves that it accepts, for the generator's model of Inox's templates, under the
 | `LetsTame.ReplHyp o` | The generator's replacement of let values keeps what the proof asks | Theorem for `inoxOps`: `inoxOps_replHyp` |
 
 `KeptConds` is no premise of the theorem. Where a body meets it, the check `keptCondsB` says so (`keptConds_of_keptCondsB`: each literal that a place is under, `condLits`, an operation or a negation of such without marks); it holds of flatmap 29/31, lambdas 2/2, BST-1 2/3 and Formulas-1 0/19, the others having conditions with assumption marks or with calls, so it is a lemma and not part of `printedCheckOn`.
+
+## Calls whose arguments are let variables
+
+Some calls take as an argument a let variable whose value has calls, such as `(f (ite ? …))` in 6 of 19 instances of
+Formulas-1 and 1 of 3 of BST-1. The generator replaces the variable's mark by the symbol that it binds the variable
+to (`Repl`, `SiteA`), so `KeptCalls` can't be asked of the source call, which has the mark. It is asked of the
+replaced call instead. `SiteR.view_of_kept` ([`GeneratorSiteRepl.lean`](../Inox/Rules/Coverage/GeneratorSiteRepl.lean))
+takes a site whose replaced call has no marks and kept arguments (`SiteR`, `ReplDone`). Through a substitution that maps each
+symbol the generator binds a let variable to onto the view of the variable's plain value, it gives the site's call
+the plain form of the source call, under the literals of the path (`Repl.plain_view`, from `plain_rt`). The search's
+expanding view gives that map wherever the certificate defines the let symbol (`PrintedExp.means`, `mexp`).
+
+| Premise | What it says | Status |
+|---|---|---|
+| `SiteAReplaced o start e₀ P` | Each site of the generator's run (`SiteA`) has the marks of the arguments of its call replaced (`SiteR`) | **Open premise.** A check on the body can't see what the generator replaced, so this is to be proved on the generator's side (each let that encloses a call has its marks replaced in the call), once the changes to `SiteA` of `model-truth-quotients` have landed |

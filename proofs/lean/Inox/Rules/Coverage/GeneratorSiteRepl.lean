@@ -167,6 +167,46 @@ theorem SiteA.view_of_kept {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : Li
   refine ⟨L', s, s', hL, hwu.within.mono hUL', hc, hs, hpv, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, ← hpv, plainOf_unmarked hu]
 
+/-- The replaced call `s'` of a site has all the marks of its arguments replaced: it has no marks, and its
+arguments are kept (`Keep`), as the symbols that the generator binds let variables to are. -/
+def ReplDone (o : Ops) (s' : SmtTerm) : Prop := Unmarked s' ∧ ∀ a ∈ argsOf s', ∀ fs, Keep o fs a
+
+/-- A site of `SiteA` whose replaced call has all the marks of its arguments replaced (`ReplDone`). -/
+def SiteR (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g fi : SmtTerm) : Prop :=
+  ∃ L L' s s' k, PathLits o start P g L' ∧ ReplL o L L' ∧ WithinA L k true e₀ s ∧ Repl o s s' ∧ o.call s = true ∧
+    o.call s' = true ∧ ReplDone o s' ∧ ∃ as, List.Forall₂ (Out o) (argsOf s') as ∧ fi = withArgsOf s' as
+
+/-- **Open premise, to prove on the generator's side**: the sites of the generator's run have the marks of the
+arguments of their calls replaced, where the calls are below the lets of the marks. -/
+def SiteAReplaced (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) : Prop :=
+  ∀ g fi, SiteA o start e₀ P g fi → SiteR o start e₀ P g fi
+
+/-- **A site whose replaced call has the marks of its arguments replaced, through a view that maps what the
+generator binds each let variable to to the view of its plain value**: the call that the site gives has the view
+of the plain form of a call of the source under the literals of the path. So a call whose arguments are let
+variables, with calls in their values, is reached: `KeptCalls` is asked of the replaced call only. -/
+theorem SiteR.view_of_kept {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : List PathRow} {g fi : SmtTerm}
+    (hA : AsmFree o e₀) (hkept : KeptConds o e₀) {σ : List (native_String × SmtType × SmtTerm)}
+    (hv : ∀ m nm v re bd, letVarOf m = some (nm, v) → Out o v re → LetBd o re bd →
+      substSmt σ bd = substSmt σ (plainOf m))
+    (h : SiteR o start e₀ P g fi) :
+    ∃ L' s, PathLits o start P g L' ∧ Within L' true e₀ s ∧ o.call s = true ∧
+      substSmt σ fi = substSmt σ (plainOf s) := by
+  obtain ⟨L, L', s, s', k, hL, hr, hw, hs, hc, -, ⟨hu, hk⟩, as, has, hfi⟩ := h
+  have hk0 := WithinA.no_cond hw hc hA
+  subst hk0
+  obtain ⟨U, hU, hwu⟩ := Within.used hw.within
+  have hUL' : ∀ l ∈ U, l ∈ L' := fun l hl => by
+    obtain ⟨l', hl', hrl, hb⟩ := hr l (hU l hl)
+    have := hrl.eq_of_unmarked (hkept U s hwu l hl).2.1
+    obtain ⟨x, b⟩ := l
+    obtain ⟨x', b'⟩ := l'
+    simp only at this hb
+    subst this hb
+    exact hl'
+  refine ⟨L', s, hL, hwu.within.mono hUL', hc, ?_⟩
+  rw [hfi, site_call_keep has hk, ← hs.plain_view hO hv, plainOf_unmarked hu]
+
 end Sites
 
 end Inox.Rules.Coverage.Gen
