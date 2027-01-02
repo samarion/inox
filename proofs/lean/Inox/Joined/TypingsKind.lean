@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Typings
+public import Inox.Joined.MapLookups
 public import Inox.Joined.ClosedEnv
 public import Inox.ArgVals
 import all Inox.FEval
@@ -422,56 +423,74 @@ theorem fieldSel_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
   | [], _, _, _, _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
   | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, h => by simp [maskFs, fieldSel] at h
 
-/-- The selections of the collections that an invariant reads from the masked fields (`maskFs`), which are of
-fields of primitive kinds, have the values of the fields of the value of the input that the fields are lowered
-from. -/
-theorem fieldColl_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+/-- The selections of the collections that an invariant reads from the fields (`fieldCollK`) have the
+values of the collections of the fields of the value of the input that the fields are lowered from, or
+of those of the query themselves. -/
+theorem fieldCollK_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q Ps : Program}
     (hTQ : O.TypingWF Q) {fk : Param → LK} {p : Id} {env : Env}
     {c' : Id} {tps : List Ty} {s2 g : Id} {ix : List Int} {e : Expr} {k : CollK} :
     ∀ (fs fs' pre : List Param) (vpre ws us : List Value) (E : Env),
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ ws)) →
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
-      O.params_have_types Q E ws fs' = true → EqPrim fk fs us ws →
-      fieldColl p fs (maskFs fk fs fs') g ix = some (e, k) →
-      ∃ w, CollLowV As G O Q env e k w ∧ k.has w ∧ ∃ u, select_field fs us g = .Ok u ∧ tupSelV u ix = .Ok w
+      O.params_have_types Q E ws fs' = true →
+      (us = ws ∨ ∃ K C CT E0, O.TypingWF Ps ∧ VKs K C (fs.map fk) us ws CT ∧
+        O.params_have_types Ps E0 us fs = true) →
+      fieldCollK fk p fs fs' g ix = some (e, k) →
+      ∃ w, CollLowV As G O Q env e k w ∧ ∃ u u', select_field fs us g = .Ok u ∧ tupSelV u ix = .Ok u' ∧
+        CollSame O k u' w
   | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, [], us, E, _, _, _, _, ht, _, _ => by
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf); simp at ht
-  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, [], E, _, _, _, _, _, hv, _ => by
-    simp [EqPrim] at hv
-  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, u :: us, E, hp, hc, hpre, hn, ht, hv, h => by
+  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, us, E, hp, hc, hpre, hn, ht, hv, h => by
     obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf)
     simp only [Bool.and_eq_true] at ht
-    simp only [EqPrim] at hv
-    unfold maskFs fieldColl at h
+    obtain ⟨u, us', rfl, hv0, hv'⟩ : ∃ u us', us = u :: us' ∧
+        (u = w ∨ ∃ K C CT E0, O.TypingWF Ps ∧ VK K C (fk (.Param f U)) u w CT ∧
+          O.has_type Ps E0 u U = true) ∧
+        (us' = ws ∨ ∃ K C CT E0, O.TypingWF Ps ∧ VKs K C (fs.map fk) us' ws CT ∧
+          O.params_have_types Ps E0 us' fs = true) := by
+      rcases hv with rfl | ⟨K, C, CT, E0, hTW, hv, hu⟩
+      · exact ⟨w, ws, rfl, .inl rfl, .inl rfl⟩
+      · cases us with
+        | nil => simp [VKs] at hv
+        | cons u us' =>
+          simp only [List.map_cons, VKs] at hv
+          (rw [(hTW.so hO).params_have_types] at hu <;> try twf)
+          simp only [Bool.and_eq_true] at hu
+          exact ⟨u, us', rfl, .inr ⟨K, C, CT, _, hTW, hv.1, hu.1⟩, .inr ⟨K, C, CT, _, hTW, hv.2, hu.2⟩⟩
+    unfold fieldCollK at h
     by_cases hfg : f = g
     · subst hfg
       simp only [ite_true] at h
-      by_cases hk : primKB (fk (.Param f U)) = true
-      · simp only [hk, ite_true] at h
-        have hwu := hv.1 hk
-        subst hwu
+      split at h
+      · next U'' T'' hU hT =>
         split at h
-        · next T'' hT =>
+        · next hif =>
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hif
           obtain ⟨k', hk', he⟩ := Option.map_eq_some_iff.mp h
           simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
           obtain ⟨w'', hsv, hty⟩ := tupComp_val hO hTQ ix hT ht.1
-          have hw := collKOf_has hO hTQ hk' hty
-          exact ⟨w'', ⟨CollK.shape_of_has hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
-            hw, w, by simp only [select_field, dite_true], hsv⟩
+          have hw := collKOfM_has hO hTQ hk' hty
+          refine ⟨w'', ⟨CollK.shape_of_has hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
+            ?_⟩
+          rcases hv0 with rfl | ⟨K, C, CT, E0, hTW, hvk, hut⟩
+          · exact ⟨u, w'', by simp only [select_field, dite_true], hsv, .refl hw⟩
+          · obtain ⟨u'', hsu, htu⟩ := tupComp_val hO hTW ix hU hut
+            have hu := collKOfM_has hO hTW (hif.2.trans hk') htu
+            obtain ⟨k0, hk0, hv0⟩ := vk_tupSel ix hif.1 hvk hsu hsv
+            exact ⟨u, u'', by simp only [select_field, dite_true], hsu,
+              collSame_vk hO (collKOfM_kept hk') hk0 hu hw hv0⟩
         · cases h
-      · simp only [hk] at h
-        cases ix with
-        | nil => simp [tupComp, collKOf] at h
-        | cons => simp [tupComp] at h
+      · cases h
     · simp only [hfg, ite_false] at h
-      obtain ⟨w', h1, h0, h2⟩ := fieldColl_valK (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T'])
-        (vpre ++ [w]) ws us _ (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 hv.2 h
-      exact ⟨w', h1, h0, by simpa only [select_field, hfg, dite_false] using h2⟩
-  | [], _, _, _, _, _, _, _, _, _, _, _, _, h => by simp [fieldColl] at h
-  | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, h => by simp [maskFs, fieldColl] at h
+      obtain ⟨w', h1, u0, u', h2, h3, h4⟩ := fieldCollK_val (As := As) (G := G) hO hTQ fs fs'
+        (pre ++ [.Param f' T']) (vpre ++ [w]) ws us' _ (by simpa using hp) (by simpa using hc)
+        (by simp [hpre]) hn' ht.2 hv' h
+      exact ⟨w', h1, u0, u', by simpa only [select_field, hfg, dite_false] using h2, h3, h4⟩
+  | [], _, _, _, _, _, _, _, _, _, _, _, _, h => by simp [fieldCollK] at h
+  | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, h => by simp [fieldCollK] at h
 
 /-- Each typing function `g` of `T`, of the values of the datatype `s'` of Logos, is that of `T` with fields
 matched by their kinds: `T` is a sort of the input without type parameters, `s'` a datatype of Logos
@@ -493,7 +512,8 @@ def typFnEntryK (R : InputRead) (L : Link) (Q : Program) (free : Ty → Option (
     | .Ok (.FunDef g0 [] [p] _ _ body), .Ok (.Sort s0 tps inv _) =>
       g0 == g && s0 == s && tps.isEmpty &&
         branchesOkK A free (L.fieldKind R i) L.nm L Q p i
-          (fun c fs fs' => invTail R.funs inv p c fs (maskFs (L.fieldKind R i) fs fs')) (instCtors R s) body
+          (fun c fs fs' => invTailC R.funs inv p c fs (maskFs (L.fieldKind R i) fs fs')
+            (fieldCollK (L.fieldKind R i) p fs fs')) (instCtors R s) body
     | _, _ => false) &&
     ((Inox.Simplified.ctorsOf Q).all fun
       | .Constructor c'' s2 fs' => s2 != s' || match L.ctorPre c'' with
@@ -514,28 +534,29 @@ def typFnEntryK (R : InputRead) (L : Link) (Q : Program) (free : Ty → Option (
 which is that of the invariant at a value of the input whose fields are the values `us` at the fields of
 primitive kinds, with enough fuel. -/
 theorem invTail_valK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
-    (hTQ : O.TypingWF Q) {R : InputRead} {fk : Param → LK} {p : Id} {env : Env}
-    {c c' : Id} {tps : List Ty} {s s2 : Id} {fs fs' : List Param}
+    (hTQ : O.TypingWF Q) {R : InputRead} {fk : Param → LK} {p : Id}
+    {env : Env} {c c' : Id} {tps : List Ty} {s s2 : Id} {fs fs' : List Param}
     {ws us : List Value} {E : Env} {inv : Option Id} {es : List Expr}
     (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps ws))
     (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs'))
     (hn : (paramNames fs').Nodup) (ht : O.params_have_types Q E ws fs' = true)
     (he : EqPrim fk fs us ws)
+    (hv : us = ws ∨ ∃ K C CT E0, O.TypingWF R.program ∧ VKs K C (fs.map fk) us ws CT ∧
+      O.params_have_types R.program E0 us fs = true)
     (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
-    (h : invTail R.funs inv p c fs (maskFs fk fs fs') es = true) :
+    (h : invTailC R.funs inv p c fs (maskFs fk fs fs') (fieldCollK fk p fs fs') es = true) :
     ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
       ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
         call_with O qa R.program true fuel f args tenv [.ADTV c Ts us] = .Ok (.BoolV b) := by
-  have h' : invTail R.funs inv p c (Inox.Simplified.substParams [] fs) (maskFs fk fs fs') es = true := by
+  have h' : invTailC R.funs inv p c (Inox.Simplified.substParams [] fs) (maskFs fk fs fs')
+      (fieldCollK fk p fs fs') es = true := by
     rwa [Inox.Simplified.substParams_nil]
   refine invTail_valOf hO (fun g ix e k hs => ?_) (fun g ix e k hs => ?_) hlc h'
   · rw [Inox.Simplified.substParams_nil] at hs
     exact fieldSel_valK (As := As) (G := G) hO hTQ fs fs' [] [] ws us E (by simpa using hp)
       (by simpa using hc) rfl (by simpa using hn) ht he hs
-  · rw [Inox.Simplified.substParams_nil] at hs
-    obtain ⟨w, h1, h0, u, h2, h3⟩ := fieldColl_valK (As := As) (G := G) hO hTQ fs fs' [] [] ws us E
-      (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht he hs
-    exact ⟨w, h1, u, w, h2, h3, .refl h0⟩
+  · exact fieldCollK_val (As := As) (G := G) hO hTQ fs fs' [] [] ws us E
+      (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hv hs
 
 /-- **The calls of the typing functions of `A0 ++ AK` at values of their datatypes of Logos have Boolean
 values**, where those of `A0` do and those of `AK` are of `typFnEntryK`. -/
@@ -603,7 +624,8 @@ theorem typing_totalK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRe
                   omega
                 have hiv : ∀ c s1 fs, Constructor.Constructor c s1 fs ∈ instCtors R s →
                     L.κ.lookup (c, L.nm s []) = some c'' →
-                    ∀ es, invTail R.funs inv4 p c fs (maskFs (L.fieldKind R (L.nm s [])) fs fields') es = true →
+                    ∀ es, invTailC R.funs inv4 p c fs (maskFs (L.fieldKind R (L.nm s [])) fs fields')
+                      (fieldCollK (L.fieldKind R (L.nm s [])) p fs fields') es = true →
                       TotL As G O (.Program fns cs ss is eqs ft)
                         (.Env [] [.Binding p
                           (.ADTV c'' (erase_all (O.resolve_all (env_types E) [])) vs)]) es := by
@@ -622,7 +644,7 @@ theorem typing_totalK {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRe
                     obtain ⟨b, h1, -⟩ := invTail_valK (As := As) (G := G) (us := vs) hO hTQ hp
                       (by simpa [Inox.Simplified.ctorsOf] using hlc) hnodup hpv'
                       (eqPrim_self _ _ _ (by
-                        rw [← params_len hO hTQ hpv']; simpa using hlen)) hlc0 hes
+                        rw [← params_len hO hTQ hpv']; simpa using hlen)) (.inl rfl) hlc0 hes
                     exact ⟨b, 0, fun f _ => h1 f⟩
                   · cases hcc
                 obtain ⟨b, f0, hb⟩ := branches_totalK hO hTQ hp
@@ -865,7 +887,7 @@ theorem upK_guarded [G.Reads] {R : InputRead} {L : Link} {A0 AK : List (Ty × Id
                       refine hqa.2 _ _ (hTW.detC_of_det (Oracle.Det.leaf fun qa _ => ?_))
                       obtain ⟨b, h1, h2⟩ := invTail_valK (As := As) (G := G) (us := us) hO hTQ hp
                         (by simpa [Inox.Simplified.ctorsOf] using hlc) hnodup hpv'
-                        (eqPrim_of_vks _ vr) hlc0 hcs0
+                        (eqPrim_of_vks _ vr) (.inr ⟨_, _, _, _, hTW, vr, a⟩) hlc0 hcs0
                       have hb : b = true := by
                         have := feval_andA_all (fuel := fuel - 1) hcst
                         rw [h1] at this
