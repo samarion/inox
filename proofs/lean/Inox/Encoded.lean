@@ -1494,6 +1494,14 @@ def constVal : Expr → Option (Value × Kind)
   | .UnitLiteral => some (.UnitV, .prim .unit)
   | _ => none
 
+/-- The erased type of the values of a kind, where the kind gives it. -/
+def Kind.tyOf (T0 : Nat → Ty) : Kind → Option Ty
+  | .int => some .IntegerType
+  | .bool => some .BooleanType
+  | .elem i => some (T0 i)
+  | .other a => some (.TypeParameter a)
+  | _ => none
+
 /-- The value `v` of the input and the value `v'` of the encoded program are of the kind `k`
 and the same, up to the bags in them, which `v'` has the encodings of. The elements `i` of bags relate
 by `R i`, and `E i` is their equality. Functions are the same
@@ -1556,7 +1564,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | app {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} {tps tps' : List Ty}
       {vs vs' : List Value} (h : S.pctors c = some (s, fs))
       (hr : Rel O P N R E T0 S (.tuple ((substFields ks fs).map Prod.snd)) (.TupleV vs)
-        (.TupleV vs')) (htps : tps' = encTys N tps) (hnb : noBags N tps = true) :
+        (.TupleV vs')) (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
+      (htie : ∀ (j : Nat) (T : Ty), (ks[j]?).bind (Kind.tyOf T0) = some T → (tps[j]? : Option Ty) = some T) :
       Rel O P N R E T0 S (.app s ks) (.ADTV c tps vs) (.ADTV c tps' vs')
   | map {kk kv : Kind} (kt kt' vt vt' : Ty) (xs xs' : List MapEntry) (d d' : Value)
       (hl : xs.length = xs'.length)
