@@ -472,8 +472,9 @@ theorem Decls.refine_lt {D : Decls} (hD : D.Lower o) {x u t : SmtTerm} (hc : o.c
 
 /-- **The refinements of the calls are instances of the templates of their functions, in a declaration order**:
 the calls of a function's templates are of functions declared before it (`Lower`); the refinement of a call is its
-function's template with the parameters bound to subterms of the call's arguments, and the parameters are not
-applied (`HeadsFixed`); a refinement with calls is tame, without lets, and its binders are deep. -/
+function's template with the parameters bound to subterms of the call's arguments (up to a renaming that costs
+nothing, as `freshenLocals`), and the parameters are not applied (`HeadsFixed`); at the calls that the generator
+makes, a refinement has no lets, and one with calls is tame and its binders are deep. -/
 structure TruthDecl (o : Ops) (D : Decls) : Prop where
   lower : D.Lower o
   inst : ∀ x h f, o.truthOf x = some (h, f) → o.call x = true ∧ ∃ σ : List (native_String × SmtType × SmtTerm),
@@ -481,9 +482,10 @@ structure TruthDecl (o : Ops) (D : Decls) : Prop where
       ((D.keys (spine x).1).find? (fun e => e.1 == s && e.2.1 == T)).isSome) ∧
     (∀ e ∈ σ, ∃ a ∈ argsOf x, SubIn a e.2.2) ∧
     HeadsFixed σ (D.tmpl (spine x).1).1 ∧ HeadsFixed σ (D.tmpl (spine x).1).2 ∧
-    h = substSmt σ (D.tmpl (spine x).1).1 ∧ f = substSmt σ (D.tmpl (spine x).1).2
-  shape : ∀ x u, Sites.TruthU o x u → Sites.LetFree u ∧ (¬ Free (fun s => o.call s = true) u →
-    Sites.TameS o false u ∧ Sites.DeepR u)
+    outCost o (D.cost o) h ≤ outCost o (D.cost o) (substSmt σ (D.tmpl (spine x).1).1) ∧
+    outCost o (D.cost o) f ≤ outCost o (D.cost o) (substSmt σ (D.tmpl (spine x).1).2)
+  shape : ∀ e₀ L x u, Sites.DeclS o e₀ L x → Sites.TruthU o x u → Sites.LetFree u ∧
+    (¬ Free (fun s => o.call s = true) u → Sites.TameS o false u ∧ Sites.DeepR u)
 
 /-- What the generator makes of the arguments of the tame calls whose lets are `Bare`, with marked values
 replaced by constants, costs no more than they do. -/
@@ -582,19 +584,23 @@ omit hC in
 /-- **The cost pays for the refinements**, where the declarations are in order. -/
 theorem budget_cost {D : Decls} (hT : TruthDecl o D) (hout : OutCost o (outCost o (D.cost o))) (e₀ : SmtTerm) :
     Sites.Budget o e₀ (outCost o (D.cost o)) := by
-  intro L x u _ hu
-  obtain ⟨hlf, hsh⟩ := hT.shape x u hu
+  intro L x u hd hu
+  obtain ⟨hlf, hsh⟩ := hT.shape e₀ L x u hd hu
   by_cases hf : Free (fun s => o.call s = true) u
   · exact .inl (free_or₂ hf (hlf.weaken fun _ h => .inl h))
   right
   obtain ⟨h, f, ht, hu'⟩ := hu
   obtain ⟨hts, hdr⟩ := hsh hf
-  obtain ⟨hc, σ, hk, hσ, hH1, hH2, rfl, rfl⟩ := hT.inst x h f ht
+  obtain ⟨hc, σ, hk, hσ, hH1, hH2, hh, hf'⟩ := hT.inst x h f ht
   refine ⟨outCost o (D.cost o) u, ?_, ?_, hts, hdr, hlf⟩
   · have h1 := termSize_le_outCost (o := o) (C := D.cost o) u
     have h2 : 4 * outCost o (D.cost o) u < outCost o (D.cost o) x := hu'.elim
-      (fun e => D.refine_lt hO hT.lower hc hk hσ (.inl rfl) e hH1)
-      (fun e => D.refine_lt hO hT.lower hc hk hσ (.inr rfl) e hH2)
+      (fun e => by
+        have := D.refine_lt hO hT.lower hc hk hσ (.inl rfl) rfl hH1
+        subst e; omega)
+      (fun e => by
+        have := D.refine_lt hO hT.lower hc hk hσ (.inr rfl) rfl hH2
+        subst e; omega)
     omega
   · intro s hs s' hr as ha
     have hC : ∀ F m m', m ≤ m' → D.cost o F m ≤ D.cost o F m' := fun F _ _ h => D.cost_mono o F h
