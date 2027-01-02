@@ -12,6 +12,7 @@ import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
+@[expose] public section
 
 /-!
 # Sites below replaced lets
