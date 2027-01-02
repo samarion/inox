@@ -4,6 +4,7 @@ module
 public import Inox.Certify.LamReads
 public import Inox.Certify.BuiltLink
 public import Inox.Certify.QuotLams
+public import Inox.Joined.HeldApps
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -72,6 +73,11 @@ def capReads (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List
     | some (.Variable y, k) => (paramRead R r L Q es W calls p.1 k p.2).map (·, y)
     | _ => none
 
+/-- The variables of `xs` that `Γ` gives function values for. -/
+def codeVars (Γ : Id → Option (Expr × LK)) (xs : List Id) : List Id := xs.filter fun x => match Γ x with
+  | some (_, .code _) => true
+  | _ => false
+
 /-- The lambda of `q`, of the parameters `ps` and the body `b`, whose dispatcher is `h`, with the lowering of its
 body with variables for the representations of its parameters and of the variables of `X` that it captures, where `Γ`
 gives the variables that it captures. Its body may also only build values of quotients, which the equation of the
@@ -102,7 +108,7 @@ def lamReadsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
           repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           fnFreeT u && adtsCmpT P u && eqTyCheck (dataOf r) (sigOf q.eq).ret &&
           (readNamed P rs named).any (SameBody.sameBody (ids ++ crds.map (·.1.x)) b) && rs.all (fun r => rs.all fun r' => !occurs_free r.1.1 (readTerm P r'.1.2.2 r'.2 r'.1.2.1)) &&
-          heldE (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) named &&
+          heldA (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) (codeVars Γ' (ids ++ X)) named &&
           lamLowersB (L.sig R) Γ' named e k && decide (crds.map (·.1.x)).Nodup && crds.all (fun c =>
             repKind (comparedSorts es.contains (L.sig R).clSorts) (.data c.1.sd) &&
               keysIn (L.sig R).eqSorts (.data c.1.sd)) && (!rds.isEmpty || !exprBeq e (Inox.Bridge.bodyOf q.eq)) then
@@ -684,11 +690,6 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
   rw [← body_readNamed' hrn (fun r hr r' hr' => by
       simpa using List.all_eq_true.mp (List.all_eq_true.mp hapart r hr) r' hr')
     (List.forall₂_map_left_iff.mpr hrdv) (bl := bl) (by rw [← hbl, List.map_map]; rfl)] at hu3
-  -- and on the graph that the constraints are read with
-  have hu4 : feval (linkSrc (cmpSorts R.program) O R F) O R.program m2 (.Env [] (bl ++ append_env bs1
-      (sort_bindings (trim_vars (.Lambda ps b) [] vs)))) named = .Ok u2 := by
-    exact held_graph hh heldIds_ctors (fun _ _ => rfl) (fun f hf => H.held.1 f hf)
-      (fun s hs => ⟨rfl, H.held.2 s hs⟩) hheld hu3
   -- whose lowering has the lowering of it
   obtain ⟨hk1, -⟩ := List.nodup_append.mp hnq
   have hEc : EnvOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (L.sig R).cmap
@@ -708,7 +709,20 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
     (fun z e' k' _ hz => (quotCapCtx_spec hz).2.2) hnq (has_append hms hus2) (vks_append hmsk hvks2)
     (Inox.Steps.Quant.bind_all_append hbl hbs1) (Inox.Steps.Quant.bind_all_append hbz' hbs')
   rw [Inox.Steps.Quant.append_env_append, Inox.Steps.Quant.append_env_append] at hE'
-  rw [← Inox.FLocal.append_env_eq] at hu4
+  rw [← Inox.FLocal.append_env_eq] at hu3
+  -- and on the graph that the constraints are read with, which gives the function values their results
+  have hu4 : feval (linkSrc (cmpSorts R.program) O R F) O R.program m2 (.Env [] (append_env bl (append_env bs1
+      (sort_bindings (trim_vars (.Lambda ps b) [] vs))))) named = .Ok u2 := by
+    refine heldA_graph hh heldIds_ctors (fun _ _ => rfl) (fun f hf => H.held.1 f hf)
+      (fun s hs => ⟨rfl, H.held.2 s hs⟩) _ _ hheld (fun f hf v hv ws' => ?_) _ hu3
+    obtain ⟨-, hf⟩ := List.mem_filter.mp hf
+    split at hf
+    · next e' g hg =>
+      obtain ⟨v', hv', hc, -⟩ := hE' f _ _ hg
+      cases hv.symm.trans hv'
+      cases hc with
+      | code hc => exact resultApps_sub hO rfl hc.2.1 m2 ws'
+    · cases hf
   obtain ⟨hh2, v', B', hv', hB'⟩ := (lamLowersB_sound hlow).elim
     (fun h => H.lowers.expr0 hO hTW H.source H.apps h hE' rfl hu4)
     (fun h => H.lowers.expr0 hO hTW H.source H.apps h (envOk_sbvView hE') rfl hu4)

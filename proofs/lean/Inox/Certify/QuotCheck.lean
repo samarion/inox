@@ -901,7 +901,7 @@ theorem clsCodes_interps : L.clsCodes { R with interps := is } = L.clsCodes R :=
 
 theorem heldVar_interps : L.heldVar { R with interps := is } = L.heldVar R := by
   funext T
-  unfold Link.heldVar Link.clsSorts
+  unfold Link.heldVar Link.clsSorts Link.heldMix
   simp only [clsSortL_interps, clsCodes_interps]
   rfl
 
@@ -1026,7 +1026,7 @@ theorem stuckPartCheck_interps {cs : List Id} :
 unseal Inox.Joined.Link.rtypSym in
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree failsCheck
+  unfold quotLinkCheck ansOk ansEqOk oneVal dispatchOk constsApart mergesApart mergeFree failsCheck
   simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps,
     stuckPartCheck_interps]
   rfl

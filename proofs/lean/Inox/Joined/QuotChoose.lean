@@ -283,9 +283,12 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     lr := L.lr.filter fun p => R.codes (.Lambda p.2.1 p.2.2)
     quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
-  -- (`richVarTy`): only the link with the quotients keeps the equality of these
+  -- (`richVarTy`): only the link with the quotients keeps the equality of these, also those with function values where
+  -- the link matches one only along these types
+  let ks := if L.kf.any (fun p => richIn L.μ p.1 p.2 && L.μ.all fun q => !(Inox.Lowered.tyEq 100 q.1 (.ADTType p.1 p.2)))
+    then L.kd ++ L.kf else L.kd
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
-    (L.kd.length + 1) L.kd
+    (ks.length + 1) ks
   let L : Link := { L with kd := [], kf }
   let L : Link := { L with quots := some { Q with invs := invsOf R r L Q es } }
   -- the functions that the calls of the invariants are checked with (`invFunsCheck`)
