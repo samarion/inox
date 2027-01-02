@@ -498,7 +498,9 @@ A function that builds a value of a quotient with an invariant is lowered to the
 assumption of the invariant of its value (`LowersAt.quotInv`). `letAssumes` (`Certify/LetAssumes.lean`) reads such
 bodies, under `let`s and the conditions of branches, so that the clauses of a call may state the value of the
 function without the assumption where the call has one, and `calledX` (`Certify/CalledClasses.lean`) gives the clauses
-of the classes of these calls, and the invariants of their values.
+of the classes of these calls, and the invariants of their values. These clauses compare two classes by the equivalence
+of their representations, which the certificate need not call: `calledV` adds these calls (`calledEqvs`), for an
+equivalence that isn't a proposition, so that its body is read at them.
 
 Under partial functions, an instance of a quantifier that gets stuck counts neither for nor against it, so that the
 lowered call has to get stuck where the invariant fails, rather than have no answer. The class functions of the
