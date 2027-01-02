@@ -284,7 +284,8 @@ theorem block_made {d : native_String} :
   unfold Ctx.made Ctx.block
   cases X.idx d with
   | none => simp
-  | some n => simp [Bool.and_assoc, and_assoc]
+  | some n => simp only [Bool.and_assoc, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff,
+      decide_eq_false_iff_not]; tauto
 
 theorem block_made_le {d : native_String} (h : (X.block L TE v).made d = true) : X.made d = true :=
   (block_made.mp h).1

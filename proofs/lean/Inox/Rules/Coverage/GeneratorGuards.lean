@@ -512,14 +512,15 @@ theorem keeps_levels (o : Ops) : ∀ n : Nat,
           · split
             · exact keeps_bind (hrec p fs c _) fun c' _ => keeps_bind (keeps_failure c' _ rfl) fun _ _ =>
                 hrec p fs b pol
-            · exact keeps_fresh_bind fun f => keeps_bind (keeps_guarded _ _ (.inl rfl)) fun _ _ =>
-                keeps_bind (keeps_meaning _ _) fun _ _ => keeps_bind (keeps_noteFailure _) fun _ _ =>
+            · exact keeps_fresh_bind fun f => keeps_bind (keeps_noteFailure _) fun _ _ =>
                 keeps_bind (keeps_defn _ _) fun _ _ => keeps_fresh_bind fun h => keeps_fresh_bind fun fl =>
                 keeps_bind (keeps_define _ _ _ _ _) fun _ _ => keeps_bind (keeps_define _ _ _ _ _) fun _ _ =>
                 keeps_bind ((hrec h fs c _).lift (.inl (.inr rfl))) fun _ _ =>
                 keeps_bind (keeps_guarded _ _ (.inl (.inr rfl))) fun _ _ =>
                 keeps_bind ((hrec fl fs c _).lift (.inr rfl)) fun _ _ =>
-                keeps_bind (keeps_guarded _ _ (.inr rfl)) fun _ _ => (hrec p fs b pol).lift (.inl (.inl (.inl rfl)))
+                keeps_bind (keeps_guarded _ _ (.inr rfl)) fun _ _ =>
+                keeps_bind (keeps_guarded _ _ (.inl (.inl (.inl rfl)))) fun _ _ =>
+                keeps_bind (keeps_meaning _ _) fun _ _ => (hrec p fs b pol).lift (.inl (.inl (.inl rfl)))
       | none =>
       dsimp only
       cases hl : letOf e with

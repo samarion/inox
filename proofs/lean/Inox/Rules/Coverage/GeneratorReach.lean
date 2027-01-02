@@ -2054,6 +2054,9 @@ inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → 
 def Excl (o : Ops) (c : Clauses) (g b : SmtTerm) : Prop :=
   ∃ b1, (Side o c g b1 true ∧ Side o c b b1 false) ∨ (Side o c g b1 false ∧ Side o c b b1 true)
 
+/-- `u` is a refinement of `x`, which is typed by truth. -/
+def TruthU (o : Ops) (x u : SmtTerm) : Prop := ∃ h f, o.truthOf x = some (h, f) ∧ (u = h ∨ u = f)
+
 /-- A merged site: a site, a call that gives one under the same guard once the merged symbols are in place
 (`Picks`), or a call whose guard goes through a merged blocker `bm`, which gives one under each blocker of `bm`
 that the guard doesn't exclude. -/
@@ -2078,6 +2081,12 @@ inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
   | declAt {g x u s fi : SmtTerm} {b : Option Bool} {L : List (SmtTerm × Bool)} {k : Bool} :
       PlaceA o start e₀ c.paths g x → DeclOf o x u b → WithinA L k true u s →
       (∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ fi = withArgsOf s as) → MSite o start e₀ c g fi
+  /-- a call of a refinement `u` of a call `x` at a merged site under `g`, as the refinement has it: anywhere in
+  it, in a branch that evaluation doesn't take or in the body of a quantifier too. The generator prints no such
+  call: those that it prints of `u` are what it makes of them (`decl`), and a printed call reaches one of these
+  only through `pick`, so that `MergedSiteOk`, which asks only of the printed calls (`PrintedInstance.sites`),
+  asks nothing of these. It is how the merge reruns know the calls of the refinements (`RerunAt.truth`). -/
+  | truth {g x u fi : SmtTerm} : MSite o start e₀ c g x → TruthU o x u → CallIn o u fi → MSite o start e₀ c g fi
 
 /-- Each call of `t` is at a merged site under `g`. -/
 def CallsM (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (g t : SmtTerm) : Prop :=
@@ -2147,6 +2156,7 @@ theorem MSite.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub 
   | declAt hx hd hw has =>
     obtain ⟨L, L', s, s', k, hL, hr, hw', hs, has'⟩ := hx
     exact .declAt ⟨L, L', s, s', k, hL.mono hc.paths, hr, hw', hs, has'⟩ hd hw has
+  | truth _ hu hi ih => exact .truth ih hu hi
 
 theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g t : SmtTerm}
     (h : CallsM o start e₀ c g t) : CallsM o start e₀ c' g t := fun fi hfi => (h fi hfi).mono hc
@@ -3744,6 +3754,9 @@ inductive RerunAt (o : Ops) (c : Clauses) (q b1 ta ea : SmtTerm) : SmtTerm → S
       (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g → (∀ b ∈ bl, ¬ Excl o c g b → Gen.Through c.paths c.defs q b) →
       (∀ b ∈ bl, ¬ Excl o c g b → Picks o c b fi (f b)) → (∀ b ∈ bl, ¬ Excl o c g b → RerunAt o c q b1 ta ea b (f b)) →
       RerunAt o c q b1 ta ea g fi
+  /-- a call of a refinement `u` of a call `x` that reruns one: the branch prints the refinement of its own call,
+  whose calls, at the arguments of the branch, are those of `u` once they pick (`MSite.truth`) -/
+  | truth {g x u fi : SmtTerm} : RerunAt o c q b1 ta ea g x → TruthU o x u → CallIn o u fi → RerunAt o c q b1 ta ea g fi
 
 /-- Each call of `t`, under the guard `g`, reruns a call of `ifC b1 ta ea` of the branch that `g` takes
 (`RerunAt`), where the merged blockers go through `q`. -/
@@ -3763,6 +3776,7 @@ theorem RerunAt.mono {c c' : Clauses} (hc : CSub c c') {q b1 ta ea g fi : SmtTer
     exact .merge f (hc.defs _ hd) (hg.mono hc)
       (fun b hb he => Gen.Through.mono (hq b hb fun h => he (h.mono hc)) (fun x hx => hc.paths x hx) (hc.defs))
       (fun b hb he => (hp b hb fun h => he (h.mono hc)).mono hc) fun b hb he => ih b hb fun h => he (h.mono hc)
+  | truth _ hu hi ih => exact .truth ih hu hi
 
 theorem Reruns.mono {c c' : Clauses} (hc : CSub c c') {q g b1 ta ea t : SmtTerm} (h : Reruns o c q g b1 ta ea t) :
     Reruns o c' q g b1 ta ea t := fun fi hfi => (h fi hfi).mono hc
@@ -3800,6 +3814,7 @@ theorem Reruns.callsM_of_sites {c : Clauses} {q g b1 ta t : SmtTerm} (hta : Call
     | pick _ hp ih => exact .pick (ih hg) hp
     | merge f hd hg' hq hp _ ih =>
       exact .merge f hd hg' (fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))) hp
+    | truth _ hu hi ih => exact .truth (ih hg) hu hi
   exact key (hr fi hfi) hg
 
 /-- **What `rec` gives on a merged argument** (`mergedArg`), the conditional `ifC b1 ta ea` of the arguments
@@ -3952,6 +3967,7 @@ theorem MergeCtx.callsM {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List S
     | pick _ hp ih => exact .pick (ih hg) hp
     | merge f hd hg' hq hp _ ih =>
       exact .merge f hd hg' (fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))) hp
+    | truth _ hu hi ih => exact .truth (ih hg) hu hi
   exact key (hr fi hfi) hg
 
 end
@@ -4773,6 +4789,32 @@ theorem spec_failFresh {pre : List PathRow → Prop} (hpre : Mono pre) (p c : Sm
   refine spec_bindQ (Q := fun _ => True) (spec_defn _ _) (fun _ _ => ?_) hpre
   exact hk f hf
 
+/-- The failure literal of an assumption whose condition is encoded by polarity, before its meaning, which is that of
+the condition as the fails branch encodes it (`spec_failMeant`). -/
+theorem spec_failFreshE {pre : List PathRow → Prop} (hpre : Mono pre) (p : SmtTerm) {β : Type}
+    {k : SmtTerm → G β} {R : List PathRow → β → Prop} (hk : ∀ f, NoCall o f → Spec o start e₀ N (k f) pre R) :
+    Spec o start e₀ N (do
+        let f ← G.fresh o "fail" .Bool
+        G.noteFailure f
+        G.defn (.imp f p) ("assume", "failure-path")
+        k f) pre R := by
+  refine spec_bindQ (spec_fresh_noCall hO "fail" .Bool) (fun f hf => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_noteFailure _) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_defn _ _) (fun _ _ => ?_) hpre
+  exact hk f hf
+
+omit hO in
+/-- The meaning of a failure literal, `p ∧ ¬e`, and its clause, which is not printed. -/
+theorem spec_failMeant {pre : List PathRow → Prop} (hpre : Mono pre) (p f e : SmtTerm) {β : Type}
+    {k : G β} {R : List PathRow → β → Prop} (hk : Spec o start e₀ N k pre R) :
+    Spec o start e₀ N (do
+        G.guarded p (.eq f (andC [p, .not e])) meantTag
+        G.meaning f (andC [p, .not e])
+        k) pre R := by
+  refine spec_bindQ (Q := fun _ => True) (spec_guardedHidden _ _ rfl) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_meaning _ _) (fun _ _ => ?_) hpre
+  exact hk
+
 /-- A path under `p` where the condition `cond`, which has no call, holds. -/
 theorem spec_blkPath {pre : List PathRow → Prop} (hpre : Mono pre) (p cond : SmtTerm) (cs role : String)
     (hc : NoCall o cond) {β : Type} {k : SmtTerm → G β} {R : List PathRow → β → Prop}
@@ -5221,11 +5263,11 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
           · exact spec_bindT (hrec p fs c _ hc hlc) fun c' hc' =>
               spec_bindT (spec_failureT hO _ hc'.1) fun _ _ => spec_post (hrec p fs b pol hb hlb) fun _ _ h =>
                 ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
-          · refine spec_failFresh hO mono_true p c fun f hf => ?_
+          · refine spec_failFreshE hO mono_true p fun f hf => ?_
             refine spec_twoPaths hO mono_true p f hf fun h fl _ _ => ?_
             refine spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1) ?_
             exact spec_bindT (hrec fl fs c _ hc hlc) fun e' he' =>
-              spec_bindT (spec_guardedT _ (noCall_not hO he'.1)) fun _ _ =>
+              spec_bindT (spec_guardedT _ (noCall_not hO he'.1)) fun _ _ => spec_failMeant mono_true p f e' <|
                 spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
       | none =>
       dsimp only
@@ -9714,9 +9756,6 @@ theorem letBound_rec_bd {N n : Nat} {p v : SmtTerm} {fs : List SmtTerm} {st₀ :
   rw [h5]
   exact ⟨⟨w, T, rfl⟩, .mk (fun h => h hh) (by simp [argsOf]) (by simp [bodiesOf]), hf, by omega⟩
 
-/-- `u` is a refinement of `x`, which is typed by truth. -/
-def TruthU (o : Ops) (x u : SmtTerm) : Prop := ∃ h f, o.truthOf x = some (h, f) ∧ (u = h ∨ u = f)
-
 /-- **The budgets pay for the refinements**: at each call that the generator can make at a static site of `e₀`, each
 refinement has no calls (so its walk needs no fuel), or it is a tame term without lets, whose size and a budget `K'`
 that its own calls fit are below the call's budget. -/
@@ -9851,12 +9890,12 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
           exact spec_pre hbr fun _ hp => hp.1.1
         · next hq =>
           have hpc : (o.partialFns && polarized o c) = true := by simpa using hq
-          refine spec_failFresh hO mono_pathLits p c fun f hf => ?_
+          refine spec_failFreshE hO mono_pathLits p fun f hf => ?_
           refine spec_twoPaths hO mono_pathLits p f hf fun h fl _ _ => ?_
           refine spec_guardedOf mono_pathLits h _ (hcf hpc h _) ?_
           refine spec_bindQ (Q := NoCall o) (spec_pre (hcf hpc fl _) fun _ _ => trivial) (fun e' he' => ?_) mono_pathLits
           exact spec_bindQ (Q := fun _ => True) (spec_guarded _ _ _ fun _ _ => calls_of_noCall (noCall_not hO he'))
-            (fun _ _ => hbr) mono_pathLits
+            (fun _ _ => spec_failMeant mono_pathLits p f e' hbr) mono_pathLits
       | none =>
       dsimp only
       cases hl : letOf e with

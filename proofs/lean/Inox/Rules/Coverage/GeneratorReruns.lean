@@ -37,9 +37,6 @@ structure CallHyp (o : Ops) : Prop extends Hyp o where
   fnShaped : FnCallsShaped o
   /-- the refinements of the calls typed by truth have no calls and no lets -/
   truthPlain : TruthPlain o
-  /-- the calls of the refinements of a call typed by truth are calls of the call: of the arguments that its
-  parameters are put at (the merge reruns) -/
-  truthCalls : ∀ t h f, o.truthOf t = some (h, f) → ∀ fi, (CallIn o h fi → CallIn o t fi) ∧ (CallIn o f fi → CallIn o t fi)
 
 /-! ## The calls of a term -/
 
@@ -66,49 +63,49 @@ end
 /-! ## Subterms -/
 
 /-- `u` is `t` or in an argument of it. -/
-inductive SubT : SmtTerm → SmtTerm → Prop
-  | refl (t : SmtTerm) : SubT t t
-  | arg {t a u : SmtTerm} : a ∈ argsOf t → SubT a u → SubT t u
+inductive SubTR : SmtTerm → SmtTerm → Prop
+  | refl (t : SmtTerm) : SubTR t t
+  | arg {t a u : SmtTerm} : a ∈ argsOf t → SubTR a u → SubTR t u
 
 section
 variable {o : Ops}
 
-theorem SubT.trans {t u w : SmtTerm} (h : SubT t u) (h' : SubT u w) : SubT t w := by
+theorem SubTR.trans {t u w : SmtTerm} (h : SubTR t u) (h' : SubTR u w) : SubTR t w := by
   induction h with
   | refl => exact h'
   | arg ha _ ih => exact .arg ha (ih h')
 
-theorem SubT.callIn {t u s : SmtTerm} (h : SubT t u) (hs : CallIn o u s) : CallIn o t s := by
+theorem SubTR.callIn {t u s : SmtTerm} (h : SubTR t u) (hs : CallIn o u s) : CallIn o t s := by
   induction h with
   | refl => exact hs
   | arg ha _ ih => exact .arg ha (ih hs)
 
-theorem SubT.free {P : SmtTerm → Prop} {t u : SmtTerm} (h : SubT t u) (ht : Free P t) : Free P u := by
+theorem SubTR.free {P : SmtTerm → Prop} {t u : SmtTerm} (h : SubTR t u) (ht : Free P t) : Free P u := by
   induction h with
   | refl => exact ht
   | arg ha _ ih => exact ih (ht.arg ha)
 
-theorem SubT.cl {P : SmtTerm → Prop} {t u : SmtTerm} (h : SubT t u) (ht : Cl o P t) : Cl o P u :=
+theorem SubTR.cl {P : SmtTerm → Prop} {t u : SmtTerm} (h : SubTR t u) (ht : Cl o P t) : Cl o P u :=
   cl_of_sub (fun _ hs => h.callIn hs) ht
 
-theorem subT_arg {t a : SmtTerm} (ha : a ∈ argsOf t) : SubT t a := .arg ha (.refl a)
+theorem subT_arg {t a : SmtTerm} (ha : a ∈ argsOf t) : SubTR t a := .arg ha (.refl a)
 
-theorem argClosed_subT (e : SmtTerm) : ArgClosed (SubT e) := fun h ha => h.trans (subT_arg ha)
+theorem argClosed_subT (e : SmtTerm) : ArgClosed (SubTR e) := fun h ha => h.trans (subT_arg ha)
 
-theorem subT_spineOf (t : SmtTerm) : SubT t (spineOf t).1 ∧ ∀ a ∈ (spineOf t).2, SubT t a := by
+theorem subT_spineOf (t : SmtTerm) : SubTR t (spineOf t).1 ∧ ∀ a ∈ (spineOf t).2, SubTR t a := by
   cases t
   case Apply f a =>
     obtain ⟨h1, h2⟩ := subT_spineOf f
-    have hf : SubT (.Apply f a) f := subT_arg (by simp [argsOf])
+    have hf : SubTR (.Apply f a) f := subT_arg (by simp [argsOf])
     refine ⟨by simpa [spineOf] using hf.trans h1, fun x hx => ?_⟩
     simp only [spineOf, List.mem_append, List.mem_singleton] at hx
     rcases hx with hx | rfl
     · exact hf.trans (h2 x hx)
     · exact subT_arg (by simp [argsOf])
-  all_goals exact ⟨by simpa [spineOf] using SubT.refl _, by simp [spineOf]⟩
+  all_goals exact ⟨by simpa [spineOf] using SubTR.refl _, by simp [spineOf]⟩
 termination_by sizeOf t
 
-theorem subT_fnCalls : ∀ (n : Nat) {t c : SmtTerm}, c ∈ fnCalls o n t → SubT t c
+theorem subT_fnCalls : ∀ (n : Nat) {t c : SmtTerm}, c ∈ fnCalls o n t → SubTR t c
   | 0, _, _, hc => by simp [fnCalls] at hc
   | n + 1, t, c, hc => by
     unfold fnCalls at hc
@@ -285,6 +282,7 @@ theorem Sites.RerunAt.desc {c : Clauses} {q b1 ta ea g fi : SmtTerm} (h : RerunA
   | merge f hd hg hq hp hr _ =>
     exact fun hd' => .merge f hd (through_desc hg hd') (fun b hb he => hq b hb fun hx => he (hx.desc hd'))
       (fun b hb he => hp b hb fun hx => he (hx.desc hd')) fun b hb he => hr b hb fun hx => he (hx.desc hd')
+  | truth _ hu hi ih => exact fun hd => .truth (ih hd) hu hi
 
 theorem Kn.desc {c : Clauses} {g g' t : SmtTerm} (h : Kn o D c g t) (hd : Desc c g g') : Kn o D c g' t :=
   fun fi hfi => (h fi hfi).desc hd
@@ -609,7 +607,7 @@ theorem CallHyp.der_ifC {c x y : SmtTerm} (hc : Der o D p A K c) (hx : Der o D p
     Der o D p A K (ifC c x y) := fun c' ha hs => hO.cl_ifC (hc c' ha hs) (hx c' ha hs) (hy c' ha hs)
 
 omit hO in
-theorem der_sub {t u : SmtTerm} (h : Der o D p A K t) (hs : SubT t u) : Der o D p A K u :=
+theorem der_sub {t u : SmtTerm} (h : Der o D p A K t) (hs : SubTR t u) : Der o D p A K u :=
   fun c ha hk => hs.cl (h c ha hk)
 
 /-- A failure on `p` or a blocker below it, of a condition known under `p`. -/
@@ -716,7 +714,7 @@ include hO
 
 
 /-- **The case of a call typed by truth knows what the operation does**: the clauses that it adds are of the call
-and of what `rq` makes of its refinements, whose calls are those of the call (`CallHyp.truthCalls`). -/
+and of what `rq` makes of its refinements, whose calls rerun as the call does (`RerunAt.truth`). -/
 theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {fs : List SmtTerm}
     {e : SmtTerm} {pol : Option Bool}
     (hop : CKg o D p A K (recOp o r p fs e) (fun _ => True) (fun x u => u = x))
@@ -731,10 +729,10 @@ theorem CallHyp.ckg_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Optio
     have hX : ∀ s, BadLet o s → (letVarOf s).isSome = true ∨ (letOf s).isSome = true := fun _ h =>
       h.elim (fun h => .inr h.1) fun ⟨_, _, hx, _⟩ => .inl (by simp [hx])
     obtain ⟨hlh, hlf⟩ := free_of_truth_lets hO.toHyp hX ht
-    have hnh : Der o D p A (fun t => K t ∨ t = c) h := fun cl hA hK =>
-      cl_of_sub (fun fi hfi => (hO.truthCalls _ _ _ ht fi).1 hfi) (Der.of (.inr rfl) cl hA hK)
-    have hnf : Der o D p A (fun t => K t ∨ t = c) fl := fun cl hA hK =>
-      cl_of_sub (fun fi hfi => (hO.truthCalls _ _ _ ht fi).2 hfi) (Der.of (.inr rfl) cl hA hK)
+    have hnh : Der o D p A (fun t => K t ∨ t = c) h := fun cl hA hK fi hfi =>
+      .truth (Der.of (.inr rfl) cl hA hK c (.here (hO.truthCall _ (by simp [ht])))) ⟨h, fl, ht, .inl rfl⟩ hfi
+    have hnf : Der o D p A (fun t => K t ∨ t = c) fl := fun cl hA hK fi hfi =>
+      .truth (Der.of (.inr rfl) cl hA hK c (.here (hO.truthCall _ (by simp [ht])))) ⟨h, fl, ht, .inr rfl⟩ hfi
     split
     · refine ckg_bind (hq h _ hnh hlh) fun t _ => ?_
       refine ckg_bind (ckg_guarded (.inl rfl) (hO.der_imp (Der.of (.inl (.inr rfl))) (Der.of (.inr rfl)))) fun _ _ => ?_
@@ -905,6 +903,7 @@ theorem MergeCtxR.rerunAt {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List
   | merge f hd hg' hq hp _ ih =>
     exact .merge f hd hg' (fun b hb he => hqp.trans (h.desc.trans (hq b hb he))) hp
       fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))
+  | truth _ hu hi ih => exact .truth (ih hg) hu hi
 
 theorem MergeCtxR.kn {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
     (h : MergeCtxR o D p c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
@@ -1833,6 +1832,21 @@ theorem CKg.guardChild {b : SmtTerm} {Ab Kb : SmtTerm → Prop} {m : G SmtTerm} 
   have h2 := ckg_bind (h1.child hb hA hK) fun _ _ => hk.weakenK (fun _ h => h) fun u hu => Der.of (.inl hu)
   simpa only [bind_assoc] using h2
 
+/-- `CKg.guardChild` where what follows depends on the result of the child. -/
+theorem CKg.guardChildD {b : SmtTerm} {Ab Kb : SmtTerm → Prop} {m : G SmtTerm} {F : SmtTerm → SmtTerm} {t : Tag}
+    {β : Type} {k : SmtTerm → G β} {Q' : β → Prop} {R' : β → SmtTerm → Prop}
+    (hm : CKg o D b Ab Kb m (fun _ => True) (fun x u => u = x))
+    (hF : ∀ a, Der o D b Ab (fun u => Kb u ∨ u = a) (F a)) (hb : b = p ∨ A b)
+    (hA : ∀ s, Thr s D.q p → (∀ g, A g → Thr s p g) → Thr s p b → ∀ g, Ab g → Thr s b g)
+    (hK : ∀ c : Clauses, (∀ g, A g → Desc c p g) → Desc c p b → (∀ u, K u → Kn o D c p u) → ∀ u, Kb u → Kn o D c b u)
+    (hk : ∀ a, CKg o D p A K (k a) Q' R') :
+    CKg o D p A K (m >>= fun a => G.guarded b (F a) t >>= fun _ => k a) Q' R' := by
+  have h1 : CKg o D b Ab Kb (m >>= fun a => G.guarded b (F a) t >>= fun _ => pure a) (fun _ => True)
+      (fun _ _ => False) :=
+    ckg_bind hm fun a _ => ckg_bind (ckg_guarded (.inl rfl) (hF a)) fun _ _ => ckg_pure trivial fun _ h => h.elim
+  have h2 := ckg_bind (h1.child hb hA hK) fun a _ => (hk a).weakenK (fun _ h => h) fun u hu => Der.of (.inl hu)
+  simpa only [bind_assoc, pure_bind] using h2
+
 end
 
 /-! ## The lets without calls -/
@@ -1928,6 +1942,17 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
       exact CKg.guardChild (hL.1 D h (fun _ => False) (· = c) fs c pl (Der.of rfl) hnc) hF (.inr hh) (fun _ _ _ _ _ h => h.elim)
         (fun c' ha hd hs u hu => hu ▸
           ((hdc c' (fun g hg => ha g (hA' g hg)) fun u hu => hs u (hK' u hu)).desc hd)) hk
+  -- (with what follows depending on the result) a child run of `c` under the blocker `h` below `p`, whose result a clause under `h` gives
+  have hchildD : ∀ {A' K' : SmtTerm → Prop} {h c : SmtTerm} {F : SmtTerm → SmtTerm} {t : Tag} {β : Type} {k : SmtTerm → G β}
+      {Q' : β → Prop} {R' : β → SmtTerm → Prop} (pl : Option Bool), (∀ g, A g → A' g) → (∀ u, K u → K' u) → A' h →
+      Der o D p A K c → LF o c → (∀ a, Der o D h (fun _ => False) (fun u => u = c ∨ u = a) (F a)) →
+      (∀ a, CKg o D p A' K' (k a) Q' R') →
+      CKg o D p A' K' (rec o n h fs c pl >>= fun a => G.guarded h (F a) t >>= fun _ => k a) Q' R' :=
+    by
+      intro A' K' h c F t β k Q' R' pl hA' hK' hh hdc hnc hF hk
+      exact CKg.guardChildD (hL.1 D h (fun _ => False) (· = c) fs c pl (Der.of rfl) hnc) hF (.inr hh) (fun _ _ _ _ _ h => h.elim)
+        (fun c' ha hd hs u hu => hu ▸
+          ((hdc c' (fun g hg => ha g (hA' g hg)) fun u hu => hs u (hK' u hu)).desc hd)) hk
   unfold rec
   split
   · exact hself
@@ -1961,15 +1986,15 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : 
         hb (fun _ h => h) fun _ h => .inl (.inl h)
     · refine ckg_bind (ckg_fresh hO _ _) fun f ⟨kf, hf⟩ => ?_
       subst hf
-      refine ckg_bind (ckg_guardedHidden rfl) fun _ _ => ckg_bind (ckg_meaning _ _) fun _ _ =>
-        ckg_bind (ckg_noteFailure _) fun _ _ => ckg_bind (ckg_defn _ _) fun _ _ => ?_
+      refine ckg_bind (ckg_noteFailure _) fun _ _ => ckg_bind (ckg_defn _ _) fun _ _ => ?_
       refine ckg_bind (ckg_fresh_blk hO) fun h hh => ?_
       refine ckg_bind (ckg_fresh_blk hO) fun fl hfl => ?_
       refine ckg_define_bind hh (.inl rfl) (hO.der_not (hO.der_fresh _ _ _)) ?_
       refine ckg_define_bind hfl (.inl rfl) (hO.der_fresh _ _ _) ?_
       exact hchild _ (fun _ h => .inl (.inl h)) (fun _ h => by simp only [h, true_or]) (.inl (.inr rfl)) hdc hnc
-        (fun a => Der.of (.inr rfl)) (hchild _ (fun _ h => .inl (.inl h)) (fun _ h => by simp only [h, true_or]) (.inr rfl) hdc hnc
-          (fun a => hO.der_not (Der.of (.inr rfl))) (hb (fun _ h => .inl (.inl h)) fun _ h => by simp only [h, true_or]))
+        (fun a => Der.of (.inr rfl)) (hchildD _ (fun _ h => .inl (.inl h)) (fun _ h => by simp only [h, true_or]) (.inr rfl) hdc hnc
+          (fun a => hO.der_not (Der.of (.inr rfl))) fun _ => ckg_bind (ckg_guardedHidden rfl) fun _ _ =>
+            ckg_bind (ckg_meaning _ _) fun _ _ => hb (fun _ h => .inl (.inl h)) fun _ h => by simp only [h, true_or])
   | none =>
   simp only
   cases hl : letOf e with

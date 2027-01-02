@@ -465,7 +465,8 @@ theorem okAt_guardedBy {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {p co
 
 /-- `guardedResult` gives a result, of a fresh symbol that it defines where it needs one. -/
 theorem okAt_guardedResult {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {p guard cond res : SmtTerm}
-    (pfx cs : String) (hpfx : pfx ≠ "b") (hfr : freePfx pfx = false) (hg : Free (Unclosed X s) guard)
+    (pfx cs : String) (hpfx : pfx ≠ "b") (hfr : freePfx pfx = false) (hfl : (pfx == "fail") = false)
+    (hg : Free (Unclosed X s) guard)
     (hc : Free (Unclosed X s) cond) (hr : Free (Unclosed X s) res) (hrr : ROK X s res)
     (hrk : CallsKnown X s res) :
     OkAt X s.next s (guardedResult o p guard cond res pfx cs)
@@ -475,7 +476,7 @@ theorem okAt_guardedResult {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {
   · exact okAt_pure hs ⟨hr, hrr, hrk⟩
   · split
     · exact okAt_pure hs ⟨hr, hrr, hrk⟩
-    · refine okAt_bind (okAt_fresh hG hs pfx .Bool hfr) fun s1 e hs1 g1 ⟨d, hf, hn, hc1, hfe⟩ => ?_
+    · refine okAt_bind (okAt_fresh hG hs pfx .Bool hfr hfl) fun s1 e hs1 g1 ⟨d, hf, hn, hc1, hfe⟩ => ?_
       have hite : Free (Unclosed X s1) (.ite cond res (.Boolean false)) :=
         free_ite (unclosed_leaf s1) (free_unclosed_grows g1 hc) (free_unclosed_grows g1 hr) (free_bool (unclosed_leaf s1) false)
       refine okAt_bind (okAt_definition hG hs1 cs hf.eq hf.made (notB_fresh hG hpfx (hfe ▸ hf.eq))
@@ -721,7 +722,7 @@ theorem okAt_trecSigma (g : TGen) (inDomain ground : Bool) {p : SmtTerm} (hpB : 
         (known_subst hT.good (fun q h => (hσ1 q h).grows g2) (Typ.preds_grows g12 hT1))) g12.next)
         fun s3 k hs3 g3 hk => ?_
       have g13 := g12.trans g3
-      refine okAt_bind (okAt_weaken (okAt_guardedResult hT.good hs3 "sr" cs (by decide) (by decide)
+      refine okAt_bind (okAt_weaken (okAt_guardedResult hT.good hs3 "sr" cs (by decide) (by decide) (by decide)
         (free_unclosed_grows g3 hpv.2) (free_unclosed_grows (g2.trans g3) (checkOk_all hks1).1) hk.1 hk.2.1 hk.2.2.2) g13.next)
         fun s4 r hs4 g4 hr => ?_
       exact okAt_bind (okAt_pure (Q := fun s' (k : Check) => CheckOk X s' k) hs4
@@ -1436,7 +1437,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
     · refine okAt_bind (okAt_weaken ((ok_levels hG _).1 pv [] _ _ s3 hs3 hpv.2 (hV s3 (g2.trans g3))) g13.next)
         fun s4 q hs4 g4 hq => ?_
       have g14 := g13.trans g4
-      refine okAt_bind (okAt_weaken (okAt_guardedResult hG hs4 "rr" _ (by decide) (by decide)
+      refine okAt_bind (okAt_weaken (okAt_guardedResult hG hs4 "rr" _ (by decide) (by decide) (by decide)
         (free_unclosed_grows g4 hpv.2) (free_unclosed_grows (g3.trans g4) hkb.1) hq.unclosed (rok_of_known hG hq) (.of_known hq))
         g14.next) fun s5 r hs5 g5 hr => okAt_pure hs5 ?_
       exact checkOk_and2 (hkb.grows ((g3.trans g4).trans g5)) ⟨hr.1, hr.2.1, free_unclosed_grows (g4.trans g5) hX, hr.2.2⟩
@@ -1458,7 +1459,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
       (known_subst hG (fun q h => (hr.1 q h).grows g2) (Typ.preds_grows g12 htp.2))) g12.next)
       fun s3 k hs3 g3 hk => ?_
     have g13 := g12.trans g3
-    refine okAt_bind (okAt_weaken (okAt_guardedResult hG hs3 "sr" _ (by decide) (by decide)
+    refine okAt_bind (okAt_weaken (okAt_guardedResult hG hs3 "sr" _ (by decide) (by decide) (by decide)
       (free_unclosed_grows g3 htv.2) (free_unclosed_grows (g2.trans g3) (checkOk_all hr.2).1) hk.1 hk.2.1 hk.2.2.2) g13.next)
       fun s4 r' hs4 g4 hr' => okAt_pure hs4 ?_
     refine checkOk_all fun k' hk' => ?_

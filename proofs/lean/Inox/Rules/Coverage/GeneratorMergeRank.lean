@@ -467,7 +467,7 @@ theorem inv2_virt' {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : nati
   have hnm : ∀ d, X.made d = true → X'.made d = false → L d := fun d hm hn => by
     by_contra hL; rw [block_made.mpr ⟨hm, fun h => hL h.1⟩] at hn; cases hn
   have hold : ∀ d, L d → X.made d = true → ∀ n, X.idx d = some n → n < s.next := fun d hL hm n hn =>
-    hV.below d (hLc d hL).1 n hn (Ctx.free_of_made hm)
+    hV.below d (hLc d hL).1 n hn (Ctx.free_of_made hm) (Ctx.fail_of_made hm)
   have hsub : ∀ x ∈ (virt k0 TE' s').clauses.guarded, x ∈ TE' ∨ x ∈ s'.clauses.guarded := fun x hx => by
     simp only [virt, List.mem_append] at hx
     rcases hx with (hx | hx) | hx
