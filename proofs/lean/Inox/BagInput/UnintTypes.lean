@@ -1109,6 +1109,71 @@ theorem interped_out {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     Interped Re.program (encSigs C R0 Re) :=
   interped_enc (progFit_of hb hpf hef) hIF fun _ _ _ _ hm => encInterp_of hO hi hb hpf hef hdc hUD hE h hmc hQS hm
 
+/-! ## Polymorphic uninterpreted constants and bridge helpers (`MergeSort2`) -/
+
+/-- A nullary polymorphic uninterpreted constant `() → r` (such as `error: ... () (Bag T!0)`,
+`() (List T!31)`, `() (Set T!50)` in `MergeSort2`) is an arrow type with empty parameter list. -/
+theorem isArrow_nullary (r : Ty) : isArrow (.FunctionType [] r) = true := rfl
+
+theorem paramTysOf_nullary (r : Ty) : paramTysOf (.FunctionType [] r) = [] := rfl
+
+theorem resTyOf_nullary (r : Ty) : resTyOf (.FunctionType [] r) = r := rfl
+
+/-- The encoded types of a nullary polymorphic uninterpreted constant at type arguments `tps`
+have no parameters and result type equal to the substitution into `encTy N (erase r)`. -/
+theorem genSig_nullary_tys (N : Names) (xs : List Id) (tps : List Ty) (r : Ty) :
+    erase_all (encTys N (erase_all (paramTysOf (tyAt (xs.zip tps) (.FunctionType [] r))))) = [] ∧
+      erase (encTy N (erase (resTyOf (tyAt (xs.zip tps) (.FunctionType [] r))))) =
+        erase (esubst (fun x => (xs.zip (encTys N tps)).lookup x) (encTy N (erase r))) :=
+  genSig_tys N (isArrow_nullary r)
+
+/-- Unfolding `unintDeclGenOk`. -/
+theorem unintDeclGenOk_spec {C : Coverage} {f : Id} {xs : List Id}
+    (h : unintDeclGenOk C f xs = true) :
+    unintTParams C f = some xs ∧ ∃ js, tparamElems C f xs = some js ∧ C.sig.sig.total f js = true := by
+  simp only [unintDeclGenOk, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨h1, h2⟩ := h
+  split at h2
+  · next js hjs => exact ⟨h1, js, hjs, h2⟩
+  · cases h2
+
+/-- Every declaration accepted by `unintDeclCheckP` is either monomorphic and total in `C`,
+or polymorphic and satisfies `unintDeclGenOk C f tparams`. -/
+theorem unintDeclCheckP_total {C : Coverage} {R0 : InputRead} (h : unintDeclCheckP C R0 = true)
+    {f : Id} {tparams : List Id} {T : Ty} (hm : (f, tparams, T) ∈ R0.unintTys) :
+    (tparams = [] ∧ unintTyOf R0 f = some T ∧ (entryAt C.sig.unint f []).isSome ∧
+      C.sig.sig.total f [] = true) ∨
+    (tparams ≠ [] ∧ unintDeclGenOk C f tparams = true) := by
+  have hc := List.all_eq_true.1 h _ hm
+  simp only [Bool.and_eq_true] at hc
+  replace hc := hc.2
+  by_cases hp : tparams = []
+  · subst hp
+    simp only [List.isEmpty_nil, ↓reduceIte, Bool.and_eq_true] at hc
+    obtain ⟨⟨h2, hen⟩, htot⟩ := hc
+    split at h2
+    · next T' hT =>
+      cases tyEq_eq h2
+      exact .inl ⟨rfl, hT, hen, htot⟩
+    · cases h2
+  · have hne : tparams.isEmpty = false := by simpa [List.isEmpty_iff] using hp
+    simp only [hne, Bool.false_eq_true, ↓reduceIte] at hc
+    exact .inr ⟨hp, hc⟩
+
+/-- Bridge packaging `unintDeclCheckP`, `UnintDeclGen`, and `genSigs_of_decl` for consolidation. -/
+theorem unintDecl_ofP_bridge {C : Coverage} {R0 : InputRead} (hat : unintsAtCheck C R0 = true)
+    (h : unintDeclCheckP C R0 = true) (hid : InterpsDeclared R0)
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a) (hel : elemsOk C.plain = true)
+    (hpo : polyOk C = true) :
+    UnintDeclGen C R0 ∧
+      ∀ {f : Id} {xs : List Id} {us ts : List Ty} {u : Ty},
+        unintTParams C f = some xs → us.length = xs.length →
+        InstDecl R0.program (.Interp f us ts u) →
+        declared_types (program_sorts R0.program) us = true →
+        (f, encTys C.names (erase_all us), encTys C.names (erase_all ts), encTy C.names (erase u)) ∈
+          genSigs C R0 :=
+  ⟨unintDecl_ofP hat h hid, fun hx hlen hd hdu => genSigs_of_decl hat h hid hW hel hx hlen hpo hd hdu⟩
+
 end
 
 end Inox.BagInput

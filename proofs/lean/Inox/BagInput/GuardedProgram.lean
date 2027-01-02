@@ -10,6 +10,7 @@ public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.KeepsOf
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.InstComplete
+public import Inox.Joined.EvalAdmitted
 import all Inox.Semantics
 
 @[expose] public section
@@ -1277,6 +1278,398 @@ theorem Ask.admitted_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.Ad
       exact ⟨n, by rw [hD]; exact h⟩
     all_goals trivial
   all_goals trivial
+
+/-! ## Quantified guarded interpretations (`guardInterpsQ`): typing and lambda retention
+
+When an impure interpretation body `c` is wrapped in `keepOrigBody qs pts z c`, the guarded program
+still lists the original lambda entry `([], zip_params qs (erase_all pts), c)` and every lambda
+nested inside `c`, with NO purity restriction on guarded functions. -/
+
+theorem fvE_eq_nil_of_ctxVars_nil {e : Expr} (h : ctxVars [] e = true) : fvE e = [] := by
+  cases hf : fvE e with
+  | nil => rfl
+  | cons x xs =>
+    rw [ctxVars, hf, List.all_cons] at h
+    simp [ibVarTy] at h
+
+theorem occurs_free_eq_false_of_ctxVars_nil {e : Expr} (h : ctxVars [] e = true) (x : Id) :
+    occurs_free x e = false := by
+  cases hx : occurs_free x e
+  · rfl
+  · have hm := fvE_sound e hx
+    rw [fvE_eq_nil_of_ctxVars_nil h] at hm
+    cases hm
+
+theorem ctxVars_of_ctxVars_nil {e : Expr} (h : ctxVars [] e = true) (Γ : List (Id × Ty)) :
+    ctxVars Γ e = true := by
+  rw [ctxVars, fvE_eq_nil_of_ctxVars_nil h]; rfl
+
+theorem freeTc_eq_nil_of_ctxVars_nil {e : Expr} (h : ctxVars [] e = true)
+    (Γ : List (Id × Ty)) : ∀ Δ : List (Id × Ty), freeTc e Γ Δ = []
+  | [] => rfl
+  | (x, _) :: rest => by
+    simp only [freeTc, occurs_free_eq_false_of_ctxVars_nil h x, Bool.false_eq_true, ↓reduceIte]
+    exact freeTc_eq_nil_of_ctxVars_nil h Γ rest
+
+theorem freeCtx_eq_nil_of_ctxVars_nil {e : Expr} (h : ctxVars [] e = true) :
+    ∀ Γ : List Param, freeCtx e Γ = []
+  | [] => rfl
+  | .Param x _ :: rest => by
+    simp only [freeCtx, occurs_free_eq_false_of_ctxVars_nil h x, Bool.false_eq_true, ↓reduceIte]
+    exact freeCtx_eq_nil_of_ctxVars_nil h rest
+
+theorem lamFrees_eq_nil_of_ctxVars_nil {ps : List Param} {b : Expr}
+    (h : ctxVars [] (.Lambda ps b) = true) (Γ : List (Id × Ty)) :
+    lamFrees Γ ps b = [] :=
+  freeCtx_eq_nil_of_ctxVars_nil h (eCtx Γ)
+
+theorem param_ids_zip_eq : ∀ {qs : List Id} {ts : List Ty}, qs.length = ts.length →
+    param_ids (zip_params qs ts) = qs
+  | [], [], _ => rfl
+  | _ :: qs, _ :: ts, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+    simp only [zip_params, param_ids, param_ids_zip_eq h]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+theorem param_types_zip_eq : ∀ {qs : List Id} {ts : List Ty}, qs.length = ts.length →
+    param_types (zip_params qs ts) = ts
+  | [], [], _ => rfl
+  | _ :: qs, _ :: ts, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+    simp only [zip_params, param_types, param_types_zip_eq h]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+theorem esubst_empty_erase (t : Ty) :
+    esubst (fun x => ([] : List (Id × Ty)).lookup x) t = erase t :=
+  esubst_none t
+
+/-- If `keepOrigBody qs pts z c` types to `T` in `Γ` and `z` is not free in `c`, then `c` itself types
+to `T` in `Γ`. Works for ALL expressions `c`, pure or impure. -/
+theorem tcE_keepOrigBody_inv {O : Oracle} (hO : O.SoundRest) {P : Program}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+    {qs : List Id} {pts : List Ty} {z : Id} {c : Expr} {T : Ty}
+    (hz : occurs_free z c = false)
+    (h : tcE (pCs P) (pSs P) GT σ Γ (keepOrigBody qs pts z c) = some T) :
+    tcE (pCs P) (pSs P) GT σ Γ c = some T := by
+  simp only [keepOrigBody, tcE] at h
+  cases hlam : tcE (pCs P) (pSs P) GT σ Γ (.Lambda (zip_params qs (erase_all pts)) c) with
+  | none => rw [hlam] at h; cases h
+  | some U =>
+    rw [hlam] at h
+    rw [← h]
+    exact tcE_free_congr hO (P := P) (GT := GT) (σ := σ) fun x hx => by
+      have hne : x ≠ z := fun e => by rw [e, hz] at hx; cases hx
+      simp [ibVarTy, hne]
+
+/-- If `c` is closed apart from `qs`, types to `T` in `Γ` (and in `qs.zip (erase_all pts)`), and `z`
+is not free in `c`, then `keepOrigBody qs pts z c` types to `T` in `Γ`. -/
+theorem tcE_keepOrigBody {O : Oracle} (hO : O.SoundRest) {P : Program}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)}
+    {qs : List Id} {pts : List Ty} {z : Id} {c : Expr} {T : Ty}
+    (hqs : qs.length = pts.length)
+    (hcl : ctxVars [] (.Lambda (zip_params qs (erase_all pts)) c) = true)
+    (hz : occurs_free z c = false)
+    (hlam : tcE (pCs P) (pSs P) GT [] (qs.zip (erase_all pts)) c = some T)
+    (hc : tcE (pCs P) (pSs P) GT [] Γ c = some T) :
+    tcE (pCs P) (pSs P) GT [] Γ (keepOrigBody qs pts z c) = some T := by
+  have hlen : qs.length = (erase_all pts).length := by rw [hqs, length_erase_all]
+  have hmap_erase : ∀ ts : List Ty, ts.map erase = erase_all ts := by
+    intro ts; induction ts with
+    | nil => rfl
+    | cons _ ts ih => simp [erase_all, ih]
+  have hTs : (param_types (zip_params qs (erase_all pts))).map
+      (esubst fun x => ([] : List (Id × Ty)).lookup x) = erase_all pts := by
+    rw [param_types_zip_eq hlen]
+    rw [List.map_congr_left fun t _ => esubst_empty_erase t, hmap_erase, erase_all_erase_all]
+  have hfv_lam : ∀ x, occurs_free x c = true → x ∈ qs := fun x hx => by
+    by_contra hnq
+    have hfl := occurs_free_eq_false_of_ctxVars_nil hcl x
+    simp only [occurs_free, Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false'] at hfl
+    have hm : mem_id x (param_ids (zip_params qs (erase_all pts))) = false := by
+      rw [param_ids_zip_eq hlen]
+      cases hm : mem_id x qs
+      · rfl
+      · exfalso
+        have hmi : ∀ {xs : List Id}, mem_id x xs = true → x ∈ xs := by
+          intro xs
+          induction xs with
+          | nil => intro h; simp [mem_id] at h
+          | cons y ys ih =>
+            intro h
+            rw [Inox.Local.mem_id_cons, Bool.or_eq_true, decide_eq_true_eq] at h
+            rcases h with rfl | h
+            · exact .head _
+            · exact .tail _ (ih h)
+        exact hnq (hmi hm)
+    rw [hm, hx] at hfl
+    simp at hfl
+  have hctx : tcE (pCs P) (pSs P) GT [] (qs.zip (erase_all pts) ++ Γ) c = some T := by
+    rw [tcE_free_congr hO (P := P) (GT := GT) (σ := []) (Γ' := qs.zip (erase_all pts)) fun x hx => by
+      rw [ibVarTy_append]
+      cases hb : ibVarTy (qs.zip (erase_all pts)) x with
+      | some U => rfl
+      | none =>
+        exfalso
+        have hxm := hfv_lam x hx
+        have hsome := ibVarTy_zip_some hxm (by omega)
+        rw [hb] at hsome; cases hsome]
+    exact hlam
+  have hlamTy : tcE (pCs P) (pSs P) GT [] Γ (.Lambda (zip_params qs (erase_all pts)) c) =
+      some (.FunctionType (erase_all pts) T) := by
+    rw [tcE]
+    simp only [ctxVars_of_ctxVars_nil hcl Γ, freeTc_eq_nil_of_ctxVars_nil hcl Γ Γ,
+      declared_params, Bool.and_self, ↓reduceIte, hTs, param_ids_zip_eq hlen, erase_all_erase_all,
+      hctx, Option.map_some]
+  simp only [keepOrigBody, tcE, hlamTy]
+  rw [tcE_free_congr hO (P := P) (GT := GT) (σ := []) (Γ' := Γ) fun x hx => by
+    have hne : x ≠ z := fun e => by rw [e, hz] at hx; cases hx
+    simp [ibVarTy, hne]]
+  exact hc
+
+/-- `SigsOk` is invariant under `guardInterpsQ`. -/
+theorem sigsOk_guardInterpsQ {C : Coverage} {R0 Re : InputRead} (is : List Interpretation) (S : USig) :
+    SigsOk ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program S ↔
+      SigsOk ({ R0 with interps := is } : InputRead).program S := by
+  constructor
+  · rintro ⟨h1, h2⟩
+    refine ⟨h1, fun f us qs pts r body hm => ?_⟩
+    rw [pIs_program] at hm
+    obtain ⟨qs', c', e⟩ := guardInterpQ_sig (C := C) (R0 := R0) (Re := Re) f us qs pts r body
+    exact h2 f us qs' pts r c' (by rw [pIs_program, ← e]; exact List.mem_map_of_mem hm)
+  · rintro ⟨h1, h2⟩
+    refine ⟨h1, fun f us qs' pts r c' hm => ?_⟩
+    rw [pIs_program] at hm
+    obtain ⟨qs, c, hi, -⟩ := mem_guardInterpsQ hm
+    exact h2 f us qs pts r c (by rw [pIs_program]; exact hi)
+
+/-- `lamsOf` is monotone in the fuel bound. -/
+theorem lamsOf_mono_fuel {P : Program} {S : USig} : ∀ {m n : Nat}, m ≤ n →
+    ∀ Γ e, lamsOf P S m Γ e ⊆ lamsOf P S n Γ e
+  | 0, _, _, _, _, _, h => by cases h
+  | m + 1, 0, hle, _, _, _, _ => by omega
+  | m + 1, n + 1, hle, Γ, e, x, h => by
+    have hmn : m ≤ n := by omega
+    cases e
+    case Lambda ps b =>
+      rcases List.mem_cons.1 h with rfl | h
+      · exact .head _
+      · exact .tail _ (lamsOf_mono_fuel hmn _ _ h)
+    case Let y a c =>
+      rcases List.mem_append.1 h with h | h
+      · exact List.mem_append_left _ (lamsOf_mono_fuel hmn _ _ h)
+      · exact List.mem_append_right _ (lamsOf_mono_fuel hmn _ _ h)
+    all_goals
+      obtain ⟨a, ha, hm⟩ := List.mem_flatMap.1 h
+      exact List.mem_flatMap.2 ⟨a, ha, lamsOf_mono_fuel hmn _ _ hm⟩
+
+/-- Every lambda inside `e` under `letVars xs zs e` is included in `lamsOf` of `letVars xs zs e`
+for sufficient fuel. -/
+theorem lamsOf_letVars_subset {P : Program} {S : USig} {e : Expr} :
+    ∀ {xs zs : List Id} {Γ : List (Id × Ty)} {m : Nat},
+      ∃ Δ n, lamsOf P S m Δ e ⊆ lamsOf P S n Γ (letVars xs zs e)
+  | [], _, Γ, m => ⟨Γ, m, fun _ h => h⟩
+  | _ :: _, [], Γ, m => ⟨Γ, m, fun _ h => h⟩
+  | x :: xs, z :: zs, Γ, m => by
+    obtain ⟨Δ, n, hn⟩ := lamsOf_letVars_subset (P := P) (S := S) (e := e)
+      (xs := xs) (zs := zs) (Γ := (x, someTy P S Γ (.Variable z)) :: Γ) (m := m)
+    exact ⟨Δ, n + 1, fun t ht => by
+      simp only [letVars, lamsOf]
+      exact List.mem_append_right _ (hn ht)⟩
+
+/-- `lamsOf` does not read the interpretations of the program. -/
+theorem lamsOf_interps_eq {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is js : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {S : USig} :
+    ∀ n Γ e, lamsOf (.Program fs cs ss is eqv ft) S n Γ e =
+      lamsOf (.Program fs cs ss js eqv ft) S n Γ e :=
+  lamsOf_interps
+
+/-- Every lambda entry listed by `lamsOf` of a closed lambda `([], zip_params qs (erase_all pts), c)`
+appears as a lambda entry in `lamsOf` of `keepOrigBody qs pts z c` at ANY context `Γ`. -/
+theorem lamEntry_keepOrigBody_subset {P : Program} {S : USig}
+    {qs : List Id} {pts : List Ty} {z : Id} {c : Expr}
+    (hcl : ctxVars [] (.Lambda (zip_params qs (erase_all pts)) c) = true)
+    (Γ : List (Id × Ty)) :
+    ∀ {m : Nat} {t : List (Id × Ty) × List Param × Expr},
+      t ∈ lamsOf P S m [] (.Lambda (zip_params qs (erase_all pts)) c) →
+        ∃ t' ∈ lamsOf P S (m + 1) Γ (keepOrigBody qs pts z c), lamEntry t' = lamEntry t := by
+  intro m t ht
+  cases m with
+  | zero => cases ht
+  | succ m =>
+    simp only [keepOrigBody, lamsOf] at ht ⊢
+    rcases List.mem_cons.1 ht with rfl | ht
+    · refine ⟨(Γ, zip_params qs (erase_all pts), c), List.mem_append_left _ (.head _), ?_⟩
+      simp only [lamEntry, lamFrees_eq_nil_of_ctxVars_nil hcl Γ, lamFrees_eq_nil_of_ctxVars_nil hcl []]
+    · have hctx : lamCtx (zip_params qs (erase_all pts)) (ctxL (lamFrees Γ (zip_params qs (erase_all pts)) c)) =
+          lamCtx (zip_params qs (erase_all pts)) (ctxL (lamFrees [] (zip_params qs (erase_all pts)) c)) := by
+        rw [lamFrees_eq_nil_of_ctxVars_nil hcl Γ, lamFrees_eq_nil_of_ctxVars_nil hcl []]
+      refine ⟨t, List.mem_append_left _ (.tail _ (hctx ▸ ht)), rfl⟩
+
+/-- `letVars` increases `sizeOf` by at least `min xs.length zs.length`. -/
+theorem sizeOf_letVars_ge {e : Expr} : ∀ (xs zs : List Id),
+    sizeOf e + min xs.length zs.length ≤ sizeOf (letVars xs zs e)
+  | [], _ => by simp [letVars]
+  | _ :: _, [] => by simp [letVars]
+  | x :: xs, z :: zs => by
+    have ih := sizeOf_letVars_ge (e := e) xs zs
+    simp only [letVars, List.length_cons, Nat.succ_min_succ, Expr.Let.sizeOf_spec]
+    omega
+
+/-- Fuel-exact version of `lamsOf_letVars_subset`: `letVars xs zs e` needs only `min xs.length zs.length`
+extra fuel above `k`. -/
+theorem lamsOf_letVars_subset_fuel {P : Program} {S : USig} {e : Expr} :
+    ∀ {xs zs : List Id} {Γ : List (Id × Ty)} {k : Nat},
+      ∃ Δ, lamsOf P S k Δ e ⊆ lamsOf P S (k + min xs.length zs.length) Γ (letVars xs zs e)
+  | [], _, Γ, _ => ⟨Γ, by simp [letVars]⟩
+  | _ :: _, [], Γ, _ => ⟨Γ, by simp [letVars]⟩
+  | x :: xs, z :: zs, Γ, k => by
+    obtain ⟨Δ, hΔ⟩ := lamsOf_letVars_subset_fuel (P := P) (S := S) (e := e)
+      (xs := xs) (zs := zs) (Γ := (x, someTy P S Γ (.Variable z)) :: Γ) (k := k)
+    refine ⟨Δ, fun t ht => ?_⟩
+    simp only [letVars, List.length_cons, Nat.succ_min_succ]
+    rw [show k + (min xs.length zs.length + 1) = (k + min xs.length zs.length) + 1 by omega, lamsOf]
+    exact List.mem_append_right _ (hΔ ht)
+
+/-- Fuel-exact inclusion of `lamsOf` of the wrapped body `b` inside `lamsOf` of `guardWrap`. -/
+theorem lamsOf_guardWrap_body_subset_fuel {P : Program} {S : USig}
+    {ps qs xs : List Id} {y y0 : Id} {b p : Expr} {Γ : List (Id × Ty)} {k : Nat} :
+    ∃ Δ, lamsOf P S k Δ b ⊆
+      lamsOf P S (k + min ps.length qs.length + 1) Γ (guardWrap ps qs xs y y0 b p) := by
+  obtain ⟨Δ, hΔ⟩ := lamsOf_letVars_subset_fuel (P := P) (S := S) (e := b)
+    (xs := ps.reverse) (zs := qs.reverse) (Γ := Γ) (k := k)
+  simp only [List.length_reverse] at hΔ
+  exact ⟨Δ, fun t ht => by
+    simp only [guardWrap, lamsOf]
+    exact List.mem_append_left _ (hΔ ht)⟩
+
+/-- Every `Expr` has positive `sizeOf`. -/
+theorem sizeOf_expr_pos (e : Expr) : 0 < sizeOf e := by
+  cases e <;> simp
+
+/-- `pure_expr` is `false` on `keepOrigBody` whenever it is `false` on `c`. -/
+theorem pure_keepOrigBody_false {ss : List ADTSort} {qs : List Id} {pts : List Ty} {z : Id} {c : Expr}
+    (hp : pure_expr ss c = false) : pure_expr ss (keepOrigBody qs pts z c) = false := by
+  simp only [keepOrigBody, pure_expr, hp, Bool.and_false]
+
+/-- Every lambda entry listed by `is` in `interpLamsWith` is also listed by `guardInterpsQ`
+— **without** any purity restriction on guarded functions — whenever the guarded lambda
+remains generically typed. -/
+theorem mem_interpLamsWith_guardInterpsQ_of_gen {C : Coverage} {R0 Re : InputRead}
+    {is : List Interpretation} {S : USig}
+    (hgen : ∀ f us qs pts r c,
+      Interpretation.Interpretation f us qs pts r c ∈ is →
+      pure_expr R0.sorts c = false →
+      Generic ({ R0 with interps := is } : InputRead).program S []
+        (.Lambda (zip_params qs (erase_all pts)) c) →
+      match guardInterpQ C R0 Re (.Interpretation f us qs pts r c) with
+      | .Interpretation _ _ qs' _ _ c' =>
+        Generic ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program S []
+          (.Lambda (zip_params qs' (erase_all pts)) c'))
+    (hwf : InterpsWf ({ R0 with interps := is } : InputRead).program)
+    {t : List (Id × Ty) × List Param × Expr}
+    (ht : t ∈ interpLamsWith ({ R0 with interps := is } : InputRead).program S) :
+    ∃ t' ∈ interpLamsWith ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program S,
+      lamEntry t' = lamEntry t := by
+  unfold interpLamsWith at ht ⊢
+  rw [pIs_program] at ht ⊢
+  obtain ⟨i, hi, hm⟩ := List.mem_flatMap.1 ht
+  obtain ⟨f, us, qs, pts, r, c⟩ := i
+  dsimp only at hm
+  split at hm
+  · cases hm
+  · next hp =>
+    have hpf : pure_expr R0.sorts c = false := by
+      cases hc : pure_expr R0.sorts c
+      · rfl
+      · exact absurd hc hp
+    have hcl : ctxVars [] (.Lambda (zip_params qs (erase_all pts)) c) = true :=
+      hwf.closed f us qs pts r c (by rw [pIs_program]; exact hi) hpf
+    obtain ⟨hG, hL⟩ := mem_genLams.1 hm
+    have hG' := hgen f us qs pts r c hi hpf hG
+    rw [guardInterpsQ, List.flatMap_map]
+    rcases guardInterpQ_cases (C := C) (R0 := R0) (Re := Re) f us qs pts r c with hg |
+      ⟨T', y, B, q, _, _, _, _, _, hg⟩
+    · rw [hg] at hG' ⊢
+      refine ⟨t, List.mem_flatMap.2 ⟨_, hi, ?_⟩, rfl⟩
+      dsimp only
+      rw [ite_eq_right hp, mem_genLams]
+      exact ⟨hG', by
+        unfold lamsAll at hL ⊢
+        rwa [lamsOf_interps_eq (js := is)]⟩
+    · rw [hg] at hG' ⊢
+      set av := guardAvoid qs T' y c
+      set qs' := freshNames av qs.length
+      set y0 := freshAfter av qs.length
+      set z := freshThird av qs.length
+      set wrap := guardWrap qs qs' (refParams T') y y0 (keepOrigBody qs pts z c) (resGuard R0 f)
+      have hbody : (if pure_expr R0.sorts c then c else keepOrigBody qs pts z c) =
+          keepOrigBody qs pts z c := by
+        simp [hpf]
+      rw [hbody] at hG'
+      have hpf' : pure_expr R0.sorts wrap = false := by
+        rw [pure_guardWrap, pure_keepOrigBody_false hpf, Bool.false_and]
+      have hsz_c := sizeOf_expr_pos c
+      have hsz : sizeOf (.Lambda (zip_params qs (erase_all pts)) c) + 1 + 1 +
+          min qs.length qs'.length + 1 ≤ sizeOf wrap := by
+        have h1 := sizeOf_letVars_ge (e := keepOrigBody qs pts z c) qs.reverse qs'.reverse
+        simp only [List.length_reverse] at h1
+        have h2 : sizeOf (keepOrigBody qs pts z c) =
+            1 + sizeOf z + sizeOf (.Lambda (zip_params qs (erase_all pts)) c) + sizeOf c := by
+          simp [keepOrigBody, Expr.Let.sizeOf_spec]
+        have h3 : sizeOf wrap =
+            1 + sizeOf y0 + sizeOf (letVars qs.reverse qs'.reverse (keepOrigBody qs pts z c)) +
+              sizeOf (letVars (refParams T').reverse qs'.reverse (guardBody y (.Variable y0) (resGuard R0 f))) := by
+          simp [wrap, guardWrap, Expr.Let.sizeOf_spec]
+        have h4 := sizeOf_expr_pos (letVars (refParams T').reverse qs'.reverse (guardBody y (.Variable y0) (resGuard R0 f)))
+        omega
+      set k := sizeOf (.Lambda (zip_params qs (erase_all pts)) c) + 1
+      set Γlam := lamCtx (zip_params qs' (erase_all pts))
+        (ctxL (lamFrees [] (zip_params qs' (erase_all pts)) wrap))
+      obtain ⟨Δ, hΔ⟩ := lamsOf_guardWrap_body_subset_fuel
+        (P := ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program) (S := S)
+        (ps := qs) (qs := qs') (xs := refParams T') (y := y) (y0 := y0)
+        (b := keepOrigBody qs pts z c) (p := resGuard R0 f) (Γ := Γlam) (k := k + 1)
+      have hL' : t ∈ lamsOf ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program S k []
+          (.Lambda (zip_params qs (erase_all pts)) c) := by
+        unfold lamsAll at hL
+        rwa [lamsOf_interps_eq (js := is)]
+      obtain ⟨t', ht', he⟩ := lamEntry_keepOrigBody_subset hcl Δ hL'
+      have ht'' := lamsOf_mono_fuel hsz Γlam wrap (hΔ ht')
+      refine ⟨t', List.mem_flatMap.2 ⟨_, hi, ?_⟩, he⟩
+      dsimp only
+      rw [hbody, ite_eq_right (by simpa [InputRead.program, pSs] using hpf'), mem_genLams]
+      exact ⟨hG', by
+        unfold lamsAll
+        simp only [Expr.Lambda.sizeOf_spec, lamsOf]
+        exact .tail _ (lamsOf_mono_fuel (by omega) Γlam wrap ht'')⟩
+
+/-- **Every lambda entry listed by `R0` (with `is`) is also listed by `R0` (with `guardInterpsQ`)**,
+with NO purity restriction on guarded functions: function-body lambdas are unchanged by
+`interps`, and interpretation lambdas (including impure guarded ones) are retained via
+`keepOrigBody`. -/
+theorem mem_listedLams_guardInterpsQ_of_gen {C : Coverage} {R0 Re : InputRead}
+    {is : List Interpretation} {S : USig}
+    (hgen : ∀ f us qs pts r c,
+      Interpretation.Interpretation f us qs pts r c ∈ is →
+      pure_expr R0.sorts c = false →
+      Generic ({ R0 with interps := is } : InputRead).program S []
+        (.Lambda (zip_params qs (erase_all pts)) c) →
+      match guardInterpQ C R0 Re (.Interpretation f us qs pts r c) with
+      | .Interpretation _ _ qs' _ _ c' =>
+        Generic ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program S []
+          (.Lambda (zip_params qs' (erase_all pts)) c'))
+    (hwf : InterpsWf ({ R0 with interps := is } : InputRead).program)
+    {t : List (Id × Ty) × List Param × Expr}
+    (ht : t ∈ listedLams ({ R0 with interps := is } : InputRead).program S) :
+    ∃ t' ∈ listedLams ({ R0 with interps := guardInterpsQ C R0 Re is } : InputRead).program S,
+      lamEntry t' = lamEntry t := by
+  unfold listedLams at ht ⊢
+  rcases List.mem_append.1 ht with hf | hi
+  · refine ⟨t, List.mem_append_left _ ?_, rfl⟩
+    unfold InputRead.program at hf ⊢
+    rwa [funLamsWith_progs (js := is)]
+  · obtain ⟨t', ht', he⟩ := mem_interpLamsWith_guardInterpsQ_of_gen hgen hwf hi
+    exact ⟨t', List.mem_append_right _ ht', he⟩
 
 end
 
