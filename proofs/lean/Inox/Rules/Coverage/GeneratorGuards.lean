@@ -182,6 +182,14 @@ theorem keeps_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) :
 theorem keeps_noteRead (p re rep : SmtTerm) : Keeps o A (G.noteRead p re rep) (fun _ => True) :=
   fun _ => ⟨ggrows_of_eq (Nat.le_refl _) rfl, trivial⟩
 
+theorem keeps_typing (p re : SmtTerm) (t : QTyping) : Keeps o A (G.typing p re t) (fun _ => True) :=
+  keeps_modifyC fun _ => rfl
+
+theorem keeps_notePolarized (d : SmtTerm) (k : Option Bool) : Keeps o A (G.notePolarized o d k) (fun _ => True) := by
+  unfold G.notePolarized; split
+  · exact fun _ => ⟨ggrows_of_eq (Nat.le_refl _) rfl, trivial⟩
+  · exact keeps_pure trivial
+
 /-- `own` changes only the constructions and the reads of quotients. -/
 theorem keeps_own {α : Type} {m : G α} {Q : α → Prop} (hm : Keeps o A m Q) : Keeps o A (G.own m) Q :=
   fun s => hm { s with builds := [], reads := [] }
@@ -532,7 +540,8 @@ theorem keeps_levels (o : Ops) : ∀ n : Nat,
             keeps_bind (keeps_fresh _ _) fun qe _ =>
             keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_bind (keeps_meaning _ _) fun _ _ =>
             keeps_bind (hrec p fs _ none) fun r1 _ => keeps_bind (hrec p fs _ none) fun r2 _ =>
-            keeps_bind (hrec p fs _ none) fun d _ => keeps_bind (keeps_guarded _ _ rfl) fun _ _ =>
+            keeps_bind (hrec p fs _ _) fun d _ => keeps_bind (keeps_notePolarized _ _) fun _ _ =>
+            keeps_bind (keeps_guarded _ _ rfl) fun _ _ => keeps_bind (keeps_typing _ _ _) fun _ _ =>
             keeps_pure trivial
         · exact keeps_recTail (A := (· = p)) (p := p) rfl (fun a => hrec p fs a none) (fun a q => hrec p fs a q)
       case «forall» x T b => exact keeps_recForall (A := (· = p)) (p := p) rfl fun a pol' => hrec p fs a pol'

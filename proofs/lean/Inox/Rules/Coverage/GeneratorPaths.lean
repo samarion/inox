@@ -701,6 +701,15 @@ theorem ok_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm
 theorem ok_noteFailure (f : SmtTerm) : Ok isB isC (G.noteFailure f) (fun _ => True) :=
   ok_modifyC fun _ => rfl
 
+theorem ok_typing (p re : SmtTerm) (t : QTyping) : Ok isB isC (G.typing p re t) (fun _ => True) :=
+  ok_modifyC fun _ => rfl
+
+theorem ok_notePolarized (o : Ops) (d : SmtTerm) (k : Option Bool) :
+    Ok isB isC (G.notePolarized o d k) (fun _ => True) := by
+  unfold G.notePolarized; split
+  · exact fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, hs.reads, hs.guarded⟩⟩
+  · exact ok_pure trivial
+
 theorem free_forallVars : (q : SmtTerm) → Free isC q → Free isC (forallVars q).2
   | q, h => by
     cases q
@@ -1076,8 +1085,10 @@ theorem ok_gen {o : Ops} (hG : Good o isB isC) : ∀ n : Nat,
             ok_bind (ok_meaning _ _) fun _ _ =>
             ok_bind (hrec p fs _ none hp (hG.repSelFree _ h1)) fun r1 hr1 =>
             ok_bind (hrec p fs _ none hp (hG.repSelFree _ h2)) fun r2 hr2 =>
-            ok_bind (hrec p fs _ none hp (hG.eqvFree _ _ _ he hr1 hr2)) fun d hd =>
-            ok_bind (ok_guarded _ _ _ fun _ => free_eq hL hqe hd) fun _ _ => ok_pure hqe
+            ok_bind (hrec p fs _ _ hp (hG.eqvFree _ _ _ he hr1 hr2)) fun d hd =>
+            ok_bind (ok_notePolarized _ _ _) fun _ _ =>
+            ok_bind (ok_guarded _ _ _ fun _ => free_eq hL hqe hd) fun _ _ =>
+            ok_bind (ok_typing _ _ _) fun _ _ => ok_pure hqe
         · exact ok_recTail hG hL (fun a ha => hrec p fs a none hp ha) (fun a q ha => hrec p fs a q hp ha) he
       case «forall» x T b =>
         exact ok_recForall hL hG hp (fun p' a pol' hp' ha => hrec p' fs a pol' hp' ha) he

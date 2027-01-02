@@ -240,6 +240,14 @@ theorem tk_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) : TK p A (G.noteBu
   · exact fun _ _ => ⟨gr_of_eq (Nat.le_refl _) rfl (List.prefix_refl _) (List.prefix_refl _), trivial⟩
   · exact tk_pure trivial
 
+theorem tk_notePolarized (d : SmtTerm) (k : Option Bool) : TK p A (G.notePolarized o d k) (fun _ => True) := by
+  unfold G.notePolarized; split
+  · exact fun _ _ => ⟨gr_of_eq (Nat.le_refl _) rfl (List.prefix_refl _) (List.prefix_refl _), trivial⟩
+  · exact tk_pure trivial
+
+theorem tk_typing (q' re : SmtTerm) (t : QTyping) : TK p A (G.typing q' re t) (fun _ => True) :=
+  tk_modifyC (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+
 theorem tk_recCons {r : SmtTerm → G SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
     (hr : ∀ a, TK p A (r a) (fun _ => True)) : TK p A (recCons o r p fs e) (fun _ => True) := by
   unfold recCons
@@ -628,7 +636,8 @@ theorem tk_levels (o : Ops) : ∀ n : Nat,
             tk_bind (tk_fresh _ _) fun qe _ =>
             tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_bind (tk_meaning _ _) fun _ _ =>
             tk_bind (R fs _ none (.inl rfl)) fun r1 _ => tk_bind (R fs _ none (.inl rfl)) fun r2 _ =>
-            tk_bind (R fs _ none (.inl rfl)) fun d _ => tk_bind (tk_guarded (.inl rfl)) fun _ _ =>
+            tk_bind (R fs _ _ (.inl rfl)) fun d _ => tk_bind (tk_notePolarized _ _) fun _ _ =>
+            tk_bind (tk_guarded (.inl rfl)) fun _ _ => tk_bind (tk_typing _ _ _) fun _ _ =>
             tk_pure trivial
         · exact tk_recTail (fun a => R fs a none (.inl rfl)) (fun a q => R fs a q (.inl rfl))
       case «forall» x T b => exact tk_recForall fun a pol' => R fs a pol' (.inl rfl)

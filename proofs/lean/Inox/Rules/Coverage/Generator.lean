@@ -305,6 +305,20 @@ structure Ops where
   /-- `exactlyTyped(fi.tfd)`: the calls of functions whose result type says what their result is, and which
   never fail -/
   exactly : SmtTerm → Bool := fun _ => false
+  /-- whether the equivalence of the quotient of the equality `e` quantifies (`quantifyingEquivalence`): its
+  body is a quantifier that the simplifier inlines, or its result type says that its result is one -/
+  quantEqv : SmtTerm → Bool := fun _ => false
+  /-- whether the simplifier inlines the calls of the equivalence of the quotient of the equality `e`
+  (`inlinedEquality`), which are then encoded without a polarity -/
+  inlinedEqv : SmtTerm → Bool := fun _ => false
+
+/-- What the clauses say of a value of a quotient (the `TemplateInstantiator` of `storeQuotientTyping`).
+Only the comparison of two values, which the equalities of quotients make, is modelled. -/
+inductive QTyping where
+  /-- `QuotientCompared`: the value is compared with `other`, by an equality at the polarity `pol` where it
+  is known and the equivalence quantifies -/
+  | compared (other : SmtTerm) (pol : Option Bool)
+  deriving Inhabited
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -323,6 +337,8 @@ structure Clauses where
   /-- `registerQuantification`: the templates of the quantifiers, each with the path that it is under,
   its polarity, the literal of its instances where negative, and the quantifier -/
   quants : List (SmtTerm × Bool × Option SmtTerm × SmtTerm) := []
+  /-- `storeQuotientTyping`: what the clauses say, on a path, of a value of a quotient -/
+  typings : List (SmtTerm × SmtTerm × QTyping) := []
   deriving Inhabited
 
 /-- The state of the generator: the number of fresh symbols made, and the clauses. -/
@@ -333,6 +349,9 @@ structure St where
   builds : List (SmtTerm × SmtTerm) := []
   /-- `quotientReads`: the representatives read on a path, of a value -/
   reads : List ((SmtTerm × SmtTerm) × SmtTerm) := []
+  /-- `polarizedCalls`: the calls of equivalences that equalities of quotients make, with the polarity that
+  they unfold at, the latest first -/
+  polarized : List (SmtTerm × Option Bool) := []
   deriving Inhabited
 
 abbrev G := StateM St
@@ -443,6 +462,19 @@ def own {α : Type} (m : G α) : G α := do
 `pol`, and where negative, of the literal `inst` of its instances. -/
 def quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) : G Unit :=
   modifyC fun c => { c with quants := c.quants ++ [(p, pol, inst, q)] }
+
+/-- `storeQuotientTyping`: on the path `p`, the clauses say `t` of the value `re` of a quotient. -/
+def typing (p re : SmtTerm) (t : QTyping) : G Unit :=
+  modifyC fun c => { c with typings := c.typings ++ [(p, re, t)] }
+
+/-- `polarizedCalls(fi) = if (polarizedCalls.get(fi).forall(_ == known)) known else None`: the call `d` of an
+equivalence, where it is a call of a function, unfolds at the polarity `known` of its equality, unless an
+equality at another polarity made it too. -/
+def notePolarized (o : Ops) (d : SmtTerm) (known : Option Bool) : G Unit :=
+  if o.fnCall d then
+    modify fun s => { s with polarized :=
+      (d, if (s.polarized.lookup d).all (· == known) then known else none) :: s.polarized }
+  else pure ()
 
 /-- `quotientReads`: the representative `rep` is read on the path `p` of the value `re`. -/
 def noteRead (p re rep : SmtTerm) : G Unit :=
@@ -1023,10 +1055,18 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
         let qe ← G.fresh o "qe" .Bool
         G.guarded p (.eq qe (.eq re1 re2)) ("equals", "definition")
         G.meaning qe (.eq re1 re2)
+        -- the representatives are read once, here (`rep`, `q`), or are those that the values are built
+        -- from (`abs`)
         let r1 ← rec o n p fs (o.repSel re1) none
         let r2 ← rec o n p fs (o.repSel re2) none
-        let d ← rec o n p fs (o.eqvCall e r1 r2) none
+        -- an equivalence that quantifies is called at the polarity of the equality, where it is known, so
+        -- that its quantifiers are instantiated or skolemized and not both; one that is inlined is called
+        -- at none
+        let known := if o.quantEqv e then pol else none
+        let d ← rec o n p fs (o.eqvCall e r1 r2) (if o.inlinedEqv e then none else known)
+        G.notePolarized o d known
         G.guarded p (.eq qe d) ("equals", "quotient-equality")
+        G.typing p re1 (.compared re2 known)
         pure qe
       | _, _ => recTail o (fun a => rec o n p fs a none) (fun a q => rec o n p fs a q) p fs e pol
 
