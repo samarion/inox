@@ -9217,13 +9217,6 @@ def lowerForallN (S : LSig) (Pq : Program) (Γt : List (Id × Ty))
         | none => false)
   | _, _ => false
 
-/-- The body `b` of a quantifier under the guards `gs`: a Boolean implication for a Boolean body
-(`underGuards`), and a propositional implication when `b` is a proposition. -/
-def underGuardsP (gs : List Expr) (b : Expr) : Expr :=
-  if gs.isEmpty then b
-  else if Inox.FMono.propForm b then .PropImplies (andOfE gs) b
-  else .Implies (andOfE gs) b
-
 /-- Strips pairs of propositional negations (`PropNot`). -/
 def stripPropNotNot : Nat → Expr → Expr
   | n + 1, .PropNot (.PropNot a) => stripPropNotNot n a
@@ -9245,15 +9238,15 @@ def impDisj? : Expr → Option (Expr × Expr)
     | _ => none
   | _ => none
 
-/-- Extracts `(q1', r', isProp)` from a query disjunction whose first disjunct is a universal
-quantifier `q1'` (directly in `PropOr`, or assumed as `PropAssume q1' true` in `Or`). -/
-def disjBody? : Expr → Option (Expr × Expr × Bool)
-  | .PropOr [.Forall ts' bt', r']
-  | .PropImplies (.BooleanLiteral true) (.PropOr [.Forall ts' bt', r']) =>
-    some (.Forall ts' bt', r', true)
-  | .Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r']
+/-- Extracts `(ts', bt', r')` from a query disjunction whose first disjunct is a universal
+quantifier `∀ ts'. bt'` (directly in `PropOr` when `propForm b' = true`, or assumed as
+`PropAssume (∀ ts'. bt') true` in `Or` when `propForm b' = false`). -/
+def disjBody? : Expr → Option (List Param × Expr × Expr)
+  | .PropOr [.Forall ts' bt', r'] => some (ts', bt', r')
+  | .PropImplies (.BooleanLiteral true) (.PropOr [.Forall ts' bt', r']) => some (ts', bt', r')
+  | .Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r'] => some (ts', bt', r')
   | .Implies (.BooleanLiteral true) (.Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r']) =>
-    some (.Forall ts' bt', r', false)
+    some (ts', bt', r')
   | _ => none
 
 /-- Whether no variable of `xs` occurs free in `e`. -/
@@ -9383,19 +9376,63 @@ def negBody? : Expr → Option Expr
   | .Not c0 | .PropNot c0 => some c0
   | _ => none
 
+/-- Whether the input proposition `b` (an implication `(¬q1) ==> r` or a disjunction `q1 ∨ r`, up
+to pairs of propositional negations) is lowered to a query disjunction `b'` whose first disjunct is
+a universal quantifier `∀ ts'. bt'` and whose second disjunct `r'` witnesses the negated body of
+`∀ ts'. bt'` via a strict substitution `σ` at plain-typed parameters (`witPlainB` /
+`witPlainFields`). -/
+def lowerWitDisj (D : List Data) (Rf : List Refinement) (Sq : List Sig) (Γt : List (Id × Ty))
+    (qs' : List Param) (recCheck : LetCtx → Expr → Expr → Bool)
+    (plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool)
+    (c' : LetCtx) (b b' : Expr) : Bool :=
+  let ns := witPlainNames D Rf
+  witPlainFields D Rf ns &&
+  (qs'.map pparam).all (fun p => witPlainB D ns p.2) &&
+  match impDisj? b, disjBody? b' with
+  | some (q1, r), some (ts', bt', r') =>
+    match negBody? bt' with
+    | some c0 =>
+      match witnessSubst ts' c0 r' with
+      | some σ =>
+        witParamTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ &&
+          !Inox.Bridge.hasFnEq D Sq Γt r' && evalShape true r' &&
+          recCheck c' q1 (.PropAssume (.Forall ts' bt') (.BooleanLiteral true)) &&
+          plow recCheck c' r r'
+      | none => false
+    | none => false
+  | _, _ => false
+
+/-- Checks the body `(b, b')` of a universal quantifier lowered by `lowerForallP` under the guards
+`g` with lowered parameters `qs'`: the query quantifier body is always wrapped with
+`Inox.Lowered.quantBody (Inox.FMono.propForm b') g b'`, and `b` is lowered to `b'` either:
+- at its truth by `plowQ`, when the query states `b'` as a proposition (`propForm b' = true`),
+  covering arbitrary disjunctions, conjunctions, negations, conditionals, and type parameters;
+- as a Boolean expression by `plow`, when `propForm b' = false`; or
+- as a witness disjunction (`lowerWitDisj`), whether the query states the disjunction as a
+  proposition (`PropOr`) or as a Boolean (`Or` over `PropAssume`). -/
+def lowerForallPBody (D : List Data) (Rf : List Refinement) (Sq : List Sig) (Γt : List (Id × Ty))
+    (qs' : List Param) (g : List Expr) (recCheck : LetCtx → Expr → Expr → Bool)
+    (plow plowQ : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool)
+    (c' : LetCtx) (ps' : List Param) (e' b b' : Expr) : Bool :=
+  Inox.Lowered.exprEq 1000 (.Forall ps' e')
+      (.Forall qs' (Inox.Lowered.quantBody (Inox.FMono.propForm b') g b')) &&
+    ((if Inox.FMono.propForm b' then
+        plowQ recCheck c' b b'
+      else
+        !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' && plow recCheck c' b b') ||
+      lowerWitDisj D Rf Sq Γt qs' recCheck plow c' b b')
+
 /-- The quantifier `e` of the input, whose body is a proposition, is lowered to the assumption `e'`
-of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under the guards that
-`guardedParamsD` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
-it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels). The
-parameters have names that no other variable of the query has. Where the query states the body as a
-proposition (`underGuardsP`), the body is lowered to it by `plowQ`, at its truth. The body may
-also be lowered to a disjunction (`PropOr` or `Or`) whose first disjunct is the lowered quantifier
-premise and whose second is the lowered conclusion witnessed by a strict substitution
-(`witnessSubst`). Outside of all bindings, a parameter of
-a type of function values that mentions the variables `vs` of the input may be guarded by a typing symbol of
-`tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. A body that is not a
-proposition may get stuck, under `PartialFunctions`: `plowS` then says that the body of the query gets
-stuck where it does. -/
+of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under
+the guards that `guardedParamsD` gives (`lowerForallG`). Its body is lowered by the unified
+`lowerForallPBody` over `Inox.Lowered.quantBody`: to a Boolean expression (`plow`), to a
+proposition at its truth (`plowQ`, covering arbitrary disjunctions and type parameters), or to a
+witness disjunction (`lowerWitDisj`, where a strict substitution witnesses the negated quantifier
+premise). The parameters have names that no other variable of the query has. Outside of all
+bindings, a parameter of a type of function values that mentions the variables `vs` of the input
+may be guarded by a typing symbol of `tysD` (`LetCtx.depTys`), where no parameter is a variable of
+the types of these. A body that is not a proposition may get stuck, under `PartialFunctions`:
+`plowS` then says that the body of the query gets stuck where it does. -/
 def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
     (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs : List Id)
@@ -9412,30 +9449,9 @@ def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id 
         let b' := if g.isEmpty then e' else concl e'
         let recCheck := lowerForallP S dt M tys tysD vs ge fe D Rf Sq Γt plow plowQ plowS n
         let c' := c.under dt ps (param_ids qs') ks
-        let ns := witPlainNames D Rf
         (Inox.FMono.propForm b || plowS c' b b') &&
         decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
-          ((Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
-            !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' && plow recCheck c' b b') ||
-          -- a body that the query states as a proposition, such as a disjunction of propositions
-          (Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuardsP g b')) &&
-            Inox.FMono.propForm b' && plowQ recCheck c' b b') ||
-          (Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuardsP g b')) &&
-            witPlainFields D Rf ns &&
-            (qs'.map pparam).all (fun p => witPlainB D ns p.2) &&
-            match impDisj? b, disjBody? b' with
-            | some (q1, r), some (.Forall ts' bt', r', _) =>
-              match negBody? bt' with
-              | some c0 =>
-                match witnessSubst ts' c0 r' with
-                | some σ =>
-                  witParamTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ &&
-                    !Inox.Bridge.hasFnEq D Sq Γt r' && evalShape true r' &&
-                    recCheck c' q1 (.PropAssume (.Forall ts' bt') (.BooleanLiteral true)) &&
-                    plow recCheck c' r r'
-                | none => false
-              | none => false
-            | _, _ => false))
+          lowerForallPBody D Rf Sq Γt qs' g recCheck plow plowQ c' ps' e' b b'
       | none => false
   | _, _, _, _ => false
 
