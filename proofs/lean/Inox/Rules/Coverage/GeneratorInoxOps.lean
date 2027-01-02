@@ -279,6 +279,9 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
     simp [isFreshName_freshName]
   guardCalls := guard_calls
   specialNot x := rfl
+  specialAnd x y := rfl
+  specialOr x y := rfl
+  specialBool b := rfl
   noQuotEq t := rfl
   noQuotArg t := rfl
   noClass t := rfl
@@ -317,6 +320,14 @@ theorem inoxHd_headless (heads : List (native_String × Nat)) :
       simp only [inoxHd, List.any_eq_false, beq_iff_eq] at h
       exact (h _ hm rfl).elim
   · exact headless_of_ne (inoxOps_hyp heads) fun s T h => hU ⟨s, T, h⟩
+
+
+/-- Inox's fresh symbols have generator names. -/
+theorem inoxOps_freshName (heads : List (native_String × Nat)) :
+    ∀ j pfx T s U, (inoxOps heads).fresh j pfx T = .UConst s U → isFreshName s = true := by
+  intro j pfx T s U h
+  cases h
+  exact isFreshName_freshName j pfx
 
 end InoxOps
 

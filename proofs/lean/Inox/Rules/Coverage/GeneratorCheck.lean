@@ -94,6 +94,20 @@ theorem noShadow_of_noShadowB {x : native_String} {t : SmtTerm} (h : noShadowB x
   have := this m hm
   simp [hv] at this
 
+/-- `AndKept`, checked. -/
+def andKeptB (q : SmtTerm) : Bool :=
+  !isAndB q || (decide ((andParts q).foldr SmtTerm.and (.Boolean true) = q) && decide (SmtTerm.Boolean true ∉ andParts q))
+
+/-- `OrKept`, checked. -/
+def orKeptB (q : SmtTerm) : Bool :=
+  !isOrB q || (decide ((orParts q).foldr SmtTerm.or (.Boolean false) = q) && decide (SmtTerm.Boolean false ∉ orParts q))
+
+theorem andKept_of_B {q : SmtTerm} (h : andKeptB q = true) : AndKept q := fun hq => by
+  simp only [andKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+
+theorem orKept_of_B {q : SmtTerm} (h : orKeptB q = true) : OrKept q := fun hq => by
+  simp only [orKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+
 /-- The conditions of `Tame` at the root of `e`, where `hd` tells the symbols that may be the functions of calls
 (`hd t = false` only where `t` is `Headless`). -/
 def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
@@ -106,16 +120,16 @@ def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool 
     | none => true) &&
   (match letOf e with
     | some (ms, b) => ms.all fun m => match letVarOf m with
-      | some (x, w) => noShadowB x b && !mayConst w
+      | some (x, _) => noShadowB x b
       | none => true
     | none => true) &&
   (match e with
     | .Apply f _ => !o.call f && (markOf f).isNone
     | _ => true) &&
   (match e with
-    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all fun q => decide (andC [q] = q)
-    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all fun q => decide (orC [q] = q)
-    | .imp _ y => decide (orC [y] = y)
+    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all andKeptB
+    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all orKeptB
+    | .imp _ y => orKeptB y
     | _ => true) &&
   (bodiesOf e).all (fun b => allFree (fun s => !o.call s && (letVarOf s).isNone && !hd s) b) &&
   (argsOf e).all fun a => !hd (spine a).1 || o.call a || (match e with
@@ -151,19 +165,18 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
         simp only [List.all_eq_true] at hns
         have := hns m hm
         rw [hv] at this
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
-        exact ⟨noShadow_of_noShadowB this.1, this.2⟩
+        exact noShadow_of_noShadowB this
       · subst he
         simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hf
         exact hf
       · subst he
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
-        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, fun q hq => andKept_of_B (hshape.2 q hq)⟩
       · subst he
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
-        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, fun q hq => orKept_of_B (hshape.2 q hq)⟩
       · subst he
-        simpa using hshape
+        exact orKept_of_B (by simpa using hshape)
       · refine free_weakenP (fun u hu => ?_) (free_of_allFree b (hbod b hb))
         rcases hu with hu | hu | hu
         · simp [hu]
@@ -237,21 +250,197 @@ def Found.inst (r : TermSteps) (o : Ops) (F : Found) : PrintedInstance where
   e := (pathsOf r).eqs.getD F.ei default
   lhs := F.lhs
 
+set_option linter.internalConstructors false in
+/-- No constant of `t` has a name that `nm` tells (where `mentionsName` looks). -/
+def namesFreeB (nm : native_String → Bool) : SmtTerm → Bool
+  | .None => true
+  | .Boolean _ => true
+  | .Numeral _ => true
+  | .Rational _ => true
+  | .String _ => true
+  | .Binary _ _ => true
+  | .Apply x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .Var _ _ => true
+  | .DtCons _ _ _ => true
+  | .DtSel _ _ _ _ => true
+  | .DtTester _ _ _ => true
+  | .UConst s' _ => !nm s'
+  | .ite x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .not x1 => namesFreeB nm x1
+  | .or x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .and x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .imp x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .xor x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .eq x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | ._at_purify x1 => namesFreeB nm x1
+  | .plus x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .neg x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .mult x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .lt x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .leq x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .gt x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .geq x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .to_real x1 => namesFreeB nm x1
+  | .to_int x1 => namesFreeB nm x1
+  | .is_int x1 => namesFreeB nm x1
+  | .abs x1 => namesFreeB nm x1
+  | .uneg x1 => namesFreeB nm x1
+  | .div x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .mod x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .divisible x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .int_pow2 x1 => namesFreeB nm x1
+  | .int_log2 x1 => namesFreeB nm x1
+  | .div_total x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .mod_total x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .select x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .store x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .map_diff x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .concat x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .extract x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .repeat x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvnot x1 => namesFreeB nm x1
+  | .bvand x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvor x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvnand x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvnor x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvxor x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvxnor x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvcomp x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvneg x1 => namesFreeB nm x1
+  | .bvadd x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvmul x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvudiv x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvurem x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsub x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsdiv x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsrem x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsmod x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvult x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvule x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvugt x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvuge x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvslt x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsle x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsgt x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsge x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvshl x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvlshr x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvashr x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .zero_extend x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .sign_extend x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .rotate_left x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .rotate_right x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvuaddo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvnego x1 => namesFreeB nm x1
+  | .bvsaddo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvumulo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsmulo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvusubo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvssubo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .bvsdivo x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .seq_empty _ => true
+  | .str_len x1 => namesFreeB nm x1
+  | .str_concat x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_substr x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_contains x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_replace x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_indexof x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_at x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_prefixof x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_suffixof x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_rev x1 => namesFreeB nm x1
+  | .str_update x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_to_lower x1 => namesFreeB nm x1
+  | .str_to_upper x1 => namesFreeB nm x1
+  | .str_to_code x1 => namesFreeB nm x1
+  | .str_from_code x1 => namesFreeB nm x1
+  | .str_is_digit x1 => namesFreeB nm x1
+  | .str_to_int x1 => namesFreeB nm x1
+  | .str_from_int x1 => namesFreeB nm x1
+  | .str_lt x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_leq x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_replace_all x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_replace_re x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_replace_re_all x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_indexof_re x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .re_allchar => true
+  | .re_none => true
+  | .re_all => true
+  | .str_to_re x1 => namesFreeB nm x1
+  | .re_mult x1 => namesFreeB nm x1
+  | .re_plus x1 => namesFreeB nm x1
+  | .re_exp x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .re_opt x1 => namesFreeB nm x1
+  | .re_comp x1 => namesFreeB nm x1
+  | .re_range x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .re_concat x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .re_inter x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .re_union x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .re_diff x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .re_loop x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .str_in_re x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .seq_unit x1 => namesFreeB nm x1
+  | .seq_nth x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .str_indexof_re_split x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .seq_diff x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | ._at_strings_occur_index x1 x2 x3 => namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | ._at_strings_occur_index_re x1 x2 x3 =>
+    namesFreeB nm x1 && namesFreeB nm x2 && namesFreeB nm x3
+  | .choice _ _ x3 => namesFreeB nm x3
+  | .set_empty _ => true
+  | .set_singleton x1 => namesFreeB nm x1
+  | .set_union x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .set_inter x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .set_minus x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .set_member x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .set_subset x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .qdiv x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .qdiv_total x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .forall _ _ x3 => namesFreeB nm x3
+  | .exists _ _ x3 => namesFreeB nm x3
+  | .bind _ _ x3 x4 => namesFreeB nm x3 && namesFreeB nm x4
+  | .int_to_bv x1 x2 => namesFreeB nm x1 && namesFreeB nm x2
+  | .ubv_to_int x1 => namesFreeB nm x1
+  | .sbv_to_int x1 => namesFreeB nm x1
+
+set_option maxHeartbeats 4000000 in
+theorem namesFree_of_namesFreeB {nm : native_String → Bool} {s : native_String} :
+    ∀ (t : SmtTerm), namesFreeB nm t = true → mentionsName s t = true → nm s = false
+  | t, h, hm => by
+    cases t <;> simp only [namesFreeB, mentionsName, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
+      beq_iff_eq, Bool.not_eq_true', or_assoc, and_assoc] at h hm ⊢
+    all_goals first
+      | exact hm ▸ h
+      | exact namesFree_of_namesFreeB _ h hm
+      | (rcases hm with hm | hm <;> exact namesFree_of_namesFreeB _ (by simp_all) hm)
+      | (rcases hm with hm | hm | hm <;> exact namesFree_of_namesFreeB _ (by simp_all) hm)
+termination_by t => sizeOf t
+
 /-- The check of `PrintedInstance.Ok` but for `Hyp`. -/
-def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (F : Found) : Bool :=
+def okB (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (F : Found) : Bool :=
   let I := F.inst r o
   decide (F.ei < (pathsOf r).eqs.length) &&
-  tameB o hd F.e₀ &&
+  tameB o hd F.e₀ && namesFreeB nm F.e₀ &&
   printedB I.w I.v (genBody o F.start F.call F.e₀ F.failing F.next).1 I.sts &&
   decide (I.v F.start = I.w F.start) &&
   (match I.w F.start with | .UConst _ _ => true | _ => false) &&
   decide (__eo_to_smt I.e.term = .eq F.lhs (plainOf F.e₀))
 
+/-- Where `nm` tells every fresh name, the check gives that the body mentions none. -/
+theorem freshBelow_of_okB {r : TermSteps} {o : Ops} {hd : SmtTerm → Bool} {nm : native_String → Bool}
+    (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {F : Found} (h : okB r o hd nm F = true) :
+    FreshBelow o F.next F.e₀ := by
+  unfold okB at h
+  simp only [Bool.and_eq_true] at h
+  intro j pfx T s U hf hm
+  have := namesFree_of_namesFreeB F.e₀ h.1.1.1.1.2 hm
+  rw [hnm j pfx T s U hf] at this; cases this
+
 theorem ok_of_okB {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t)
-    {F : Found} (h : okB r o hd F = true) : (F.inst r o).Ok r := by
+    {nm : native_String → Bool} {F : Found} (h : okB r o hd nm F = true) : (F.inst r o).Ok r := by
   unfold okB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨hi, ht⟩, hp⟩, hvs⟩, hs⟩, hterm⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨hi, ht⟩, -⟩, hp⟩, hvs⟩, hs⟩, hterm⟩ := h
   refine ⟨hO, .inr (tame_of_tameB hhd ht), printedExp_of_printedB hp, homo_substSmt _, hvs, ?_, ?_, hterm⟩
   · have key : ∀ t : SmtTerm, (match t with | .UConst _ _ => true | _ => false) = true → ∃ s T, t = .UConst s T := by
       intro t ht; cases t <;> simp_all
@@ -289,12 +478,13 @@ def enablesB (r : TermSteps) (o : Ops) (Fs : List Found) : Bool :=
     | _ => true
 
 /-- **The check of `PrintedThroughViews`** on the instances `Fs`. -/
-def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (Fs : List Found) : Bool :=
-  Fs.all (okB r o hd) && enablesB r o Fs
+def printedCheckOn (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) (Fs : List Found) :
+    Bool :=
+  Fs.all (okB r o hd nm) && enablesB r o Fs
 
 theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
-    (hhd : ∀ t, hd t = false → Headless o t) {Fs : List Found}
-    (h : printedCheckOn r o hd Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
+    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} {Fs : List Found}
+    (h : printedCheckOn r o hd nm Fs = true) : PrintedThroughViews r (Fs.map (Found.inst r o)) := by
   unfold printedCheckOn at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hok, hen⟩ := h
@@ -324,10 +514,11 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
 /-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions and
 calls of the bodies of its instances are kept. -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
-    (hhd : ∀ t, hd t = false → Headless o t) {Fs : List Found}
-    (h : printedCheckOn r o hd Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀)
+    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool}
+    (hnm : ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → nm s = true) {Fs : List Found}
+    (h : printedCheckOn r o hd nm Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀)
     (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none))
-    (hRp : LetsTame.ReplHyp o) (hfr : ∀ F ∈ Fs, FreshBelow o F.next F.e₀) :
+    (hRp : LetsTame.ReplHyp o) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
   enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) (fun I hI => by
@@ -338,7 +529,9 @@ theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : Smt
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
     exact hRp) fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hfr F hF
+    unfold printedCheckOn at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact freshBelow_of_okB hnm (h.1 F hF)
 
 /-! ## The search for the instances
 
@@ -419,10 +612,11 @@ def findAll (r : TermSteps) (o : Ops) : List Found :=
 
 /-- **The check of `PrintedThroughViews`** on a certificate, with the generator's operations `o`, where `hd` tells
 the symbols that may be the functions of calls. -/
-def printedCheck (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) : Bool := printedCheckOn r o hd (findAll r o)
+def printedCheck (r : TermSteps) (o : Ops) (hd : SmtTerm → Bool) (nm : native_String → Bool) : Bool :=
+  printedCheckOn r o hd nm (findAll r o)
 
 theorem printedThroughViews_of_check {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
-    (hhd : ∀ t, hd t = false → Headless o t) (h : printedCheck r o hd = true) :
+    (hhd : ∀ t, hd t = false → Headless o t) {nm : native_String → Bool} (h : printedCheck r o hd nm = true) :
     PrintedThroughViews r ((findAll r o).map (Found.inst r o)) :=
   printedThroughViews_of_checkOn hO hhd h
 
