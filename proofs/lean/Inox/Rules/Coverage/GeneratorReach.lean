@@ -6149,6 +6149,38 @@ theorem spec_recTruth {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool 
           (spec_guarded _ _ _ fun P hp fi hfi => (hO.callIn_imp hfi).elim (fun hx => hp.2 fi (hO.callIn_not hx))
             fun hx => (htc fi (hO.callIn_not hx)).elim)
           (fun _ _ => spec_pure fun _ h => h.2) hm) hm) hm
+
+set_option linter.unusedTactic false in
+/-- **The case of a call typed by truth reaches its calls** where the operation does, and the walks of the terms
+that the call takes from its declaration reach theirs: of a call `c` that `D` says of, each such term, walked after
+the call, has its calls at sites of the path. -/
+theorem spec_recTruthD {r : SmtTerm → G SmtTerm} {rq : SmtTerm → Option Bool → G SmtTerm} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm} {pol : Option Bool} {pre : List PathRow → Prop} (hpre : Mono pre)
+    {D : SmtTerm → Prop}
+    (hop : Spec o start e₀ N (recOp o r p fs e) pre (fun P x => CallsA o start e₀ P p x ∧ D x))
+    (hq : ∀ c u b pol', D c → DeclOf o c u b →
+      Spec o start e₀ N (rq u pol') (fun P => pre P ∧ CallsA o start e₀ P p c ∧ D c) (fun P t => CallsA o start e₀ P p t)) :
+    Spec o start e₀ N (recTruth o r rq p fs e pol) pre (fun P x => CallsA o start e₀ P p x) := by
+  unfold recTruth
+  refine spec_bind hpre hop fun c => ?_
+  have hm : Mono (fun P => pre P ∧ CallsA o start e₀ P p c ∧ D c) := Mono.and hpre (Mono.and mono_calls (mono_const _))
+  split
+  · exact spec_pure fun _ h => h.2.1
+  · next h fl ht =>
+    split
+    · refine spec_bind hm (Q := fun P t => CallsA o start e₀ P p t) (fun st hs hp => hq c h (some true) (some true) hp.2.2 (.inl ⟨h, fl, ht, .inl ⟨rfl, rfl⟩⟩) st hs hp) fun t => ?_
+      refine spec_bind (by mono; all_goals exact hpre) (spec_guarded _ _ _ fun P hp fi hfi =>
+        (hO.callIn_imp hfi).elim (hp.1.2.1 fi) (hp.2 fi)) fun _ => spec_pure fun _ h => h.1.1.2.1
+    · refine spec_bind hm (Q := fun P t => CallsA o start e₀ P p t) (fun st hs hp => hq c fl (some false) (some true) hp.2.2 (.inl ⟨h, fl, ht, .inr (.inl ⟨rfl, rfl⟩)⟩) st hs hp) fun t => ?_
+      refine spec_bind (by mono; all_goals exact hpre) (spec_guarded _ _ _ fun P hp fi hfi =>
+        (hO.callIn_imp hfi).elim (fun hx => hp.1.2.1 fi (hO.callIn_not hx)) (hp.2 fi)) fun _ =>
+          spec_pure fun _ h => h.1.1.2.1
+    · refine spec_bind hm (Q := fun P t => CallsA o start e₀ P p t) (fun st hs hp => hq c h none none hp.2.2 (.inl ⟨h, fl, ht, .inr (.inr ⟨rfl, rfl⟩)⟩) st hs hp) fun t => ?_
+      refine spec_bind (by mono; all_goals exact hpre) (spec_guarded _ _ _ fun P hp fi hfi =>
+        (hO.callIn_imp hfi).elim (hp.1.2.1 fi) (hp.2 fi)) fun _ => ?_
+      refine spec_bind (by mono; all_goals exact hpre) (spec_guarded _ _ _ fun P hp fi hfi =>
+        (hO.callIn_imp hfi).elim (fun hx => hp.1.1.2.1 fi (hO.callIn_not hx)) fun hx => hp.1.2 fi (hO.callIn_not hx))
+        fun _ => spec_pure fun _ h => h.1.1.1.2.1
 end
 
 /-- The marked values `ms` of the variables of a let that `recLets` has still to bind, each tame with the fuel that
