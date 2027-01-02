@@ -134,11 +134,12 @@ theorem orKept_of_B {q : SmtTerm} (h : orKeptB q = true) : OrKept q := fun hq =>
   simp only [orKeptB, hq, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
 
 /-- The conditions of `Tame` at the root of `e`, where `hd` tells the symbols that may be the functions of calls
-(`hd t = false` only where `t` is `Headless`). -/
-def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
+(`hd t = false` only where `t` is `Headless`), the conditions of assumptions without calls where `st` says so
+(`TameAt o st`). -/
+def tameRootB (o : Ops) (hd : SmtTerm → Bool) (st v : Bool) (e : SmtTerm) : Bool :=
   !o.special e &&
   (match assumeOf e with
-    | some (c, _) => freeB o c && !mentions o.special 1000 c && allFree (fun s => (letVarOf s).isNone) c
+    | some (c, _) => (!(st || (o.partialFns && polarized o c)) || freeB o c) && !mentions o.special 1000 c && allFree (fun s => (letVarOf s).isNone) c
     | none => true) &&
   (match letVarOf e with
     | some (x, w) => decide (e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) w w) && qfreeB o w
@@ -179,17 +180,19 @@ def quantB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool :=
     (o.liftAsm e).1.all (freeB o) && (quantConjs o e).all (fun x => !x.2.isEmpty || freeB o x.1) &&
     (argsOf e).all fun a => !hd (spine a).1 || o.call a
 
-/-- `e` is tame where `v` says whether `rec` visits it: it is a quantifier, or its root and its operands are. -/
-def tameAtB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool :=
-  closedQB o hd e || quantB o hd e || (tameRootB o hd v e && (argsOf e).attach.all fun a => tameAtB o hd (decide (a.1 ∈ visited e)) a.1)
+/-- `e` is tame where `v` says whether `rec` visits it (`TameAt o st v`): it is a quantifier, or its root and its
+operands are. -/
+def tameAtB (o : Ops) (hd : SmtTerm → Bool) (st v : Bool) (e : SmtTerm) : Bool :=
+  closedQB o hd e || quantB o hd e ||
+    (tameRootB o hd st v e && (argsOf e).attach.all fun a => tameAtB o hd st (decide (a.1 ∈ visited e)) a.1)
 termination_by sizeOf e
 decreasing_by exact argsOf_lt a.2
 
-def tameB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool := tameAtB o hd true e
+def tameB (o : Ops) (hd : SmtTerm → Bool) (e : SmtTerm) : Bool := tameAtB o hd true true e
 
 theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t) :
-    ∀ v e, tameAtB o hd v e = true → TameAt o true v e
-  | v, e, h => by
+    ∀ st v e, tameAtB o hd st v e = true → TameAt o st v e
+  | st, v, e, h => by
       unfold tameAtB at h
       rw [Bool.or_eq_true, Bool.or_eq_true] at h
       rcases h with (hq | hq) | h
@@ -238,10 +241,10 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
       obtain ⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hns⟩, hf⟩, hshape⟩, hbod⟩, hhead⟩ := hr
       refine .mk hs (fun c b hab => ?_) (fun x w hv => ?_) (fun ms b hlo m hm x w hv => ?_) (fun f a he => ?_)
         (fun x y he => ?_) (fun x y he => ?_) (fun x y he => ?_) (fun b hb => ?_) (fun a ha' hn hc => ?_)
-        (fun a ha' => tameAt_of_tameAtB hhd _ a (hargs a ha'))
+        (fun a ha' => tameAt_of_tameAtB hhd st _ a (hargs a ha'))
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
-        exact ⟨fun _ => free_of_freeB ha.1.1, ha.1.2,
+        exact ⟨fun hs => free_of_freeB (by simpa [hs] using ha.1.1), ha.1.2,
           free_weakenP (fun u hu => by simp_all) (free_of_allFree c ha.2)⟩
       · rw [hv] at hl
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hl
@@ -277,12 +280,12 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
           split at this
           · next f y => exact ⟨y, by simp only [decide_eq_true_eq] at this; rw [this]⟩
           · cases this
-termination_by _ e => sizeOf e
+termination_by _ _ e => sizeOf e
 decreasing_by exact argsOf_lt ha'
 
 theorem tame_of_tameB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t = false → Headless o t) {e : SmtTerm}
     (h : tameB o hd e = true) : Tame o e :=
-  tameAt_of_tameAtB hhd true e h
+  tameAt_of_tameAtB hhd true true e h
 
 /-- The rows of the paths of `c` are printed by `define` steps of `sts` through `w` and `v`, and `v` expands
 each blocker to its row; so are the meanings of the symbols, which `v` expands to them. -/
