@@ -1,0 +1,215 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Rules.Coverage.GeneratorCheck
+public import Inox.Rules.Coverage.GeneratorQuantInstances
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.SmtEval
+
+@[expose] public section
+
+/-!
+# The check of the instances of the templates of quantifiers
+
+`printedCheckOn` with the instances of the templates of quantifiers next to those of the functions' bodies: what
+the search finds of each (`QFound`), the check that it is printed through its views and placed (`quantOkB`), and
+the check of the `Enables` steps that reads the sites of both (`enablesQB`). `printedThroughViewsQ_of_checkOn` says
+that a certificate that the check accepts is `PrintedThroughViewsQ`.
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
+
+namespace Sites
+
+/-- What the search finds of an instance of the template of a quantifier: the type generator, the start (the
+blocker of the matcher or of the counterexample), the open conjunct at the values, the values and their types, the
+literal, whether the body may fail, the first fresh number, the views as substitutions, how many of the
+certificate's steps print it, and its parent: the place of a function's instance (`.inl`) or of a quantifier's
+(`.inr`) among those of the search, of whose template it is an entry of the quantifiers. -/
+structure QFound where
+  g : TGen
+  start : SmtTerm
+  e₀ : SmtTerm
+  vars : List (SmtTerm × Typ)
+  lit : Option SmtTerm
+  failing : Bool
+  next : Nat
+  σw : List (native_String × SmtType × SmtTerm)
+  σv : List (native_String × SmtType × SmtTerm)
+  k : Nat
+  parent : Nat ⊕ Nat
+
+instance : Inhabited TGen := ⟨.free⟩
+instance : Inhabited QFound :=
+  ⟨{ g := .free, start := default, e₀ := default, vars := [], lit := none, failing := false, next := 0, σw := [],
+     σv := [], k := 0, parent := .inl 0 }⟩
+
+/-- The instance that `Q` describes, with the type operations `t`. -/
+def QFound.inst (r : TermSteps) (t : TOps) (Q : QFound) : QuantInstance where
+  t := t
+  g := Q.g
+  w := substSmt Q.σw
+  v := substSmt Q.σv
+  start := Q.start
+  e₀ := Q.e₀
+  vars := Q.vars
+  inst := Q.lit
+  failing := Q.failing
+  next := Q.next
+  sts := r.fresh.take Q.k
+
+/-- The check of `QuantInstance.Placed`. -/
+def placedB (Q : QuantInstance) (w : SmtTerm → SmtTerm) (c : Clauses) : Bool :=
+  c.quants.any fun x =>
+    decide (Q.inst.isNone = x.2.2.1.isNone) &&
+    (match x.2.2.1 with
+      | some l => decide (Q.inst = some (w l))
+      | none => true) &&
+    match instBody (w x.2.2.2) (Q.vars.map (·.1)) with
+    | some (d, p) => decide (Q.e₀ = p) || decide (Q.e₀ = .imp d p)
+    | none => false
+
+theorem placed_of_placedB {Q : QuantInstance} {w : SmtTerm → SmtTerm} {c : Clauses} (h : placedB Q w c = true) :
+    Q.Placed w c := by
+  unfold placedB at h
+  simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨gp, pol, i, fa⟩, hx, ⟨hn, hl⟩, hb⟩ := h
+  refine ⟨gp, pol, i, fa, hx, ?_, fun l hi => ?_, ?_⟩
+  · revert hn; cases Q.inst <;> cases i <;> simp
+  · subst hi; simpa using hl
+  · revert hb
+    cases hib : instBody (w fa) (Q.vars.map (·.1)) with
+    | none => simp
+    | some dp =>
+      intro hb
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hb
+      exact ⟨_, dp.1, dp.2, hib, rfl, hb⟩
+
+/-- The check of `QuantInstance.PlacedIn`, at the parent that the search gives. -/
+def placedInB (r : TermSteps) (t : TOps) (fu : SmtTerm → Nat) (Fs : List Found) (Qs : List QFound) (Q : QFound) : Bool :=
+  let I := Q.inst r t
+  match Q.parent with
+  | .inl i => match Fs[i]? with
+    | some F => let P := F.inst r t.ops fu
+      placedB I P.w (genBody P.o P.start P.call P.e₀ P.failing P.next P.fuel).1
+    | none => false
+  | .inr i => match Qs[i]? with
+    | some Q' => let P := Q'.inst r t
+      placedB I P.w P.clauses
+    | none => false
+
+theorem placedIn_of_placedInB {r : TermSteps} {t : TOps} {fu : SmtTerm → Nat} {Fs : List Found} {Qs : List QFound}
+    {Q : QFound} (h : placedInB r t fu Fs Qs Q = true) :
+    (Q.inst r t).PlacedIn (Fs.map (Found.inst r t.ops fu)) (Qs.map (QFound.inst r t)) := by
+  unfold placedInB at h
+  split at h
+  · split at h
+    · next F hF =>
+      exact .inl ⟨_, List.mem_map_of_mem (List.mem_of_getElem? hF), placed_of_placedB h⟩
+    · cases h
+  · split at h
+    · next Q' hQ' =>
+      exact .inr ⟨_, List.mem_map_of_mem (List.mem_of_getElem? hQ'), placed_of_placedB h⟩
+    · cases h
+
+theorem meansOkOn_of_meansB {r : TermSteps} {w v : SmtTerm → SmtTerm} {c : Clauses}
+    (h : meansB r w v (mergedMeanings c) = true) : MeansOkOn r w v c := by
+  unfold meansB at h
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    decide_eq_true_eq] at h
+  refine ⟨fun x hx d hd h1 => ((h x hx).1.1.1 d hd).resolve_left (not_not.mpr h1), fun x hx => (h x hx).1.1.2,
+    fun x hx => (h x hx).1.2, fun x hx => ?_⟩
+  have h2 := (h x hx).2
+  revert h2
+  cases w x.1 <;> simp
+
+/-- The check of `QuantInstance.Ok` but for `Hyp`: the body is tame at `false` and deep, the rows and the meanings
+printed, the start a constant that `v` keeps, and the views agreeing on the body. -/
+def quantOkB (r : TermSteps) (t : TOps) (hd : SmtTerm → Bool) (Q : QFound) : Bool :=
+  let I := Q.inst r t
+  tameAtB t.ops hd false true Q.e₀ && deepB Q.e₀ &&
+  printedB I.w I.v I.clauses I.sts &&
+  meansB r I.w I.v (mergedMeanings I.clauses) &&
+  decide (I.v Q.start = I.w Q.start) &&
+  (match I.w Q.start with | .UConst _ _ => true | _ => false) &&
+  allSub (fun x => decide (I.w (plainOf x) = I.v (plainOf x))) Q.e₀
+
+theorem quantOk_of_quantOkB {r : TermSteps} {t : TOps} (hO : Hyp t.ops) {hd : SmtTerm → Bool}
+    (hhd : ∀ u, hd u = false → Headless t.ops u) {Q : QFound} (h : quantOkB r t hd Q = true) : (Q.inst r t).Ok r := by
+  unfold quantOkB at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨ht, hdp⟩, hp⟩, hmb⟩, hvs⟩, hs⟩, hwv⟩ := h
+  refine ⟨hO, .inr ⟨tameAt_of_tameAtB hhd false true _ ht, deep_of_deepB hdp⟩, printedExp_of_printedB hp,
+    homo_substSmt _, hvs, ?_, meansOkOn_of_meansB hmb, fun x hx => of_decide_eq_true (allSub_sound hwv x hx)⟩
+  have key : ∀ u : SmtTerm, (match u with | .UConst _ _ => true | _ => false) = true → ∃ s T, u = .UConst s T := by
+    intro u hu; cases u <;> simp_all
+  exact key _ hs
+
+/-- The check of a blocker `b` and a candidate `q` of an `Enables` step at the place `i`: that of `siteB`, or `b`
+is the image of the blocker of a site of a quantifier's instance printed before the step, and `q` its call. -/
+def siteQB (r : TermSteps) (t : TOps) (fu : SmtTerm → Nat) (Fs : List Found) (Qs : List QFound) (cyc : List SmtTerm)
+    (pre : List Extend.Step) (i : Nat) (b : Eo.Term) (q : SmtTerm × SmtTerm) : Bool :=
+  siteB r t.ops fu Fs cyc pre i b q ||
+  Qs.any fun Q =>
+    let I := Q.inst r t
+    decide (Q.k ≤ i) && I.sites.any fun s => decide (__eo_to_smt b = I.w s.1) && decide (q.2 = I.w s.2)
+
+/-- The check of the `Enables` steps of the targets that mean their calls, with the quantifiers' instances. -/
+def enablesQB (r : TermSteps) (t : TOps) (fu : SmtTerm → Nat) (Fs : List Found) (Qs : List QFound) : Bool :=
+  let cyc := semTargets r
+  (List.range r.fresh.length).all fun i =>
+    match r.fresh[i]? with
+    | some (.enables c bs) =>
+      !isCyc cyc c || bs.all fun b => (startCands r).all fun q =>
+        !decide (q.1 = __eo_to_smt c) || siteQB r t fu Fs Qs cyc (r.fresh.take i) i b q
+    | _ => true
+
+/-- **The check of `PrintedThroughViewsQ`** on the instances `Fs` of functions and `Qs` of quantifiers, and of the
+depth of the conditions of the functions' bodies. -/
+def quantCheckOn (r : TermSteps) (t : TOps) (hd : SmtTerm → Bool) (nm : native_String → Bool) (fu : SmtTerm → Nat)
+    (Fs : List Found) (Qs : List QFound) : Bool :=
+  Fs.all (okB r t.ops hd nm fu) && Fs.all (deepB ·.e₀) &&
+  Qs.all (fun Q => quantOkB r t hd Q && placedInB r t fu Fs Qs Q) && enablesQB r t fu Fs Qs
+
+theorem printedThroughViewsQ_of_checkOn {r : TermSteps} {t : TOps} (hO : Hyp t.ops) {hd : SmtTerm → Bool}
+    (hhd : ∀ u, hd u = false → Headless t.ops u) {nm : native_String → Bool} {Fs : List Found} {Qs : List QFound}
+    {fu : SmtTerm → Nat} (h : quantCheckOn r t hd nm fu Fs Qs = true) (hfu : ∀ F ∈ Fs, FuelOk t.ops F.e₀ (fu F.e₀)) :
+    PrintedThroughViewsQ r (Fs.map (Found.inst r t.ops fu)) (Qs.map (QFound.inst r t)) := by
+  unfold quantCheckOn at h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨⟨hok, -⟩, hq⟩, hen⟩ := h
+  refine ⟨fun I hI => ?_, fun Q hQ => ?_, fun pre c bs post hfr hc b hb q hq' hqc => ?_⟩
+  · obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
+    exact ok_of_okB hO hhd (hok F hF) (hfu F hF)
+  · obtain ⟨Q, hQ', rfl⟩ := List.mem_map.mp hQ
+    exact ⟨quantOk_of_quantOkB hO hhd (hq Q hQ').1, placedIn_of_placedInB (hq Q hQ').2⟩
+  · have hi : pre.length < r.fresh.length := by rw [hfr]; simp
+    have hget : r.fresh[pre.length]? = some (.enables c bs) := by rw [hfr]; simp
+    have hpre : r.fresh.take pre.length = pre := by rw [hfr]; simp
+    unfold enablesQB at hen
+    simp only [List.all_eq_true, List.mem_range] at hen
+    have h1 := hen pre.length hi
+    rw [hget] at h1
+    simp only [hc, Bool.not_true, Bool.false_or, List.all_eq_true] at h1
+    have h2 := h1 b hb q hq'
+    simp only [hqc, decide_true, Bool.not_true, Bool.false_or] at h2
+    rw [hpre] at h2
+    unfold siteQB siteB at h2
+    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h2
+    rcases h2 with (h2 | ⟨F, hF, hk, s, hs, hbs, j, hj, ⟨⟨⟨⟨hj1, hh⟩, hpb⟩, hσ⟩, hq2⟩⟩) | ⟨Q, hQ, hk, s, hs, hbs, hq2⟩
+    · exact .inl h2
+    · refine .inr (.inl ⟨F.inst r t.ops fu, List.mem_map_of_mem hF, s.1, s.2, hs, fun st hst => ?_, hbs, j, hj, hj1,
+        hh, hpb, fun x hx => of_decide_eq_true (allSub_sound hσ x hx), hq2⟩)
+      rw [← hpre]
+      exact List.take_subset_take_left _ hk hst
+    · refine .inr (.inr ⟨Q.inst r t, List.mem_map_of_mem hQ, s.1, s.2, hs, fun st hst => ?_, hbs, hq2⟩)
+      rw [← hpre]
+      exact List.take_subset_take_left _ hk hst
+
+end Sites
+
+end Inox.Rules.Coverage.Gen
