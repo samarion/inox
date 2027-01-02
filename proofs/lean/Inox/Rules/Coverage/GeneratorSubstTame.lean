@@ -331,4 +331,149 @@ theorem markOf_subst {t : SmtTerm} (hm : ¬ Moved σ t) (hp : PSafe σ t) (h : m
 end parts
 
 
+section tame
+variable {o : Ops} {σ : Subst} {st : Bool}
+
+/-- What the substitution needs of the operations: whether a term that is no parameter, and whose chains of
+applications keep their functions, is special or a call doesn't change; and only constants are functions of calls. -/
+structure OpsSubst (o : Ops) (σ : Subst) : Prop where
+  special : ∀ t, HeadsFixed σ t → ¬ Moved σ t → o.special (substSmt σ t) = o.special t
+  call : ∀ t, HeadsFixed σ t → ¬ Moved σ t → o.call (substSmt σ t) = o.call t
+  headConst : ∀ t, ¬ Headless o t → ∃ s T, t = .UConst s T
+
+/-- **What the arguments put at the parameters need**: they are tame, deep, keep their quantifiers without
+calls, and are calls or have no function of a call at the bottom of their chains. -/
+def ArgOk (o : Ops) (st : Bool) (c : SmtTerm) : Prop :=
+  TameAt o st true c ∧ Deep c ∧ QFree o c ∧ (Headless o (spine c).1 ∨ o.call c = true)
+
+theorem connB_false {t : SmtTerm} (h : connB t = false) : isAndB t = false ∧ isOrB t = false := by
+  cases t <;> simp_all [connB, isAndB, isOrB]
+
+theorem not_headless_subst (hO : OpsSubst o σ) {a : SmtTerm} (hm : ¬ Moved σ a) (hh : HeadsFixed σ a)
+    (hn : ¬ Headless o (spine (substSmt σ a)).1) : ¬ Headless o (spine a).1 := by
+  by_cases hA : ∃ g b, a = .Apply g b
+  · obtain ⟨g, b, rfl⟩ := hA
+    have h := hh _ .refl g b rfl
+    rwa [spine_substSmt σ (.Apply g b) (by simpa [spine] using h)] at hn
+  · have hs : spine a = (a, 0) := by cases a <;> simp_all [spine]
+    have hs' : spine (substSmt σ a) = (substSmt σ a, 0) := by
+      cases h : substSmt σ a <;> simp only [spine]
+      case Apply g b => exact absurd (let ⟨x, y, hx, _⟩ := inv_apply hm h; ⟨x, y, hx⟩) hA
+    rw [hs'] at hn
+    obtain ⟨s, T, he⟩ := hO.headConst _ hn
+    have ha := (subst_uconst hm).mp he
+    rw [hs]; simp only
+    rw [he] at hn; rw [ha]; exact hn
+
+theorem subst_forall {y : native_String} {T : SmtType} {c : SmtTerm} (hb : Fixes σ c) :
+    substSmt σ (.not (.exists y T c)) = .not (.exists y T c) := by
+  simp only [substSmt, hb.subst]
+
+/-- **A tame template is tame at tame arguments**, where its parameters are at safe places. -/
+theorem tameAt_subst (hO : OpsSubst o σ) (hσ : ∀ s T, substConst σ s T ≠ .UConst s T → ArgOk o st (substConst σ s T)) :
+    ∀ (t : SmtTerm) (v : Bool), TameAt o st v t → PSafe σ t → HeadsFixed σ t → LetFree (substSmt σ t) →
+      (Moved σ t → v = true) → TameAt o st v (substSmt σ t)
+  | t, v, ht, hp, hh, hl, hv => by
+    by_cases hm : Moved σ t
+    · obtain ⟨s, T, rfl, hn⟩ := hm
+      rw [hv ⟨s, T, rfl, hn⟩, substSmt]; exact (hσ s T hn).1
+    have hfree : ∀ c, Sites.LetFree c → (letVarOf c = none ∧ letOf c = none) := fun c hc => by
+      have := (show Free _ c from hc).not
+      constructor
+      · cases h : letVarOf c with
+        | none => rfl
+        | some p => exact absurd (.inl (by simp [h])) this
+      · cases h : letOf c with
+        | none => rfl
+        | some p => exact absurd (.inr (by simp [h])) this
+    cases ht with
+    | closedQ hf h1 h2 h3 h4 =>
+      obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hf
+      rw [subst_forall (hp.bodies (.exists y T c) (.arg (by simp [argsOf]) .refl) c (by simp [bodiesOf]))]
+      exact .closedQ hf h1 h2 h3 h4
+    | quant hf h1 h2 h3 h4 h5 h6 =>
+      obtain ⟨y, T, c, rfl⟩ := exists_of_isForall hf
+      rw [subst_forall (hp.bodies (.exists y T c) (.arg (by simp [argsOf]) .refl) c (by simp [bodiesOf]))]
+      exact .quant hf h1 h2 h3 h4 h5 h6
+    | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
+      obtain ⟨hlv, hlo⟩ := hfree _ hl
+      refine .mk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      · rw [hO.special t hh hm]; exact h1
+      · intro c' b' ha
+        obtain ⟨c, b, ha0, rfl, rfl⟩ := assumeOf_subst hm hp ha
+        rw [(hp.asm t .refl c b ha0).subst]; exact h2 c b ha0
+      · intro x w hx; rw [hlv] at hx; cases hx
+      · intro ms b hx; rw [hlo] at hx; cases hx
+      · intro f' a' he
+        obtain ⟨f, a, rfl, rfl, rfl⟩ := inv_apply hm he
+        obtain ⟨hc, hmk⟩ := h5 f a rfl
+        have hhf : HeadsFixed σ f := hh.sub (.arg (by simp [argsOf]) .refl)
+        have hfm : ¬ Moved σ f := by
+          rintro ⟨s, T, rfl, hn⟩
+          exact hn (by simpa [spine, substSmt] using hh _ .refl (.UConst s T) a rfl)
+        have hlf := hfree _ ((show Free _ _ from hl).args (substSmt σ f)
+          (by rw [argsOf_subst hm]; exact List.mem_map_of_mem (a := f) (by simp [argsOf])))
+        exact ⟨by rw [hO.call f hhf hfm]; exact hc,
+          markOf_subst hfm (hp.sub (.arg (by simp [argsOf]) .refl)) hmk hlf.2 hlf.1⟩
+      · intro x' y' he
+        obtain ⟨x, y, rfl, rfl, rfl⟩ := inv_and hm he
+        obtain ⟨hc, hk⟩ := h6 x y rfl
+        rw [andParts_subst (.and x y) hm hp]
+        refine ⟨fun hv' => by rw [List.length_map]; exact hc hv', fun q hq => ?_⟩
+        obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
+        exact Gen.AndKept.subst (andParts_moved hm hp hq0) (hp.sub (andParts_sub hq0)) (hk q0 hq0)
+      · intro x' y' he
+        obtain ⟨x, y, rfl, rfl, rfl⟩ := inv_or hm he
+        obtain ⟨hc, hk⟩ := h7 x y rfl
+        rw [orParts_subst (.or x y) hm hp]
+        refine ⟨fun hv' => by rw [List.length_map]; exact hc hv', fun q hq => ?_⟩
+        obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
+        exact Gen.OrKept.subst (orParts_moved hm hp hq0) (hp.sub (orParts_sub hq0)) (hk q0 hq0)
+      · intro x' y' he
+        obtain ⟨x, y, rfl, rfl, rfl⟩ := inv_imp hm he
+        exact Gen.OrKept.subst (hp.conn rfl (by simp [argsOf])) (hp.sub (.arg (by simp [argsOf]) .refl)) (h8 x y rfl)
+      · intro b' hb'
+        rw [bodiesOf_subst hm] at hb'
+        obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb'
+        rw [(hp.bodies t .refl b hb).subst]; exact h9 b hb
+      · intro a' ha' hnh hnc
+        rw [argsOf_subst hm] at ha'
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp ha'
+        by_cases ham : Moved σ a
+        · obtain ⟨s, T, rfl, hn⟩ := ham
+          rw [substSmt] at hnh hnc
+          rcases (hσ s T hn).2.2.2 with h | h
+          · exact absurd h hnh
+          · rw [h] at hnc; cases hnc
+        · have hha : HeadsFixed σ a := hh.sub (.arg ha .refl)
+          have hc : o.call a = false := by rw [← hO.call a hha ham]; exact hnc
+          obtain ⟨y, rfl⟩ := h10 a ha (not_headless_subst hO ham hha hnh) hc
+          exact ⟨substSmt σ y, rfl⟩
+      · intro a' ha'
+        have ha'' := ha'
+        rw [argsOf_subst hm] at ha'
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp ha'
+        by_cases hvis : substSmt σ a ∈ visited (substSmt σ t)
+        · rw [decide_eq_true hvis]
+          rw [visited_subst hm hp] at hvis
+          obtain ⟨b, hb, hbe⟩ := List.mem_map.mp hvis
+          rw [← hbe]
+          have hbarg := visited_sub hb
+          have htb := h11 b hbarg
+          rw [decide_eq_true hb] at htb
+          exact tameAt_subst hO hσ b true htb (hp.sub (.arg hbarg .refl)) (hh.sub (.arg hbarg .refl))
+            ((show Free _ _ from hl).args _ (by rw [argsOf_subst hm]; exact List.mem_map_of_mem hbarg)) fun _ => rfl
+        · rw [decide_eq_false hvis]
+          have hna : a ∉ visited t := fun h => hvis (by rw [visited_subst hm hp]; exact List.mem_map_of_mem h)
+          have hta := h11 a ha
+          rw [decide_eq_false hna] at hta
+          refine tameAt_subst hO hσ a false hta (hp.sub (.arg ha .refl)) (hh.sub (.arg ha .refl))
+            ((show Free _ _ from hl).args _ ha'') fun hma => absurd ?_ hna
+          obtain ⟨h1, h2⟩ := connB_false (hp.args t .refl a ha hma)
+          rw [visited_eq h1 h2]; exact ha
+termination_by t => sizeOf t
+decreasing_by all_goals first | exact argsOf_lt hbarg | exact argsOf_lt ha
+
+end tame
+
 end Inox.Rules.Coverage.Gen
