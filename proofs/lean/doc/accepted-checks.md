@@ -83,6 +83,18 @@ than the typed call. Their refinements are quantifiers, which become `true` or `
 same reason that it leaves out calls in the bodies of source quantifiers (`TameAt`). In matchers-of-callees, the base
 disjunct reaches `content!0 l!0`.
 
+**What the model leaves out: calls typed by truth.** The model's `inoxOps` has `truthOf = none`, so it has no call typed by
+truth at all, and the top theorems say nothing yet of programs with refined results, which are the reason for this part of
+the generator. `Hyp.truthPlain` (refinements have no calls and no lets) and `Hyp.truthCall` (only calls are typed by truth)
+hold of it trivially for that reason, not because Inox meets them. The walk of refinements with calls is in place:
+`spec_rec` walks them at their declaration sites under a budget (`Budget`, `Fits`), the top level takes any budget
+(`bodySites_msite_budget`, `bodyRows_blk_budget`), and `budget_cost`
+([`GeneratorCost.lean`](../Inox/Rules/Coverage/GeneratorCost.lean)) gives the budget from a premise on the declarations
+only, `TruthDecl`: the refinements of a call are its function's templates at the call's arguments, and the calls of a
+function's templates are of functions declared before it (`Decls.Lower`). It still takes that the generator's outputs cost
+no more than its inputs (`OutCost`, in progress). Open: giving `inoxOps` its real `truthOf` (`typingByTruth`), and dropping
+`truthPlain`, which the merge reruns (`CallHyp.ckg_recTruth`) and `free_truth` still use.
+
 No certificate field for refinements is needed, since the refinement comes from the certificate's clauses and not from a signature. One was
 planned before the base route was found: `Sig.retProp`, with a fourth disjunct of `reachedBy0`. Its soundness argument is kept
 below in case a refinement ever stops appearing among the clauses.

@@ -1526,6 +1526,8 @@ structure Hyp (o : Ops) : Prop where
   source doesn't have, are a gap -/
   truthPlain : ∀ t h f, o.truthOf t = some (h, f) →
     Free (fun s => o.call s = true ∨ (letVarOf s).isSome) h ∧ Free (fun s => o.call s = true ∨ (letVarOf s).isSome) f
+  /-- only calls are typed by truth (`typingByTruth` of a function invocation) -/
+  truthCall : ∀ t, (o.truthOf t).isSome = true → o.call t = true
   noQuotArg : ∀ t, o.quotArg t = none
   noClass : ∀ t, o.classOf t = none
   noInv : ∀ t, (o.partialFns && o.construction t && (o.guard t).isSome) = false
