@@ -532,6 +532,13 @@ variable, and the typing symbols hold of every value next to quotients, so that 
 and their conjuncts are lowered to as clauses (`atomX_hold`, `Certify/VarClauses.lean`): these hold in the model as the
 constraints do in the solution of the input (`QuotCtx.atoms`).
 
+The typing of a variable of a datatype whose fields are refined states the refinement of a field at its selection, under
+the guards of the constructors selected. Next to quotients, the query may assume such an atom where the refinement at the part of
+the variable of the input, under the same guards of the constructors of the input (`inPartOf`, `guardIn`), is lowered to the
+atom under the guards of the query (`guardQ`, `refHold` in `Joined/QuotLink.lean`), and the query knows these constructors. The
+value of the variable is of its type, so the predicate of the refinement holds of the part where the guards do, on the graph
+that the input is read with for a predicate that reads no representation (`guardIn_holds`, `Joined/RefHolds.lean`).
+
 A quantifier over sets or tuples that hold values of quotients is guarded by the typing symbol of their type. `symLows`
 (`Certify/SymClauses.lean`) gives the terms of the steps of which the symbol holds: the variables of the input, and the
 sets, tuples and datatypes (`ctorLows`) that the steps build from these and from calls of class functions (`classCalls`),
