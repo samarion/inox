@@ -86,6 +86,21 @@ theorem known_of_mem_clash {K : List (SmtTerm × Bool)} (hcl : clashK K = false)
 def KeptCalls (o : Ops) (e₀ : SmtTerm) : Prop :=
   ∀ L s, Within L true e₀ s → o.call s = true → (∀ a ∈ argsOf s, ∀ fs, Keep o fs a) ∧ Unmarked s
 
+/-- **The way to the call `s` of `e₀` is kept**: the literals of each way to it (`WithinU`) are kept (`KeptLit`),
+and `s` has its arguments kept whatever the facts, and no marks. It is what a consumer of a site reads of the
+site's own call, and no more: the literals of the ways to the other terms of the body, and the other calls, don't
+matter to it. The lemmas that only pass it on take it as it is, so that a weaker fact can take its place. -/
+def KeptWay (o : Ops) (e₀ s : SmtTerm) : Prop :=
+  (∀ U, WithinU U true e₀ s → ∀ l ∈ U, KeptLit o (negClear 1000) l) ∧ (∀ a ∈ argsOf s, ∀ fs, Keep o fs a) ∧
+    Unmarked s
+
+/-- The ways to the calls of `e₀` are kept (`KeptWay`), what the sites of `e₀` ask. -/
+def KeptWays (o : Ops) (e₀ : SmtTerm) : Prop :=
+  ∀ L s, Within L true e₀ s → o.call s = true → KeptWay o e₀ s
+
+theorem keptWays_of_kept {o : Ops} {e₀ : SmtTerm} (h : KeptConds o e₀) (h' : KeptCalls o e₀) : KeptWays o e₀ :=
+  fun L s hw hc => ⟨fun U hu => h U s hu, h' L s hw hc⟩
+
 /-- **The Enables check accepts the calls that the generator's sites give**: for each blocker `b` and each
 candidate `q` of the target `c`, where the literals that the check makes of `b` don't clash, `b` is the image
 through `w` of the blocker `g` of a site of a generator's run from `start` on the body `e₀` of an equation `e`,

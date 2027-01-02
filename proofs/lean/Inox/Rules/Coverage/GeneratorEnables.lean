@@ -22,8 +22,9 @@ The intended model check (`intendedCheck`, in `rulesCheck`) asks of each `Enable
 means its calls (`isCyc`) that its blockers reach them (`enablesSemBP`, `LoopCut.enablesMeant_iff`).
 `enablesSemBP_of_printed` gives that for a certificate whose instances are printed from the generator's
 templates through one view each, with the rows as the check reads them: expanded (`PrintedInstance`,
-`PrintedExp`, `PrintedThroughViews`), where the conditions and calls of the bodies are kept (`KeptConds`,
-`KeptCalls`).
+`PrintedExp`, `PrintedThroughViews`); the sites of the merged calls are those of the paths or accepted by
+the check of merged calls (`MergedSitesOk`), which the lemmas on sites give where the ways to the calls of the
+bodies are kept (`KeptWays`).
 -/
 
 namespace Inox.Rules.Coverage.Gen
