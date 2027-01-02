@@ -235,6 +235,16 @@ def innerTemplateLams (certificate : Sexp) : List (String × Sexp) :=
   let inner := inner.filter (fun (_, s) => !captures sources s) ++ ofCaptured
   inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) then acc else acc ++ [p]) []
 
+/-- The symbols of lambdas that the bodies of the templates of other lambdas apply, and that the certificate has no template
+of: those that the solver makes of operations of the lambdas of the input (`unstatedOps`), where it unfolds none of
+their applications. -/
+def unstatedCodes (certificate : Sexp) : List String :=
+  let lams := templateLams certificate
+  ((lams.flatMap fun (_, s) => sexpParts s).filterMap fun
+    | .expr (.expr [.atom "as", .atom "@", _] :: .atom l :: _) =>
+      if "lambda!".isPrefixOf l && !lams.any (·.1 == l) then some l else none
+    | _ => none).eraseDups
+
 /-- The points where the templates of the certificate compare the applications of two functions `f` and `g`,
 in equalities `f xs = g xs`, by the symbols of the functions. -/
 partial def comparedAt : Sexp → List (String × String × List Sexp)

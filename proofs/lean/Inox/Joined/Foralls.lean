@@ -6138,6 +6138,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     Γt.filterMap fun (y, _) => if (L.pre y).isSome || F.lams.any (·.1 == y) then none else
       (solverLam R eqs L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
   let F : Names := { F with lams := innerLams eqsL named 100 (F.lams ++ made) }
+  -- and those of the operations of their bodies that the certificate has no equation of
+  let ops := if r.lambdas.isEmpty then [] else
+    (unstatedOps eqsL named (readApps certificate checked R) F.lams).filter fun (_, ps, b) => (L.lamTy R r ps b).isSome
+  let F : Names := { F with lams := F.lams ++ ops }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query

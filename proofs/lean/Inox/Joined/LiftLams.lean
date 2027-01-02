@@ -261,6 +261,55 @@ def innerLams (eqs : List Equation) (named : Id → Bool) :
           else acc ++ [(y', ps', b')]
     if more.isEmpty then lams else innerLams eqs named n (lams ++ more)
 
+/-- The operations of the body `b` of a lambda of the input in the places of the applications of codes that are
+constants in the body `q` of its equation: the constant, the function that applies it, the number of its operands
+and the operation, to the depth `n`. -/
+def opsAt : Nat → Expr → Expr → List (Id × Id × Nat × Expr)
+  | 0, _, _ => []
+  | n + 1, b, q =>
+    let kids (e : Expr) : List Expr := match e with
+      | .Let _ a b => [a, b]
+      | .Application f es => f :: es
+      | .FunctionInvocation _ _ es | .ADT _ _ es => es
+      | .IsConstructor a _ | .ADTSelector a _ => [a]
+      | e => match operands e with
+        | some (_, es) => es
+        | none => []
+    let all := ((kids b).zip (kids q)).flatMap fun (b, q) => opsAt n b q
+    match q, opArgs b with
+    | .FunctionInvocation g _ (.FunctionInvocation c _ [] :: es), some _ => (c, g, es.length, b) :: all
+    | _, _ => all
+
+/-- The lambda that the solver makes of the operation `t` of the body of a lambda of the parameters `xs`, which takes
+`n` operands, of the types `Ts`: those that mention these parameters. Its own parameters are named after `c`. -/
+def opLambda (c : Id) (xs : List Id) (n : Nat) (Ts : List Ty) (t : Expr) : Option (List Param × Expr) := do
+  let es ← opArgs t
+  let own (e : Expr) : Bool := xs.any (occurs_free · e)
+  if (es.filter own).length != n || Ts.length != n then failure
+  let (ps, es') := es.foldl (fun ((ps, acc) : List Param × List Expr) e =>
+    match if own e then Ts[ps.length]? else none with
+    | some T => let x := c ++ "$" ++ toString ps.length
+      (ps ++ [.Param x T], acc ++ [.Variable x])
+    | none => (ps, acc ++ [e])) ([], [])
+  (withArgs t es').map (ps, ·)
+
+/-- The lambdas that the solver makes of operations of the bodies of the lambdas `lams` (`opLambda`) and that the
+certificate has no equation of in `eqs`, as it unfolds no application of them: constants (`named`) that the equations
+of `lams` apply. `apps` gives the types of the function values that functions of the query apply. -/
+def unstatedOps (eqs : List Equation) (named : Id → Bool) (apps : List (Id × Ty))
+    (lams : List (Id × List Param × Expr)) : List (Id × List Param × Expr) :=
+  eqs.foldl (init := []) fun acc e => match (sigOf e).params.head? with
+    | none => acc
+    | some (y, _) => lams.foldl (init := acc) fun acc (y', ps, b) =>
+      if y' != y then acc else
+      (opsAt 1000 b (Inox.Bridge.bodyOf e)).foldl (init := acc) fun acc (c, g, n, t) =>
+        if !named c || (lams ++ acc).any (·.1 == c) || eqs.any (fun e => (sigOf e).params.head?.any (·.1 == c)) then acc
+        else match apps.lookup g with
+          | some (.FunctionType Ts _) => match opLambda c (param_ids ps) n Ts t with
+            | some (ps', b') => acc ++ [(c, ps', b')]
+            | none => acc
+          | _ => acc
+
 /-- `ls` with what `step` finds of it, and so on, up to `n` times or until it finds nothing more. -/
 def liftedIter (step : List Lifted → List Lifted) : Nat → List Lifted → List Lifted
   | 0, ls => ls
