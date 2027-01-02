@@ -755,6 +755,20 @@ def recForall (o : Ops) (r : SmtTerm → SmtTerm → Option Bool → G SmtTerm) 
       pure inst
   pure (andC res)
 
+/-- **A term as Inox prints it in a meaning** (`builder.abstracted`): a quantifier that `rec` reaches at the
+polarity `true` is printed as what its conjuncts are in the source, `(assume q true)` for each conjunct with
+variables, which the checker reads as `true`, and the conjunct for each without. Negations flip the polarity,
+conjunctions and disjunctions keep it; the rest is printed as it is. -/
+def absQ (o : Ops) (pos : Bool) : SmtTerm → SmtTerm
+  | .not x =>
+    if pos && isForall (.not x) then
+      let (vs, b) := forallVars (o.liftAsm (.not x)).2
+      andC ((forallConjuncts o vs b).map fun (c, args) => if args.isEmpty then c else .Boolean true)
+    else .not (absQ o (!pos) x)
+  | .and x y => .and (absQ o pos x) (absQ o pos y)
+  | .or x y => .or (absQ o pos x) (absQ o pos y)
+  | e => e
+
 /-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
 def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
   | 0, _ => []
@@ -1006,9 +1020,10 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       if o.partialFns && quantified c then do
         -- the failure literal of an assumption of a quantifier is free on its path: the
         -- condition holds where it doesn't fail
+        -- its meaning is printed with the quantifiers of the condition as the source has them (`absQ`)
         let f ← G.fresh o "fail" .Bool
-        G.guarded p (.eq f (andC [p, .not c])) meantTag
-        G.meaning f (andC [p, .not c])
+        G.guarded p (.eq f (andC [p, .not (absQ o true c)])) meantTag
+        G.meaning f (andC [p, .not (absQ o true c)])
         G.noteFailure f
         G.defn (.imp f p) ("assume", "failure-path")
         let h ← G.fresh o "b" .Bool

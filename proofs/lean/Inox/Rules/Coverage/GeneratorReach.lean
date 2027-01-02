@@ -5012,7 +5012,7 @@ theorem spec_free {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Ar
         · simp only [hm, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
         · simp only [hm, Bool.false_eq_true, ↓reduceIte]
           split
-          · refine spec_failFresh hO mono_true p c fun f hf => ?_
+          · refine spec_failFresh hO mono_true p _ fun f hf => ?_
             refine spec_blkPath hO mono_true p _ _ _ (noCall_not hO hf) fun h _ _ => ?_
             exact spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1)
               (spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩)
@@ -9575,7 +9575,7 @@ theorem spec_rec {A : SmtTerm → Prop} {S : Nat → SmtTerm → Prop} (hA : Arg
         · next hq =>
           have hpc : (o.partialFns && polarized o c) = true := by
             simp only [Bool.and_eq_true] at hq ⊢; exact ⟨hq.1, polarized_of_quantified hq.2⟩
-          refine spec_failFresh hO mono_pathLits p c fun f hf => ?_
+          refine spec_failFresh hO mono_pathLits p _ fun f hf => ?_
           refine spec_blkPath hO mono_pathLits p _ _ _ (noCall_not hO hf) fun h _ _ => ?_
           exact spec_guardedOf mono_pathLits h _ (hcf hpc h _) hbr
         split

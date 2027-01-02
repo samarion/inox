@@ -840,6 +840,27 @@ theorem free_forallConjuncts {o : Ops} {vs : List (native_String × SmtType)} {b
   obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
   exact free_guardedConjs hB (by simp) (free_andParts hb) c hc
 
+/-- What `absQ` prints of a term has only what the term has, where the assumptions that a quantifier lifts out
+of it do. -/
+theorem free_absQ {o : Ops} (hl : ∀ e, Free isC e → Free isC (o.liftAsm e).2) :
+    ∀ (pos : Bool) (c : SmtTerm), Free isC c → Free isC (absQ o pos c)
+  | pos, c, h => by
+    cases c
+    case not x =>
+      unfold absQ; split
+      · refine free_andC hB fun y hy => ?_
+        obtain ⟨⟨c, args⟩, hx, rfl⟩ := List.mem_map.mp hy
+        dsimp only; split
+        · exact free_forallConjuncts hB (free_forallVars _ (hl _ h)) _ hx
+        · exact free_bool hB true
+      · exact free_not hB (free_absQ hl _ x (h.args _ (by simp [argsOf])))
+    case and x y =>
+      exact free_and hB (free_absQ hl _ x (h.args _ (by simp [argsOf]))) (free_absQ hl _ y (h.args _ (by simp [argsOf])))
+    case or x y =>
+      exact free_or hB (free_absQ hl _ x (h.args _ (by simp [argsOf]))) (free_absQ hl _ y (h.args _ (by simp [argsOf])))
+    all_goals exact h
+termination_by _ c => sizeOf c
+
 theorem ok_recForall {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm}
     {p e : SmtTerm} {pol : Option Bool} (hp : isB p)
     (hr : ∀ p' a pol', isB p' → Free isC a → Ok isB isC (r p' a pol') (Free isC)) (he : Free isC e) :
