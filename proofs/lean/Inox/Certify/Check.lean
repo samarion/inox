@@ -569,6 +569,33 @@ theorem factDefs_same {r r' : TermSteps} (h : factDefs r = some r') :
   · split at h <;> cases h
     exact ⟨rfl, rfl⟩
 
+/-- `r` with a definition for each constant that no step defines and that two facts `(=> g (= c e))` or more define, all
+as the same `e`: the source expressions of two instances, or two places of one, may share the construction of a value of a
+quotient. None where there are none, or where the new definitions have no order. -/
+def sharedDefs (r : TermSteps) : Option TermSteps :=
+  let defs := r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) e) => if (constNumber c).isSome then some (c, e) else none
+    | _ => none
+  let names := addClauseNames {} r.base
+  let new := (defs.map (·.1)).eraseDups.filterMap fun c => match (defs.filter (·.1 == c)).map (·.2) with
+    | e :: e' :: es =>
+      if (e' :: es).all (· == e) && !(e matches .UConst _ _) && !r.fresh.any (·.const == c) &&
+          (match asConst (__eo_to_smt c) with
+            | some (s, T) => !names.contains s && keepsB r.equations s T
+            | none => false) then some (Step.define c e) else none
+    | _ => none
+  if new.isEmpty then none else
+    let (fresh, n) := orderStepsPlaced (r.fresh ++ new)
+    if n == fresh.length then some { r with fresh } else none
+
+theorem sharedDefs_same (r : TermSteps) :
+    ((sharedDefs r).getD r).assums = r.assums ∧ ((sharedDefs r).getD r).trusted = r.trusted := by
+  unfold sharedDefs
+  dsimp only
+  split
+  · exact ⟨rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl⟩
+
 /-- The steps `r`, before them those with the definitions of the facts (`factDefs`) if `facts`. -/
 def defChoices (facts : Bool) (r : TermSteps) : List TermSteps :=
   (if facts then (factDefs r).toList else []) ++ [r]
@@ -1141,12 +1168,17 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
   let r := oneEach r
+  -- the constructions that several instances share have definitions
+  let r := (sharedDefs r).getD r
   (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
       fun r L => match L.withQuots R r with
   | some (L, es) => (L.quotRefs R r).findSome? fun L => match L.quots with
-    | some Q => let r := r.answering Q.ans
+    | some Q =>
+      -- the dispatchers that the bodies of the functions of the query call are read by the link with quotients
+      let r := (L.withDispatchers R r).getD r
+      let r := r.answering Q.ans
       -- the link of the steps with their functions that never get stuck marked, first, to give up early
       if !quotLinked R (markSafe R r L) L Q es then none else
       -- (every construction of the other quotients has a class, which `builtX` reads without these)

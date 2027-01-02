@@ -529,7 +529,11 @@ tries the reading of the refinements with these checks.
 
 The certificate may leave out functions of the input that the constraints call, and the equivalence of a quotient
 that only the facts of the steps call: the link adds them to the query without a definition (`Link.withCalls` and
-`withFactEqvs`, `Joined/ExtraCalls.lean`).
+`withFactEqvs`, `Joined/ExtraCalls.lean`). It also leaves out the dispatcher of the function values that only such
+functions apply: the link with quotients reads their bodies, and `Link.withDispatchers` (`Joined/Dispatchers.lean`) adds
+it to the query. Two constraints that construct the same value of a quotient share the symbol of its class, and each
+defines it under its own guard: `sharedDefs` (`Certify/Check.lean`) makes one definition without a guard of these, and
+the guarded ones are facts.
 
 A quantifier over a sort without quotients in its values is lowered to one over its datatype, as each
 value of that datatype is one that a value of the sort is lowered to (`quotPairs_up`,
