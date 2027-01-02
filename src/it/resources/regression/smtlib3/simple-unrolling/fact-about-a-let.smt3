@@ -1,0 +1,22 @@
+; A fact that equates a value with a term of it, such as `sub(add(a, b), b) == a` for a value `a` that a let
+; binds, which the postcondition of an inlined lemma states of its arguments, is no definition of the value:
+; its definition is the one of the binding.
+(set-option :assume-checked true)
+(define-fun-rec add ((x Int) (y Int)) Int (ite (<= y 0) x (add (+ x 1) (- y 1))))
+(define-fun-rec sub ((x Int) (y Int)) Int (ite (<= y 0) x (sub (- x 1) (- y 1))))
+(define-fun-rec f ((n Int) (m Int)) Int
+  (let ((a (add n n)) (b (add m 1))) (assume (= (sub (add a b) b) a) (sub (add a b) b))))
+(declare-const n Int)
+(declare-const m Int)
+
+(push 1)
+(assert (not (= (f n m) (add n n))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (= (f n m) n)))
+(set-info :status sat)
+(check-sat)
+(pop 1)
