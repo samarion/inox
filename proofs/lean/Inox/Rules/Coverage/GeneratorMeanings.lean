@@ -790,6 +790,64 @@ theorem KeptConds.neg {o : Ops} {e₀ : SmtTerm} (h : KeptConds o e₀) : KeptCo
   obtain ⟨h1, h2, h3⟩ := h U s hu
   exact ⟨fun l hl => ⟨(h1 l hl).1, (h1 l hl).2.1, fun hv => by simp [(h1 l hl).2.2 hv]⟩, h2, h3⟩
 
+/-- A conjunction one of whose operands is a call isn't kept: the generator names the call. -/
+theorem not_keep_and_call {o : Ops} {fs : List SmtTerm} {q X : SmtTerm} (hX : o.call X = true) :
+    ¬ Keep o fs (.and q (.and X (.Boolean true))) := by
+  intro h
+  cases h with
+  | op _ _ _ hc => simp [opCase] at hc
+  | and _ hg _ =>
+    have hXs : isSimple o (fs ++ conjunctsF q) X = false := by
+      have : hasCall o (999 + 1) X = true := by rw [hasCall, hX]; simp only [Bool.true_or]
+      unfold isSimple; rw [this]; rfl
+    simp only [andParts] at hg
+    unfold simpleGroups simpleGroups.facts simpleGroups.facts simpleGroups.facts at hg
+    by_cases hqs : isSimple o fs q = true
+    · rw [simpleGroups.group] at hg
+      simp only [hqs, ↓reduceIte, List.takeWhile_cons, hXs, Bool.false_eq_true] at hg
+      simp [simpleGroups.group, hXs] at hg
+    · rw [simpleGroups.group] at hg
+      simp only [hqs, Bool.false_eq_true, ↓reduceIte] at hg
+      simp [simpleGroups.group, hXs] at hg
+
+/-- **`KeptCondsNeg` fails for a body with a place under a condition that is true**, where the program has a
+call that isn't a conjunction: it asks that every group `g` of conjuncts that has that condition be kept, whatever
+its other conjuncts, and the generator names a conjunct that is a call. So the groups that it is about have to be
+those that the run makes of the conditions of `e₀`, not all those that `Out` reads. -/
+theorem not_keptCondsNeg {o : Ops} {e₀ s q X : SmtTerm} {U : List (SmtTerm × Bool)} (hX : o.call X = true)
+    (hXa : ∀ a b, X ≠ .and a b) (hXt : X ≠ .Boolean true) (hXf : X ≠ .Boolean false)
+    (hqa : ∀ a b, q ≠ .and a b) (hqt : q ≠ .Boolean true) (hqf : q ≠ .Boolean false) (hqX : q ≠ X)
+    (hu : WithinU U true e₀ s) (hq : (q, true) ∈ U) : ¬ KeptCondsNeg o e₀ := by
+  intro h
+  have hand : andC [q, X] = .and q (.and X (.Boolean true)) := by
+    have one : ∀ e : SmtTerm, (∀ a b, e ≠ .and a b) → andFlat e = [e] := by
+      intro e he; unfold andFlat; split
+      · exact absurd rfl (he _ _)
+      · rfl
+    rw [andC_eq]
+    simp only [List.flatMap_cons, List.flatMap_nil, one q hqa, one X hXa, List.cons_append, List.nil_append,
+      List.append_nil]
+    have hs : simpler (.Boolean true) (.Boolean false) [q, X] = [q, X] := by
+      unfold simpler
+      have h1 : ([q, X].filter (· != .Boolean true)) = [q, X] := by
+        have a1 : (q != .Boolean true) = true := by simp [hqt]
+        have a2 : (X != .Boolean true) = true := by simp [hXt]
+        simp only [List.filter, a1, a2]
+      rw [h1]
+      have h2 : [q, X].findIdx? (· == .Boolean false) = none := by
+        simp [hqf, hXf]
+      simp only [h2]
+      simp [List.eraseDups_cons, Ne.symm hqX]
+    rw [hs]; rfl
+  exact not_keep_and_call hX (hand ▸ (h U s hu).2.1 [q, X] _
+    ⟨termSize (andC [q, X]) + 1, q, [], none, {}, Or.inr (Nat.lt_succ_self _), rfl⟩ ⟨q, by simp, hq⟩ [])
+/-- `not_keptCondsNeg` for `KeptConds`. -/
+theorem not_keptConds {o : Ops} {e₀ s q X : SmtTerm} {U : List (SmtTerm × Bool)} (hX : o.call X = true)
+    (hXa : ∀ a b, X ≠ .and a b) (hXt : X ≠ .Boolean true) (hXf : X ≠ .Boolean false)
+    (hqa : ∀ a b, q ≠ .and a b) (hqt : q ≠ .Boolean true) (hqf : q ≠ .Boolean false) (hqX : q ≠ X)
+    (hu : WithinU U true e₀ s) (hq : (q, true) ∈ U) : ¬ KeptConds o e₀ := fun h =>
+  not_keptCondsNeg hX hXa hXt hXf hqa hqt hqf hqX hu hq h.neg
+
 /-- **`site_red_kept`, under the literals and the conditions that their negations give** (`withNeg`), where these
 don't clash, and the conditions are kept (`KeptCondsNeg`). -/
 theorem site_red_kept_neg {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
