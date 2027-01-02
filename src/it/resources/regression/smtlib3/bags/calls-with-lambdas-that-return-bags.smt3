@@ -1,0 +1,44 @@
+; the results of calls that take a lambda are bags, which are read as their representatives
+(declare-const c (Bag Int))
+(declare-const s (Set Int))
+(declare-const x Int)
+(define-fun ap ((h (-> (Bag Int) (Bag Int))) (b (Bag Int))) (Bag Int) (@ h b))
+(define-fun ap2 ((h (-> (Bag Int) (Set Int) (Bag Int))) (b (Bag Int)) (t (Set Int))) (Bag Int) (@ h b t))
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity x (ap2 (lambda ((b (Bag Int)) (t (Set Int))) b) c s)) (bag.multiplicity x c))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b (bag.singleton x 1))) c))
+  (+ 1 (bag.multiplicity x c)))))
+(check-sat)
+(pop 1)
+
+; the lambda captures a bag
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b c)) c))
+  (* 2 (bag.multiplicity x c)))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(assert (not (= (bag.multiplicity x (ap (lambda ((b (Bag Int))) (bag.union b c)) c)) (bag.multiplicity x c))))
+(check-sat)
+(pop 1)
+
+; the lambda returns a record with a bag
+(declare-datatypes ((HB 1)) ((par (T) ((MkHB (hb (Bag T)) (hi Int))))))
+(define-fun mk ((x Int)) (HB Int) (MkHB (bag.union (bag.singleton x 2) (bag.difference (bag.singleton 5 1) (bag.singleton 5 3))) 0))
+(define-fun apr ((h (-> Int (HB Int))) (y Int)) (HB Int) (@ h y))
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity 3 (hb (apr (lambda ((z Int)) (mk z)) 3))) 2)))
+(check-sat)
+(pop 1)

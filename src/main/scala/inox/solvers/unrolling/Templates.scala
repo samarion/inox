@@ -538,6 +538,23 @@ trait Templates
 
     lazy val args = arguments.map(_._2)
 
+    /** The typings, each with its blocker, in the order in which an [[Instantiation]] can
+      * instantiate them: those that name no lambda and no quantifier of the contents, such as the
+      * typings of free functions, those that name a lambda, and those that name a quantifier. */
+    lazy val (plainTypings, lambdaTypings, quantifierTypings) = {
+      // whether the typing changes where the symbols of `ids` do
+      def naming(ids: Seq[(Variable, Encoded)]): ((Encoded, Typing)) => Boolean =
+        if (ids.isEmpty) _ => false else {
+          val renaming = mkSubstituter(ids.map { case (v, vT) => vT -> encodeSymbol(v) }.toOrderedMap)
+          (b, tp) => renaming(b) != b || tp.substitute(renaming, OrderedMap.empty) != tp
+        }
+
+      val (quantified, others) = items.typings.toSeq.flatMap((b, tps) => tps.toSeq.map(b -> _))
+        .partition(naming(quantifications.map(_.polarity).collect { case Negative(insts, _) => insts }))
+      val (lambda, plain) = others.partition(naming(lambdas.map(_.ids)))
+      (plain, lambda, quantified)
+    }
+
     def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateContents =
       TemplateContents(
         pathVar._1 -> substituter(pathVar._2),
@@ -994,8 +1011,10 @@ trait Templates
     *  1. giving fresh symbols to the expression and condition variables,
     *  2. instantiating the typings, which registers functions before the matchers of the
     *     quantifications are instantiated,
-    *  3. instantiating the lambdas, in the order of their dependencies,
-    *  4. instantiating the quantifications, the positive ones last, and
+    *  3. instantiating the lambdas, in the order of their dependencies, and the typings that name
+    *     them,
+    *  4. instantiating the quantifications, the positive ones last, and the typings that name
+    *     them, and
     *  5. registering the lambda pointers.
     *
     * [[clauses]] then runs the item stage, which instantiates
@@ -1025,7 +1044,7 @@ trait Templates
       // another term for each, which the matchers over it would never be done with.
       val bound = mkSubstituter(baseSubst.view.mapValues(_.encoded).toOrderedMap)
       val full = mkSubstituter(substitution)
-      for ((_, tps) <- contents.items.typings; case Typing(_, value, QuotientRead(rep)) <- tps
+      for (case (_, Typing(_, value, QuotientRead(rep))) <- contents.plainTypings
            if !baseSubst.contains(rep) && bound(value) == full(value)) {
         subst += rep -> Left(quotientReadSymbols.getOrElseUpdate(bound(value), full(rep)))
       }
@@ -1033,11 +1052,12 @@ trait Templates
     }
 
     // We instantiate types before quantifications in order to register functions
-    // before trying to instantiate matchers introduced by quantifications
-    private def typings(): Unit = {
+    // before trying to instantiate matchers introduced by quantifications. The typings that
+    // name a lambda or a quantification wait for its value.
+    private def typings(typings: Seq[(Encoded, Typing)]): Unit = if (typings.nonEmpty) {
       val substituter = mkSubstituter(substitution)
-      for ((b, tps) <- contents.items.typings; bp = substituter(b); tp <- tps) {
-        buffer ++= instantiateType(bp, tp.substitute(substituter, matcherSubst))
+      for ((b, tp) <- typings) {
+        buffer ++= instantiateType(substituter(b), tp.substitute(substituter, matcherSubst))
       }
     }
 
@@ -1089,9 +1109,11 @@ trait Templates
     }
 
     freshSymbols()
-    typings()
+    typings(contents.plainTypings)
     lambdas()
+    typings(contents.lambdaTypings)
     quantifications()
+    typings(contents.quantifierTypings)
     pointers()
 
     /** The clauses of the substitution stage. */
