@@ -504,7 +504,7 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {h
     rcases h2 with h2 | ⟨F, hF, hk, s, hs, hbs, j, hj, ⟨⟨⟨⟨hj1, hh⟩, hpb⟩, hσ⟩, hq2⟩⟩
     · exact .inl h2
     refine .inr ⟨F.inst r o, List.mem_map_of_mem hF, s.1, s.2, hs, fun st hst => ?_, hbs, j, hj, hj1, hh, hpb,
-      fun x hx => of_decide_eq_true (allSub_sound hσ x hx), hq2⟩
+      fun x hx => of_decide_eq_true (allSub_sound hσ x hx), .inl hq2⟩
     rw [← hpre]
     exact List.take_subset_take_left _ hk hst
 

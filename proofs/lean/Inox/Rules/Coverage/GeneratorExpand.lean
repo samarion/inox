@@ -276,7 +276,7 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
     (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term) (bs : List Eo.Term)
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       let K := (pathsSemP p0 cyc done).withNorm ((pathsSemP p0 cyc done).under (__eo_to_smt b))
-      clashK K = true ∨
+      clashK K = true ∨ MergedAt sc (pathsSemP p0 cyc done) J K q.2 ∨
         ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
           Hyp o ∧ ArgRunHyp o ∧ LetsTame.ReplHyp o ∧ FreshBelow o next e₀ ∧
@@ -296,8 +296,9 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
           KeptConds o e₀ ∧ KeptCalls o e₀) :
     enablesSemBQ sc (pathsSemP p0 cyc done) J cands c bs = true := by
   refine enablesSemBQ_of_sites_exp sc _ J cands c bs fun b hb q hq hqc => ?_
-  rcases h b hb q hq hqc with h | h
+  rcases h b hb q hq hqc with h | h | h
   · exact .inl h
+  · exact .inr (.inl h)
   obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, hR, hRp, hfr, he, hpr, hd, hsite, hm, hv, hvs, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
   rcases hm (bodySites_msite hO hR.choose_spec.choose_spec.1 hR.choose_spec.choose_spec.2 hRp (he.imp id TameAt.relax) next hfr _ hsite) with hA | hM
