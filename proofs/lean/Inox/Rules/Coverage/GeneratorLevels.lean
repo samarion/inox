@@ -523,7 +523,8 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
           have g04 := (g02.trans g3).trans g4
           refine okAt_bind (sub (hachain _ b _ (y :: ys) pol s4 hs4 (free_unclosed_grows g4 hbc)
             (fun z hz => (hxs z (by simp_all)).grows g04) (hrs.grows g04)) g04.next) fun s5 rest hs5 g5 ⟨hrest, hdef⟩ => ?_
-          exact okAt_pure hs5 ⟨free_and (hL s5) (hx'.grows ((g2.trans g3).trans (g4.trans g5))) hrest, hdef⟩
+          exact okAt_pure hs5 ⟨free_and (hL s5) (hx'.grows ((g2.trans g3).trans (g4.trans g5)))
+            (free_and (hL s5) hrest (free_bool (hL s5) _)), hdef⟩
     · rw [recOr]
       have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Known X s x := by
         intro x hx
@@ -583,7 +584,8 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
           have g04 := (g02.trans g3).trans g4
           refine okAt_bind (sub (hochain _ b _ (y :: ys) pol s4 hs4 (free_unclosed_grows g4 hbc)
             (fun z hz => (hxs z (by simp_all)).grows g04) (hrs.grows g04)) g04.next) fun s5 rest hs5 g5 ⟨hrest, hdef⟩ => ?_
-          exact okAt_pure hs5 ⟨free_or (hL s5) (hx'.grows ((g2.trans g3).trans (g4.trans g5))) hrest, hdef⟩
+          exact okAt_pure hs5 ⟨free_or (hL s5) (hx'.grows ((g2.trans g3).trans (g4.trans g5)))
+            (free_or (hL s5) hrest (free_bool (hL s5) _)), hdef⟩
 
 /-! ## The clauses of an instance -/
 

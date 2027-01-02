@@ -1426,8 +1426,9 @@ theorem gen_kitIn : ∀ n : Nat,
           refine nok_bind (nok_guarded _ _ _ fun _ =>
             freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) (freeX_negate hM hK.neg 1000 hr)) fun _ _ => ?_
           exact nok_bind (hachain _ r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre rfl) fun rest hrest =>
-            nok_pure ⟨freeX_and hM hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+            nok_pure ⟨freeX_and hM hx'.1 (freeX_and hM hrest.1 (freeX_bool hM _)),
+              fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
+                (free_and hL (hrest.2 fun z hz => hbs z (by simp_all)) (free_bool hL _))⟩
     · rw [recOr]
       have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, In pre.2 x := by
         intro x hx
@@ -1474,8 +1475,9 @@ theorem gen_kitIn : ∀ n : Nat,
           refine nok_bind (nok_guarded _ _ _ fun _ =>
             freeX_impliesC hM hK.neg 1000 (freeX_negate hM hK.neg 1000 hb.1) hr) fun _ _ => ?_
           exact nok_bind (hochain _ r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all)) pre rfl) fun rest hrest =>
-            nok_pure ⟨freeX_or hM hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+            nok_pure ⟨freeX_or hM hx'.1 (freeX_or hM hrest.1 (freeX_bool hM _)),
+              fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
+                (free_or hL (hrest.2 fun z hz => hbs z (by simp_all)) (free_bool hL _))⟩
 
 end
 
